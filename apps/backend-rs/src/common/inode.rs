@@ -1,0 +1,229 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::time::SystemTime;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Permission {
+    Read,
+    Write,
+    Delete,
+    Admin,   // Change Permissions
+    Execute, // Traversal / Execution
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Acl {
+    pub entries: HashMap<String, Vec<Permission>>, // "user_uid" -> [Permissions]
+    pub inherit: bool,
+    pub inherit_owner: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Copy, PartialEq, Eq)]
+pub enum StorageMode {
+    Object,
+    FileSystem,
+    GoogleDrive,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum FileKind {
+    File,
+    Directory,
+    Symlink,
+    NamedPipe,
+    Socket,
+    BlockDevice,
+    CharDevice,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Inode {
+    pub id: u64,
+    pub parent_id: u64,
+    pub name: String,
+    pub kind: FileKind,
+    pub owner_uid: u32,
+    pub owner_gid: u32,
+    pub mode: u32,                    // Unix 9-bit permissions used by getattr
+    pub acl: Acl,                     // New ACL field
+    pub file_uuid: Option<String>,    // For files: storage UUID. For symlinks: target path.
+    pub content_hash: Option<String>, // Logical content Hash (if known/deduplicated)
+    pub size: u64,
+    #[serde(with = "system_time_format")]
+    pub atime: SystemTime,
+    #[serde(with = "system_time_format")]
+    pub mtime: SystemTime,
+    #[serde(with = "system_time_format")]
+    pub ctime: SystemTime,
+    #[serde(with = "system_time_format")]
+    pub crtime: SystemTime,
+    pub nlink: u32,
+    pub rdev: u32, // Device major/minor for special files
+    pub xattrs: HashMap<String, Vec<u8>>,
+    pub flags: u32,
+    pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
+    pub children: BTreeMap<String, u64>, // Only for directories
+    #[serde(default)]
+    pub visible_users: std::collections::HashMap<String, u32>,
+    pub rich_metadata: Option<String>,
+    #[serde(default)]
+    pub storage_mode: Option<StorageMode>,
+}
+
+impl Inode {
+    pub fn check_acl(
+        &self,
+        uid: u32,
+        required: Permission,
+        admin_uids: &std::collections::HashSet<u32>,
+    ) -> bool {
+        // 1. Root Implementation
+        if uid == 0 {
+            return true;
+        }
+
+        // 2. Admin Implementation
+        if admin_uids.contains(&uid) {
+            return true;
+        }
+
+        // 3. Owner Implementation - Check Mode Bits
+        if self.owner_uid == uid {
+            match required {
+                Permission::Read => return (self.mode & 0o400) != 0,
+                Permission::Write => return (self.mode & 0o200) != 0,
+                Permission::Execute => return (self.mode & 0o100) != 0,
+                Permission::Admin => return true,
+                Permission::Delete => return true,
+            }
+        }
+
+        // 4. ACL Check
+        if let Some(perms) = self.acl.entries.get(&uid.to_string()) {
+            if perms.contains(&required) {
+                return true;
+            }
+        }
+
+        // 5. Wildcard Check
+        if let Some(perms) = self.acl.entries.get("*") {
+            if perms.contains(&required) {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    pub fn is_visible(&self, uid: u32, admin_uids: &std::collections::HashSet<u32>) -> bool {
+        if uid == 0 {
+            return true;
+        }
+        if admin_uids.contains(&uid) {
+            return true;
+        }
+
+        // Owner Visibility
+        if self.owner_uid == uid {
+            if (self.mode & 0o400) != 0 {
+                return true;
+            }
+        }
+
+        if let Some(perms) = self.acl.entries.get(&uid.to_string()) {
+            if perms.contains(&Permission::Read) {
+                return true;
+            }
+        }
+
+        if let Some(perms) = self.acl.entries.get("*") {
+            if perms.contains(&Permission::Read) {
+                return true;
+            }
+        }
+
+        // Recursive Visibility
+        if self.visible_users.contains_key(&uid.to_string()) || self.visible_users.contains_key("*")
+        {
+            return true;
+        }
+
+        false
+    }
+
+    pub fn can_read(&self, uid: u32, _admin_gid: u32) -> bool {
+        // Simple admin check based on UID 0 or a hypothetical admin GID if passed, but use check_acl
+        let mut admins = std::collections::HashSet::new();
+        admins.insert(0); // Assuming uid 0 is always admin
+        self.check_acl(uid, Permission::Read, &admins)
+    }
+
+    pub fn can_write(&self, uid: u32, _admin_gid: u32) -> bool {
+        let mut admins = std::collections::HashSet::new();
+        admins.insert(0);
+        self.check_acl(uid, Permission::Write, &admins)
+    }
+}
+
+mod system_time_format {
+    use serde::{self, Deserializer, Serializer};
+    use std::time::SystemTime;
+
+    pub fn serialize<S>(date: &SystemTime, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let ms = date
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or(std::time::Duration::from_secs(0))
+            .as_millis() as u64;
+        serializer.serialize_u64(ms)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        use serde::de::{self, MapAccess, Visitor};
+        use std::fmt;
+
+        struct SystemTimeVisitor;
+
+        impl<'de> Visitor<'de> for SystemTimeVisitor {
+            type Value = SystemTime;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a timestamp (u64) or a map with secs_since_epoch")
+            }
+
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: de::Error,
+            {
+                Ok(SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(value))
+            }
+
+            fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+            where
+                M: MapAccess<'de>,
+            {
+                let mut secs: Option<u64> = None;
+                let mut nanos: Option<u32> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "secs_since_epoch" {
+                        secs = Some(map.next_value()?);
+                    } else if key == "nanos_since_epoch" {
+                        nanos = Some(map.next_value()?);
+                    } else {
+                        let _ = map.next_value::<de::IgnoredAny>()?;
+                    }
+                }
+                let secs = secs.ok_or_else(|| de::Error::missing_field("secs_since_epoch"))?;
+                let nanos = nanos.unwrap_or(0);
+                Ok(SystemTime::UNIX_EPOCH + std::time::Duration::new(secs, nanos))
+            }
+        }
+
+        deserializer.deserialize_any(SystemTimeVisitor)
+    }
+}

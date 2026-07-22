@@ -1,0 +1,611 @@
+use crate::backend::{BackendResult, StorageBackend};
+use crate::common::inode::{Acl, FileKind, Inode, Permission};
+use crate::common::metadata::{MetadataStore, ROOT_INODE};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+const WEB_DAV_XATTR_PREFIX: &str = "user.webdav.prop.";
+
+pub struct LocalFSBackend {
+    root_path: PathBuf,
+    // Transient cache to resolve Inode -> Path
+    // Since we don't have a DB, we need this to handle get_inode(ino)
+    // In a real stateless system, we might need a better way, but for now this works.
+    ino_to_path: Mutex<HashMap<u64, PathBuf>>,
+}
+
+impl LocalFSBackend {
+    pub fn new(root_path: PathBuf) -> Self {
+        let mut ino_to_path = HashMap::new();
+        let _root_ino = Self::path_to_ino(&root_path);
+        ino_to_path.insert(ROOT_INODE, root_path.clone());
+
+        Self {
+            root_path,
+            ino_to_path: Mutex::new(ino_to_path),
+        }
+    }
+
+    fn path_to_ino(path: &Path) -> u64 {
+        let mut s = DefaultHasher::new();
+        path.hash(&mut s);
+        // Truncate to 48 bits to fit within RoutingMetadataStore::BACKEND_RANGE
+        let hash = s.finish() & ((1 << 48) - 1);
+        // Ensure it's not 0 or 1 (reserved)
+        if hash <= 1 {
+            hash + 2
+        } else {
+            hash
+        }
+    }
+
+    fn ino_to_url_uuid(ino: u64) -> String {
+        format!("00000000-0000-0000-0000-{:012x}", ino & ((1 << 48) - 1))
+    }
+
+    fn url_uuid_to_ino(uuid: &str) -> Option<u64> {
+        uuid.strip_prefix("00000000-0000-0000-0000-")
+            .and_then(|value| {
+                if value.len() == 12 && value.chars().all(|c| c.is_ascii_hexdigit()) {
+                    u64::from_str_radix(value, 16).ok()
+                } else {
+                    None
+                }
+            })
+    }
+
+    fn get_path(&self, ino: u64) -> Option<PathBuf> {
+        if ino == ROOT_INODE {
+            return Some(self.root_path.clone());
+        }
+        let cache = self.ino_to_path.lock().unwrap();
+        cache.get(&ino).cloned()
+    }
+
+    fn path_for_inode(&self, inode: &Inode) -> Option<PathBuf> {
+        if inode.id == ROOT_INODE {
+            return Some(self.root_path.clone());
+        }
+        self.get_path(inode.parent_id)
+            .map(|parent_path| parent_path.join(&inode.name))
+            .or_else(|| self.get_path(inode.id))
+    }
+
+    fn register_path(&self, path: PathBuf) -> u64 {
+        let ino = if path == self.root_path {
+            ROOT_INODE
+        } else {
+            Self::path_to_ino(&path)
+        };
+        let mut cache = self.ino_to_path.lock().unwrap();
+        cache.insert(ino, path);
+        ino
+    }
+
+    #[cfg(unix)]
+    fn load_xattrs(path: &Path) -> HashMap<String, Vec<u8>> {
+        let mut xattrs = HashMap::new();
+        if let Ok(list) = xattr::list(path) {
+            for attr in list {
+                let Ok(name) = attr.into_string() else {
+                    continue;
+                };
+                if !name.starts_with(WEB_DAV_XATTR_PREFIX) {
+                    continue;
+                }
+                if let Ok(Some(value)) = xattr::get(path, &name) {
+                    xattrs.insert(name, value);
+                }
+            }
+        }
+        xattrs
+    }
+
+    #[cfg(not(unix))]
+    fn load_xattrs(_path: &Path) -> HashMap<String, Vec<u8>> {
+        HashMap::new()
+    }
+
+    fn file_attr_to_kind(metadata: &fs::Metadata) -> FileKind {
+        if metadata.is_dir() {
+            FileKind::Directory
+        } else if metadata.is_symlink() {
+            FileKind::Symlink
+        } else {
+            FileKind::File
+        }
+    }
+}
+
+impl MetadataStore for LocalFSBackend {
+    fn get_inode(
+        &self,
+        ino: u64,
+    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        let path = match self.get_path(ino) {
+            Some(p) => p,
+            None => return Ok(None),
+        };
+
+        let attr = match fs::metadata(&path) {
+            Ok(a) => a,
+            Err(_) => return Ok(None),
+        };
+
+        let kind = Self::file_attr_to_kind(&attr);
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let parent_path = path.parent().unwrap_or(&path);
+        let parent_id = if path == self.root_path {
+            0
+        } else {
+            self.register_path(parent_path.to_path_buf())
+        };
+
+        let mut inode = Inode {
+            id: ino,
+            parent_id,
+            name,
+            kind: kind.clone(),
+            owner_uid: 1000, // Default to 1000 for local FS
+            owner_gid: 1000,
+            mode: 0o755,
+            acl: crate::common::inode::Acl::default(),
+            file_uuid: Some(Self::ino_to_url_uuid(ino)),
+            content_hash: None,
+            size: attr.len(),
+            atime: attr.accessed().unwrap_or(SystemTime::now()),
+            mtime: attr.modified().unwrap_or(SystemTime::now()),
+            ctime: attr.created().unwrap_or(SystemTime::now()),
+            crtime: attr.created().unwrap_or(SystemTime::now()),
+            nlink: 1,
+            rdev: 0,
+            xattrs: Self::load_xattrs(&path),
+            flags: 0,
+            inline_pattern: None,
+            children: std::collections::BTreeMap::new(),
+            visible_users: HashMap::new(),
+            rich_metadata: None,
+            storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
+        };
+
+        // Grant full access
+        inode.acl.entries.insert(
+            "*".to_string(),
+            vec![Permission::Read, Permission::Write, Permission::Delete],
+        );
+
+        if kind == FileKind::Directory {
+            for entry in fs::read_dir(&path)? {
+                let entry = entry?;
+                let child_path = entry.path();
+                let child_name = entry.file_name().to_string_lossy().to_string();
+                let child_ino = self.register_path(child_path);
+                inode.children.insert(child_name, child_ino);
+            }
+        }
+
+        Ok(Some(Arc::new(inode)))
+    }
+
+    fn get_inode_by_uuid(
+        &self,
+        uuid: &str,
+    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(ino) = Self::url_uuid_to_ino(uuid).or_else(|| uuid.parse::<u64>().ok()) {
+            self.get_inode(ino)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn save_inode(
+        &self,
+        inode: Arc<Inode>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let path = self
+            .path_for_inode(&inode)
+            .unwrap_or_else(|| self.root_path.clone());
+
+        let mut cache = self.ino_to_path.lock().unwrap();
+        cache.insert(inode.id, path.clone());
+
+        #[cfg(unix)]
+        {
+            let permissions = fs::Permissions::from_mode(inode.mode & 0o7777);
+            let _ = fs::set_permissions(&path, permissions);
+
+            if let Ok(existing) = xattr::list(&path) {
+                for attr in existing {
+                    let Ok(name) = attr.into_string() else {
+                        continue;
+                    };
+                    if name.starts_with(WEB_DAV_XATTR_PREFIX) {
+                        let _ = xattr::remove(&path, &name);
+                    }
+                }
+            }
+
+            for (name, value) in &inode.xattrs {
+                if name.starts_with(WEB_DAV_XATTR_PREFIX) {
+                    let _ = xattr::set(&path, name, value);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(path) = self.get_path(ino) {
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        // Dynamically generated
+        Ok(0)
+    }
+
+    fn get_cas_uuid(
+        &self,
+        _hash: &str,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(None)
+    }
+
+    fn set_cas_uuid(
+        &self,
+        _hash: String,
+        _uuid: String,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn remove_cas_uuid(&self, _hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_ref_count(&self, _uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(0)
+    }
+
+    fn increment_ref_count(
+        &self,
+        _uuid: &str,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(0)
+    }
+
+    fn decrement_ref_count(
+        &self,
+        _uuid: &str,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(0)
+    }
+
+    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn set_next_inode(&self, _next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_cas_blocks(
+        &self,
+        _start_after: Option<String>,
+        _limit: usize,
+    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    fn get_system_param(
+        &self,
+        _key: &str,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(None)
+    }
+
+    fn set_system_param(
+        &self,
+        _key: String,
+        _value: String,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn log_audit(
+        &self,
+        _entry: crate::common::audit::AuditEntry,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_audit_logs(
+        &self,
+        _limit: usize,
+        _since_id: Option<i64>,
+    ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        Ok(Vec::new())
+    }
+
+    fn list_inodes(
+        &self,
+        _limit: usize,
+        _offset: usize,
+    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    fn get_recursive_size(
+        &self,
+        ino: u64,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        let path = match self.get_path(ino) {
+            Some(p) => p,
+            None => return Ok(0),
+        };
+
+        let mut total = 0;
+        if path.is_dir() {
+            for entry in walkdir::WalkDir::new(path) {
+                let entry: walkdir::DirEntry = entry?;
+                if entry.file_type().is_file() {
+                    total += entry.metadata()?.len();
+                }
+            }
+        } else {
+            total = fs::metadata(path)?.len();
+        }
+        Ok(total)
+    }
+
+    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn create_share(
+        &self,
+        _share: crate::common::metadata::Share,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_share(
+        &self,
+        _token: &str,
+    ) -> Result<Option<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        Ok(None)
+    }
+
+    fn delete_share(&self, _token: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn list_shares_for_inode(
+        &self,
+        _inode_id: u64,
+    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    fn list_all_shares(
+        &self,
+    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    fn upsert_page(
+        &self,
+        _page: crate::common::metadata::PublishedPage,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_page(
+        &self,
+        _slug: &str,
+    ) -> Result<
+        Option<crate::common::metadata::PublishedPage>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        Ok(None)
+    }
+
+    fn delete_page(&self, _slug: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn list_pages(
+        &self,
+    ) -> Result<Vec<crate::common::metadata::PublishedPage>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        Ok(Vec::new())
+    }
+
+    fn delete_pages_for_inode(
+        &self,
+        _inode_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf> {
+        self.get_path(ino)
+    }
+
+    fn get_storage_mode(&self) -> crate::common::inode::StorageMode {
+        crate::common::inode::StorageMode::FileSystem
+    }
+
+    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        <Self as StorageBackend>::remove_inode_data(self, ino)
+    }
+}
+
+impl StorageBackend for LocalFSBackend {
+    fn as_metadata(&self) -> &dyn MetadataStore {
+        self
+    }
+
+    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::backend::BackendFile>, i32> {
+        let path = self
+            .ino_to_path
+            .lock()
+            .unwrap()
+            .get(&ino)
+            .ok_or(libc::ENOENT)?
+            .clone();
+        let mut options = std::fs::OpenOptions::new();
+        let acc_mode = flags & libc::O_ACCMODE;
+        if acc_mode == libc::O_RDONLY || acc_mode == libc::O_RDWR {
+            options.read(true);
+        }
+        if acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR {
+            options.write(true);
+        }
+        if (flags & libc::O_APPEND) != 0 {
+            options.append(true);
+        }
+        if (flags & libc::O_TRUNC) != 0 {
+            options.truncate(true);
+        }
+        if (flags & libc::O_CREAT) != 0 {
+            options.create(true);
+        }
+
+        let file = options
+            .open(path)
+            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        Ok(Box::new(crate::backend::StdFile(file)))
+    }
+
+    fn statfs(&self) -> (u64, u64, u64, u32) {
+        // Dummy values for now, can be improved with nix::sys::statfs
+        (
+            1024 * 1024 * 1024 / 4096,
+            512 * 1024 * 1024 / 4096,
+            512 * 1024 * 1024 / 4096,
+            4096,
+        )
+    }
+
+    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut mapping = self.ino_to_path.lock().unwrap();
+        if let Some(path) = mapping.remove(&ino) {
+            if path.is_file() {
+                std::fs::remove_file(path)?;
+            } else if path.is_dir() {
+                std::fs::remove_dir_all(path)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn import_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        _owner_uid: u32,
+        _owner_gid: u32,
+        mode: u32,
+        _acl: Acl,
+        _rich_metadata: Option<String>,
+    ) -> BackendResult<Arc<Inode>> {
+        let parent_path = self
+            .get_path(parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", parent))?;
+        if !parent_path.is_dir() {
+            return Err("Parent is not a directory".into());
+        }
+
+        let dest_path = parent_path.join(name);
+        if dest_path.exists() {
+            return Err(format!("'{}' already exists", name).into());
+        }
+        if let Some(dir) = dest_path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::copy(source_path, &dest_path)?;
+
+        #[cfg(unix)]
+        {
+            let permissions = fs::Permissions::from_mode(mode & 0o7777);
+            let _ = fs::set_permissions(&dest_path, permissions);
+        }
+
+        let ino = self.register_path(dest_path);
+        self.get_inode(ino)?
+            .ok_or_else(|| format!("Failed to read imported inode {}", ino).into())
+    }
+
+    fn create_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        _owner_uid: u32,
+        _owner_gid: u32,
+        mode: u32,
+        _acl: Acl,
+    ) -> BackendResult<Arc<Inode>> {
+        let parent_path = self
+            .get_path(parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", parent))?;
+        if !parent_path.is_dir() {
+            return Err("Parent is not a directory".into());
+        }
+
+        let dest_path = parent_path.join(name);
+        if dest_path.exists() {
+            return Err(format!("'{}' already exists", name).into());
+        }
+        fs::create_dir(&dest_path)?;
+
+        #[cfg(unix)]
+        {
+            let permissions = fs::Permissions::from_mode(mode & 0o7777);
+            let _ = fs::set_permissions(&dest_path, permissions);
+        }
+
+        let ino = self.register_path(dest_path);
+        self.get_inode(ino)?
+            .ok_or_else(|| format!("Failed to read created directory inode {}", ino).into())
+    }
+
+    fn truncate(
+        &self,
+        ino: u64,
+        size: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mapping = self.ino_to_path.lock().unwrap();
+        if let Some(path) = mapping.get(&ino) {
+            let file = std::fs::OpenOptions::new().write(true).open(path)?;
+            file.set_len(size)?;
+        }
+        Ok(())
+    }
+
+    fn materialize(&self, _ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+}

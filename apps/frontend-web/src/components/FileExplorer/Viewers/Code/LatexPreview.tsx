@@ -1,0 +1,180 @@
+import React, { useEffect, useRef, useMemo } from 'react';
+import 'katex/dist/katex.min.css';
+/* eslint-disable @typescript-eslint/ban-ts-comment */
+// @ts-ignore - katex has no type declarations for .mjs files
+import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
+
+interface LatexPreviewProps {
+    value: string;
+}
+
+const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    const processedValue = useMemo(() => {
+        // Keep content between \begin{document} and \end{document} if present.
+        let content = value;
+        const startDoc = content.indexOf('\\begin{document}');
+        const endDoc = content.indexOf('\\end{document}');
+
+        if (startDoc !== -1 && endDoc !== -1) {
+            content = content.substring(startDoc + 16, endDoc);
+        } else if (startDoc !== -1) {
+            content = content.substring(startDoc + 16);
+        }
+
+        // Remove common preamble commands.
+        content = content.replace(/\\documentclass(\[.*?\])?\{.*?\}/g, '');
+        content = content.replace(/\\usepackage(\[.*?\])?\{.*?\}/g, '');
+        content = content.replace(/\\title\{.*?\}/g, '');
+        content = content.replace(/\\author\{.*?\}/g, '');
+        content = content.replace(/\\date\{.*?\}/g, '');
+        content = content.replace(/\\maketitle/g, '');
+        content = content.replace(/\\tableofcontents/g, '');
+        content = content.replace(/\\newpage/g, '\n\n');
+
+        // Keep math delimiters as-is; only normalize simple text layout commands.
+        content = content.replace(/\\\\|\\newline/g, '\n');
+
+        // Remove comment lines while keeping escaped \%.
+        content = content
+            .split('\n')
+            .map((line) => {
+                const idx = line.indexOf('%');
+                if (idx === -1) return line;
+                if (idx > 0 && line[idx - 1] === '\\') return line;
+                return line.slice(0, idx);
+            })
+            .join('\n');
+
+        return content.trim();
+    }, [value]);
+
+    const renderedHtml = useMemo(() => {
+        const blocks: string[] = [];
+        const stashHtml = (htmlBlock: string) => {
+            const id = blocks.length;
+            blocks.push(htmlBlock);
+            return `@@HTML_BLOCK_${id}@@`;
+        };
+
+        const escapeHtml = (s: string) =>
+            s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        const escapeInline = (s: string) => escapeHtml(s.trim());
+        const renderTabular = (body: string) => {
+            const rows = body
+                .split('\n')
+                .map((r) => r.trim())
+                .filter((r) => r.length > 0)
+                .filter((r) => !['\\toprule', '\\midrule', '\\bottomrule', '\\hline'].includes(r))
+                .map((r) => r.replace(/\\\\\s*$/, ''));
+
+            if (rows.length === 0) return '';
+
+            const cells = rows.map((r) => r.split('&').map((c) => escapeInline(c)));
+            const header = cells[0];
+            const bodyRows = cells.slice(1);
+
+            return `
+                <table style="border-collapse:collapse;width:100%;margin:12px 0;">
+                    <thead>
+                        <tr>${header.map((c) => `<th style="border:1px solid #bbb;padding:6px 10px;background:#f3f3f3;">${c}</th>`).join('')}</tr>
+                    </thead>
+                    <tbody>
+                        ${bodyRows.map((row) => `<tr>${row.map((c) => `<td style="border:1px solid #bbb;padding:6px 10px;">${c}</td>`).join('')}</tr>`).join('')}
+                    </tbody>
+                </table>
+            `;
+        };
+
+        let source = processedValue;
+
+        // Convert tabular blocks first (before global HTML escaping).
+        source = source.replace(/\\begin\{tabular\}\{[^}]*\}([\s\S]*?)\\end\{tabular\}/g, (_m, body) => {
+            return stashHtml(renderTabular(body));
+        });
+
+        // Render figure include as a lightweight placeholder.
+        source = source.replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}/g, (_m, path) => {
+            return stashHtml(
+                `<div style="margin:12px 0;padding:10px 12px;border:1px solid #bbb;border-radius:6px;background:#fafafa;color:#444;">[image: ${escapeInline(path)}]</div>`,
+            );
+        });
+
+        let html = escapeHtml(source);
+
+        // Convert common prose-level LaTeX commands to HTML without touching math delimiters.
+        html = html.replace(/\\section\*?\{([^}]*)\}/g, '<h2>$1</h2>');
+        html = html.replace(/\\subsection\*?\{([^}]*)\}/g, '<h3>$1</h3>');
+        html = html.replace(/\\subsubsection\*?\{([^}]*)\}/g, '<h4>$1</h4>');
+        html = html.replace(/\\textbf\{([^}]*)\}/g, '<strong>$1</strong>');
+        html = html.replace(/\\textit\{([^}]*)\}/g, '<em>$1</em>');
+        html = html.replace(/\\emph\{([^}]*)\}/g, '<em>$1</em>');
+        html = html.replace(/\\texttt\{([^}]*)\}/g, '<code>$1</code>');
+        html = html.replace(/\\LaTeX(?:\{\})?/g, 'LaTeX');
+        html = html.replace(/\\TeX(?:\{\})?/g, 'TeX');
+        html = html.replace(/\\href\{([^}]*)\}\{([^}]*)\}/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$2</a>');
+        html = html.replace(/\\url\{([^}]*)\}/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+
+        html = html.replace(/\\begin\{itemize\}/g, '<ul>');
+        html = html.replace(/\\end\{itemize\}/g, '</ul>');
+        html = html.replace(/\\begin\{enumerate\}/g, '<ol>');
+        html = html.replace(/\\end\{enumerate\}/g, '</ol>');
+        html = html.replace(/\\item\s+([^\n]+)/g, '<li>$1</li>');
+        html = html.replace(/\\begin\{table\}(?:\[[^\]]*\])?/g, '');
+        html = html.replace(/\\end\{table\}/g, '');
+        html = html.replace(/\\begin\{figure\}(?:\[[^\]]*\])?/g, '');
+        html = html.replace(/\\end\{figure\}/g, '');
+        html = html.replace(/\\centering/g, '');
+        html = html.replace(/\\caption\{([^}]*)\}/g, '<div style="margin:6px 0 14px;color:#555;font-style:italic;">$1</div>');
+
+        // Restore pre-rendered HTML blocks.
+        html = html.replace(/@@HTML_BLOCK_(\d+)@@/g, (_m, idx) => blocks[Number(idx)] || '');
+
+        return html;
+    }, [processedValue]);
+
+    useEffect(() => {
+        if (containerRef.current) {
+            containerRef.current.innerHTML = renderedHtml;
+            (renderMathInElement as any)(containerRef.current, {
+                delimiters: [
+                    { left: '$$', right: '$$', display: true },
+                    { left: '$', right: '$', display: false },
+                    { left: '\\(', right: '\\)', display: false },
+                    { left: '\\[', right: '\\]', display: true },
+                    { left: '\\begin{equation}', right: '\\end{equation}', display: true },
+                    { left: '\\begin{align}', right: '\\end{align}', display: true },
+                    { left: '\\begin{gather}', right: '\\end{gather}', display: true },
+                    { left: '\\begin{CD}', right: '\\end{CD}', display: true }
+                ],
+                throwOnError: false
+            });
+        }
+    }, [renderedHtml]);
+
+    return (
+        <div style={{
+            height: '100%',
+            overflowY: 'auto',
+            padding: '32px 64px',
+            background: '#fff',
+            color: '#333',
+            lineHeight: 1.6,
+            fontSize: '16px'
+        }}>
+            <div
+                ref={containerRef}
+                style={{
+                    maxWidth: '800px',
+                    margin: '0 auto',
+                    whiteSpace: 'pre-wrap',
+                    fontFamily: 'serif'
+                }}
+            />
+        </div>
+    );
+};
+
+export default LatexPreview;

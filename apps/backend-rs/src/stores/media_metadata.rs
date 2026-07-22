@@ -1,0 +1,1133 @@
+use crate::common::inode::Inode;
+use crate::common::media_types::{extension_lower, media_kind_for_name};
+use crate::common::metadata::MetadataStore;
+use crate::storage::Storage;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaMetadata {
+    pub file_uuid: String,
+    pub ino: u64,
+    /// Derived from the inode store at read time, not persisted in media_metadata.
+    pub virtual_path: String,
+    /// Derived from the inode store at read time, not persisted in media_metadata.
+    pub filename: String,
+    pub media_type: String,
+    pub mime: Option<String>,
+    pub extension: String,
+    pub size: u64,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub captured_at: Option<String>,
+    pub modified_at: Option<i64>,
+    pub gps_lat: Option<f64>,
+    pub gps_lon: Option<f64>,
+    pub gps_alt: Option<f64>,
+    pub place_label: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub iso: Option<String>,
+    pub f_number: Option<String>,
+    pub exposure_time: Option<String>,
+    pub focal_length: Option<String>,
+    pub orientation: Option<String>,
+    #[serde(skip_serializing)]
+    pub raw_metadata: Option<String>,
+    pub extracted_at: Option<i64>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct MediaMetadataQuery {
+    pub q: Option<String>,
+    pub file_uuids: Vec<String>,
+    pub media_type: Option<String>,
+    pub camera: Option<String>,
+    pub cameras: Vec<String>,
+    pub camera_match_all: bool,
+    pub place: Option<String>,
+    pub places: Vec<String>,
+    pub place_match_all: bool,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub dir_prefixes: Vec<String>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+pub struct MediaMetadataStore {
+    conn: Mutex<Connection>,
+}
+
+impl MediaMetadataStore {
+    pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
+
+            -- This table is the RDB source of truth for file-intrinsic media
+            -- metadata keyed by file_uuid. Inode-derived presentation fields
+            -- such as filename and virtual_path are resolved from the inode
+            -- store when needed rather than duplicated here.
+            CREATE TABLE IF NOT EXISTS media_metadata (
+                file_uuid TEXT PRIMARY KEY,
+                ino INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                mime TEXT,
+                extension TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                width INTEGER,
+                height INTEGER,
+                duration_ms INTEGER,
+                captured_at TEXT,
+                modified_at INTEGER,
+                gps_lat REAL,
+                gps_lon REAL,
+                gps_alt REAL,
+                place_label TEXT,
+                camera_make TEXT,
+                camera_model TEXT,
+                lens_model TEXT,
+                iso TEXT,
+                f_number TEXT,
+                exposure_time TEXT,
+                focal_length TEXT,
+                orientation TEXT,
+                raw_metadata TEXT,
+                extracted_at INTEGER,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_media_metadata_ino
+                ON media_metadata(ino);
+            CREATE INDEX IF NOT EXISTS idx_media_metadata_capture
+                ON media_metadata(captured_at DESC, modified_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_media_metadata_camera
+                ON media_metadata(camera_make, camera_model, lens_model);
+            CREATE INDEX IF NOT EXISTS idx_media_metadata_type
+                ON media_metadata(media_type);
+
+            CREATE TABLE IF NOT EXISTS media_transcriptions (
+                file_uuid TEXT PRIMARY KEY,
+                ino INTEGER NOT NULL,
+                transcription_json TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_media_transcriptions_ino
+                ON media_transcriptions(ino);
+            "#,
+        )?;
+
+        // Best-effort cleanup for older databases that still carry the
+        // duplicated inode presentation columns. Ignore errors so fresh
+        // databases and older SQLite builds still boot cleanly.
+        let _ = conn.execute("ALTER TABLE media_metadata DROP COLUMN virtual_path", []);
+        let _ = conn.execute("ALTER TABLE media_metadata DROP COLUMN filename", []);
+
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn upsert(
+        &self,
+        metadata: &MediaMetadata,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM media_metadata WHERE ino = ?1 AND file_uuid <> ?2",
+            params![metadata.ino as i64, metadata.file_uuid],
+        )?;
+        conn.execute(
+            r#"
+            INSERT INTO media_metadata (
+                file_uuid, ino, media_type, mime, extension, size,
+                width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
+                gps_alt, place_label, camera_make, camera_model, lens_model, iso, f_number,
+                exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+            )
+            ON CONFLICT(file_uuid) DO UPDATE SET
+                ino = excluded.ino,
+                media_type = excluded.media_type,
+                mime = excluded.mime,
+                extension = excluded.extension,
+                size = excluded.size,
+                width = excluded.width,
+                height = excluded.height,
+                duration_ms = excluded.duration_ms,
+                captured_at = excluded.captured_at,
+                modified_at = excluded.modified_at,
+                gps_lat = excluded.gps_lat,
+                gps_lon = excluded.gps_lon,
+                gps_alt = excluded.gps_alt,
+                place_label = excluded.place_label,
+                camera_make = excluded.camera_make,
+                camera_model = excluded.camera_model,
+                lens_model = excluded.lens_model,
+                iso = excluded.iso,
+                f_number = excluded.f_number,
+                exposure_time = excluded.exposure_time,
+                focal_length = excluded.focal_length,
+                orientation = excluded.orientation,
+                raw_metadata = excluded.raw_metadata,
+                extracted_at = excluded.extracted_at,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                metadata.file_uuid,
+                metadata.ino as i64,
+                metadata.media_type,
+                metadata.mime,
+                metadata.extension,
+                metadata.size as i64,
+                metadata.width,
+                metadata.height,
+                metadata.duration_ms,
+                metadata.captured_at,
+                metadata.modified_at,
+                metadata.gps_lat,
+                metadata.gps_lon,
+                metadata.gps_alt,
+                metadata.place_label,
+                metadata.camera_make,
+                metadata.camera_model,
+                metadata.lens_model,
+                metadata.iso,
+                metadata.f_number,
+                metadata.exposure_time,
+                metadata.focal_length,
+                metadata.orientation,
+                metadata.raw_metadata,
+                metadata.extracted_at,
+                metadata.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_by_uuid(
+        &self,
+        file_uuid: &str,
+    ) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn
+            .query_row(
+                &media_metadata_select("WHERE file_uuid = ?1"),
+                params![file_uuid],
+                map_media_metadata,
+            )
+            .optional()?)
+    }
+
+    pub fn delete_by_ino(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM media_metadata WHERE ino = ?1",
+            params![ino as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_transcription(
+        &self,
+        file_uuid: &str,
+        ino: u64,
+        transcription_json: &Value,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM media_transcriptions WHERE ino = ?1 AND file_uuid <> ?2",
+            params![ino as i64, file_uuid],
+        )?;
+        conn.execute(
+            r#"
+            INSERT INTO media_transcriptions (
+                file_uuid, ino, transcription_json
+            ) VALUES (
+                ?1, ?2, ?3
+            )
+            ON CONFLICT(file_uuid) DO UPDATE SET
+                ino = excluded.ino,
+                transcription_json = excluded.transcription_json
+            "#,
+            params![file_uuid, ino as i64, transcription_json.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_transcription_by_uuid(
+        &self,
+        file_uuid: &str,
+    ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let raw = conn
+            .query_row(
+                "SELECT transcription_json FROM media_transcriptions WHERE file_uuid = ?1",
+                params![file_uuid],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
+    }
+
+    pub fn get_transcription_by_ino(
+        &self,
+        ino: u64,
+    ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let raw = conn
+            .query_row(
+                "SELECT transcription_json FROM media_transcriptions WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
+    }
+
+    pub fn delete_transcription_by_ino(
+        &self,
+        ino: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM media_transcriptions WHERE ino = ?1",
+            params![ino as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn search(
+        &self,
+        metadata_store: &dyn MetadataStore,
+        query: MediaMetadataQuery,
+    ) -> Result<Vec<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
+        let requested_limit = query.limit.clamp(1, 500);
+        let requested_offset = query.offset.max(0);
+        let target_count = (requested_offset + requested_limit) as usize;
+        let batch_limit = (requested_limit * 8).clamp(64, 1000);
+        let q = clean_optional(query.q.clone());
+        let dir_prefixes = normalize_dir_prefixes(query.dir_prefixes.clone());
+
+        let mut collected = Vec::new();
+        let mut raw_offset = 0i64;
+
+        loop {
+            let batch = self.search_candidates(&query, batch_limit, raw_offset)?;
+            if batch.is_empty() {
+                break;
+            }
+            let batch_len = batch.len();
+
+            for record in batch {
+                let record = project_media_metadata(metadata_store, record);
+                if !record_matches_scope(&record, q.as_deref(), &dir_prefixes) {
+                    continue;
+                }
+                collected.push(record);
+                if collected.len() >= target_count {
+                    break;
+                }
+            }
+
+            if collected.len() >= target_count || batch_len < batch_limit as usize {
+                break;
+            }
+            raw_offset += batch_len as i64;
+        }
+
+        Ok(collected
+            .into_iter()
+            .skip(requested_offset as usize)
+            .take(requested_limit as usize)
+            .collect())
+    }
+
+    fn search_candidates(
+        &self,
+        query: &MediaMetadataQuery,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let mut sql = media_metadata_select("WHERE 1 = 1");
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+
+        if let Some(media_type) = clean_optional(query.media_type.clone()) {
+            sql.push_str(" AND media_type = ?");
+            params.push(Box::new(media_type));
+        }
+        let file_uuids = clean_strings(query.file_uuids.clone());
+        if !file_uuids.is_empty() {
+            sql.push_str(" AND file_uuid IN (");
+            for index in 0..file_uuids.len() {
+                if index > 0 {
+                    sql.push_str(", ");
+                }
+                sql.push('?');
+            }
+            sql.push(')');
+            for file_uuid in file_uuids {
+                params.push(Box::new(file_uuid));
+            }
+        }
+        if let Some(date_from) = clean_optional(query.date_from.clone()) {
+            sql.push_str(" AND captured_at >= ?");
+            params.push(Box::new(date_from));
+        }
+        if let Some(date_to) = clean_optional(query.date_to.clone()).map(inclusive_date_upper_bound)
+        {
+            sql.push_str(" AND captured_at <= ?");
+            params.push(Box::new(date_to));
+        }
+        let mut cameras = clean_strings(query.cameras.clone());
+        if let Some(camera) = clean_optional(query.camera.clone()) {
+            cameras.push(camera);
+        }
+        cameras = clean_strings(cameras);
+        append_text_match_group(
+            &mut sql,
+            &mut params,
+            &cameras,
+            query.camera_match_all,
+            &["camera_make", "camera_model", "lens_model"],
+        );
+        let mut places = clean_strings(query.places.clone());
+        if let Some(place) = clean_optional(query.place.clone()) {
+            places.push(place);
+        }
+        places = clean_strings(places);
+        append_text_match_group(
+            &mut sql,
+            &mut params,
+            &places,
+            query.place_match_all,
+            &["place_label"],
+        );
+
+        sql.push_str(
+            " ORDER BY COALESCE(captured_at, '') DESC, COALESCE(modified_at, 0) DESC, ino DESC LIMIT ? OFFSET ?",
+        );
+        params.push(Box::new(limit.clamp(1, 1000)));
+        params.push(Box::new(offset.max(0)));
+
+        let params_ref = params.iter().map(|value| &**value);
+        let mut stmt = conn.prepare(&sql)?;
+        let records = stmt
+            .query_map(params_from_iter(params_ref), map_media_metadata)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(records)
+    }
+}
+
+pub async fn ensure_media_metadata(
+    store: &MediaMetadataStore,
+    metadata_store: &dyn MetadataStore,
+    storage: &Storage,
+    inode: &Arc<Inode>,
+) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return Ok(None);
+    };
+    let Some(extension) = extension_lower(&inode.name) else {
+        return Ok(None);
+    };
+    let Some(media_type) = media_kind_for_name(&inode.name) else {
+        return Ok(None);
+    };
+    let modified_at = system_time_to_unix(inode.mtime);
+    let virtual_path =
+        crate::util::get_full_path(metadata_store, inode.id).unwrap_or_else(|_| inode.name.clone());
+    let mime = derive_media_mime(&inode.name, &extension);
+
+    let existing = store.get_by_uuid(&file_uuid)?;
+    if let Some(existing) = existing.as_ref() {
+        let existing_is_fresh = existing.ino == inode.id
+            && existing.size == inode.size
+            && existing.modified_at == modified_at
+            && existing.extension == extension
+            && existing.media_type == media_type
+            && existing.mime == mime;
+        if existing_is_fresh {
+            return Ok(Some(project_media_metadata(
+                metadata_store,
+                existing.clone(),
+            )));
+        }
+    }
+
+    // media_metadata is the sole source of truth for image/video metadata.
+    // Rebuild missing or stale rows from the file itself so this layer never
+    // depends on Photo Explorer, RAG, or another metadata projection.
+    let path = storage
+        .get_read_path(&file_uuid)
+        .or_else(|| metadata_store.get_local_path(inode.id));
+    let raw_metadata = match path {
+        Some(path) => crate::metadata_extractor::extract_metadata(&path, &inode.name).await,
+        None => None,
+    };
+
+    let parsed = raw_metadata
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .map(|value| parse_media_metadata(&value, media_type))
+        .unwrap_or_default();
+    let now = unix_now();
+    let record = MediaMetadata {
+        file_uuid,
+        ino: inode.id,
+        virtual_path,
+        filename: inode.name.clone(),
+        media_type: media_type.to_string(),
+        mime,
+        extension,
+        size: inode.size,
+        width: parsed.width,
+        height: parsed.height,
+        duration_ms: parsed.duration_ms,
+        captured_at: parsed.captured_at,
+        modified_at,
+        gps_lat: parsed.gps_lat,
+        gps_lon: parsed.gps_lon,
+        gps_alt: parsed.gps_alt,
+        place_label: parsed.place_label,
+        camera_make: parsed.camera_make,
+        camera_model: parsed.camera_model,
+        lens_model: parsed.lens_model,
+        iso: parsed.iso,
+        f_number: parsed.f_number,
+        exposure_time: parsed.exposure_time,
+        focal_length: parsed.focal_length,
+        orientation: parsed.orientation,
+        raw_metadata,
+        extracted_at: Some(now),
+        updated_at: now,
+    };
+    store.upsert(&record)?;
+    Ok(Some(record))
+}
+
+#[derive(Default)]
+struct ParsedMediaMetadata {
+    width: Option<i64>,
+    height: Option<i64>,
+    duration_ms: Option<i64>,
+    captured_at: Option<String>,
+    gps_lat: Option<f64>,
+    gps_lon: Option<f64>,
+    gps_alt: Option<f64>,
+    place_label: Option<String>,
+    camera_make: Option<String>,
+    camera_model: Option<String>,
+    lens_model: Option<String>,
+    iso: Option<String>,
+    f_number: Option<String>,
+    exposure_time: Option<String>,
+    focal_length: Option<String>,
+    orientation: Option<String>,
+}
+
+fn parse_media_metadata(value: &Value, media_type: &str) -> ParsedMediaMetadata {
+    if media_type == "video" {
+        parse_ffprobe_metadata(value)
+    } else {
+        parse_exif_metadata(value)
+    }
+}
+
+fn parse_exif_metadata(value: &Value) -> ParsedMediaMetadata {
+    ParsedMediaMetadata {
+        width: get_i64(value, &["ImageWidth"]).or_else(|| get_i64(value, &["ExifImageWidth"])),
+        height: get_i64(value, &["ImageHeight"]).or_else(|| get_i64(value, &["ExifImageHeight"])),
+        captured_at: get_string(value, &["DateTimeOriginal"])
+            .or_else(|| get_string(value, &["CreateDate"]))
+            .or_else(|| get_string(value, &["ModifyDate"]))
+            .map(|value| normalize_capture_date(&value)),
+        gps_lat: get_f64(value, &["GPSLatitude"]),
+        gps_lon: get_f64(value, &["GPSLongitude"]),
+        gps_alt: get_f64(value, &["GPSAltitude"]),
+        place_label: first_string(
+            value,
+            &[
+                &["Location"],
+                &["City"],
+                &["State"],
+                &["Country"],
+                &["GPSPosition"],
+            ],
+        ),
+        camera_make: get_string(value, &["Make"]),
+        camera_model: get_string(value, &["Model"]),
+        lens_model: get_string(value, &["LensModel"]).or_else(|| get_string(value, &["LensID"])),
+        iso: get_string(value, &["ISO"]),
+        f_number: get_string(value, &["FNumber"]),
+        exposure_time: get_string(value, &["ExposureTime"]),
+        focal_length: get_string(value, &["FocalLength"]),
+        orientation: get_string(value, &["Orientation"]),
+        ..ParsedMediaMetadata::default()
+    }
+}
+
+fn parse_ffprobe_metadata(value: &Value) -> ParsedMediaMetadata {
+    let video_stream = value
+        .get("streams")
+        .and_then(Value::as_array)
+        .and_then(|streams| {
+            streams
+                .iter()
+                .find(|stream| stream.get("codec_type").and_then(Value::as_str) == Some("video"))
+        });
+    let format = value.get("format");
+    let tags = format.and_then(|value| value.get("tags"));
+
+    ParsedMediaMetadata {
+        width: video_stream.and_then(|value| get_i64(value, &["width"])),
+        height: video_stream.and_then(|value| get_i64(value, &["height"])),
+        duration_ms: format
+            .and_then(|value| get_f64(value, &["duration"]))
+            .map(|seconds| (seconds * 1000.0).round() as i64),
+        captured_at: tags
+            .and_then(|value| get_string(value, &["creation_time"]))
+            .map(|value| normalize_capture_date(&value)),
+        place_label: tags.and_then(|value| {
+            first_string(
+                value,
+                &[&["location"], &["com.apple.quicktime.location.ISO6709"]],
+            )
+        }),
+        camera_make: tags.and_then(|value| {
+            get_string(value, &["com.apple.quicktime.make"])
+                .or_else(|| get_string(value, &["make"]))
+        }),
+        camera_model: tags.and_then(|value| {
+            get_string(value, &["com.apple.quicktime.model"])
+                .or_else(|| get_string(value, &["model"]))
+        }),
+        orientation: video_stream
+            .and_then(|value| get_string(value, &["side_data_list", "0", "rotation"])),
+        ..ParsedMediaMetadata::default()
+    }
+}
+
+fn first_string(value: &Value, paths: &[&[&str]]) -> Option<String> {
+    paths.iter().find_map(|path| get_string(value, path))
+}
+
+fn get_string(value: &Value, path: &[&str]) -> Option<String> {
+    match get_value(value, path)? {
+        Value::String(value) => clean_optional(Some(value.clone())),
+        Value::Number(value) => Some(value.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn get_i64(value: &Value, path: &[&str]) -> Option<i64> {
+    let value = get_value(value, path)?;
+    value
+        .as_i64()
+        .or_else(|| value.as_u64().map(|value| value as i64))
+        .or_else(|| value.as_f64().map(|value| value.round() as i64))
+        .or_else(|| value.as_str().and_then(|value| value.trim().parse().ok()))
+}
+
+fn get_f64(value: &Value, path: &[&str]) -> Option<f64> {
+    let value = get_value(value, path)?;
+    value
+        .as_f64()
+        .or_else(|| value.as_i64().map(|value| value as f64))
+        .or_else(|| value.as_u64().map(|value| value as f64))
+        .or_else(|| value.as_str().and_then(parse_f64_prefix))
+}
+
+fn get_value<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    let mut current = value;
+    for part in path {
+        current = match current {
+            Value::Object(map) => map.get(*part)?,
+            Value::Array(values) => values.get(part.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
+fn parse_f64_prefix(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if let Ok(parsed) = trimmed.parse::<f64>() {
+        return Some(parsed);
+    }
+    let prefix: String = trimmed
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+'))
+        .collect();
+    prefix.parse::<f64>().ok()
+}
+
+fn normalize_capture_date(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.len() >= 19 {
+        let bytes = trimmed.as_bytes();
+        if bytes.get(4) == Some(&b':') && bytes.get(7) == Some(&b':') {
+            return format!(
+                "{}-{}-{}T{}",
+                &trimmed[0..4],
+                &trimmed[5..7],
+                &trimmed[8..10],
+                &trimmed[11..19]
+            );
+        }
+    }
+    trimmed.replace(' ', "T")
+}
+
+fn media_metadata_select(filter: &str) -> String {
+    format!(
+        r#"
+        SELECT file_uuid, ino, media_type, mime, extension, size,
+               width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
+               gps_alt, place_label, camera_make, camera_model, lens_model, iso, f_number,
+               exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
+        FROM media_metadata
+        {filter}
+        "#
+    )
+}
+
+fn map_media_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMetadata> {
+    Ok(MediaMetadata {
+        file_uuid: row.get(0)?,
+        ino: row.get::<_, i64>(1)? as u64,
+        virtual_path: String::new(),
+        filename: String::new(),
+        media_type: row.get(2)?,
+        mime: row.get(3)?,
+        extension: row.get(4)?,
+        size: row.get::<_, i64>(5)? as u64,
+        width: row.get(6)?,
+        height: row.get(7)?,
+        duration_ms: row.get(8)?,
+        captured_at: row.get(9)?,
+        modified_at: row.get(10)?,
+        gps_lat: row.get(11)?,
+        gps_lon: row.get(12)?,
+        gps_alt: row.get(13)?,
+        place_label: row.get(14)?,
+        camera_make: row.get(15)?,
+        camera_model: row.get(16)?,
+        lens_model: row.get(17)?,
+        iso: row.get(18)?,
+        f_number: row.get(19)?,
+        exposure_time: row.get(20)?,
+        focal_length: row.get(21)?,
+        orientation: row.get(22)?,
+        raw_metadata: row.get(23)?,
+        extracted_at: row.get(24)?,
+        updated_at: row.get(25)?,
+    })
+}
+
+fn clean_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn like_pattern(value: &str) -> String {
+    format!("%{}%", value.trim())
+}
+
+fn inclusive_date_upper_bound(value: String) -> String {
+    if value.len() == 10 && value.as_bytes().get(4) == Some(&b'-') {
+        format!("{value}T23:59:59.999999")
+    } else {
+        value
+    }
+}
+
+fn normalize_dir_prefixes(values: Vec<String>) -> Vec<String> {
+    let mut normalized = Vec::new();
+    for value in values {
+        let value = value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let value = if value.starts_with('/') {
+            value.trim_end_matches('/').to_string()
+        } else {
+            format!("/{}", value.trim_end_matches('/'))
+        };
+        let value = if value.is_empty() {
+            "/".to_string()
+        } else {
+            value
+        };
+        if !normalized.contains(&value) {
+            normalized.push(value);
+        }
+    }
+    normalized
+}
+
+fn append_text_match_group(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    values: &[String],
+    match_all: bool,
+    columns: &[&str],
+) {
+    if values.is_empty() || columns.is_empty() {
+        return;
+    }
+    sql.push_str(" AND (");
+    for (value_index, value) in values.iter().enumerate() {
+        if value_index > 0 {
+            sql.push_str(if match_all { " AND " } else { " OR " });
+        }
+        sql.push('(');
+        for (column_index, column) in columns.iter().enumerate() {
+            if column_index > 0 {
+                sql.push_str(" OR ");
+            }
+            sql.push_str(column);
+            sql.push_str(" LIKE ?");
+        }
+        sql.push(')');
+        let pattern = like_pattern(value);
+        for _ in columns {
+            params.push(Box::new(pattern.clone()));
+        }
+    }
+    sql.push(')');
+}
+
+fn clean_strings(values: Vec<String>) -> Vec<String> {
+    let mut cleaned = Vec::new();
+    for value in values {
+        if let Some(value) = clean_optional(Some(value)) {
+            if !cleaned.contains(&value) {
+                cleaned.push(value);
+            }
+        }
+    }
+    cleaned
+}
+
+fn system_time_to_unix(value: SystemTime) -> Option<i64> {
+    value
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_secs() as i64)
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn derive_media_mime(filename: &str, extension: &str) -> Option<String> {
+    mime_guess::from_path(filename)
+        .first_raw()
+        .map(str::to_string)
+        .or_else(|| match extension {
+            "heic" => Some("image/heic".to_string()),
+            "heif" => Some("image/heif".to_string()),
+            _ => None,
+        })
+}
+
+fn project_media_metadata(
+    metadata_store: &dyn MetadataStore,
+    mut metadata: MediaMetadata,
+) -> MediaMetadata {
+    if let Some(inode) = metadata_store.get_inode(metadata.ino).ok().flatten() {
+        metadata.filename = inode.name.clone();
+        metadata.virtual_path = crate::util::get_full_path(metadata_store, metadata.ino)
+            .unwrap_or_else(|_| inode.name.clone());
+    } else {
+        metadata.filename.clear();
+        metadata.virtual_path.clear();
+    }
+
+    metadata
+}
+
+fn record_matches_scope(record: &MediaMetadata, q: Option<&str>, dir_prefixes: &[String]) -> bool {
+    if !dir_prefixes.is_empty() && !dir_prefixes.iter().any(|prefix| prefix == "/") {
+        let matches_dir = dir_prefixes.iter().any(|prefix| {
+            let trimmed = prefix.trim_end_matches('/');
+            record.virtual_path == *prefix
+                || record.virtual_path.starts_with(&format!("{}/", trimmed))
+        });
+        if !matches_dir {
+            return false;
+        }
+    }
+
+    if let Some(q) = q {
+        let q = q.trim();
+        if !q.is_empty() && !record_matches_query_text(record, q) {
+            return false;
+        }
+    }
+
+    true
+}
+
+fn record_matches_query_text(record: &MediaMetadata, q: &str) -> bool {
+    let needle = q.trim().to_lowercase();
+    if needle.is_empty() {
+        return true;
+    }
+
+    let haystack = [
+        record.filename.as_str(),
+        record.virtual_path.as_str(),
+        record.place_label.as_deref().unwrap_or(""),
+        record.camera_make.as_deref().unwrap_or(""),
+        record.camera_model.as_deref().unwrap_or(""),
+        record.lens_model.as_deref().unwrap_or(""),
+    ]
+    .join(" ")
+    .to_lowercase();
+
+    haystack.contains(&needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use std::collections::{BTreeMap, HashMap};
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn parses_exif_fields_into_normalized_metadata() {
+        let value = serde_json::json!({
+            "ImageWidth": 4032,
+            "ImageHeight": 3024,
+            "DateTimeOriginal": "2026:07:13 12:34:56",
+            "Make": "Canon",
+            "Model": "EOS R5",
+            "LensModel": "RF24-70mm F2.8 L IS USM",
+            "ISO": 400,
+            "FNumber": 2.8,
+            "ExposureTime": "1/250",
+            "FocalLength": "50.0 mm"
+        });
+
+        let parsed = parse_media_metadata(&value, "image");
+        assert_eq!(parsed.width, Some(4032));
+        assert_eq!(parsed.captured_at.as_deref(), Some("2026-07-13T12:34:56"));
+        assert_eq!(parsed.camera_model.as_deref(), Some("EOS R5"));
+        assert_eq!(parsed.iso.as_deref(), Some("400"));
+    }
+
+    #[test]
+    fn stores_and_filters_media_metadata_without_photo_tables() {
+        let store = MediaMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+
+        let inode_store = SqliteMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+
+        fn test_inode(id: u64, file_uuid: &str, name: &str, size: u64) -> Inode {
+            Inode {
+                id,
+                parent_id: 1,
+                name: name.to_string(),
+                kind: FileKind::File,
+                owner_uid: 1000,
+                owner_gid: 1000,
+                mode: 0o644,
+                acl: Acl::default(),
+                file_uuid: Some(file_uuid.to_string()),
+                content_hash: None,
+                size,
+                atime: SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                mtime: SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                ctime: SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                crtime: SystemTime::UNIX_EPOCH + Duration::from_secs(1),
+                nlink: 1,
+                rdev: 0,
+                xattrs: HashMap::new(),
+                flags: 0,
+                inline_pattern: None,
+                children: BTreeMap::new(),
+                visible_users: HashMap::new(),
+                rich_metadata: None,
+                storage_mode: Some(StorageMode::Object),
+            }
+        }
+
+        inode_store
+            .save_inode(Arc::new(test_inode(10, "file-1", "photo.jpg", 100)))
+            .unwrap();
+        inode_store
+            .save_inode(Arc::new(test_inode(11, "file-2", "photo-2.jpg", 100)))
+            .unwrap();
+
+        let metadata = MediaMetadata {
+            file_uuid: "file-1".to_string(),
+            ino: 10,
+            virtual_path: "/archive/trip/photo.jpg".to_string(),
+            filename: "photo.jpg".to_string(),
+            media_type: "image".to_string(),
+            mime: Some("image/jpeg".to_string()),
+            extension: "jpg".to_string(),
+            size: 100,
+            width: Some(1000),
+            height: Some(800),
+            duration_ms: None,
+            captured_at: Some("2026-07-13T12:00:00".to_string()),
+            modified_at: Some(1),
+            gps_lat: None,
+            gps_lon: None,
+            gps_alt: None,
+            place_label: Some("Tokyo".to_string()),
+            camera_make: Some("Canon".to_string()),
+            camera_model: Some("EOS R5".to_string()),
+            lens_model: None,
+            iso: Some("100".to_string()),
+            f_number: Some("2.8".to_string()),
+            exposure_time: Some("1/250".to_string()),
+            focal_length: Some("50 mm".to_string()),
+            orientation: None,
+            raw_metadata: Some(r#"{"Make":"Canon"}"#.to_string()),
+            extracted_at: Some(1),
+            updated_at: 1,
+        };
+        store.upsert(&metadata).unwrap();
+        let second = MediaMetadata {
+            file_uuid: "file-2".to_string(),
+            ino: 11,
+            virtual_path: "/archive/osaka/photo-2.jpg".to_string(),
+            filename: "photo-2.jpg".to_string(),
+            place_label: Some("Osaka".to_string()),
+            camera_make: Some("Nikon".to_string()),
+            camera_model: Some("Z8".to_string()),
+            ..metadata.clone()
+        };
+        store.upsert(&second).unwrap();
+
+        let found = store
+            .search(
+                &inode_store,
+                MediaMetadataQuery {
+                    camera: Some("EOS".to_string()),
+                    date_to: Some("2026-07-13".to_string()),
+                    limit: 20,
+                    ..MediaMetadataQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].file_uuid, "file-1");
+        assert_eq!(found[0].filename, "photo.jpg");
+        assert_eq!(found[0].virtual_path, "/photo.jpg");
+
+        let filename_search = store
+            .search(
+                &inode_store,
+                MediaMetadataQuery {
+                    q: Some("photo-2".to_string()),
+                    limit: 20,
+                    ..MediaMetadataQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(filename_search.len(), 1);
+        assert_eq!(filename_search[0].file_uuid, "file-2");
+        assert_eq!(filename_search[0].filename, "photo-2.jpg");
+
+        let camera_any = store
+            .search(
+                &inode_store,
+                MediaMetadataQuery {
+                    cameras: vec!["Canon".to_string(), "Nikon".to_string()],
+                    limit: 20,
+                    ..MediaMetadataQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(camera_any.len(), 2);
+
+        let camera_all = store
+            .search(
+                &inode_store,
+                MediaMetadataQuery {
+                    cameras: vec!["Canon".to_string(), "EOS".to_string()],
+                    camera_match_all: true,
+                    limit: 20,
+                    ..MediaMetadataQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(camera_all.len(), 1);
+        assert_eq!(camera_all[0].file_uuid, "file-1");
+
+        let place_any = store
+            .search(
+                &inode_store,
+                MediaMetadataQuery {
+                    places: vec!["Tokyo".to_string(), "Osaka".to_string()],
+                    limit: 20,
+                    ..MediaMetadataQuery::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(place_any.len(), 2);
+
+        let normalized_response = serde_json::to_value(&found[0]).unwrap();
+        assert!(normalized_response.get("raw_metadata").is_none());
+    }
+
+    #[test]
+    fn stores_and_replaces_media_transcriptions_by_uuid_and_ino() {
+        let store = MediaMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+        let first = serde_json::json!({
+            "text": "hello",
+            "chunks": [
+                {"text": "he", "start": 0.0, "end": 0.5},
+                {"text": "llo", "start": 0.5, "end": 1.0}
+            ]
+        });
+        let second = serde_json::json!({
+            "text": "world",
+            "chunks": [
+                {"text": "world", "start": 0.0, "end": 1.0}
+            ]
+        });
+
+        store.upsert_transcription("file-1", 10, &first).unwrap();
+        assert_eq!(
+            store.get_transcription_by_uuid("file-1").unwrap(),
+            Some(first.clone())
+        );
+
+        store.upsert_transcription("file-2", 10, &second).unwrap();
+        assert_eq!(store.get_transcription_by_uuid("file-1").unwrap(), None);
+        assert_eq!(
+            store.get_transcription_by_uuid("file-2").unwrap(),
+            Some(second.clone())
+        );
+
+        store.delete_transcription_by_ino(10).unwrap();
+        assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
+    }
+}

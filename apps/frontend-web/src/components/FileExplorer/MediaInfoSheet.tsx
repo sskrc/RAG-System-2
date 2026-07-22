@@ -1,0 +1,920 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+    Aperture,
+    Camera,
+    Clock,
+    Film,
+    Hash,
+    Info,
+    MapPin,
+    User,
+    X,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import MetadataItem from './Components/MetadataItem';
+import { formatMediaTime, formatSize } from '../../utils/fileUtils';
+
+const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
+
+const DeferredThumbnailImage: React.FC<{
+    src: string;
+    alt?: string;
+    style?: React.CSSProperties;
+    onError?: React.ReactEventHandler<HTMLImageElement>;
+}> = ({ src, alt = '', style, onError }) => {
+    const imgRef = useRef<HTMLImageElement | null>(null);
+    const [shouldLoad, setShouldLoad] = useState(false);
+
+    useEffect(() => {
+        setShouldLoad(false);
+        const node = imgRef.current;
+        if (!node || !src) return undefined;
+        if (typeof IntersectionObserver === 'undefined') {
+            setShouldLoad(true);
+            return undefined;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setShouldLoad(true);
+                    observer.disconnect();
+                }
+            },
+            { root: null, rootMargin: SMART_THUMBNAIL_ROOT_MARGIN, threshold: 0 },
+        );
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [src]);
+
+    return (
+        <img
+            ref={imgRef}
+            src={shouldLoad ? src : undefined}
+            alt={alt}
+            onError={onError}
+            style={style}
+        />
+    );
+};
+
+export interface PreviewPhotoAsset {
+    size?: number | null;
+    mime?: string | null;
+    media_type?: string | null;
+    width?: number | null;
+    height?: number | null;
+    duration_ms?: number | null;
+    captured_at?: string | null;
+    modified_at?: number | null;
+    gps_lat?: number | null;
+    gps_lon?: number | null;
+    gps_alt?: number | null;
+    place_label?: string | null;
+    camera_make?: string | null;
+    camera_model?: string | null;
+    lens_model?: string | null;
+    iso?: string | null;
+    f_number?: string | null;
+    exposure_time?: string | null;
+    focal_length?: string | null;
+    orientation?: string | null;
+    photo_index_status?: string;
+    derivative_status?: string | null;
+    derivative_error?: string | null;
+    derivative_updated_at?: number | null;
+    face_count?: number | null;
+    has_faces?: boolean;
+    preview_url?: string | null;
+    thumbnail_url?: string | null;
+}
+
+export interface PreviewPhotoFace {
+    id: number;
+    person_name?: string | null;
+    effective_cluster_key?: string | null;
+    cluster_key?: string | null;
+    frame_ms?: number | null;
+    confidence?: number | null;
+    manual_status?: string;
+}
+
+export interface PreviewPhotoDetail {
+    asset: PreviewPhotoAsset;
+    faces: PreviewPhotoFace[];
+}
+
+interface PreviewMetadata {
+    name: string;
+    size: number;
+    mime?: string | null;
+    width?: number | null;
+    height?: number | null;
+    durationMs?: number | null;
+    mediaType?: string | null;
+}
+
+interface RichStream {
+    codec_type?: string;
+    width?: unknown;
+    height?: unknown;
+    avg_frame_rate?: unknown;
+    r_frame_rate?: unknown;
+    codec_long_name?: unknown;
+    codec_name?: unknown;
+    pix_fmt?: unknown;
+    tags?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+
+interface RichMetadata {
+    format?: {
+        tags?: Record<string, unknown>;
+        duration?: unknown;
+        size?: unknown;
+        format_name?: unknown;
+        [key: string]: unknown;
+    };
+    tags?: Record<string, unknown>;
+    streams?: RichStream[];
+    [key: string]: unknown;
+}
+
+interface MediaInfoSheetProps {
+    layout?: 'sheet' | 'inline';
+    open: boolean;
+    onClose: () => void;
+    metadata: PreviewMetadata;
+    richMetadata?: RichMetadata;
+    photoDetail?: PreviewPhotoDetail | null;
+    faceThumbnailUrl?: (faceId: number) => string;
+}
+
+const faceThumbnailUrlById = (faceId: number) => `/api/fs/photos/faces/${faceId}/thumbnail`;
+
+const asText = (value: unknown): string | null => {
+    if (value == null) return null;
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return trimmed ? trimmed : null;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        return String(value);
+    }
+    return null;
+};
+
+const asNumber = (value: unknown): number | null => {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return null;
+};
+
+const formatCoordinate = (value: number | null | undefined) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+    return value.toFixed(5);
+};
+
+const normalizeHemisphere = (value: unknown) => {
+    const text = asText(value)?.toUpperCase();
+    if (!text) return null;
+    if (text.includes('S') || text.includes('W') || text.includes('SOUTH') || text.includes('WEST')) return -1;
+    if (text.includes('N') || text.includes('E') || text.includes('NORTH') || text.includes('EAST')) return 1;
+    return null;
+};
+
+const parseCoordinateValue = (value: unknown, ref?: unknown) => {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+        const hemisphere = normalizeHemisphere(ref);
+        return hemisphere === -1 ? -Math.abs(value) : hemisphere === 1 ? Math.abs(value) : value;
+    }
+
+    const text = asText(value);
+    if (!text) return null;
+
+    const hemisphere = normalizeHemisphere(text) ?? normalizeHemisphere(ref);
+    const decimalMatch = text.match(/[-+]?\d+(?:\.\d+)?/);
+    if (!decimalMatch) return null;
+
+    const hasDmsMarkers = /[°º'′"″]|deg|degrees?/i.test(text);
+    const numbers = text.match(/[-+]?\d+(?:\.\d+)?/g) ?? [];
+    let coordinate: number | null = null;
+
+    if ((hasDmsMarkers || (hemisphere != null && numbers.length >= 2)) && numbers.length >= 1) {
+        const degrees = Number(numbers[0]);
+        const minutes = Number(numbers[1] ?? 0);
+        const seconds = Number(numbers[2] ?? 0);
+        if ([degrees, minutes, seconds].every(Number.isFinite)) {
+            const sign = degrees < 0 ? -1 : 1;
+            coordinate = sign * (Math.abs(degrees) + (minutes / 60) + (seconds / 3600));
+        }
+    }
+
+    if (coordinate == null) {
+        const parsed = Number(decimalMatch[0]);
+        if (Number.isFinite(parsed)) {
+            coordinate = parsed;
+        }
+    }
+
+    if (coordinate == null) return null;
+    if (hemisphere === -1) return -Math.abs(coordinate);
+    if (hemisphere === 1) return Math.abs(coordinate);
+    return coordinate;
+};
+
+const formatDateTime = (value: string | number | Date | null | undefined) => {
+    if (value == null) return null;
+    const date = value instanceof Date
+        ? value
+        : typeof value === 'number'
+            ? new Date(value)
+            : new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+};
+
+const deriveFormatBadge = (mime?: string | null, filename?: string, richMetadata?: RichMetadata) => {
+    const mimeValue = asText(mime);
+    const mimeSubtype = mimeValue?.split('/')[1];
+    if (mimeSubtype) {
+        const clean = mimeSubtype.replace(/^x-/i, '').toUpperCase();
+        if (clean !== 'OCTET-STREAM') return clean;
+    }
+
+    const ext = filename?.split('.').pop()?.trim();
+    if (ext) return ext.toUpperCase();
+
+    const formatName = asText(richMetadata?.format?.format_name) || asText(richMetadata?.format_name);
+    if (formatName) return formatName.split(',')[0].trim().toUpperCase();
+
+    return null;
+};
+
+const formatFps = (rate: unknown) => {
+    const value = asText(rate);
+    if (!value) return null;
+    if (value.includes('/')) {
+        const [a, b] = value.split('/');
+        const num = Number(a);
+        const den = Number(b);
+        if (Number.isFinite(num) && Number.isFinite(den) && den !== 0) {
+            return `${(num / den).toFixed(2)} fps`;
+        }
+        return null;
+    }
+
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return `${num.toFixed(2)} fps`;
+};
+
+const normalizeExposure = (value: unknown) => {
+    const text = asText(value);
+    if (!text) return null;
+    if (text.endsWith('s')) return text;
+    return `${text} s`;
+};
+
+const normalizeAperture = (value: unknown) => {
+    const text = asText(value);
+    if (!text) return null;
+    const stripped = text.replace(/^f\/?/i, '');
+    return `f/${stripped}`;
+};
+
+const normalizeFocalLength = (value: unknown) => {
+    const text = asText(value);
+    if (!text) return null;
+    return text.toLowerCase().includes('mm') ? text : `${text} mm`;
+};
+
+const buildOpenStreetMapEmbedUrl = (lat: number, lon: number) => {
+    const delta = 0.01;
+    const bbox = [
+        lon - delta,
+        lat - delta,
+        lon + delta,
+        lat + delta,
+    ].join(',');
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
+};
+
+const buildOpenStreetMapPageUrl = (lat: number, lon: number) =>
+    `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=15/${lat}/${lon}`;
+
+interface MapPreviewCardProps {
+    lat: number;
+    lon: number;
+    placeLabel?: string | null;
+    title: string;
+    openLabel: string;
+    unavailableLabel: string;
+}
+
+const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, title, openLabel, unavailableLabel }) => {
+    const [loadFailed, setLoadFailed] = useState(false);
+    const mapUrl = useMemo(() => buildOpenStreetMapEmbedUrl(lat, lon), [lat, lon]);
+    const mapPageUrl = useMemo(() => buildOpenStreetMapPageUrl(lat, lon), [lat, lon]);
+
+    return (
+        <div style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+        }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+            }}>
+                <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                    {placeLabel || title}
+                </strong>
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    flexWrap: 'wrap',
+                    justifyContent: 'flex-end',
+                }}>
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        {lat.toFixed(5)}, {lon.toFixed(5)}
+                    </span>
+                    <a
+                        href={mapPageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ui-secondary-action"
+                        style={{
+                            padding: '6px 10px',
+                            fontSize: '11px',
+                            textDecoration: 'none',
+                        }}
+                    >
+                        {openLabel}
+                    </a>
+                </div>
+            </div>
+            <div style={{
+                position: 'relative',
+                minHeight: '220px',
+                borderRadius: '20px',
+                overflow: 'hidden',
+                border: '1px solid rgba(255,255,255,0.08)',
+                background: 'linear-gradient(135deg, rgba(59,130,246,0.16), rgba(15,23,42,0.96))',
+                boxShadow: '0 20px 40px rgba(0,0,0,0.18)',
+            }}>
+                {!loadFailed && (
+                    <iframe
+                        title={placeLabel || 'Map'}
+                        src={mapUrl}
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            border: 'none',
+                            pointerEvents: 'auto',
+                            filter: 'saturate(0.92) contrast(0.98)',
+                        }}
+                        loading="lazy"
+                        onLoad={() => setLoadFailed(false)}
+                        onError={() => setLoadFailed(true)}
+                    />
+                )}
+                <div style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'linear-gradient(180deg, rgba(10,14,22,0.05), rgba(10,14,22,0.22))',
+                    pointerEvents: 'none',
+                }} />
+                {loadFailed && (
+                    <div style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-muted)',
+                        background: 'rgba(10,14,22,0.78)',
+                        padding: '16px',
+                        textAlign: 'center',
+                    }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
+                            <MapPin size={28} />
+                            <span>{unavailableLabel}</span>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const PersonFaceChip: React.FC<{ name: string; thumbnailUrl: string }> = ({ name, thumbnailUrl }) => {
+    const [failed, setFailed] = useState(false);
+
+    return (
+        <div
+            title={name}
+            style={{
+                width: '76px',
+                minWidth: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '7px',
+            }}
+        >
+            <span style={{
+                width: '58px',
+                height: '58px',
+                borderRadius: '999px',
+                overflow: 'hidden',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'rgba(255,255,255,0.08)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                color: 'var(--text-muted)',
+                boxShadow: '0 10px 20px rgba(0,0,0,0.18)',
+            }}>
+                {failed ? (
+                    <User size={24} />
+                ) : (
+                    <DeferredThumbnailImage
+                        src={thumbnailUrl}
+                        alt=""
+                        onError={() => setFailed(true)}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                )}
+            </span>
+            <span style={{
+                width: '100%',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                fontWeight: 700,
+                lineHeight: 1.25,
+                textAlign: 'center',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+            }}>
+                {name}
+            </span>
+        </div>
+    );
+};
+
+const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
+    layout,
+    open,
+    onClose,
+    metadata,
+    richMetadata,
+    photoDetail,
+    faceThumbnailUrl,
+}) => {
+    const { t } = useTranslation();
+
+    const asset = photoDetail?.asset;
+    const faces = useMemo(() => photoDetail?.faces ?? [], [photoDetail?.faces]);
+    const isVideo = (metadata.mediaType || asset?.media_type || '').toLowerCase() === 'video';
+
+    const rich = richMetadata && typeof richMetadata === 'object' ? richMetadata : {};
+    const tags = rich?.format?.tags || rich?.tags || {};
+    const streams = Array.isArray(rich?.streams) ? (rich.streams as RichStream[]) : [];
+    const videoStream: RichStream | undefined = streams.find((stream) => stream?.codec_type === 'video');
+    const audioStream: RichStream | undefined = streams.find((stream) => stream?.codec_type === 'audio');
+    const videoFrameRate = videoStream ? (videoStream.avg_frame_rate || videoStream.r_frame_rate) : null;
+
+    const getTag = (keys: string[]) => {
+        for (const key of keys) {
+            const candidates = [
+                tags?.[key],
+                tags?.[key.toLowerCase()],
+                tags?.[key.toUpperCase()],
+                rich?.[key],
+                rich?.[key.toLowerCase()],
+                rich?.[key.toUpperCase()],
+            ];
+
+            for (const candidate of candidates) {
+                const text = asText(candidate);
+                if (text) return text;
+            }
+        }
+
+        for (const stream of streams) {
+            const streamTags = stream?.tags || {};
+            for (const key of keys) {
+                const candidates = [
+                    streamTags?.[key],
+                    streamTags?.[key.toLowerCase()],
+                    streamTags?.[key.toUpperCase()],
+                ];
+
+                for (const candidate of candidates) {
+                    const text = asText(candidate);
+                    if (text) return text;
+                }
+            }
+        }
+
+        return null;
+    };
+
+    const capturedAt = formatDateTime(asset?.captured_at) || formatDateTime(getTag(['DateTimeOriginal', 'CreateDate', 'ModifyDate', 'creation_time']));
+
+    const modifiedAt = formatDateTime(asset?.modified_at ? asset.modified_at * 1000 : null) || formatDateTime(getTag(['ModifyDate']));
+
+    const cameraMake = asset?.camera_make || getTag(['Make', 'CameraMake', 'com.apple.quicktime.make']);
+    const cameraModel = asset?.camera_model || getTag(['Model', 'CameraModelName', 'LocalModel', 'com.apple.quicktime.model']);
+    const camera = (cameraMake && cameraModel && cameraModel.toLowerCase().includes(cameraMake.toLowerCase()))
+        ? cameraModel
+        : [cameraMake, cameraModel].filter(Boolean).join(' ').trim() || null;
+
+    const lensModel = asset?.lens_model || getTag(['LensModel', 'LensID', 'LensInfo']);
+    const iso = asset?.iso || getTag(['ISO', 'ISOSpeedRatings', 'ISOValue']);
+    const aperture = normalizeAperture(asset?.f_number || getTag(['FNumber', 'Aperture', 'ApertureValue']));
+    const exposure = normalizeExposure(asset?.exposure_time || getTag(['ExposureTime', 'ShutterSpeed', 'ShutterSpeedValue']));
+    const focalLength = normalizeFocalLength(asset?.focal_length || getTag(['FocalLength', 'FocalLengthIn35mmFormat']));
+    const orientation = asset?.orientation || getTag(['Orientation']);
+
+    const width = asset?.width
+        ?? asNumber(getTag(['ImageWidth', 'ExifImageWidth']))
+        ?? asNumber(videoStream?.width)
+        ?? asNumber(rich?.width);
+    const height = asset?.height
+        ?? asNumber(getTag(['ImageHeight', 'ExifImageHeight']))
+        ?? asNumber(videoStream?.height)
+        ?? asNumber(rich?.height);
+
+    const durationMs = asset?.duration_ms
+        ?? (asNumber(rich?.format?.duration) != null ? Math.round(asNumber(rich?.format?.duration)! * 1000) : null);
+
+    const mediaMime = asset?.mime || metadata.mime || getTag(['MIMEType']) || null;
+    const formatBadge = deriveFormatBadge(mediaMime, metadata.name, richMetadata);
+    const fileSize = asset?.size ?? metadata.size ?? asNumber(rich?.FileSize) ?? asNumber(rich?.format?.size) ?? null;
+
+    const summaryPieces: string[] = [];
+    if (isVideo && durationMs != null) {
+        summaryPieces.push(formatMediaTime(durationMs / 1000));
+    }
+    if (!isVideo && width && height) {
+        const megapixels = (width * height) / 1_000_000;
+        summaryPieces.push(`${megapixels >= 10 ? Math.round(megapixels) : megapixels.toFixed(1)} MP`);
+    }
+    if (width && height) {
+        summaryPieces.push(`${width} × ${height}`);
+    }
+    if (fileSize != null) {
+        summaryPieces.push(formatSize(fileSize));
+    }
+
+    const locationLabel = asset?.place_label || null;
+    const gpsLat = parseCoordinateValue(asset?.gps_lat ?? getTag(['GPSLatitude']), getTag(['GPSLatitudeRef']));
+    const gpsLon = parseCoordinateValue(asset?.gps_lon ?? getTag(['GPSLongitude']), getTag(['GPSLongitudeRef']));
+    const gpsAlt = asset?.gps_alt ?? asNumber(getTag(['GPSAltitude']));
+    const coordinates = gpsLat != null && gpsLon != null
+        ? `${formatCoordinate(gpsLat)}, ${formatCoordinate(gpsLon)}`
+        : null;
+
+    const peopleFaces = useMemo(() => {
+        const unknownPerson = t('preview.mediaInfo.unknownPerson', 'Unknown');
+        return faces.map((face) => ({
+            id: face.id,
+            name: asText(face.person_name) || unknownPerson,
+        }));
+    }, [faces, t]);
+    const faceTotal = photoDetail?.faces.length || asset?.face_count || peopleFaces.length;
+
+    const hasOverview = Boolean(capturedAt || modifiedAt || camera || formatBadge || summaryPieces.length > 0);
+    const hasPhotoMeta = Boolean(lensModel || iso || aperture || exposure || focalLength || orientation);
+    const hasVideoMeta = isVideo && Boolean(durationMs != null || videoStream || audioStream || width || height || formatFps(videoFrameRate));
+    const hasLocation = Boolean(locationLabel || coordinates || gpsAlt != null);
+    const hasPeople = peopleFaces.length > 0;
+
+    const headerDate = capturedAt || modifiedAt || null;
+    const isInline = layout === 'inline';
+    const shouldRender = isInline || open;
+    const locationMap = gpsLat != null && gpsLon != null ? (
+        <MapPreviewCard
+            lat={gpsLat}
+            lon={gpsLon}
+            placeLabel={locationLabel}
+            title={t('preview.mediaInfo.map', 'Map')}
+            openLabel={t('preview.mediaInfo.openMap', 'Open map')}
+            unavailableLabel={t('preview.mediaInfo.mapUnavailable', 'Map preview unavailable')}
+        />
+    ) : null;
+
+    const content = (
+        <div
+            className={isInline ? 'media-info-inline__content' : 'media-info-sheet__panel glass'}
+            style={isInline ? {
+                display: 'flex',
+                flexDirection: 'column',
+                width: '100%',
+                height: '100%',
+                minHeight: 0,
+            } : undefined}
+        >
+            {!isInline && (
+                <div style={{
+                    display: 'flex',
+                    justifyContent: 'center',
+                    padding: '12px 0 6px',
+                }}>
+                    <div style={{
+                        width: '44px',
+                        height: '5px',
+                        borderRadius: '999px',
+                        background: 'rgba(255,255,255,0.24)',
+                    }} />
+                </div>
+            )}
+
+            <div style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '16px',
+                padding: isInline ? '0 0 10px' : '0 18px 10px',
+            }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                    {headerDate && (
+                        <div style={{
+                            fontSize: '18px',
+                            lineHeight: 1.3,
+                            fontWeight: 700,
+                            color: 'var(--text-primary)',
+                            marginBottom: '3px',
+                            wordBreak: 'break-word',
+                        }}>
+                            {headerDate}
+                        </div>
+                    )}
+                    <div style={{
+                        fontSize: '14px',
+                        lineHeight: 1.4,
+                        color: 'var(--text-muted)',
+                        wordBreak: 'break-word',
+                    }}>
+                        {metadata.name}
+                    </div>
+                </div>
+
+                {!isInline && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="ui-secondary-action"
+                        style={{
+                            padding: '8px 10px',
+                            flexShrink: 0,
+                        }}
+                        aria-label={t('common.close', 'Close')}
+                    >
+                        <X size={18} />
+                    </button>
+                )}
+            </div>
+
+            <div style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: isInline ? '0 0 14px' : '0 18px 14px',
+            }}>
+                {formatBadge && (
+                    <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '7px 12px',
+                        borderRadius: '999px',
+                        background: 'rgba(255,255,255,0.09)',
+                        color: 'var(--text-primary)',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        letterSpacing: '0.03em',
+                    }}>
+                        <Info size={13} />
+                        {formatBadge}
+                    </span>
+                )}
+                {hasPeople && (
+                    <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '7px 12px',
+                        borderRadius: '999px',
+                        background: 'rgba(99,102,241,0.14)',
+                        color: '#c7d2fe',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                    }}>
+                        <User size={13} />
+                        {t('preview.mediaInfo.peopleCount', { count: faceTotal, defaultValue: '{{count}} faces' })}
+                    </span>
+                )}
+            </div>
+
+            <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                flex: 1,
+                minHeight: 0,
+                padding: isInline ? '0' : '0 18px calc(18px + env(safe-area-inset-bottom))',
+                overflowY: 'auto',
+                WebkitOverflowScrolling: 'touch',
+            }} className="media-info-inline__scroll scrollbar-hidden">
+                {hasOverview && (
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                        }}>
+                            <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                                {t('preview.mediaInfo.overview', 'Overview')}
+                            </strong>
+                        </div>
+                        <div className="glass" style={{
+                            padding: '12px 12px 8px',
+                            borderRadius: '18px',
+                            background: 'rgba(255,255,255,0.04)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                        }}>
+                            {camera && (
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '12px',
+                                }}>
+                                    <div style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '8px',
+                                        minWidth: 0,
+                                        color: 'var(--text-primary)',
+                                    }}>
+                                        <Camera size={15} style={{ color: 'var(--text-muted)' }} />
+                                        <span style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            {camera}
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+                            {summaryPieces.length > 0 && (
+                                <div style={{
+                                    fontSize: '13px',
+                                    color: 'var(--text-secondary)',
+                                    lineHeight: 1.45,
+                                }}>
+                                    {summaryPieces.join(' • ')}
+                                </div>
+                            )}
+                            {metadata.mediaType === 'video' && durationMs != null && (
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    color: 'var(--text-secondary)',
+                                    fontSize: '13px',
+                                }}>
+                                    <Clock size={14} />
+                                    <span>{formatMediaTime(durationMs / 1000)}</span>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {hasPhotoMeta && (
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                            {t('preview.mediaInfo.camera', 'Camera')}
+                        </strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {lensModel && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.lens', 'Lens')} value={lensModel} compact variant="row" />}
+                            {iso && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.iso', 'ISO')} value={iso} compact variant="row" />}
+                            {aperture && <MetadataItem icon={<Aperture size={14} />} label={t('preview.mediaInfo.aperture', 'Aperture')} value={aperture} compact variant="row" />}
+                            {exposure && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.exposure', 'Exposure')} value={exposure} compact variant="row" />}
+                            {focalLength && <MetadataItem icon={<Camera size={14} />} label={t('preview.mediaInfo.focalLength', 'Focal length')} value={focalLength} compact variant="row" />}
+                            {orientation && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.orientation', 'Orientation')} value={orientation} compact variant="row" />}
+                        </div>
+                    </section>
+                )}
+
+                {hasVideoMeta && (
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                            {t('preview.mediaInfo.video', 'Video')}
+                        </strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {durationMs != null && <MetadataItem icon={<Clock size={14} />} label={t('preview.mediaInfo.duration', 'Duration')} value={formatMediaTime(durationMs / 1000)} compact variant="row" />}
+                            {width && height && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.resolution', 'Resolution')} value={`${width} × ${height}`} compact variant="row" />}
+                            {formatFps(videoFrameRate) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.frameRate', 'Frame rate')} value={formatFps(videoFrameRate) as string} compact variant="row" />}
+                            {asText(videoStream?.codec_long_name || videoStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.videoCodec', 'Video codec')} value={asText(videoStream?.codec_long_name || videoStream?.codec_name) as string} compact variant="row" />}
+                            {asText(audioStream?.codec_long_name || audioStream?.codec_name) && <MetadataItem icon={<Film size={14} />} label={t('preview.mediaInfo.audioCodec', 'Audio codec')} value={asText(audioStream?.codec_long_name || audioStream?.codec_name) as string} compact variant="row" />}
+                            {asText(videoStream?.pix_fmt) && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.pixelFormat', 'Pixel format')} value={asText(videoStream?.pix_fmt) as string} compact variant="row" />}
+                        </div>
+                    </section>
+                )}
+
+                {hasLocation && (
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                            {t('preview.mediaInfo.location', 'Location')}
+                        </strong>
+                        {locationMap}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {locationLabel && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.place', 'Place')} value={locationLabel} compact variant="row" />}
+                            {coordinates && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.coordinates', 'Coordinates')} value={coordinates} compact variant="row" />}
+                            {gpsAlt != null && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.altitude', 'Altitude')} value={`${gpsAlt} m`} compact variant="row" />}
+                        </div>
+                    </section>
+                )}
+
+                {hasPeople && (
+                    <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                            {t('preview.mediaInfo.people', 'People')}
+                        </strong>
+                        <div style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '14px 10px',
+                        }}>
+                            {peopleFaces.map((face) => (
+                                <PersonFaceChip
+                                    key={face.id}
+                                    name={face.name}
+                                    thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(face.id)}
+                                />
+                            ))}
+                        </div>
+                    </section>
+                )}
+            </div>
+        </div>
+    );
+
+    if (!shouldRender) return null;
+
+    if (isInline) {
+        return (
+            <div className="media-info-inline" aria-label={t('preview.mediaInfo.title', 'Info')}>
+                {content}
+            </div>
+        );
+    }
+
+    return (
+        <AnimatePresence>
+            {open && (
+                <motion.aside
+                    key="media-info-sheet"
+                    className="media-info-sheet"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={t('preview.mediaInfo.title', 'Info')}
+                    initial={{ y: '100%', opacity: 0.9 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: '100%', opacity: 0.9 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+                    style={{
+                        pointerEvents: 'auto',
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    {content}
+                </motion.aside>
+            )}
+        </AnimatePresence>
+    );
+};
+
+export default MediaInfoSheet;

@@ -1,0 +1,1395 @@
+use super::*;
+
+pub(super) async fn dispatch_tool(
+    state: &Arc<ApiState>,
+    uid: u32,
+    call: &ParsedToolCall,
+    step: usize,
+    selected_parent_path: &str,
+) -> Result<ToolResult, String> {
+    match call.name.as_str() {
+        "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
+        "search_files" => {
+            let query = field_str_any(
+                &call.arguments,
+                &["query", "filename", "name", "target", "path", "file"],
+            )
+            .map(str::to_string)
+            .unwrap_or_else(|| query_text_from_value(&call.arguments));
+            let max_results = as_usize(
+                call.arguments.get("max_results"),
+                DEFAULT_MAX_SEARCH_RESULTS,
+            )
+            .clamp(1, 25);
+            let max_scan_dirs =
+                as_usize(call.arguments.get("max_scan_dirs"), DEFAULT_MAX_SCAN_DIRS).clamp(1, 5000);
+            let max_depth =
+                as_usize(call.arguments.get("max_depth"), DEFAULT_MAX_SEARCH_DEPTH).clamp(0, 64);
+            let exact_name = as_bool(call.arguments.get("exact_name")).unwrap_or(false);
+            let include_dirs = as_bool(call.arguments.get("include_dirs")).unwrap_or(true);
+            let search = search_files_impl(
+                state,
+                uid,
+                &query,
+                max_results,
+                max_scan_dirs,
+                max_depth,
+                exact_name,
+                include_dirs,
+            )
+            .await?;
+            let items = search.files;
+            let mut lines = vec![
+                format!("search_files 結果: query={query}"),
+                format!("走査ディレクトリ数: {}", search.scanned_dirs),
+            ];
+            if search.truncated {
+                lines.push("注記: 走査上限に達したため結果は一部です。".to_string());
+            }
+            if items.is_empty() {
+                lines.push("一致するファイルは見つかりませんでした。".to_string());
+            }
+            for item in &items {
+                let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+                let size = item.get("size").and_then(Value::as_u64).unwrap_or(0);
+                lines.push(format!("- {path} ({kind}, {size} bytes)"));
+            }
+            let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
+            result.sources = items
+                .iter()
+                .map(|item| {
+                    let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+                    let filename = item.get("name").and_then(Value::as_str).unwrap_or(path);
+                    let uuid = item.get("uuid").and_then(Value::as_str).unwrap_or("");
+                    let kind = item.get("kind").and_then(Value::as_str).unwrap_or("file");
+                    build_file_source(
+                        path,
+                        filename,
+                        Some(uuid),
+                        kind,
+                        item.get("size").and_then(Value::as_u64),
+                    )
+                })
+                .collect();
+            result.source_count = Some(result.sources.len());
+            result.raw = Some(json!({
+                "files": items,
+                "stats": {
+                    "scanned_dirs": search.scanned_dirs,
+                    "truncated": search.truncated,
+                    "max_scan_dirs": max_scan_dirs,
+                    "max_depth": max_depth,
+                    "exact_name": exact_name,
+                    "include_dirs": include_dirs,
+                }
+            }));
+            Ok(result)
+        }
+        "list_files" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"]).unwrap_or("/");
+            let max_entries = as_usize(call.arguments.get("max_entries"), 80).clamp(1, 200);
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind != FileKind::Directory {
+                return Err("target is not a directory".to_string());
+            }
+            let children = list_children_as_values(state, &inode, uid).await?;
+            let mut lines = vec![format!("list_files: {target}")];
+            for item in children.iter().take(max_entries) {
+                let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+                let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+                lines.push(format!("- {path} ({kind})"));
+            }
+            let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
+            result.raw = Some(
+                json!({"files": children.iter().take(max_entries).cloned().collect::<Vec<_>>() }),
+            );
+            Ok(result)
+        }
+        "read_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind == FileKind::Directory {
+                return Err("target is a directory".to_string());
+            }
+            let content = read_file_content(state, &inode, max_chars).await?;
+            let result_text = format!("read_file: {target}\n\n{}", trim_text(&content, max_chars));
+            let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
+            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                .unwrap_or_else(|_| target.to_string());
+            result.sources = vec![build_file_source(
+                &path,
+                &inode.name,
+                inode.file_uuid.as_deref(),
+                "file",
+                Some(inode.size),
+            )];
+            result.source_count = Some(1);
+            Ok(result)
+        }
+        "open_original_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
+            let query = field_str(&call.arguments, "query").unwrap_or("");
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind == FileKind::Directory {
+                return Err("target is a directory".to_string());
+            }
+            let content = analyze_original_file(state, &inode, query, max_chars).await?;
+            let mut result = ToolResult::ok(
+                &call.name,
+                &call.id,
+                step,
+                format!(
+                    "open_original_file: {target}\n\n{}",
+                    trim_text(&content, max_chars)
+                ),
+            );
+            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                .unwrap_or_else(|_| target.to_string());
+            result.sources = vec![build_file_source(
+                &path,
+                &inode.name,
+                inode.file_uuid.as_deref(),
+                "file",
+                Some(inode.size),
+            )];
+            result.source_count = Some(1);
+            Ok(result)
+        }
+        "inspect_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                .unwrap_or_else(|_| target.to_string());
+            let text = summarize_file(&inode, &path);
+            let mut result = ToolResult::ok(&call.name, &call.id, step, text);
+            result.sources = vec![build_file_source(
+                &path,
+                &inode.name,
+                inode.file_uuid.as_deref(),
+                if inode.kind == FileKind::Directory {
+                    "directory"
+                } else {
+                    "file"
+                },
+                Some(inode.size),
+            )];
+            result.source_count = Some(1);
+            Ok(result)
+        }
+        "edit_file_replace" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            let current = read_edit_text_for_inode(state, inode.as_ref())?;
+            let (_new_content, replacement_count) =
+                prepare_edit_replace_text(&current, &call.arguments)?;
+            let expected_sha256 = sha256_text(&current);
+            let (parent, name) = virtual_parent_and_name(target);
+            let summary = format!("{target} の SEARCH/REPLACE を {replacement_count} 箇所適用");
+            let mut pending = pending_operation(
+                "edit_file_replace",
+                call.arguments.clone(),
+                normalize_virtual_path(&parent),
+                name,
+                summary.clone(),
+                "編集は確認待ち操作です。",
+            );
+            set_pending_expected_sha256(&mut pending, expected_sha256);
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.insert("replacement_count".to_string(), json!(replacement_count));
+            }
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "edit_file_lines" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            let current = read_edit_text_for_inode(state, inode.as_ref())?;
+            let (_new_content, start_line, end_line) =
+                prepare_edit_lines_text(&current, &call.arguments)?;
+            let expected_sha256 = sha256_text(&current);
+            let (parent, name) = virtual_parent_and_name(target);
+            let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
+            let mut pending = pending_operation(
+                "edit_file_lines",
+                call.arguments.clone(),
+                normalize_virtual_path(&parent),
+                name,
+                summary.clone(),
+                "編集は確認待ち操作です。",
+            );
+            set_pending_expected_sha256(&mut pending, expected_sha256);
+            if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
+                preview.insert("start_line".to_string(), json!(start_line));
+                preview.insert("end_line".to_string(), json!(end_line));
+            }
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "write_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .or_else(|| field_str_any(&call.arguments, &["filename", "name"]))
+                .ok_or_else(|| "target or filename is required".to_string())?;
+            let normalized_target = normalize_virtual_path(target);
+            let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(true);
+            let existing = match resolve_inode_by_path(state, &normalized_target, uid).await {
+                Ok(inode) => Some(inode),
+                Err(error) => {
+                    if error.contains("permission denied") {
+                        return Err(error);
+                    }
+                    None
+                }
+            };
+            let mut expected_sha256 = String::new();
+            if let Some(inode) = existing.as_ref() {
+                if inode.kind == FileKind::Directory {
+                    return Err("target is a directory".to_string());
+                }
+                if !overwrite {
+                    return Err(
+                        "対象ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
+                            .to_string(),
+                    );
+                }
+                let current = read_edit_text_for_inode(state, inode.as_ref())?;
+                expected_sha256 = sha256_text(&current);
+            }
+            let (parent, name) = virtual_parent_and_name(&normalized_target);
+            let summary = format!("ファイルを書き込みます: {target}");
+            let mut pending = pending_operation(
+                "write_file",
+                call.arguments.clone(),
+                normalize_virtual_path(&parent),
+                name.clone(),
+                summary.clone(),
+                "書き込みは確認待ち操作です。",
+            );
+            set_pending_expected_sha256(&mut pending, expected_sha256);
+            set_pending_expected_absent(&mut pending, existing.is_none());
+            set_pending_create_plan(
+                &mut pending,
+                json!({
+                    "mode": if existing.is_some() { "update" } else { "create" },
+                    "path": normalized_target,
+                    "parent_path": parent,
+                    "filename": name,
+                    "overwrite": overwrite,
+                }),
+            );
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "move_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let (_, name) = virtual_parent_and_name(target);
+            let summary = format!("{target} を移動/リネームします。");
+            let pending = pending_operation(
+                "move_file",
+                call.arguments.clone(),
+                target.to_string(),
+                name,
+                summary.clone(),
+                "移動/リネームは確認待ち操作です。",
+            );
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "delete_file" => {
+            let target = field_str_any(&call.arguments, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let (_, name) = virtual_parent_and_name(target);
+            let summary = format!("{target} を削除します。");
+            let pending = pending_operation(
+                "delete_file",
+                call.arguments.clone(),
+                target.to_string(),
+                name,
+                summary.clone(),
+                "削除は確認待ち操作です。",
+            );
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "yt_dlp_search" => {
+            let query = query_text_from_value(&call.arguments);
+            let search_source = field_str_any(&call.arguments, &["search_source", "source"]);
+            let limit = as_usize(call.arguments.get("limit"), 5).clamp(1, 20);
+            let result = yt_dlp_search_impl(&call.id, step, &query, search_source, limit).await?;
+            Ok(result)
+        }
+        "yt_dlp_info" => {
+            let url =
+                field_str(&call.arguments, "url").ok_or_else(|| "url is required".to_string())?;
+            let result = yt_dlp_info_impl(&call.id, step, url).await?;
+            Ok(result)
+        }
+        "yt_dlp_download" => {
+            yt_dlp_download_pending(
+                &call.name,
+                &call.id,
+                step,
+                &call.arguments,
+                false,
+                5,
+                selected_parent_path,
+            )
+            .await
+        }
+        "yt_dlp_download_search" => {
+            yt_dlp_download_pending(
+                &call.name,
+                &call.id,
+                step,
+                &call.arguments,
+                true,
+                1,
+                selected_parent_path,
+            )
+            .await
+        }
+        "media_search" => media_search_impl(state, uid, &call.arguments, &call.id, step).await,
+        "photo_search" => photo_search_impl(state, uid, &call.arguments, &call.id, step).await,
+        "photo_people" => photo_people_impl(state, uid, &call.arguments, &call.id, step).await,
+        "ffmpeg_convert" => {
+            let sources = {
+                let mut out = parse_source_values(call.arguments.get("source"));
+                out.extend(parse_source_values(call.arguments.get("sources")));
+                out.extend(parse_source_values(call.arguments.get("files")));
+                out
+            };
+            if sources.is_empty() {
+                return Err("ffmpeg source is required".to_string());
+            }
+            for source in &sources {
+                if !source.starts_with('/') {
+                    return Err(
+                        "ffmpeg source は / から始まるストレージ絶対 path で指定してください"
+                            .to_string(),
+                    );
+                }
+            }
+            let raw_target_format = field_str(&call.arguments, "target_format")
+                .or_else(|| field_str(&call.arguments, "format"))
+                .ok_or_else(|| "ffmpeg target_format is required".to_string())?;
+            let target_format = normalize_ffmpeg_target_format(raw_target_format)?;
+            let options = ffmpeg_options_from_args(&call.arguments);
+            let pending_args = json!({
+                "source": sources.first().cloned().unwrap_or_default(),
+                "sources": sources,
+                "target_format": target_format,
+                "quality": options
+                    .as_ref()
+                    .and_then(|options| options.get("quality"))
+                    .cloned()
+                    .unwrap_or_default(),
+                "options": options.unwrap_or_default(),
+                "save_to_storage": true,
+            });
+            let target = pending_args
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("/")
+                .to_string();
+            let (_, name) = virtual_parent_and_name(&target);
+            let summary = format!("ffmpeg 変換を開始します: {target}");
+            let pending = pending_operation(
+                "ffmpeg_convert",
+                pending_args,
+                target,
+                name,
+                summary.clone(),
+                "ffmpeg 変換は確認待ち操作です。",
+            );
+            Ok(ToolResult::pending(
+                &call.name, &call.id, step, summary, pending,
+            ))
+        }
+        "present_files" => {
+            let mut paths = Vec::new();
+            for value in [
+                call.arguments.get("path"),
+                call.arguments.get("paths"),
+                call.arguments.get("target"),
+                call.arguments.get("targets"),
+            ] {
+                for path in parse_source_values(value) {
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+            }
+            if paths.is_empty() {
+                return Err("path or paths is required".to_string());
+            }
+            let note = field_str_any(&call.arguments, &["note", "description"])
+                .map(|value| trim_text(value, 240))
+                .unwrap_or_default();
+            let mut lines = vec!["ユーザーへ提示するファイル:".to_string()];
+            let mut result = ToolResult::ok(&call.name, &call.id, step, String::new());
+            let mut errors = Vec::new();
+            for path in paths.into_iter().take(20) {
+                match resolve_inode_by_path(state, &path, uid).await {
+                    Ok(inode) => {
+                        let suffix = if inode.kind == FileKind::Directory {
+                            "/"
+                        } else {
+                            ""
+                        };
+                        lines.push(format!("- {path}{suffix}"));
+                        result.presented_files.push(build_presented_file(
+                            &path,
+                            Some(&inode),
+                            &note,
+                            "present_files",
+                        ));
+                    }
+                    Err(error) => errors.push(format!("{path}: {error}")),
+                }
+            }
+            if result.presented_files.is_empty() {
+                return Err(errors
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| "提示できるファイルがありません".to_string()));
+            }
+            if !note.is_empty() {
+                lines.push(format!("note: {note}"));
+            }
+            if !errors.is_empty() {
+                lines.push("一部の path は提示できませんでした:".to_string());
+                lines.extend(
+                    errors
+                        .iter()
+                        .take(5)
+                        .map(|error| format!("- {}", trim_text(error, 300))),
+                );
+            }
+            result.content = lines.join("\n");
+            result.file_count = Some(result.presented_files.len());
+            result.raw = Some(json!({
+                "presented_files": result.presented_files.clone(),
+                "error_count": errors.len(),
+            }));
+            Ok(result)
+        }
+        "web_search" | "mcp__searxng__web_search" => {
+            searxng_web_search(state, &call.arguments, &call.id, step).await
+        }
+        other if other.starts_with("mcp__") => {
+            let mut result = mcp_host().call_tool(other, call.arguments.clone()).await?;
+            result.tool = call.name.clone();
+            result.call_id = call.id.clone();
+            result.step = step;
+            Ok(result)
+        }
+        _ => Err(format!("Unknown tool: {}", call.name)),
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PhotoMediaFilters {
+    query_terms: Vec<String>,
+    query_match_all: bool,
+    cameras: Vec<String>,
+    camera_match_all: bool,
+    places: Vec<String>,
+    place_match_all: bool,
+    people: Vec<String>,
+    people_match_all: bool,
+    date_from: Option<String>,
+    date_to: Option<String>,
+    media_type: Option<String>,
+    dir_prefixes: Vec<String>,
+    limit: usize,
+}
+
+impl PhotoMediaFilters {
+    fn from_args(args: &Value) -> Self {
+        Self {
+            query_terms: text_list_from_keys(args, &["queries", "query", "q"]),
+            query_match_all: parse_match_mode(args.get("query_match")),
+            cameras: text_list_from_keys(args, &["camera", "cameras", "camera_model"]),
+            camera_match_all: parse_match_mode(args.get("camera_match")),
+            places: text_list_from_keys(args, &["place", "places", "location"]),
+            place_match_all: parse_match_mode(args.get("place_match")),
+            people: text_list_from_keys(args, &["person", "people", "person_name", "person_names"]),
+            people_match_all: parse_match_mode(
+                args.get("people_match")
+                    .or_else(|| args.get("person_match")),
+            ),
+            date_from: optional_text_from_keys(args, &["date_from", "from"]),
+            date_to: optional_text_from_keys(args, &["date_to", "to"]),
+            media_type: optional_text_from_keys(args, &["media_type"]),
+            dir_prefixes: text_list_from_keys(args, &["dir_prefix", "dir_prefixes"])
+                .into_iter()
+                .map(|path| normalize_virtual_path(&path))
+                .filter(|path| !path.is_empty())
+                .collect(),
+            limit: as_usize(args.get("limit").or_else(|| args.get("max_results")), 20).clamp(1, 80),
+        }
+    }
+
+    fn has_metadata_facet_without_people(&self) -> bool {
+        !self.cameras.is_empty()
+            || !self.places.is_empty()
+            || self.date_from.is_some()
+            || self.date_to.is_some()
+    }
+
+    fn has_non_metadata_restriction(&self) -> bool {
+        !self.query_terms.is_empty() || self.media_type.is_some() || !self.dir_prefixes.is_empty()
+    }
+
+    fn query_for_store(&self) -> Option<String> {
+        let query = self.query_label();
+        if query.is_empty() {
+            None
+        } else {
+            Some(query)
+        }
+    }
+
+    fn query_label(&self) -> String {
+        self.query_terms.join(" ")
+    }
+
+    fn limit_i64(&self) -> i64 {
+        self.limit as i64
+    }
+
+    fn describe(&self) -> Option<String> {
+        let mut filters = Vec::new();
+        if !self.query_terms.is_empty() {
+            filters.push(format!(
+                "query({})={}",
+                match_label(self.query_match_all),
+                self.query_terms.join(", ")
+            ));
+        }
+        if !self.cameras.is_empty() {
+            filters.push(format!(
+                "camera({})={}",
+                match_label(self.camera_match_all),
+                self.cameras.join(", ")
+            ));
+        }
+        if !self.places.is_empty() {
+            filters.push(format!(
+                "place({})={}",
+                match_label(self.place_match_all),
+                self.places.join(", ")
+            ));
+        }
+        if self.date_from.is_some() || self.date_to.is_some() {
+            filters.push(format!(
+                "date={}..{}",
+                self.date_from.as_deref().unwrap_or("*"),
+                self.date_to.as_deref().unwrap_or("*")
+            ));
+        }
+        if let Some(media_type) = &self.media_type {
+            filters.push(format!("media_type={media_type}"));
+        }
+        if !self.dir_prefixes.is_empty() {
+            filters.push(format!(
+                "dir={}",
+                self.dir_prefixes
+                    .iter()
+                    .take(4)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if filters.is_empty() {
+            None
+        } else {
+            Some(format!("条件: {}", filters.join(" / ")))
+        }
+    }
+
+    fn query_payload(&self, include_people: bool) -> Value {
+        let mut payload = Map::new();
+        if !self.query_terms.is_empty() {
+            payload.insert("queries".to_string(), json!(self.query_terms));
+            payload.insert(
+                "query_match".to_string(),
+                Value::String(match_label(self.query_match_all).to_string()),
+            );
+        }
+        if !self.cameras.is_empty() {
+            payload.insert("cameras".to_string(), json!(self.cameras));
+            payload.insert(
+                "camera_match".to_string(),
+                Value::String(match_label(self.camera_match_all).to_string()),
+            );
+        }
+        if !self.places.is_empty() {
+            payload.insert("places".to_string(), json!(self.places));
+            payload.insert(
+                "place_match".to_string(),
+                Value::String(match_label(self.place_match_all).to_string()),
+            );
+        }
+        if include_people && !self.people.is_empty() {
+            payload.insert("people".to_string(), json!(self.people));
+            payload.insert(
+                "person_match".to_string(),
+                Value::String(match_label(self.people_match_all).to_string()),
+            );
+        }
+        if let Some(date_from) = &self.date_from {
+            payload.insert("date_from".to_string(), Value::String(date_from.clone()));
+        }
+        if let Some(date_to) = &self.date_to {
+            payload.insert("date_to".to_string(), Value::String(date_to.clone()));
+        }
+        if let Some(media_type) = &self.media_type {
+            payload.insert("media_type".to_string(), Value::String(media_type.clone()));
+        }
+        if !self.dir_prefixes.is_empty() {
+            payload.insert("dir_prefixes".to_string(), json!(self.dir_prefixes));
+        }
+        payload.insert("limit".to_string(), json!(self.limit));
+        Value::Object(payload)
+    }
+}
+
+fn text_list_from_keys(args: &Value, keys: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for key in keys {
+        for value in parse_string_list(args.get(*key)) {
+            if !out.contains(&value) {
+                out.push(value);
+            }
+        }
+    }
+    out
+}
+
+fn optional_text_from_keys(args: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|key| field_str(args, key).map(|value| value.to_string()))
+}
+
+fn match_label(match_all: bool) -> &'static str {
+    if match_all {
+        "all"
+    } else {
+        "any"
+    }
+}
+
+fn media_detail_suffix(
+    captured_at: Option<&str>,
+    camera: Option<&str>,
+    place: Option<&str>,
+    face_count: Option<i64>,
+    iso: Option<&str>,
+    f_number: Option<&str>,
+    exposure_time: Option<&str>,
+    focal_length: Option<&str>,
+) -> String {
+    let mut details = Vec::new();
+    if let Some(value) = captured_at.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("撮影={value}"));
+    }
+    if let Some(value) = camera.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("カメラ={value}"));
+    }
+    if let Some(value) = place.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("場所={value}"));
+    }
+    if let Some(value) = face_count.filter(|value| *value > 0) {
+        details.push(format!("顔={value}"));
+    }
+    if let Some(value) = iso.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("ISO={value}"));
+    }
+    if let Some(value) = f_number.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("F値={value}"));
+    }
+    if let Some(value) = exposure_time.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("露光={value}"));
+    }
+    if let Some(value) = focal_length.filter(|value| !value.trim().is_empty()) {
+        details.push(format!("焦点距離={value}"));
+    }
+    if details.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", details.join(" / "))
+    }
+}
+
+fn empty_photo_search_result(
+    call_id: &str,
+    step: usize,
+    filters: &PhotoMediaFilters,
+    resolved_people: Vec<Value>,
+) -> ToolResult {
+    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
+    if let Some(line) = filters.describe() {
+        lines.push(line);
+    }
+    let resolved_names = resolved_people
+        .iter()
+        .filter_map(|person| person.get("display_name").and_then(Value::as_str))
+        .take(8)
+        .collect::<Vec<_>>();
+    if !resolved_names.is_empty() {
+        lines.push(format!(
+            "解決した人物({}): {}",
+            match_label(filters.people_match_all),
+            resolved_names.join(", ")
+        ));
+    }
+    lines.push("件数: 0".to_string());
+    let mut result = ToolResult::ok("photo_search", call_id, step, lines.join("\n"));
+    result.source_count = Some(0);
+    result.raw = Some(json!({
+        "meta": {
+            "operation": "photo_search",
+            "query": filters.query_payload(true),
+            "result_count": 0,
+            "assets": [],
+            "resolved_people": resolved_people,
+        }
+    }));
+    result
+}
+
+pub(super) async fn media_search_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let filters = PhotoMediaFilters::from_args(args);
+    if !filters.has_metadata_facet_without_people() {
+        if filters.has_non_metadata_restriction() {
+            return Err(
+                "media_search はカメラ、場所、撮影日などのメディアメタデータ条件が明示された場合だけ使えます。被写体・画像内容・曖昧な写真検索は search_rag または search_files を使ってください。"
+                    .to_string(),
+            );
+        }
+        return Err(
+            "camera, person/people, place, date_from/date_to のいずれかを指定してください"
+                .to_string(),
+        );
+    }
+    let mut query_struct = crate::media_metadata::MediaMetadataQuery::default();
+    query_struct.q = filters.query_for_store();
+    query_struct.media_type = filters.media_type.clone();
+    query_struct.cameras = filters.cameras.clone();
+    query_struct.camera_match_all = filters.camera_match_all;
+    query_struct.places = filters.places.clone();
+    query_struct.place_match_all = filters.place_match_all;
+    query_struct.date_from = filters.date_from.clone();
+    query_struct.date_to = filters.date_to.clone();
+    query_struct.dir_prefixes = filters.dir_prefixes.clone();
+    query_struct.limit = filters.limit_i64();
+    query_struct.offset = 0;
+    let records = state
+        .media_metadata_store
+        .search(state.metadata.as_ref(), query_struct)
+        .map_err(|e| e.to_string())?;
+    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
+    if let Some(line) = filters.describe() {
+        lines.push(line);
+    }
+    let mut result = ToolResult::ok("media_search", call_id, step, String::new());
+    let mut visible_assets = Vec::new();
+    for asset in records.iter().filter(|asset| {
+        state
+            .metadata
+            .get_inode(asset.ino)
+            .ok()
+            .flatten()
+            .map(|inode| check_visible(state, &inode, uid))
+            .unwrap_or(false)
+    }) {
+        visible_assets.push(serde_json::to_value(asset).unwrap_or_else(|_| json!({})));
+        lines.push(format!(
+            "{}. {}{}",
+            visible_assets.len(),
+            asset.virtual_path,
+            media_detail_suffix(
+                asset.captured_at.as_deref(),
+                asset.camera_model.as_deref(),
+                asset.place_label.as_deref(),
+                None,
+                asset.iso.as_deref(),
+                asset.f_number.as_deref(),
+                asset.exposure_time.as_deref(),
+                asset.focal_length.as_deref(),
+            )
+        ));
+        result.sources.push(json!({
+            "source_key": format!("{}:media_metadata", asset.virtual_path),
+            "filename": asset.filename,
+            "uuid": asset.file_uuid,
+            "path": asset.virtual_path,
+            "unit_index": Value::Null,
+            "unit_type": "media_metadata",
+            "search_role": "media_search",
+            "display_role_ja": "メディアメタデータ検索",
+            "score": 1.0,
+            "relevance": 1.0,
+            "match_reason": filters.query_label(),
+        }));
+    }
+    lines.insert(
+        1 + usize::from(filters.describe().is_some()),
+        format!("件数: {}", visible_assets.len()),
+    );
+    result.content = lines.join("\n");
+    result.source_count = Some(result.sources.len());
+    result.raw = Some(json!({
+        "meta": {
+            "operation": "media_search",
+            "query": filters.query_payload(false),
+            "result_count": visible_assets.len(),
+            "assets": visible_assets,
+            "resolved_people": [],
+        }
+    }));
+    Ok(result)
+}
+
+pub(super) async fn photo_search_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let filters = PhotoMediaFilters::from_args(args);
+    if filters.people.is_empty() {
+        return Err("photo_search には person または people が必要です".to_string());
+    }
+    let mut query_struct = crate::photo_store::PhotoAssetQuery::default();
+    query_struct.q = filters.query_for_store();
+    query_struct.media_type = filters.media_type.clone();
+    query_struct.cameras = filters.cameras.clone();
+    query_struct.camera_match_all = filters.camera_match_all;
+    query_struct.places = filters.places.clone();
+    query_struct.place_match_all = filters.place_match_all;
+    query_struct.date_from = filters.date_from.clone();
+    query_struct.date_to = filters.date_to.clone();
+    query_struct.dir_prefixes = filters.dir_prefixes.clone();
+    query_struct.limit = filters.limit_i64();
+    query_struct.offset = 0;
+    let mut person_ids = Vec::new();
+    let mut resolved_people = Vec::new();
+    let all_people = state.photo_store.list_people().map_err(|e| e.to_string())?;
+    for person in all_people {
+        let names = std::iter::once(person.display_name.clone())
+            .chain(person.aliases.clone().into_iter())
+            .map(|s| normalize_whitespace(&s).to_lowercase())
+            .collect::<HashSet<_>>();
+        if filters
+            .people
+            .iter()
+            .any(|p| names.contains(&normalize_whitespace(p).to_lowercase()))
+        {
+            person_ids.push(person.id);
+            resolved_people.push(build_person_value(&person));
+        }
+    }
+    person_ids.sort_unstable();
+    person_ids.dedup();
+    if person_ids.is_empty()
+        || (filters.people_match_all && person_ids.len() < filters.people.len())
+    {
+        return Ok(empty_photo_search_result(
+            call_id,
+            step,
+            &filters,
+            resolved_people,
+        ));
+    }
+    query_struct.person_ids = person_ids;
+    query_struct.person_match_all = filters.people_match_all;
+    let records = state
+        .photo_store
+        .list_assets(query_struct)
+        .map_err(|e| e.to_string())?;
+    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
+    if let Some(line) = filters.describe() {
+        lines.push(line);
+    }
+    let resolved_names = resolved_people
+        .iter()
+        .filter_map(|person| person.get("display_name").and_then(Value::as_str))
+        .take(8)
+        .collect::<Vec<_>>();
+    if !resolved_names.is_empty() {
+        lines.push(format!(
+            "解決した人物({}): {}",
+            if filters.people_match_all {
+                "all"
+            } else {
+                "any"
+            },
+            resolved_names.join(", ")
+        ));
+    }
+    let mut result = ToolResult::ok("photo_search", call_id, step, String::new());
+    let mut visible_assets = Vec::new();
+    for asset in records {
+        let inode_visible = state
+            .metadata
+            .get_inode(asset.ino)
+            .ok()
+            .flatten()
+            .map(|inode| check_visible(state, &inode, uid))
+            .unwrap_or(false);
+        if !inode_visible {
+            continue;
+        }
+        visible_assets.push(serde_json::to_value(&asset).unwrap_or_else(|_| json!({})));
+        lines.push(format!(
+            "{}. {}{}",
+            visible_assets.len(),
+            asset.virtual_path,
+            media_detail_suffix(
+                asset.captured_at.as_deref(),
+                asset.camera_model.as_deref(),
+                asset.place_label.as_deref(),
+                Some(asset.face_count),
+                asset.iso.as_deref(),
+                asset.f_number.as_deref(),
+                asset.exposure_time.as_deref(),
+                asset.focal_length.as_deref(),
+            )
+        ));
+        result.sources.push(json!({
+            "source_key": format!("{}:photo_asset", asset.virtual_path),
+            "filename": asset.filename,
+            "uuid": asset.file_uuid,
+            "path": asset.virtual_path,
+            "unit_index": Value::Null,
+            "unit_type": "photo_asset",
+            "search_role": "photo_search",
+            "display_role_ja": "写真検索",
+            "score": 1.0,
+            "relevance": 1.0,
+            "match_reason": filters.query_label(),
+        }));
+    }
+    let insert_at =
+        1 + usize::from(filters.describe().is_some()) + usize::from(!resolved_names.is_empty());
+    lines.insert(insert_at, format!("件数: {}", visible_assets.len()));
+    result.content = lines.join("\n");
+    result.source_count = Some(result.sources.len());
+    result.raw = Some(json!({
+        "meta": {
+            "operation": "photo_search",
+            "query": filters.query_payload(true),
+            "result_count": visible_assets.len(),
+            "assets": visible_assets,
+            "resolved_people": resolved_people,
+        }
+    }));
+    Ok(result)
+}
+
+pub(super) async fn photo_people_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let query = field_str_any(args, &["query", "name"]).unwrap_or("");
+    let query_l = query.to_lowercase();
+    let limit = as_usize(args.get("limit").or_else(|| args.get("max_results")), 30).clamp(1, 80);
+    let people = state.photo_store.list_people().map_err(|e| e.to_string())?;
+    let mut lines = vec!["写真の人物候補:".to_string()];
+    if !query.is_empty() {
+        lines.push(format!("絞り込み: {query}"));
+    }
+    let mut result = ToolResult::ok("photo_people", call_id, step, String::new());
+    let mut people_values = Vec::new();
+    for person in people
+        .into_iter()
+        .filter(|person| {
+            if query_l.is_empty() {
+                true
+            } else {
+                person.display_name.to_lowercase().contains(&query_l)
+                    || person
+                        .aliases
+                        .iter()
+                        .any(|alias| alias.to_lowercase().contains(&query_l))
+            }
+        })
+        .take(limit)
+    {
+        let aliases = person.aliases.iter().take(4).cloned().collect::<Vec<_>>();
+        let alias_text = if aliases.is_empty() {
+            String::new()
+        } else {
+            format!(" / alias={}", aliases.join(", "))
+        };
+        lines.push(format!(
+            "{}. {} (写真={}, 顔={}{})",
+            people_values.len() + 1,
+            person.display_name,
+            person.asset_count,
+            person.face_count,
+            alias_text
+        ));
+        people_values.push(build_person_value(&person));
+    }
+    let count_index = if query.is_empty() { 1 } else { 2 };
+    lines.insert(count_index, format!("件数: {}", people_values.len()));
+    result.content = lines.join("\n");
+    result.unit_count = Some(people_values.len());
+    let meta_people = people_values.clone();
+    result.raw = Some(json!({
+        "people": people_values,
+        "meta": {
+            "operation": "photo_people",
+            "query": query,
+            "result_count": result.unit_count.unwrap_or(0),
+            "people": meta_people,
+        }
+    }));
+    let _ = uid;
+    Ok(result)
+}
+
+async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
+    if source.trim().is_empty() {
+        return Err("url or query is required".to_string());
+    }
+    if is_http_url_like(source) {
+        validate_public_http_url(source).await?;
+    }
+    let output = run_ytdlp_command(&[
+        "--dump-single-json",
+        "--no-playlist",
+        "--no-warnings",
+        "--skip-download",
+        source,
+    ])
+    .await?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    parse_ytdlp_json(&output.stdout)
+}
+
+fn parse_ytdlp_json(bytes: &[u8]) -> Result<Value, String> {
+    let raw = String::from_utf8_lossy(bytes);
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("yt-dlp から情報 JSON が返りませんでした".to_string());
+    }
+    let mut candidates = vec![trimmed.to_string()];
+    candidates.extend(
+        trimmed
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('{'))
+            .map(str::to_string),
+    );
+    for candidate in candidates.into_iter().rev() {
+        if let Ok(value) = serde_json::from_str::<Value>(&candidate) {
+            if value.is_object() {
+                return Ok(value);
+            }
+        }
+    }
+    Err("yt-dlp の情報 JSON を解析できませんでした".to_string())
+}
+
+pub(super) async fn yt_dlp_info_impl(
+    call_id: &str,
+    step: usize,
+    url: &str,
+) -> Result<ToolResult, String> {
+    if url.trim().is_empty() {
+        return Err("url is required".to_string());
+    }
+    let payload = yt_dlp_fetch_info(url).await?;
+    let mut lines = Vec::new();
+    lines.push("yt_dlp_info:".to_string());
+    if let Some(title) = payload.get("title").and_then(Value::as_str) {
+        lines.push(format!("title: {title}"));
+    }
+    if let Some(uploader) = payload.get("uploader").and_then(Value::as_str) {
+        lines.push(format!("uploader: {uploader}"));
+    }
+    if let Some(duration) = payload.get("duration").and_then(Value::as_f64) {
+        lines.push(format!("duration: {:.0}s", duration));
+    }
+    if let Some(webpage_url) = payload.get("webpage_url").and_then(Value::as_str) {
+        lines.push(format!("url: {webpage_url}"));
+    }
+    let mut result = ToolResult::ok("yt_dlp_info", call_id, step, lines.join("\n"));
+    result.raw = Some(payload);
+    Ok(result)
+}
+
+async fn yt_dlp_download_pending(
+    tool_name: &str,
+    call_id: &str,
+    step: usize,
+    args: &Value,
+    query_only: bool,
+    default_limit: usize,
+    selected_parent_path: &str,
+) -> Result<ToolResult, String> {
+    let limit = as_usize(
+        args.get("limit").or_else(|| args.get("max_results")),
+        default_limit,
+    )
+    .clamp(1, 20);
+    let search_source = field_str_any(args, &["search_source", "source"]);
+    let urls = if query_only {
+        Vec::new()
+    } else {
+        let mut out = parse_string_list(args.get("urls"));
+        if let Some(url) = field_str(args, "url") {
+            out.push(url.to_string());
+        }
+        if out.is_empty() {
+            if let Some(query_text) = field_str(args, "query") {
+                if let Some(url) = extract_http_url(query_text) {
+                    out.push(url);
+                }
+            }
+        }
+        out
+    };
+    let queries = {
+        let mut out = parse_string_list(args.get("queries"));
+        if let Some(query) = field_str(args, "query") {
+            if !extract_http_url(query)
+                .as_deref()
+                .is_some_and(|url| url == query)
+            {
+                out.push(query.to_string());
+            }
+        }
+        out
+    };
+    let (source, label, pending_url, pending_query) = if let Some(url) = urls.first() {
+        (url.clone(), url.clone(), url.clone(), String::new())
+    } else if let Some(query) = queries.first() {
+        let source = build_ytdlp_search_source(search_source, query, limit)?;
+        (source, query.clone(), String::new(), query.clone())
+    } else if query_only {
+        return Err("query or queries is required".to_string());
+    } else {
+        return Err("url, urls, query, or queries is required".to_string());
+    };
+    let info = yt_dlp_fetch_info(&source).await?;
+    let title = info
+        .get("title")
+        .and_then(Value::as_str)
+        .or_else(|| info.get("fulltitle").and_then(Value::as_str))
+        .unwrap_or(&label);
+    let pending_search_source = if pending_url.is_empty() {
+        search_source
+    } else {
+        None
+    };
+    let output_path = field_str_any(args, &["path", "output_path"]).unwrap_or("");
+    let parent_path =
+        field_str(args, "parent_path").unwrap_or(if selected_parent_path.trim().is_empty() {
+            "/"
+        } else {
+            selected_parent_path
+        });
+    let target_format = field_str_any(args, &["target_format", "audio_format"]).unwrap_or("");
+    let format_mode = field_str_any(args, &["format", "media_format"]).unwrap_or("best");
+    let pending_args = json!({
+        "url": pending_url,
+        "query": pending_query,
+        "limit": limit,
+        "search_source": pending_search_source,
+        "format": format_mode,
+        "target_format": target_format,
+        "path": output_path,
+        "parent_path": parent_path,
+        "overwrite": false,
+        "save_to_storage": true,
+        "query_only": query_only,
+    });
+    let summary = format!(
+        "{}\nURL/検索: {}\n保存先: {}",
+        title,
+        if pending_url.is_empty() {
+            &pending_query
+        } else {
+            &pending_url
+        },
+        if output_path.is_empty() {
+            parent_path
+        } else {
+            output_path
+        }
+    );
+    let summary = if let Some(search_source) = pending_search_source {
+        format!("{summary}\nsearch_source: {search_source}")
+    } else {
+        summary
+    };
+    let pending = pending_operation(
+        tool_name,
+        pending_args,
+        if output_path.is_empty() {
+            parent_path.to_string()
+        } else {
+            output_path.to_string()
+        },
+        title.to_string(),
+        format!("yt-dlp ダウンロードを開始します: {title}"),
+        "外部サイトへアクセスし、ダウンロード結果をストレージへ保存します。",
+    );
+    let mut result = ToolResult::pending(tool_name, call_id, step, summary, pending);
+    result.raw = Some(json!({
+        "operation": "download_preview",
+        "title": title,
+        "source": source,
+        "path": output_path,
+        "parent_path": parent_path,
+        "search_source": pending_search_source,
+    }));
+    Ok(result)
+}
+
+pub(super) async fn yt_dlp_search_impl(
+    call_id: &str,
+    step: usize,
+    query: &str,
+    search_source: Option<&str>,
+    limit: usize,
+) -> Result<ToolResult, String> {
+    let search = build_ytdlp_search_source(search_source, query, limit)?;
+    if let Some(source) = search_source.filter(|source| is_http_url_like(source)) {
+        validate_public_http_url(source).await?;
+    }
+    let playlist_end = limit.clamp(1, 20).to_string();
+    let output = run_ytdlp_command(&[
+        "--dump-single-json",
+        "--flat-playlist",
+        "--playlist-end",
+        &playlist_end,
+        "--no-playlist",
+        "--no-warnings",
+        &search,
+    ])
+    .await?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    let payload: Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+    let entries = payload
+        .get("entries")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut lines = vec![format!("yt_dlp_search: {search}")];
+    let mut result = ToolResult::ok("yt_dlp_search", call_id, step, String::new());
+    let mut candidates = Vec::new();
+    for (index, entry) in entries.into_iter().take(limit).enumerate() {
+        let title = entry
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("(title)");
+        let url = entry
+            .get("webpage_url")
+            .and_then(Value::as_str)
+            .or_else(|| entry.get("url").and_then(Value::as_str))
+            .unwrap_or("");
+        lines.push(format!("{}. {} - {}", index + 1, title, url));
+        candidates.push(json!({
+            "index": index + 1,
+            "title": title,
+            "url": url,
+            "uploader": entry.get("uploader").cloned().unwrap_or(Value::Null),
+            "duration": entry.get("duration").cloned().unwrap_or(Value::Null),
+            "extractor": entry.get("extractor_key").cloned().or_else(|| entry.get("extractor").cloned()).unwrap_or(Value::Null),
+        }));
+    }
+    result.content = lines.join("\n");
+    result.file_count = Some(candidates.len());
+    result.raw = Some(json!({
+        "operation": "search",
+        "query": query,
+        "search_source": search_source,
+        "search": search,
+        "result_count": candidates.len(),
+        "candidates": candidates,
+        "raw": payload,
+    }));
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn photo_media_filters_gate_media_search_like_python() {
+        let only_query = PhotoMediaFilters::from_args(&json!({
+            "query": "夕焼けの写真",
+            "media_type": "image",
+        }));
+        assert!(!only_query.has_metadata_facet_without_people());
+        assert!(only_query.has_non_metadata_restriction());
+
+        let with_camera = PhotoMediaFilters::from_args(&json!({
+            "query": "夕焼けの写真",
+            "camera_model": "iPhone",
+        }));
+        assert!(with_camera.has_metadata_facet_without_people());
+        assert_eq!(with_camera.cameras, vec!["iPhone"]);
+    }
+
+    #[test]
+    fn photo_media_filters_require_people_for_photo_search() {
+        let missing_people = PhotoMediaFilters::from_args(&json!({
+            "place": "Tokyo",
+        }));
+        assert!(missing_people.people.is_empty());
+
+        let people = PhotoMediaFilters::from_args(&json!({
+            "person_name": "Alice",
+            "person_match": "all",
+        }));
+        assert_eq!(people.people, vec!["Alice"]);
+        assert!(people.people_match_all);
+    }
+
+    #[test]
+    fn empty_photo_search_result_does_not_emit_sources() {
+        let filters = PhotoMediaFilters::from_args(&json!({
+            "person": "Nobody",
+        }));
+        let result = empty_photo_search_result("call-1", 1, &filters, Vec::new());
+        assert!(result.sources.is_empty());
+        assert_eq!(result.source_count, Some(0));
+        assert!(result.content.contains("件数: 0"));
+    }
+}

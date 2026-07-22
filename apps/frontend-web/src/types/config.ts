@@ -1,0 +1,177 @@
+export type BackendType = 'object' | 'fs' | 'gdrive';
+
+export interface StoragePool {
+  path: string;
+  group: string;
+}
+
+export interface BackendConfig {
+  name: string;
+  backend_type: BackendType;
+  path?: string;
+  db_connection?: string;
+  storage_pools?: StoragePool[];
+  google_client_id?: string;
+  google_client_secret?: string;
+  google_refresh_token?: string;
+  google_root_folder_id?: string;
+  google_shared_drive_id?: string;
+  google_cache_dir?: string;
+}
+
+export interface UnifiedConfig {
+  mount_point: string;
+  auth_enabled: boolean;
+  allow_sharing: boolean;
+  allow_publishing: boolean;
+  photo_explorer_enabled: boolean;
+  photo_face_detection_enabled: boolean;
+  photo_derivative_generation_enabled: boolean;
+  photo_similarity_detection_enabled: boolean;
+  photo_video_analysis_enabled: boolean;
+  media_conversion_enabled: boolean;
+  image_upscale_enabled: boolean;
+  api_port: number;
+  ai_processing_enabled: boolean;
+  image_ai_processing_enabled: boolean;
+  yomitoku_ocr_enabled: boolean;
+  ai_index_device_policy: string;
+  ai_index_require_idle: boolean;
+  ai_index_idle_grace_seconds: number;
+  ai_index_max_image_pixels: number;
+  ollama_base_url: string;
+  ollama_chat_model: string;
+  ollama_vision_model: string;
+  photo_preview_max_edge: number;
+  photo_preview_webp_quality: number;
+  photo_preview_video_crf: number;
+  default_language: string;
+  instance_name: string;
+  redis_url: string;
+  dedup_secure_verify: boolean;
+  auto_index: boolean;
+  oidc_issuer_url: string;
+  oidc_client_id: string;
+  oidc_client_secret: string;
+  oidc_redirect_url: string;
+  backends: BackendConfig[];
+}
+
+export interface ShellConfig {
+  default_language: string;
+  instance_name: string;
+  allow_sharing: boolean;
+  allow_publishing: boolean;
+  photo_explorer_enabled: boolean;
+  photo_derivative_generation_enabled: boolean;
+  ai_processing_enabled: boolean;
+  media_conversion_enabled: boolean;
+  image_upscale_enabled: boolean;
+  has_object_backend: boolean;
+}
+
+const browserOrigin = () => (
+  typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'http://127.0.0.1:3000'
+);
+
+export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
+  mount_point: '/mnt/rag',
+  auth_enabled: false,
+  allow_sharing: true,
+  allow_publishing: true,
+  photo_explorer_enabled: true,
+  photo_face_detection_enabled: true,
+  photo_derivative_generation_enabled: true,
+  photo_similarity_detection_enabled: true,
+  photo_video_analysis_enabled: true,
+  media_conversion_enabled: true,
+  image_upscale_enabled: true,
+  api_port: 3000,
+  ai_processing_enabled: true,
+  image_ai_processing_enabled: true,
+  yomitoku_ocr_enabled: true,
+  ai_index_device_policy: 'auto',
+  ai_index_require_idle: true,
+  ai_index_idle_grace_seconds: 30,
+  ai_index_max_image_pixels: 1536 * 1024,
+  ollama_base_url: 'http://127.0.0.1:11434',
+  ollama_chat_model: 'llama3.2:3b',
+  ollama_vision_model: 'llava:7b',
+  photo_preview_max_edge: 1280,
+  photo_preview_webp_quality: 80,
+  photo_preview_video_crf: 80,
+  default_language: lang || 'ja',
+  instance_name: 'RAG-System',
+  redis_url: 'redis://127.0.0.1/',
+  dedup_secure_verify: true,
+  auto_index: true,
+  oidc_issuer_url: '',
+  oidc_client_id: '',
+  oidc_client_secret: '',
+  oidc_redirect_url: `${browserOrigin()}/api/auth/callback`,
+  backends: [
+    {
+      name: 'Default',
+      backend_type: 'object',
+      db_connection: '/srv/rag-data/metadata/metadata.db',
+      storage_pools: [{ path: '/srv/rag-data/files', group: 'default' }],
+    },
+  ],
+});
+
+export const normalizeConfig = (raw: Partial<UnifiedConfig> | null | undefined, lang: string): UnifiedConfig => {
+  const base = defaultUnifiedConfig(lang);
+  if (!raw) return base;
+
+  const backends = Array.isArray(raw.backends) && raw.backends.length > 0 ? raw.backends : base.backends;
+  return {
+    ...base,
+    ...raw,
+    backends: backends.map((backend) => ({
+      ...backend,
+      backend_type: backend.backend_type === 'fs' || backend.backend_type === 'gdrive' ? backend.backend_type : 'object',
+      db_connection: backend.db_connection || 'metadata.db',
+      storage_pools: backend.storage_pools || [],
+      google_root_folder_id: backend.google_root_folder_id || 'root',
+    })),
+  };
+};
+
+export const defaultShellConfig = (lang: string): ShellConfig => ({
+  default_language: lang || 'ja',
+  instance_name: 'RAG-System',
+  allow_sharing: true,
+  allow_publishing: true,
+  photo_explorer_enabled: true,
+  photo_derivative_generation_enabled: true,
+  ai_processing_enabled: true,
+  media_conversion_enabled: true,
+  image_upscale_enabled: true,
+  has_object_backend: true,
+});
+
+export const normalizeShellConfig = (
+  raw: Partial<ShellConfig> | null | undefined,
+  lang: string,
+): ShellConfig => {
+  const base = defaultShellConfig(lang);
+  if (!raw) return base;
+
+  return {
+    ...base,
+    ...raw,
+  };
+};
+
+export const parseBackendsMaybeString = (value: unknown): BackendConfig[] | undefined => {
+  if (Array.isArray(value)) return value as BackendConfig[];
+  if (typeof value !== 'string' || value.trim().length === 0) return undefined;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? (parsed as BackendConfig[]) : undefined;
+  } catch {
+    return undefined;
+  }
+};

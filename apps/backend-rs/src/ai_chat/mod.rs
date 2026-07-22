@@ -1,0 +1,334 @@
+use crate::api::util::{check_visible, check_writable, extract_uid};
+use crate::api::ApiState;
+use crate::common::inode::{Acl, FileKind, Inode};
+use crate::common::metadata::ROOT_INODE;
+use axum::extract::State;
+use axum::response::{
+    sse::{Event, Sse},
+    IntoResponse,
+};
+use axum::{extract::Json, http::HeaderMap, http::StatusCode};
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+use futures::{Stream, StreamExt};
+use rust_mcp_sdk::schema::{
+    CallToolRequestParams, ClientCapabilities, ClientRoots, GetPromptRequestParams, Implementation,
+    InitializeRequestParams, ListRootsResult, ReadResourceRequestParams, RequestParams, Root,
+    RpcError, LATEST_PROTOCOL_VERSION,
+};
+use rust_mcp_sdk::{
+    mcp_client::client_runtime, ClientSseTransport, ClientSseTransportOptions, McpClient,
+    RequestOptions, StdioTransport, StreamableTransportOptions, ToMcpClientHandler,
+    TransportOptions,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::convert::Infallible;
+use std::path::Path as FsPath;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::fs;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use uuid::Uuid;
+
+use crate::api::files::delete_recursive;
+
+const DEFAULT_AGENT_MAX_STEPS: usize = 0;
+const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
+const DEFAULT_VISION_MODEL: &str = "llava:7b";
+const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+const DEFAULT_MAX_SEARCH_RESULTS: usize = 12;
+const DEFAULT_MAX_SCAN_DIRS: usize = 500;
+const DEFAULT_MAX_SEARCH_DEPTH: usize = 8;
+const DEFAULT_MAX_READ_CHARS: usize = 16_000;
+const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 12 * 1024 * 1024;
+const DEFAULT_MAX_ATTACHMENT_TEXT_CHARS: usize = 12_000;
+const DEFAULT_MAX_ATTACHMENT_TOTAL_TEXT_CHARS: usize = 32_000;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatAttachment {
+    pub kind: String,
+    pub name: String,
+    pub mime: String,
+    pub size: usize,
+    pub content: Option<String>,
+    pub data: Option<String>,
+    #[serde(rename = "dataUrl")]
+    pub data_url: Option<String>,
+    pub truncated: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChatHistoryEntry {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ChatRequest {
+    pub text: String,
+    pub top_k: Option<usize>,
+    pub image: Option<String>,
+    #[serde(default)]
+    pub attachments: Vec<ChatAttachment>,
+    #[serde(default)]
+    pub history: Vec<ChatHistoryEntry>,
+    pub selected_file_uuid: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ExecuteOperationRequest {
+    pub operation: Value,
+    pub user_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ChatAttachmentContext {
+    text: String,
+}
+
+#[derive(Debug, Clone)]
+struct OllamaConfig {
+    base_url: String,
+    chat_model: String,
+    vision_model: String,
+    num_ctx: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ToolDef {
+    name: String,
+    description: String,
+    parameters: Value,
+}
+
+#[derive(Debug, Clone)]
+enum ToolKind {
+    SearchRag,
+    SearchFiles,
+    ListFiles,
+    ReadFile,
+    OpenOriginalFile,
+    InspectFile,
+    EditFileReplace,
+    EditFileLines,
+    WriteFile,
+    MoveFile,
+    DeleteFile,
+    YtDlpSearch,
+    YtDlpInfo,
+    YtDlpDownload,
+    YtDlpDownloadSearch,
+    MediaSearch,
+    PhotoSearch,
+    PhotoPeople,
+    FfmpegConvert,
+    PresentFiles,
+    McpSearxngWebSearch,
+}
+
+#[derive(Debug, Clone)]
+struct McpToolMapping {
+    server: String,
+    tool: String,
+    kind: String,
+    require_approval: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ToolResult {
+    #[serde(rename = "type")]
+    event_type: String,
+    tool: String,
+    call_id: String,
+    step: usize,
+    content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retryable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<u128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unit_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_uuid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    save_to_storage: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    download_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    download_ready: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    jobs: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    uploaded: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uploaded_count: Option<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    sources: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    presented_files: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    images: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_operation: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    operation_result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    raw: Option<Value>,
+}
+
+impl ToolResult {
+    fn ok(tool: &str, call_id: &str, step: usize, content: String) -> Self {
+        Self {
+            event_type: "tool_result".to_string(),
+            tool: tool.to_string(),
+            call_id: call_id.to_string(),
+            step,
+            content,
+            summary: None,
+            error: None,
+            retryable: None,
+            detail: None,
+            duration_ms: None,
+            source_count: None,
+            file_count: None,
+            unit_count: None,
+            mode: None,
+            job_id: None,
+            source_uuid: None,
+            source_path: None,
+            source_label: None,
+            target_format: None,
+            save_to_storage: None,
+            status_url: None,
+            download_url: None,
+            download_ready: None,
+            jobs: Vec::new(),
+            uploaded: Vec::new(),
+            uploaded_count: None,
+            sources: Vec::new(),
+            presented_files: Vec::new(),
+            images: Vec::new(),
+            pending_operation: None,
+            operation_result: None,
+            raw: None,
+        }
+    }
+
+    fn err(tool: &str, call_id: &str, step: usize, error: String) -> Self {
+        let mut out = Self::ok(tool, call_id, step, error.clone());
+        out.event_type = "tool_error".to_string();
+        out.error = Some(error);
+        out.retryable = Some(true);
+        out
+    }
+
+    fn pending(
+        tool: &str,
+        call_id: &str,
+        step: usize,
+        content: String,
+        pending_operation: Value,
+    ) -> Self {
+        let mut out = Self::ok(tool, call_id, step, content);
+        out.pending_operation = Some(pending_operation);
+        out
+    }
+
+    fn into_event(self) -> Value {
+        serde_json::to_value(self).unwrap_or_else(|_| json!({}))
+    }
+}
+
+#[derive(Debug, Clone)]
+struct AssistantReply {
+    content: String,
+    content_chunks: Vec<String>,
+    thinking: String,
+    tool_calls: Vec<ParsedToolCall>,
+    raw_chunks: Vec<Value>,
+}
+
+#[derive(Debug, Clone)]
+struct ParsedToolCall {
+    id: String,
+    name: String,
+    arguments: Value,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ChatSessionState {
+    sources: Vec<Value>,
+    presented_files: Vec<Value>,
+    tool_trace: Vec<Value>,
+    transcript: Vec<Value>,
+    pending_operations: Vec<Value>,
+    failed_calls: Vec<Value>,
+    failed_signatures: HashMap<String, usize>,
+    final_answer: String,
+    final_context: String,
+    mode: String,
+    raw_outputs: Value,
+}
+
+mod attachments;
+mod config;
+mod events;
+mod fs_helpers;
+mod mcp;
+mod ollama;
+mod operations;
+mod prompt;
+mod rag_search;
+mod runtime;
+mod schema;
+mod searxng;
+mod startup_benchmarks;
+#[path = "status_payload.rs"]
+mod status_info;
+mod tools;
+mod trace;
+mod util;
+
+use attachments::*;
+use config::*;
+use events::*;
+use fs_helpers::*;
+use mcp::*;
+use ollama::*;
+use operations::*;
+use prompt::*;
+use rag_search::*;
+pub use runtime::{chat, execute_operation, status};
+use schema::*;
+use searxng::*;
+pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarksSnapshot};
+use status_info::*;
+use tools::*;
+use trace::*;
+use util::*;

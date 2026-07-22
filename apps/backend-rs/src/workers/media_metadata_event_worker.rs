@@ -1,0 +1,122 @@
+use crate::common::event::FsEvent;
+use crate::common::inode::FileKind;
+use crate::common::media_types::media_kind_for_name;
+use crate::common::metadata::MetadataStore;
+use crate::media_metadata::{ensure_media_metadata, MediaMetadataStore};
+use crate::storage::Storage;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::{broadcast, mpsc};
+use tokio::time::{sleep, Duration, Instant};
+
+const MEDIA_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
+const MEDIA_EVENT_QUEUE_CAPACITY: usize = 4096;
+
+#[derive(Debug, Clone, Copy)]
+enum MediaWorkItem {
+    Upsert(u64),
+    Delete(u64),
+}
+
+impl MediaWorkItem {
+    fn ino(self) -> u64 {
+        match self {
+            Self::Upsert(ino) | Self::Delete(ino) => ino,
+        }
+    }
+}
+
+pub async fn start_media_metadata_event_worker(
+    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    storage: Storage,
+    media_metadata_store: Arc<MediaMetadataStore>,
+    mut event_rx: broadcast::Receiver<FsEvent>,
+) {
+    println!("Media metadata event worker started, listening for FsEvents...");
+    let (queue_tx, mut queue_rx) = mpsc::channel(MEDIA_EVENT_QUEUE_CAPACITY);
+
+    tokio::spawn(async move {
+        while let Ok(event) = event_rx.recv().await {
+            let item = match event {
+                FsEvent::FileCreated { ino, .. }
+                | FsEvent::FileModified { ino, .. }
+                | FsEvent::Renamed { ino, .. } => Some(MediaWorkItem::Upsert(ino)),
+                FsEvent::FileDeleted { ino, .. } => Some(MediaWorkItem::Delete(ino)),
+                _ => None,
+            };
+            if let Some(item) = item {
+                if queue_tx.send(item).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    while let Some(first) = queue_rx.recv().await {
+        let mut pending = HashMap::from([(first.ino(), first)]);
+        let debounce = sleep(MEDIA_EVENT_DEBOUNCE);
+        tokio::pin!(debounce);
+
+        loop {
+            tokio::select! {
+                next = queue_rx.recv() => {
+                    match next {
+                        Some(item) => {
+                            // Keep only the latest operation for each inode so a
+                            // burst of writes does not invoke exiftool repeatedly.
+                            pending.insert(item.ino(), item);
+                            debounce.as_mut().reset(Instant::now() + MEDIA_EVENT_DEBOUNCE);
+                        }
+                        None => break,
+                    }
+                }
+                _ = &mut debounce => break,
+            }
+        }
+
+        for item in pending.into_values() {
+            if let Err(error) = process_media_event(
+                metadata.as_ref(),
+                &storage,
+                media_metadata_store.as_ref(),
+                item,
+            )
+            .await
+            {
+                eprintln!(
+                    "Media metadata event worker failed for ino {}: {}",
+                    item.ino(),
+                    error
+                );
+            }
+        }
+    }
+}
+
+async fn process_media_event(
+    metadata: &dyn MetadataStore,
+    storage: &Storage,
+    media_metadata_store: &MediaMetadataStore,
+    item: MediaWorkItem,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let ino = item.ino();
+    if matches!(item, MediaWorkItem::Delete(_)) {
+        media_metadata_store.delete_transcription_by_ino(ino)?;
+        return media_metadata_store.delete_by_ino(ino);
+    }
+
+    let Some(inode) = metadata.get_inode(ino)? else {
+        media_metadata_store.delete_transcription_by_ino(ino)?;
+        return media_metadata_store.delete_by_ino(ino);
+    };
+    if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
+        media_metadata_store.delete_transcription_by_ino(ino)?;
+        return media_metadata_store.delete_by_ino(ino);
+    }
+
+    // This worker has no AI or Photo Explorer settings gate. It maintains only
+    // file-intrinsic RDB metadata; RAG and PhotoIndex independently decide
+    // whether their own work should run.
+    ensure_media_metadata(media_metadata_store, metadata, storage, &inode).await?;
+    Ok(())
+}

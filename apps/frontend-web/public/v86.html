@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>v86 Virtual Machine Preview</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background: #000; color: #fff; font-family: sans-serif;
+            overflow: hidden;
+        }
+        #screen_container {
+            width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+            flex-direction: column;
+        }
+        #screen_container canvas {
+            max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        #status {
+            position: absolute; bottom: 12px; left: 12px; font-size: 11px; 
+            color: rgba(255,255,255,0.4); font-family: 'Monaco', 'Consolas', monospace;
+            background: rgba(20, 20, 25, 0.7); backdrop-filter: blur(4px);
+            padding: 4px 10px; border-radius: 100px; border: 1px solid rgba(255,255,255,0.1);
+            pointer-events: none; transition: opacity 0.3s;
+        }
+        #controls {
+            position: absolute; top: 12px; right: 12px; display: flex; gap: 8px;
+            opacity: 0.3; transition: opacity 0.3s;
+        }
+        #controls:hover { opacity: 1; }
+        button {
+            background: rgba(40, 40, 45, 0.8); color: #ccc; border: 1px solid rgba(255,255,255,0.1); 
+            padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 12px;
+            backdrop-filter: blur(4px); transition: all 0.2s;
+        }
+        button:hover { background: rgba(60, 60, 65, 0.9); color: #fff; border-color: rgba(255,255,255,0.2); }
+        
+        #loading-overlay {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            background: #000; z-index: 100; transition: opacity 0.5s;
+        }
+        .spinner {
+            width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.1);
+            border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+    </div>
+
+    <div id="screen_container">
+        <canvas id="vga_canvas"></canvas>
+    </div>
+    
+    <div id="status">INITIALIZING...</div>
+    
+    <div id="controls">
+        <button id="btn-pause">PAUSE</button>
+        <button id="btn-resume">RESUME</button>
+        <button id="btn-reset">RESET</button>
+    </div>
+
+    <script>
+        (function() {
+            const params = new URLSearchParams(window.location.search);
+            const imageUrl = params.get('url');
+            const imageType = params.get('type') || 'hda';
+            /** Dedicated tab: isolate WASM from the main SPA stack (required for Win9x-sized guests). */
+            const isolated = params.get('isolated') === '1';
+            const maxMemMb = isolated ? 512 : 192;
+            const defaultMemMb = isolated ? 256 : 128;
+            const memMbRaw = parseInt(params.get('mem') || String(defaultMemMb), 10);
+            const memMb = Math.min(maxMemMb, Math.max(32, Number.isFinite(memMbRaw) ? memMbRaw : defaultMemMb));
+            const memorySize = memMb * 1024 * 1024;
+            /** JIT uses a lot of extra WASM memory; preview defaults to off. Add &jit=1 to re-enable. */
+            const disableJit = params.get('jit') !== '1';
+            const defaultVgam = isolated ? 4 : 2;
+            const vgaMbRaw = parseInt(params.get('vgam') || String(defaultVgam), 10);
+            const vgaMb = Math.min(8, Math.max(1, Number.isFinite(vgaMbRaw) ? vgaMbRaw : defaultVgam));
+            const vgaMemorySize = vgaMb * 1024 * 1024;
+            const libPath = "/lib/v86/";
+
+            const statusEl = document.getElementById('status');
+            const loadingOverlay = document.getElementById('loading-overlay');
+
+            function loadScript(src) {
+                return new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = src;
+                    script.onload = resolve;
+                    script.onerror = () => reject(new Error("Failed to load " + src));
+                    document.body.appendChild(script);
+                });
+            }
+
+            async function init() {
+                if (!imageUrl) {
+                    statusEl.innerText = "ERROR: NO DISK IMAGE PROVIDED";
+                    loadingOverlay.style.display = 'none';
+                    return;
+                }
+
+                try {
+                    statusEl.innerText = "LOADING EMULATOR LIBRARY...";
+                    await loadScript(libPath + "libv86.js");
+                    
+                    const V86Class = window.V86Starter || window.V86;
+                    if (!V86Class) {
+                        throw new Error("V86 emulator library (V86Starter or V86) not found");
+                    }
+
+                    statusEl.innerText = "STARTING VM...";
+
+                    /** Large disk images via URL must use async loaders (HTTP Range chunks). Otherwise libv86
+                     *  tries to fetch the entire file into RAM at once, which breaks big HDD / ISO previews. */
+                    const asyncDisk = { url: imageUrl, async: true };
+
+                    /** libv86 0.5+ expects screen_container (or screen.container); top-level canvas is ignored. */
+                    const config = {
+                        screen_container: document.getElementById("screen_container"),
+                        bios: { url: libPath + "seabios.bin" },
+                        vga_bios: { url: libPath + "vgabios.bin" },
+                        wasm_path: libPath + "v86.wasm",
+                        memory_size: memorySize,
+                        vga_memory_size: vgaMemorySize,
+                        disable_jit: disableJit,
+                        autostart: true,
+                    };
+
+                    // Floppy: small; libv86 forces sync load for fda/fdb anyway.
+                    if (imageType === 'hda') config.hda = asyncDisk;
+                    else if (imageType === 'fda') config.fda = { url: imageUrl };
+                    else if (imageType === 'cdrom') config.cdrom = asyncDisk;
+
+                    const emulator = new V86Class(config);
+                    window.emulator = emulator;
+
+                    let spinnerDismissed = false;
+                    const dismissLoading = () => {
+                        if (spinnerDismissed) return;
+                        spinnerDismissed = true;
+                        statusEl.innerText = `READY (${imageType.toUpperCase()})`;
+                        loadingOverlay.style.opacity = '0';
+                        setTimeout(() => { loadingOverlay.style.display = 'none'; }, 500);
+                    };
+                    // emulator-loaded = BIOS/devices + disks wired; emulator-ready = CPU init
+                    emulator.add_listener("emulator-loaded", dismissLoading);
+                    emulator.add_listener("emulator-ready", dismissLoading);
+
+                    document.getElementById('btn-pause').onclick = () => {
+                        emulator.stop();
+                        statusEl.innerText = "PAUSED";
+                    };
+                    document.getElementById('btn-resume').onclick = () => {
+                        emulator.run();
+                        statusEl.innerText = "RUNNING";
+                    };
+                    document.getElementById('btn-reset').onclick = () => {
+                        emulator.restart();
+                        statusEl.innerText = "RESTARTING...";
+                    };
+
+                } catch (err) {
+                    console.error(err);
+                    statusEl.innerText = "ERROR: " + err.message.toUpperCase();
+                    loadingOverlay.style.display = 'none';
+                }
+            }
+
+            init();
+        })();
+    </script>
+</body>
+</html>

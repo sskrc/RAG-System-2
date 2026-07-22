@@ -1,0 +1,76 @@
+use super::*;
+
+pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
+    let config = state.config_store.load().ok().flatten();
+    let base_url = config
+        .as_ref()
+        .and_then(|cfg| cfg.ollama_base_url.clone())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| normalized_env_value("OLLAMA_BASE_URL"))
+        .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
+    let chat_model = config
+        .as_ref()
+        .and_then(|cfg| cfg.ollama_chat_model.clone())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| normalized_env_value("OLLAMA_CHAT_MODEL"))
+        .unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string());
+    let vision_model = config
+        .as_ref()
+        .and_then(|cfg| cfg.ollama_vision_model.clone())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| normalized_env_value("OLLAMA_VISION_MODEL"))
+        .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
+    let num_ctx = ollama_chat_num_ctx();
+    OllamaConfig {
+        base_url: base_url.trim_end_matches('/').to_string(),
+        chat_model,
+        vision_model,
+        num_ctx,
+    }
+}
+
+pub(super) fn ollama_url(base_url: &str, path: &str) -> String {
+    format!(
+        "{}/{}",
+        base_url.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
+}
+
+pub(super) fn resolve_state_config(state: &ApiState) -> OllamaConfig {
+    ollama_config(state)
+}
+
+fn ollama_chat_num_ctx() -> usize {
+    let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
+    let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
+    let setting = std::env::var("AI_OLLAMA_NUM_CTX")
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "auto".to_string());
+    if matches!(setting.as_str(), "auto" | "default") {
+        return max;
+    }
+    setting
+        .parse::<usize>()
+        .ok()
+        .map(|value| value.clamp(min, max))
+        .unwrap_or(max)
+}
+
+fn env_usize(key: &str) -> Option<usize> {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+}
+
+fn normalized_env_value(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}

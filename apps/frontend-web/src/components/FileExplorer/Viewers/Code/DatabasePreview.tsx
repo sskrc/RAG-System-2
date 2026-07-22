@@ -1,0 +1,315 @@
+import React, { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import axios from 'axios';
+import { Database, Table, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+
+interface DatabasePreviewProps {
+    uuid: string;
+}
+
+const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid }) => {
+    const { t } = useTranslation();
+    const [tables, setTables] = useState<string[]>([]);
+    const [selectedTable, setSelectedTable] = useState<string | null>(null);
+    const [data, setData] = useState<{ columns: string[], rows: any[][] } | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [dataLoading, setDataLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        fetchTables();
+    }, [uuid]);
+
+    const fetchTables = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await axios.get(`/api/fs/files/${uuid}/sqlite/tables`);
+            const tableList = res.data?.tables || [];
+            setTables(tableList);
+            if (tableList.length > 0) {
+                handleTableSelect(tableList[0]);
+            } else {
+                setLoading(false);
+            }
+        } catch (e: any) {
+            setError(e.response?.data || e.message);
+            setLoading(false);
+        }
+    };
+
+    const handleTableSelect = async (table: string) => {
+        setSelectedTable(table);
+        setDataLoading(true);
+        try {
+            const res = await axios.get(`/api/fs/files/${uuid}/sqlite/tables/${table}/content`);
+            setData(res.data);
+        } catch (e: any) {
+            setError(e.response?.data || e.message);
+        } finally {
+            setDataLoading(false);
+            setLoading(false);
+        }
+    };
+
+    if (loading) {
+        return (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', background: 'transparent', color: '#888' }}>
+                <Loader2 className="animate-spin" size={32} style={{ color: '#60a5fa' }} />
+                <span style={{ fontSize: '13px', fontWeight: 500, letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '20px', background: 'transparent', color: '#f87171', padding: '40px', textAlign: 'center' }}>
+                <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <AlertCircle size={32} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <span style={{ fontWeight: 600, fontSize: '18px', color: '#fca5a5' }}>{t('preview.database.error')}</span>
+                    <span style={{ fontSize: '13px', opacity: 0.8, maxWidth: '400px', lineHeight: 1.5 }}>{error}</span>
+                </div>
+                <button
+                    onClick={fetchTables}
+                    style={{ marginTop: '10px', padding: '10px 24px', borderRadius: '8px', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, transition: 'all 0.2s', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
+                    onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
+                    onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
+                >
+                    <RefreshCw size={14} />
+                    {t('preview.database.retry')}
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ height: '100%', width: '100%', display: 'flex', background: '#0a0a0a', overflow: 'hidden' }}>
+            {/* Sidebar (Tables) */}
+            <div style={{
+                width: '240px',
+                borderRight: '1px solid rgba(255, 255, 255, 0.05)',
+                display: 'flex',
+                flexDirection: 'column',
+                background: '#111',
+                zIndex: 2,
+                boxShadow: '4px 0 10px rgba(0,0,0,0.2)'
+            }}>
+                <div style={{
+                    padding: '20px 24px',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    color: '#555',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.12em',
+                    borderBottom: '1px solid rgba(255, 255, 255, 0.03)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px'
+                }}>
+                    <Database size={14} />
+                    {t('preview.database.tables', { count: tables.length })}
+                </div>
+                <div className="db-sidebar-scrollable" style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+                    {tables.map(table => (
+                        <button
+                            key={table}
+                            onClick={() => handleTableSelect(table)}
+                            style={{
+                                width: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '12px',
+                                padding: '12px 14px',
+                                border: 'none',
+                                borderRadius: '10px',
+                                background: selectedTable === table ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
+                                color: selectedTable === table ? '#60a5fa' : '#888',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                                fontSize: '13px',
+                                transition: 'all 0.15s ease-out',
+                                marginBottom: '4px',
+                                fontWeight: selectedTable === table ? 600 : 400,
+                            }}
+                            onMouseOver={(e) => {
+                                if (selectedTable !== table) {
+                                    e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                                    e.currentTarget.style.color = '#ccc';
+                                }
+                            }}
+                            onMouseOut={(e) => {
+                                if (selectedTable !== table) {
+                                    e.currentTarget.style.background = 'transparent';
+                                    e.currentTarget.style.color = '#888';
+                                }
+                            }}
+                        >
+                            <Table size={16} style={{
+                                opacity: selectedTable === table ? 1 : 0.4,
+                                transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)',
+                                transition: 'transform 0.2s'
+                            }} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{table}</span>
+                        </button>
+                    ))}
+                    {tables.length === 0 && (
+                        <div style={{ padding: '80px 20px', textAlign: 'center', color: '#444', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+                            <AlertCircle size={32} opacity={0.1} />
+                            <span>{t('preview.database.noTables')}</span>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Content area */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', background: '#050505' }}>
+                {dataLoading && (
+                    <div style={{
+                        position: 'absolute',
+                        inset: 0,
+                        background: 'rgba(5, 5, 5, 0.6)',
+                        backdropFilter: 'blur(4px)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 10,
+                        transition: 'opacity 0.2s'
+                    }}>
+                        <Loader2 className="animate-spin" size={32} style={{ color: '#3b82f6' }} />
+                    </div>
+                )}
+
+                {data && (
+                    <div className="db-preview-scrollable" style={{ flex: 1, overflow: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '13px', color: '#ccc' }}>
+                            <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
+                                <tr style={{ background: '#111' }}>
+                                    {data.columns.map(col => (
+                                        <th key={col} style={{
+                                            padding: '16px 20px',
+                                            textAlign: 'left',
+                                            borderBottom: '1px solid rgba(59, 130, 246, 0.2)',
+                                            fontWeight: 700,
+                                            color: '#60a5fa',
+                                            whiteSpace: 'nowrap',
+                                            fontSize: '11px',
+                                            textTransform: 'uppercase',
+                                            letterSpacing: '0.1em'
+                                        }}>
+                                            {col}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {data.rows.map((row, i) => (
+                                    <tr
+                                        key={i}
+                                        style={{
+                                            background: i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)',
+                                            transition: 'background 0.1s'
+                                        }}
+                                        onMouseOver={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)'}
+                                        onMouseOut={(e) => e.currentTarget.style.background = i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)'}
+                                    >
+                                        {row.map((cell, j) => (
+                                            <td key={j} style={{
+                                                padding: '14px 20px',
+                                                maxWidth: '450px',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                                whiteSpace: 'nowrap',
+                                                borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
+                                                color: cell === null ? '#555' : '#aaa'
+                                            }}>
+                                                {cell === null ? <span style={{ color: '#f87171', fontStyle: 'italic', fontSize: '11px', fontWeight: 500 }}>NULL</span> : String(cell)}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                                {data.rows.length === 0 && (
+                                    <tr>
+                                        <td colSpan={data.columns.length} style={{ padding: '160px 40px', textAlign: 'center', color: '#333' }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
+                                                <div style={{
+                                                    width: '80px',
+                                                    height: '80px',
+                                                    borderRadius: '50%',
+                                                    background: 'rgba(255,255,255,0.02)',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center'
+                                                }}>
+                                                    <Table size={40} opacity={0.1} />
+                                                </div>
+                                                <span style={{ fontSize: '14px', fontWeight: 500, letterSpacing: '0.02em' }}>{t('preview.database.emptyTable')}</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                        {data.rows.length === 100 && (
+                            <div style={{
+                                padding: '32px',
+                                textAlign: 'center',
+                                color: '#444',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+                                background: 'transparent',
+                                letterSpacing: '0.05em'
+                            }}>
+                                {t('preview.database.firstRows')}
+                            </div>
+                        )}
+                    </div>
+                )}
+                {!selectedTable && !dataLoading && !error && (
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#222', gap: '20px' }}>
+                        <Database size={64} opacity={0.05} />
+                        <span style={{ fontSize: '15px', fontWeight: 600, letterSpacing: '0.05em' }}>{t('preview.database.selectTable')}</span>
+                    </div>
+                )}
+            </div>
+
+            <style dangerouslySetInnerHTML={{
+                __html: `
+                .db-preview-scrollable::-webkit-scrollbar {
+                    width: 10px;
+                    height: 10px;
+                }
+                .db-preview-scrollable::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .db-preview-scrollable::-webkit-scrollbar-thumb {
+                    background: rgba(255, 255, 255, 0.05);
+                    border-radius: 5px;
+                    border: 2px solid #0a0a0a;
+                }
+                .db-preview-scrollable::-webkit-scrollbar-thumb:hover {
+                    background: rgba(255, 255, 255, 0.1);
+                }
+                .db-preview-scrollable::-webkit-scrollbar-corner {
+                    background: transparent;
+                }
+                
+                /* Sidebar specific scrollbar */
+                .db-sidebar-scrollable::-webkit-scrollbar {
+                    width: 4px;
+                }
+                .db-sidebar-scrollable::-webkit-scrollbar-track {
+                    background: transparent;
+                }
+                .db-sidebar-scrollable::-webkit-scrollbar-thumb {
+                    background: rgba(255, 255, 255, 0.03);
+                    border-radius: 2px;
+                }
+            `}} />
+        </div>
+    );
+};
+
+export default DatabasePreview;

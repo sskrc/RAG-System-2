@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>EmulatorJS Player</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #game {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="game" style="width: 100%; height: 100%;"></div>
+    <script>
+        const params = new URLSearchParams(window.location.search);
+        const romUrl = params.get('rom');
+        const requestedSystem = params.get('system');
+
+        const SYSTEM_ALIASES = {
+            mame2003_plus: 'mame',
+            mame2003: 'mame',
+            fbneo: 'arcade',
+            fbalpha2012_cps1: 'arcade',
+            fbalpha2012_cps2: 'arcade',
+            nes: 'fceumm',
+            snes: 'snes9x',
+            gb: 'gambatte',
+            gbc: 'gambatte',
+            gba: 'mgba',
+            n64: 'mupen64plus_next',
+            segaMD: 'genesis_plus_gx',
+            segaMS: 'smsplus',
+            segaGG: 'smsplus',
+            ws: 'mednafen_wswan',
+            wsc: 'mednafen_wswan',
+            ngp: 'mednafen_ngp',
+            ngpc: 'mednafen_ngp',
+            psx: 'pcsx_rearmed',
+        };
+
+        const normalizeLanguage = (lang) => {
+            if (!lang) return 'en-US';
+            if (lang === 'ja' || lang.startsWith('ja-')) return 'ja-JA';
+            return lang;
+        };
+
+        const system = SYSTEM_ALIASES[requestedSystem || ''] || requestedSystem;
+        const coreOverride = ['mame2003_plus', 'mame2003', 'fbneo', 'fbalpha2012_cps1', 'fbalpha2012_cps2'].includes(requestedSystem || '')
+            ? requestedSystem
+            : null;
+        const language = normalizeLanguage((navigator.languages && navigator.languages[0]) || navigator.language);
+
+        if (!romUrl || !system) {
+            document.body.innerHTML = '<div style="color:white;text-align:center;padding:20px;">Missing rom or system parameter</div>';
+        } else {
+            console.log("Loading EmulatorJS:", { romUrl, system });
+            EJS_player = '#game';
+            EJS_core = system;
+            EJS_gameUrl = romUrl;
+            EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+            EJS_startOnLoaded = true;
+            EJS_disableAutoLang = true;
+            EJS_language = language;
+            if (coreOverride) {
+                EJS_defaultOptions = {
+                    retroarch_core: coreOverride,
+                };
+            }
+
+            // Allow some time for variables to be global
+            window.EJS_settings = {
+                // Add any default settings here if needed
+            };
+        }
+    </script>
+    <script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,251 @@
+use crate::common::config::Config;
+use rusqlite::{params, Connection};
+use std::path::PathBuf;
+
+pub struct ConfigStore {
+    path: PathBuf,
+}
+
+impl ConfigStore {
+    pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = Connection::open(&path)?;
+
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS config (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )",
+            [],
+        )?;
+
+        Ok(Self { path })
+    }
+
+    pub fn branding_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("branding")
+    }
+
+    pub fn load(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = Connection::open(&self.path)?;
+        let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let (k, v) = row?;
+            map.insert(k, v);
+        }
+
+        if map.is_empty() {
+            return Ok(None);
+        }
+
+        let get_s = |k: &str| map.get(k).cloned();
+        let get_b = |k: &str| get_s(k).and_then(|s| s.parse::<bool>().ok());
+        let get_u16 = |k: &str| get_s(k).and_then(|s| s.parse::<u16>().ok());
+        let get_u64 = |k: &str| get_s(k).and_then(|s| s.parse::<u64>().ok());
+        let get_backends = |k: &str| {
+            get_s(k).and_then(|s| {
+                serde_json::from_str::<Vec<crate::common::config::BackendConfig>>(&s).ok()
+            })
+        };
+
+        Ok(Some(Config {
+            mount_point: get_s("mount_point").unwrap_or_default(),
+            dedup_secure_verify: get_b("dedup_secure_verify"),
+            redis_url: get_s("redis_url"),
+            auto_index: get_b("auto_index"),
+            auth_enabled: get_b("auth_enabled"),
+            allow_sharing: get_b("allow_sharing"),
+            allow_publishing: get_b("allow_publishing"),
+            photo_explorer_enabled: get_b("photo_explorer_enabled"),
+            photo_face_detection_enabled: get_b("photo_face_detection_enabled"),
+            photo_derivative_generation_enabled: get_b("photo_derivative_generation_enabled"),
+            photo_similarity_detection_enabled: get_b("photo_similarity_detection_enabled"),
+            photo_video_analysis_enabled: get_b("photo_video_analysis_enabled"),
+            media_conversion_enabled: get_b("media_conversion_enabled"),
+            image_upscale_enabled: get_b("image_upscale_enabled"),
+            ai_processing_enabled: get_b("ai_processing_enabled"),
+            image_ai_processing_enabled: get_b("image_ai_processing_enabled"),
+            yomitoku_ocr_enabled: get_b("yomitoku_ocr_enabled"),
+            ai_chat_provider: get_s("ai_chat_provider"),
+            ai_caption_provider: get_s("ai_caption_provider"),
+            ai_embedding_provider: get_s("ai_embedding_provider"),
+            ai_embedding_model: get_s("ai_embedding_model"),
+            ai_embedding_device: get_s("ai_embedding_device"),
+            ai_index_device_policy: get_s("ai_index_device_policy"),
+            ai_index_require_idle: get_b("ai_index_require_idle"),
+            ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
+            ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
+            ai_transformers_model_id: get_s("ai_transformers_model_id"),
+            ollama_base_url: get_s("ollama_base_url"),
+            ollama_chat_model: get_s("ollama_chat_model"),
+            ollama_vision_model: get_s("ollama_vision_model"),
+            photo_preview_max_edge: get_s("photo_preview_max_edge")
+                .and_then(|s| s.parse::<u32>().ok()),
+            photo_preview_webp_quality: get_s("photo_preview_webp_quality")
+                .and_then(|s| s.parse::<u8>().ok())
+                .map(|value| value.clamp(1, 100)),
+            photo_preview_video_crf: get_s("photo_preview_video_crf")
+                .and_then(|s| s.parse::<u8>().ok())
+                .map(|value| value.min(100)),
+            default_language: get_s("default_language"),
+            instance_name: get_s("instance_name"),
+            api_port: get_u16("api_port"),
+            oidc_issuer_url: get_s("oidc_issuer_url"),
+            oidc_client_id: get_s("oidc_client_id"),
+            oidc_client_secret: get_s("oidc_client_secret"),
+            oidc_redirect_url: get_s("oidc_redirect_url"),
+            backends: get_backends("backends"),
+        }))
+    }
+
+    pub fn save(&self, config: &Config) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = Connection::open(&self.path)?;
+        let tx = conn.transaction()?;
+
+        let upsert = |k: &str, v: Option<String>| -> rusqlite::Result<()> {
+            match v {
+                Some(val) => {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+                        params![k, val],
+                    )?;
+                }
+                None => {
+                    tx.execute("DELETE FROM config WHERE key = ?1", params![k])?;
+                }
+            }
+            Ok(())
+        };
+
+        upsert("mount_point", Some(config.mount_point.clone()))?;
+        upsert(
+            "dedup_secure_verify",
+            config.dedup_secure_verify.map(|b| b.to_string()),
+        )?;
+        upsert("redis_url", config.redis_url.clone())?;
+        upsert("auto_index", config.auto_index.map(|b| b.to_string()))?;
+        upsert("auth_enabled", config.auth_enabled.map(|b| b.to_string()))?;
+        upsert("allow_sharing", config.allow_sharing.map(|b| b.to_string()))?;
+        upsert(
+            "allow_publishing",
+            config.allow_publishing.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_explorer_enabled",
+            config.photo_explorer_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_face_detection_enabled",
+            config.photo_face_detection_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_derivative_generation_enabled",
+            config
+                .photo_derivative_generation_enabled
+                .map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_similarity_detection_enabled",
+            config
+                .photo_similarity_detection_enabled
+                .map(|b| b.to_string()),
+        )?;
+        // The old Photo RAG switch is intentionally removed: RAG image/OCR
+        // indexing follows the AI Image/OCR settings, not Photo Explorer.
+        tx.execute(
+            "DELETE FROM config WHERE key = ?1",
+            params!["photo_rag_index_enabled"],
+        )?;
+        upsert(
+            "photo_video_analysis_enabled",
+            config.photo_video_analysis_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "media_conversion_enabled",
+            config.media_conversion_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "image_upscale_enabled",
+            config.image_upscale_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "ai_processing_enabled",
+            config.ai_processing_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "image_ai_processing_enabled",
+            config.image_ai_processing_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "yomitoku_ocr_enabled",
+            config.yomitoku_ocr_enabled.map(|b| b.to_string()),
+        )?;
+        upsert("ai_chat_provider", config.ai_chat_provider.clone())?;
+        upsert("ai_caption_provider", config.ai_caption_provider.clone())?;
+        upsert(
+            "ai_embedding_provider",
+            config.ai_embedding_provider.clone(),
+        )?;
+        upsert("ai_embedding_model", config.ai_embedding_model.clone())?;
+        upsert("ai_embedding_device", config.ai_embedding_device.clone())?;
+        upsert(
+            "ai_index_device_policy",
+            config.ai_index_device_policy.clone(),
+        )?;
+        upsert(
+            "ai_index_require_idle",
+            config.ai_index_require_idle.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "ai_index_idle_grace_seconds",
+            config.ai_index_idle_grace_seconds.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "ai_index_max_image_pixels",
+            config.ai_index_max_image_pixels.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "ai_transformers_model_id",
+            config.ai_transformers_model_id.clone(),
+        )?;
+        upsert("ollama_base_url", config.ollama_base_url.clone())?;
+        upsert("ollama_chat_model", config.ollama_chat_model.clone())?;
+        upsert("ollama_vision_model", config.ollama_vision_model.clone())?;
+        upsert(
+            "photo_preview_max_edge",
+            config.photo_preview_max_edge.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "photo_preview_webp_quality",
+            config.photo_preview_webp_quality.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "photo_preview_video_crf",
+            config.photo_preview_video_crf.map(|v| v.to_string()),
+        )?;
+        upsert("default_language", config.default_language.clone())?;
+        upsert("instance_name", config.instance_name.clone())?;
+        upsert("api_port", config.api_port.map(|p| p.to_string()))?;
+        upsert("oidc_issuer_url", config.oidc_issuer_url.clone())?;
+        upsert("oidc_client_id", config.oidc_client_id.clone())?;
+        upsert("oidc_client_secret", config.oidc_client_secret.clone())?;
+        upsert("oidc_redirect_url", config.oidc_redirect_url.clone())?;
+        upsert(
+            "backends",
+            config
+                .backends
+                .as_ref()
+                .and_then(|v| serde_json::to_string(v).ok()),
+        )?;
+
+        tx.commit()?;
+        Ok(())
+    }
+}

@@ -1,0 +1,1841 @@
+use super::*;
+
+#[derive(Debug, Clone)]
+struct RagSearchResult {
+    contexts: Vec<String>,
+    sources: Vec<Value>,
+    files: Vec<Value>,
+    stats: Value,
+}
+
+pub(super) async fn rag_search_impl(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+    call_id: &str,
+    step: usize,
+) -> Result<ToolResult, String> {
+    let mut queries = parse_string_list(args.get("queries"));
+    if queries.is_empty() {
+        let query = normalize_whitespace(&query_text_from_value(args));
+        if !query.is_empty() {
+            queries.push(query);
+        }
+    }
+    queries = dedupe_strings(queries);
+    if queries.is_empty() {
+        return Err("query or queries is required".to_string());
+    }
+
+    let query_match = if parse_match_mode(args.get("query_match")) {
+        "all"
+    } else {
+        "any"
+    };
+    let top_k = as_usize(args.get("top_k"), 3).clamp(1, 10);
+    let mut expanded_queries = Vec::new();
+    let mut photo_people_matches = Vec::new();
+    let mut seen_people = HashSet::new();
+    for query in &queries {
+        let (expanded, matches) = expand_photo_people_query(state, uid, query);
+        expanded_queries.push(expanded);
+        for person in matches {
+            let key = person
+                .get("id")
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| person.to_string());
+            if seen_people.insert(key) {
+                photo_people_matches.push(person);
+            }
+        }
+    }
+
+    let search_result = if expanded_queries.len() == 1 {
+        let profile = build_query_profile(&expanded_queries[0], top_k);
+        let mut result =
+            search_units(state, uid, &expanded_queries[0], top_k, Some(profile)).await?;
+        if let Some(obj) = result.stats.as_object_mut() {
+            obj.insert("queries".to_string(), json!(queries));
+            obj.insert(
+                "query_match".to_string(),
+                Value::String(query_match.to_string()),
+            );
+        }
+        result
+    } else {
+        search_units_boolean(state, uid, &expanded_queries, query_match, top_k).await?
+    };
+
+    let review_targets = build_rag_review_targets(&search_result.files, 3);
+    let mut content_parts = Vec::new();
+    if !review_targets.is_empty() {
+        let mut review_lines = vec![
+            "候補確認推奨: 画像や文書の最終確認が必要そうです。".to_string(),
+            "必要なら open_original_file で上位候補を確認してから present_files を使ってください。"
+                .to_string(),
+        ];
+        for target in review_targets.iter().take(3) {
+            let path = target.get("path").and_then(Value::as_str).unwrap_or("");
+            let filename = target
+                .get("filename")
+                .and_then(Value::as_str)
+                .unwrap_or(path);
+            let reasons = target
+                .get("reasons")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            review_lines.push(format!("- {filename}: {reasons}"));
+        }
+        content_parts.push(review_lines.join("\n"));
+    }
+    if search_result.contexts.is_empty() {
+        let had_variant_errors = search_result
+            .stats
+            .get("variant_errors")
+            .and_then(Value::as_array)
+            .map(|items| !items.is_empty())
+            .unwrap_or(false);
+        if had_variant_errors {
+            content_parts.push(
+                "RAG検索の実行中に埋め込み生成または検索バックエンドでエラーがあり、関連する根拠を取得できませんでした。raw.stats.variant_errors を確認してください。"
+                    .to_string(),
+            );
+        } else {
+            content_parts.push("RAG検索で関連する根拠は見つかりませんでした。".to_string());
+        }
+    } else {
+        content_parts.push(search_result.contexts.join("\n\n"));
+    }
+
+    let mut result = ToolResult::ok("search_rag", call_id, step, content_parts.join("\n\n"));
+    result.sources = search_result.sources.clone();
+    result.source_count = Some(result.sources.len());
+    result.raw = Some(json!({
+        "query": if queries.len() == 1 { Some(queries[0].clone()) } else { None },
+        "queries": queries,
+        "query_match": query_match,
+        "expanded_queries": expanded_queries,
+        "stats": search_result.stats,
+        "files": search_result.files,
+        "sources": search_result.sources,
+        "photo_people_matches": photo_people_matches,
+        "review_recommended": !review_targets.is_empty(),
+        "review_targets": review_targets,
+    }));
+    Ok(result)
+}
+
+async fn search_units(
+    state: &Arc<ApiState>,
+    uid: u32,
+    query_text: &str,
+    top_k: usize,
+    query_profile: Option<Value>,
+) -> Result<RagSearchResult, String> {
+    let query_profile = query_profile.unwrap_or_else(|| build_query_profile(query_text, top_k));
+    let normalized_query = normalize_whitespace(query_text);
+    let mut search_variants = query_profile
+        .get("search_variants")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| build_search_variants(&normalized_query));
+    if search_variants.is_empty() && !normalized_query.is_empty() {
+        search_variants.push(normalized_query.clone());
+    }
+    search_variants = dedupe_strings(search_variants);
+
+    if search_variants.is_empty() {
+        return Ok(empty_search_result(
+            &query_profile,
+            json!({
+                "search_variants": [],
+                "candidate_limit": 0,
+            }),
+        ));
+    }
+
+    let candidate_limit =
+        value_usize(query_profile.get("candidate_limit"), 0).max(top_k.saturating_mul(10).max(20));
+    let dense_weight = value_f64(query_profile.get("dense_weight"), 1.0);
+    let lexical_weight = value_f64(query_profile.get("lexical_weight"), 0.35);
+    let query_kind = query_profile
+        .get("query_kind")
+        .and_then(Value::as_str)
+        .unwrap_or("semantic")
+        .to_string();
+    let mut candidate_map: HashMap<String, Value> = HashMap::new();
+    let mut result_count = 0usize;
+    let mut variant_errors = Vec::new();
+
+    for (variant_index, variant) in search_variants.iter().enumerate() {
+        let embedding = match embed_query(state, variant).await {
+            Ok(vector) => vector,
+            Err(error) => {
+                variant_errors.push(json!({
+                    "variant": variant,
+                    "stage": "embedding",
+                    "error": error,
+                }));
+                continue;
+            }
+        };
+        let points = match qdrant_query_points(state, embedding, candidate_limit).await {
+            Ok(points) => points,
+            Err(error) => {
+                variant_errors.push(json!({
+                    "variant": variant,
+                    "stage": "qdrant",
+                    "error": error,
+                }));
+                continue;
+            }
+        };
+        result_count += points.len();
+        for point in points {
+            let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
+            let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
+                continue;
+            };
+            let mut projected_payload = Value::Object(payload_obj.clone());
+            let file_uuid = field_str(&projected_payload, "uuid")
+                .unwrap_or("")
+                .to_string();
+            if file_uuid.is_empty() {
+                continue;
+            }
+            let Some((current_filename, current_path)) =
+                resolve_current_projection(state, uid, &file_uuid)
+            else {
+                continue;
+            };
+            if let Some(obj) = projected_payload.as_object_mut() {
+                let indexed_path = obj
+                    .get("indexed_path")
+                    .or_else(|| obj.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                obj.insert(
+                    "filename".to_string(),
+                    Value::String(current_filename.clone()),
+                );
+                obj.insert("path".to_string(), Value::String(current_path.clone()));
+                obj.insert("indexed_path".to_string(), Value::String(indexed_path));
+                obj.insert(
+                    "current_filename".to_string(),
+                    Value::String(current_filename.clone()),
+                );
+                obj.insert("current_path".to_string(), Value::String(current_path));
+            }
+
+            let lexical = lexical_score(variant, &projected_payload);
+            let match_reason = determine_match_reason(variant, &projected_payload);
+            let mut combined_score =
+                dense_score * dense_weight * unit_search_weight(&projected_payload);
+            combined_score += lexical * lexical_weight;
+            combined_score += match match_reason.as_str() {
+                "filename" => 0.18,
+                "path" => 0.16,
+                "ocr" => 0.16,
+                "caption" => 0.12,
+                "text" => 0.08,
+                _ => 0.0,
+            };
+            if matches!(query_kind.as_str(), "detail" | "follow_up")
+                && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
+            {
+                combined_score += 0.04;
+            }
+            combined_score += (0.04 - (variant_index as f64 * 0.01)).max(0.0);
+
+            let source_key = projected_payload
+                .get("source_key")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}:{}:{}",
+                        file_uuid,
+                        projected_payload
+                            .get("unit_index")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "null".to_string()),
+                        projected_payload
+                            .get("unit_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unit")
+                    )
+                });
+            let source = build_source(
+                &source_key,
+                &projected_payload,
+                variant,
+                dense_score,
+                lexical,
+                combined_score,
+                &match_reason,
+                &query_kind,
+            );
+            let should_replace = candidate_map
+                .get(&source_key)
+                .map(|current| value_f64(current.get("relevance"), 0.0) < combined_score)
+                .unwrap_or(true);
+            if should_replace {
+                candidate_map.insert(source_key, source);
+            }
+        }
+    }
+
+    let mut candidates = candidate_map.into_values().collect::<Vec<_>>();
+    candidates.sort_by(|a, b| {
+        value_f64(b.get("relevance"), 0.0)
+            .partial_cmp(&value_f64(a.get("relevance"), 0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let mut max_units_per_file = env_usize("AI_INDEX_MAX_UNITS_PER_FILE", 2).max(1);
+    if query_profile
+        .get("needs_source_units")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        max_units_per_file += 1;
+    }
+    if query_profile
+        .get("needs_original_file")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        max_units_per_file += 1;
+    }
+
+    let mut contexts = Vec::new();
+    let mut sources = Vec::new();
+    let mut per_file_counts: HashMap<String, usize> = HashMap::new();
+    let mut seen_source_keys = HashSet::new();
+    for source in &candidates {
+        let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
+        if file_uuid.is_empty() {
+            continue;
+        }
+        if per_file_counts.get(file_uuid).copied().unwrap_or(0) >= max_units_per_file {
+            continue;
+        }
+        let source_key = source
+            .get("source_key")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !source_key.is_empty() && seen_source_keys.insert(source_key.to_string()) {
+            sources.push(source.clone());
+        }
+        *per_file_counts.entry(file_uuid.to_string()).or_insert(0) += 1;
+        contexts.push(context_block(
+            source
+                .get("filename")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown"),
+            source.get("path").and_then(Value::as_str).unwrap_or(""),
+            source
+                .get("display_role_ja")
+                .or_else(|| source.get("search_role"))
+                .or_else(|| source.get("unit_type"))
+                .and_then(Value::as_str)
+                .unwrap_or("body"),
+            source_text_for_context(source),
+            source
+                .get("match_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("vector"),
+            value_f64(source.get("relevance"), 0.0),
+            None,
+        ));
+        if contexts.len() >= top_k {
+            break;
+        }
+    }
+
+    let files = group_sources_by_file(&sources);
+    let mut stats = json!({
+        "query_kind": query_kind,
+        "search_variants": search_variants,
+        "candidate_count": candidates.len(),
+        "source_count": sources.len(),
+        "file_count": files.len(),
+        "max_units_per_file": max_units_per_file,
+        "candidate_limit": candidate_limit,
+        "search_result_count": result_count,
+        "top_relevance": candidates.first().map(|item| value_f64(item.get("relevance"), 0.0)).unwrap_or(0.0),
+        "top_score": candidates.first().map(|item| value_f64(item.get("score"), 0.0)).unwrap_or(0.0),
+        "needs_source_units": query_profile.get("needs_source_units").and_then(Value::as_bool).unwrap_or(false),
+        "needs_original_file": query_profile.get("needs_original_file").and_then(Value::as_bool).unwrap_or(false),
+    });
+    if !variant_errors.is_empty() {
+        if let Some(obj) = stats.as_object_mut() {
+            obj.insert("variant_errors".to_string(), Value::Array(variant_errors));
+        }
+    }
+    Ok(RagSearchResult {
+        contexts,
+        sources,
+        files,
+        stats,
+    })
+}
+
+async fn search_units_boolean(
+    state: &Arc<ApiState>,
+    uid: u32,
+    queries: &[String],
+    match_mode: &str,
+    top_k: usize,
+) -> Result<RagSearchResult, String> {
+    let normalized_queries = dedupe_strings(
+        queries
+            .iter()
+            .map(|query| normalize_whitespace(query))
+            .filter(|query| !query.is_empty())
+            .collect(),
+    );
+    if normalized_queries.is_empty() {
+        return search_units(state, uid, "", top_k, None).await;
+    }
+    if normalized_queries.len() == 1 {
+        let mut result = search_units(state, uid, &normalized_queries[0], top_k, None).await?;
+        if let Some(obj) = result.stats.as_object_mut() {
+            obj.insert("queries".to_string(), json!(normalized_queries));
+            obj.insert(
+                "query_match".to_string(),
+                Value::String(match_mode.to_string()),
+            );
+        }
+        return Ok(result);
+    }
+
+    let candidate_top_k = top_k.saturating_mul(4).max(80).min(320);
+    let mut results = Vec::new();
+    for query in &normalized_queries {
+        results.push(search_units(state, uid, query, candidate_top_k, None).await?);
+    }
+
+    let file_sets = results
+        .iter()
+        .map(|result| {
+            result
+                .files
+                .iter()
+                .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
+                .collect::<HashSet<_>>()
+        })
+        .collect::<Vec<_>>();
+    let eligible_uuids = if match_mode == "all" {
+        file_sets
+            .iter()
+            .cloned()
+            .reduce(|acc, item| acc.intersection(&item).cloned().collect())
+            .unwrap_or_default()
+    } else {
+        file_sets
+            .iter()
+            .cloned()
+            .reduce(|acc, item| acc.union(&item).cloned().collect())
+            .unwrap_or_default()
+    };
+
+    let mut file_scores: HashMap<String, Value> = HashMap::new();
+    for (query_index, (query, result)) in normalized_queries.iter().zip(results.iter()).enumerate()
+    {
+        for (rank, file) in result.files.iter().enumerate() {
+            let file_uuid = file.get("uuid").and_then(Value::as_str).unwrap_or("");
+            if file_uuid.is_empty() || !eligible_uuids.contains(file_uuid) {
+                continue;
+            }
+            let bucket = file_scores.entry(file_uuid.to_string()).or_insert_with(|| {
+                json!({
+                    "uuid": file_uuid,
+                    "matched_queries": [],
+                    "relevance_sum": 0.0,
+                    "best_relevance": 0.0,
+                    "reciprocal_rank": 0.0,
+                })
+            });
+            if let Some(obj) = bucket.as_object_mut() {
+                let matched_queries = obj
+                    .entry("matched_queries".to_string())
+                    .or_insert_with(|| json!([]));
+                if let Some(items) = matched_queries.as_array_mut() {
+                    if !items.iter().any(|item| item.as_str() == Some(query)) {
+                        items.push(Value::String(query.clone()));
+                    }
+                }
+                let relevance = value_f64(
+                    file.get("best_relevance")
+                        .or_else(|| file.get("best_score")),
+                    0.0,
+                );
+                let current_sum = value_f64(obj.get("relevance_sum"), 0.0);
+                obj.insert("relevance_sum".to_string(), json!(current_sum + relevance));
+                let current_best = value_f64(obj.get("best_relevance"), 0.0);
+                obj.insert(
+                    "best_relevance".to_string(),
+                    json!(current_best.max(relevance)),
+                );
+                let current_rank = value_f64(obj.get("reciprocal_rank"), 0.0);
+                obj.insert(
+                    "reciprocal_rank".to_string(),
+                    json!(current_rank + 1.0 / (rank + 1) as f64),
+                );
+                obj.insert(format!("query_{query_index}_rank"), json!(rank));
+            }
+        }
+    }
+
+    let mut ranked_files = file_scores.into_values().collect::<Vec<_>>();
+    ranked_files.sort_by(|a, b| {
+        let a_key = boolean_file_rank_key(a);
+        let b_key = boolean_file_rank_key(b);
+        b_key
+            .partial_cmp(&a_key)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    ranked_files.truncate(top_k.max(1));
+    let file_order = ranked_files
+        .iter()
+        .enumerate()
+        .filter_map(|(index, file)| {
+            file.get("uuid")
+                .and_then(Value::as_str)
+                .map(|uuid| (uuid.to_string(), index))
+        })
+        .collect::<HashMap<_, _>>();
+
+    let mut source_map: HashMap<String, Value> = HashMap::new();
+    for (query, result) in normalized_queries.iter().zip(results.iter()) {
+        for source in &result.sources {
+            let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
+            if !file_order.contains_key(file_uuid) {
+                continue;
+            }
+            let source_key = source
+                .get("source_key")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}:{}:{}",
+                        file_uuid,
+                        source
+                            .get("unit_index")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "null".to_string()),
+                        source
+                            .get("unit_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unit")
+                    )
+                });
+            let current = source_map
+                .entry(source_key)
+                .or_insert_with(|| source.clone());
+            if let Some(obj) = current.as_object_mut() {
+                let matched_queries = obj
+                    .entry("matched_queries".to_string())
+                    .or_insert_with(|| json!([]));
+                if let Some(items) = matched_queries.as_array_mut() {
+                    if !items.iter().any(|item| item.as_str() == Some(query)) {
+                        items.push(Value::String(query.clone()));
+                    }
+                }
+            }
+            if value_f64(source.get("relevance"), 0.0) > value_f64(current.get("relevance"), 0.0) {
+                let matched_queries = current
+                    .get("matched_queries")
+                    .cloned()
+                    .unwrap_or_else(|| json!([]));
+                *current = source.clone();
+                if let Some(obj) = current.as_object_mut() {
+                    obj.insert("matched_queries".to_string(), matched_queries);
+                }
+            }
+        }
+    }
+
+    let mut sources_by_file: HashMap<String, Vec<Value>> = HashMap::new();
+    for source in source_map.into_values() {
+        if let Some(file_uuid) = source.get("uuid").and_then(Value::as_str) {
+            sources_by_file
+                .entry(file_uuid.to_string())
+                .or_default()
+                .push(source);
+        }
+    }
+    for file_sources in sources_by_file.values_mut() {
+        file_sources.sort_by(|a, b| {
+            value_f64(b.get("relevance").or_else(|| b.get("score")), 0.0)
+                .partial_cmp(&value_f64(
+                    a.get("relevance").or_else(|| a.get("score")),
+                    0.0,
+                ))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+
+    let mut selected_sources = Vec::new();
+    let mut contexts = Vec::new();
+    for ranked_file in &ranked_files {
+        let file_uuid = ranked_file
+            .get("uuid")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(file_sources) = sources_by_file.get(file_uuid) else {
+            continue;
+        };
+        let Some(source) = file_sources.first() else {
+            continue;
+        };
+        let mut source = source.clone();
+        if let Some(obj) = source.as_object_mut() {
+            obj.insert(
+                "query_match".to_string(),
+                Value::String(match_mode.to_string()),
+            );
+            obj.insert(
+                "file_matched_queries".to_string(),
+                ranked_file
+                    .get("matched_queries")
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
+            );
+        }
+        let matched_queries = ranked_file
+            .get("matched_queries")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        contexts.push(context_block(
+            source
+                .get("filename")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown"),
+            source.get("path").and_then(Value::as_str).unwrap_or(""),
+            source
+                .get("display_role_ja")
+                .or_else(|| source.get("search_role"))
+                .or_else(|| source.get("unit_type"))
+                .and_then(Value::as_str)
+                .unwrap_or("body"),
+            source_text_for_context(&source),
+            &format!("boolean_{match_mode}: {matched_queries}"),
+            value_f64(ranked_file.get("best_relevance"), 0.0),
+            source.get("source_key").and_then(Value::as_str),
+        ));
+        selected_sources.push(source);
+    }
+
+    let mut files = group_sources_by_file(&selected_sources);
+    let mut files_by_uuid = files
+        .drain(..)
+        .filter_map(|file| {
+            file.get("uuid")
+                .and_then(Value::as_str)
+                .map(|uuid| (uuid.to_string(), file.clone()))
+        })
+        .collect::<HashMap<_, _>>();
+    let mut ordered_files = Vec::new();
+    for ranked_file in &ranked_files {
+        let uuid = ranked_file
+            .get("uuid")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(mut file) = files_by_uuid.remove(uuid) {
+            if let Some(obj) = file.as_object_mut() {
+                if let Some(score) = ranked_file.get("matched_queries") {
+                    obj.insert("matched_queries".to_string(), score.clone());
+                }
+                obj.insert(
+                    "query_match".to_string(),
+                    Value::String(match_mode.to_string()),
+                );
+            }
+            ordered_files.push(file);
+        }
+    }
+
+    let variant_errors = normalized_queries
+        .iter()
+        .zip(results.iter())
+        .flat_map(|(query, result)| {
+            result
+                .stats
+                .get("variant_errors")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut error| {
+                    if let Some(obj) = error.as_object_mut() {
+                        obj.insert("query".to_string(), Value::String(query.clone()));
+                    }
+                    error
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let mut stats = json!({
+        "query_kind": "boolean_semantic",
+        "queries": normalized_queries,
+        "query_match": match_mode,
+        "candidate_count": eligible_uuids.len(),
+        "source_count": selected_sources.len(),
+        "file_count": ordered_files.len(),
+        "per_query_file_counts": file_sets.iter().map(HashSet::len).collect::<Vec<_>>(),
+        "top_relevance": ranked_files.first().map(|item| value_f64(item.get("best_relevance"), 0.0)).unwrap_or(0.0),
+        "top_score": selected_sources.first().map(|item| value_f64(item.get("score"), 0.0)).unwrap_or(0.0),
+    });
+    if !variant_errors.is_empty() {
+        if let Some(obj) = stats.as_object_mut() {
+            obj.insert("variant_errors".to_string(), Value::Array(variant_errors));
+        }
+    }
+    Ok(RagSearchResult {
+        contexts,
+        sources: selected_sources,
+        files: ordered_files,
+        stats,
+    })
+}
+
+async fn embed_query(state: &Arc<ApiState>, text: &str) -> Result<Vec<f64>, String> {
+    let input = if text.trim().is_empty() {
+        "empty"
+    } else {
+        text
+    };
+    if embedding_provider() != "ollama" {
+        let model = embedding_native_model(state);
+        let base_url = embedding_native_base_url();
+        let embeddings = crate::common::embedding_native::embed_texts(
+            &state.ai_client,
+            &base_url,
+            &model,
+            &[input.to_string()],
+        )
+        .await
+        .map_err(|error| format!("native embedding failed: {error}"))?;
+        return embeddings
+            .into_iter()
+            .next()
+            .ok_or_else(|| "native embedding response did not include an embedding".to_string());
+    }
+
+    let cfg = resolve_state_config(state);
+    let model = embedding_model(state);
+    let embed_url = ollama_url(&cfg.base_url, "/api/embed");
+    let embed_response = state
+        .ai_client
+        .post(embed_url)
+        .json(&json!({"model": model, "input": [input]}))
+        .send()
+        .await;
+    if let Ok(response) = embed_response {
+        if response.status().is_success() {
+            let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+            if let Some(vector) = payload
+                .get("embeddings")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .and_then(json_array_to_f64_vec)
+            {
+                return Ok(vector);
+            }
+        }
+    }
+
+    let legacy_url = ollama_url(&cfg.base_url, "/api/embeddings");
+    let response = state
+        .ai_client
+        .post(legacy_url)
+        .json(&json!({"model": embedding_model(state), "prompt": input}))
+        .send()
+        .await
+        .map_err(|error| format!("ollama embedding failed: {error}"))?;
+    let status = response.status();
+    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let detail = payload
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("embedding endpoint failed");
+        return Err(format!("ollama embedding failed: HTTP {status}: {detail}"));
+    }
+    payload
+        .get("embedding")
+        .and_then(json_array_to_f64_vec)
+        .ok_or_else(|| "Ollama embedding response did not include an embedding".to_string())
+}
+
+async fn qdrant_query_points(
+    state: &Arc<ApiState>,
+    vector: Vec<f64>,
+    limit: usize,
+) -> Result<Vec<Value>, String> {
+    let collection = qdrant_collection_name();
+    let base_url = qdrant_url();
+    let query_url = format!(
+        "{}/collections/{}/points/query",
+        base_url.trim_end_matches('/'),
+        collection
+    );
+    let query_body = json!({
+        "query": vector,
+        "limit": limit,
+        "with_payload": true,
+        "with_vector": false,
+    });
+    match post_qdrant(state, &query_url, &query_body).await {
+        Ok(points) => return Ok(points),
+        Err(error) if error.contains("HTTP 404") || error.contains("HTTP 405") => {}
+        Err(error) => return Err(error),
+    }
+
+    let search_url = format!(
+        "{}/collections/{}/points/search",
+        base_url.trim_end_matches('/'),
+        collection
+    );
+    let search_body = json!({
+        "vector": query_body.get("query").cloned().unwrap_or_else(|| json!([])),
+        "limit": limit,
+        "with_payload": true,
+        "with_vector": false,
+    });
+    post_qdrant(state, &search_url, &search_body).await
+}
+
+async fn post_qdrant(state: &Arc<ApiState>, url: &str, body: &Value) -> Result<Vec<Value>, String> {
+    let mut request = state.ai_client.post(url).json(body);
+    if let Some(api_key) = qdrant_api_key() {
+        request = request.header("api-key", api_key);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| format!("Qdrant request failed: {error}"))?;
+    let status = response.status();
+    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let detail = payload
+            .get("status")
+            .or_else(|| payload.get("error"))
+            .map(Value::to_string)
+            .unwrap_or_default();
+        return Err(format!("Qdrant search failed: HTTP {status}: {detail}"));
+    }
+    parse_qdrant_points(&payload)
+}
+
+fn parse_qdrant_points(payload: &Value) -> Result<Vec<Value>, String> {
+    if let Some(points) = payload
+        .get("result")
+        .and_then(|result| result.get("points"))
+        .and_then(Value::as_array)
+    {
+        return Ok(points.clone());
+    }
+    if let Some(points) = payload.get("result").and_then(Value::as_array) {
+        return Ok(points.clone());
+    }
+    Err("Qdrant returned an unexpected search response".to_string())
+}
+
+fn embedding_model(state: &Arc<ApiState>) -> String {
+    std::env::var("OLLAMA_EMBEDDING_MODEL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            state
+                .config_store
+                .load()
+                .ok()
+                .flatten()
+                .and_then(|cfg| cfg.ai_embedding_model)
+        })
+        .or_else(|| std::env::var("AI_EMBEDDING_MODEL").ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "BAAI/bge-m3".to_string())
+}
+
+fn embedding_native_model(state: &Arc<ApiState>) -> String {
+    if std::path::Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
+        return "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string();
+    }
+
+    std::env::var("AI_EMBEDDING_NATIVE_MODEL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            state
+                .config_store
+                .load()
+                .ok()
+                .flatten()
+                .and_then(|cfg| cfg.ai_embedding_model)
+        })
+        .or_else(|| std::env::var("AI_EMBEDDING_MODEL").ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
+}
+
+fn embedding_native_base_url() -> String {
+    std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8091".to_string())
+}
+
+fn embedding_provider() -> String {
+    std::env::var("AI_EMBEDDING_PROVIDER")
+        .ok()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            if std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
+                .ok()
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false)
+            {
+                "native".to_string()
+            } else {
+                "ollama".to_string()
+            }
+        })
+}
+
+fn qdrant_url() -> String {
+    std::env::var("QDRANT_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:6333".to_string())
+}
+
+fn qdrant_collection_name() -> String {
+    std::env::var("RAG_COLLECTION_NAME")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "rag_units_v3".to_string())
+}
+
+fn qdrant_api_key() -> Option<String> {
+    std::env::var("QDRANT_API_KEY")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn json_array_to_f64_vec(value: &Value) -> Option<Vec<f64>> {
+    let items = value.as_array()?;
+    let vector = items.iter().filter_map(Value::as_f64).collect::<Vec<_>>();
+    if vector.is_empty() {
+        None
+    } else {
+        Some(vector)
+    }
+}
+
+fn resolve_current_projection(
+    state: &Arc<ApiState>,
+    uid: u32,
+    file_uuid: &str,
+) -> Option<(String, String)> {
+    let inode = state.metadata.get_inode_by_uuid(file_uuid).ok().flatten()?;
+    if !check_visible(state, &inode, uid) {
+        return None;
+    }
+    let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id).ok()?;
+    Some((inode.name.clone(), path))
+}
+
+fn build_source(
+    source_key: &str,
+    payload: &Value,
+    search_variant: &str,
+    dense_score: f64,
+    lexical: f64,
+    relevance: f64,
+    match_reason: &str,
+    query_kind: &str,
+) -> Value {
+    json!({
+        "source_key": source_key,
+        "filename": field_string(payload, "filename"),
+        "uuid": field_string(payload, "uuid"),
+        "path": field_string(payload, "path"),
+        "indexed_path": field_string(payload, "indexed_path"),
+        "current_filename": field_string(payload, "current_filename"),
+        "current_path": field_string(payload, "current_path"),
+        "unit_index": payload.get("unit_index").cloned().unwrap_or(Value::Null),
+        "unit_type": payload.get("unit_type").cloned().unwrap_or(Value::Null),
+        "search_role": payload.get("search_role").cloned().unwrap_or(Value::Null),
+        "display_role_ja": localized_search_role_label(payload),
+        "caption_provider": payload.get("caption_provider").cloned().unwrap_or(Value::Null),
+        "caption_model": payload.get("caption_model").cloned().unwrap_or(Value::Null),
+        "caption_device": payload.get("caption_device").cloned().unwrap_or(Value::Null),
+        "ocr_provider": payload.get("ocr_provider").cloned().unwrap_or(Value::Null),
+        "ocr_device": payload.get("ocr_device").cloned().unwrap_or(Value::Null),
+        "transcription_provider": payload.get("transcription_provider").cloned().unwrap_or(Value::Null),
+        "transcription_model": payload.get("transcription_model").cloned().unwrap_or(Value::Null),
+        "transcription_device": payload.get("transcription_device").cloned().unwrap_or(Value::Null),
+        "transcription_language": payload.get("transcription_language").cloned().unwrap_or(Value::Null),
+        "source_text": trim_text(&field_string(payload, "source_text"), 12000),
+        "display_text": trim_text(&field_string(payload, "display_text"), 12000),
+        "summary": trim_text(&field_string(payload, "summary"), 1000),
+        "search_text": trim_text(&field_string(payload, "search_text"), 12000),
+        "search_variant": search_variant,
+        "match_reason": match_reason,
+        "score": round4(dense_score),
+        "dense_score": round4(dense_score),
+        "lexical_score": round4(lexical),
+        "relevance": round4(relevance),
+        "query_kind": query_kind,
+    })
+}
+
+fn build_query_profile(query_text: &str, top_k: usize) -> Value {
+    let normalized = normalize_whitespace(query_text);
+    let lower = normalized.to_lowercase();
+    let stripped_lower = lower
+        .trim_matches(|ch: char| {
+            matches!(ch, '!' | '！' | '?' | '？' | '。' | '．' | '.' | ',' | '、')
+        })
+        .to_string();
+    if normalized.len() < 2 || is_smalltalk(&lower) || is_smalltalk(&stripped_lower) {
+        return json!({
+            "query": normalized,
+            "query_kind": "smalltalk",
+            "dense_weight": 1.0,
+            "lexical_weight": 0.35,
+            "search_top_k": 0,
+            "candidate_limit": 0,
+            "search_variants": [],
+        });
+    }
+
+    let has_detail_hint = [
+        "詳しく",
+        "詳細",
+        "もっと",
+        "掘り下げ",
+        "原文",
+        "元ファイル",
+        "全文",
+        "ソース",
+        "根拠",
+        "参照",
+        "確認",
+        "内容",
+        "中身",
+    ]
+    .iter()
+    .any(|hint| normalized.contains(hint));
+    let has_original_hint = [
+        "原文",
+        "元ファイル",
+        "全文",
+        "本体",
+        "開いて",
+        "参照",
+        "中身",
+        "原本",
+        "実ファイル",
+    ]
+    .iter()
+    .any(|hint| normalized.contains(hint));
+    let has_summary_hint = ["要約", "まとめ", "概要", "サマリ", "短く", "summary"]
+        .iter()
+        .any(|hint| lower.contains(hint));
+    let path_like =
+        normalized.contains('/') || normalized.contains('\\') || looks_like_filename(&lower);
+    let identifier_like = lower
+        .split(|ch: char| !ch.is_ascii_hexdigit())
+        .any(|part| part.len() >= 6)
+        || lower
+            .split(|ch: char| !ch.is_ascii_digit())
+            .any(|part| part.len() >= 4);
+    let query_kind = if identifier_like {
+        "identifier"
+    } else if path_like {
+        "path"
+    } else if has_original_hint || has_detail_hint {
+        "detail"
+    } else if has_summary_hint {
+        "summary"
+    } else {
+        "semantic"
+    };
+    let (dense_weight, lexical_weight) = match query_kind {
+        "identifier" | "path" => (0.8, 0.6),
+        "detail" | "summary" => (0.9, 0.5),
+        _ => (1.0, 0.35),
+    };
+    let search_top_k = if matches!(query_kind, "detail" | "path" | "identifier") {
+        5
+    } else {
+        top_k
+    };
+    json!({
+        "query": normalized,
+        "query_kind": query_kind,
+        "dense_weight": dense_weight,
+        "lexical_weight": lexical_weight,
+        "search_top_k": search_top_k,
+        "candidate_limit": search_top_k.max(top_k) * 10,
+        "search_variants": build_search_variants(query_text),
+        "needs_source_units": has_detail_hint,
+        "needs_original_file": has_original_hint,
+    })
+}
+
+fn build_search_variants(query_text: &str) -> Vec<String> {
+    let base = normalize_whitespace(query_text);
+    if base.is_empty() {
+        return Vec::new();
+    }
+    let mut variants = vec![base.clone()];
+    let simplified = normalize_whitespace(
+        &base
+            .chars()
+            .map(|ch| {
+                if ch.is_alphanumeric()
+                    || ch.is_whitespace()
+                    || matches!(ch, '-' | '_' | '.' | '/' | '\\' | ':' | '@' | '#')
+                {
+                    ch
+                } else {
+                    ' '
+                }
+            })
+            .collect::<String>(),
+    );
+    if !simplified.is_empty() {
+        variants.push(simplified);
+    }
+    let stripped = normalize_whitespace(
+        &base
+            .chars()
+            .map(|ch| {
+                if matches!(
+                    ch,
+                    '[' | ']'
+                        | '('
+                        | ')'
+                        | '{'
+                        | '}'
+                        | '<'
+                        | '>'
+                        | '"'
+                        | '\''
+                        | '`'
+                        | '~'
+                        | '!'
+                        | '?'
+                        | ','
+                        | ';'
+                        | ':'
+                        | '|'
+                ) {
+                    ' '
+                } else {
+                    ch
+                }
+            })
+            .collect::<String>(),
+    );
+    if !stripped.is_empty() {
+        variants.push(stripped);
+    }
+    if base.contains('/') || base.contains('\\') {
+        let tail = base
+            .rsplit(|ch| matches!(ch, '/' | '\\'))
+            .next()
+            .unwrap_or("");
+        if !tail.is_empty() {
+            variants.push(normalize_whitespace(tail));
+            if let Some((stem, _)) = tail.rsplit_once('.') {
+                variants.push(normalize_whitespace(stem));
+            }
+        }
+    }
+    dedupe_strings(variants).into_iter().take(4).collect()
+}
+
+fn expand_photo_people_query(
+    state: &Arc<ApiState>,
+    uid: u32,
+    query_text: &str,
+) -> (String, Vec<Value>) {
+    let query = normalize_whitespace(query_text);
+    if query.is_empty() || !photo_explorer_enabled(state) {
+        return (query_text.to_string(), Vec::new());
+    }
+    let people = state.photo_store.list_people().unwrap_or_default();
+    let lowered = query.to_lowercase();
+    let mut matched = Vec::new();
+    let mut face_lines = Vec::new();
+    for person in people {
+        if !photo_person_has_visible_assets(state, &person, uid) {
+            continue;
+        }
+        let names = std::iter::once(person.display_name.clone())
+            .chain(person.aliases.clone())
+            .filter(|name| !name.trim().is_empty())
+            .collect::<Vec<_>>();
+        if !names
+            .iter()
+            .any(|candidate| lowered.contains(&candidate.to_lowercase()))
+        {
+            continue;
+        }
+        let cluster_keys = person
+            .cluster_keys
+            .iter()
+            .filter(|key| key.starts_with("face_"))
+            .cloned()
+            .collect::<Vec<_>>();
+        if cluster_keys.is_empty() {
+            continue;
+        }
+        matched.push(json!({
+            "id": person.id,
+            "display_name": person.display_name,
+            "cluster_keys": cluster_keys,
+        }));
+        let name = matched
+            .last()
+            .and_then(|item| item.get("display_name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        face_lines.push(format!("person={name}"));
+        if let Some(keys) = matched
+            .last()
+            .and_then(|item| item.get("cluster_keys"))
+            .and_then(Value::as_array)
+        {
+            for key in keys.iter().filter_map(Value::as_str) {
+                face_lines.push(format!("face={key}"));
+                face_lines.push(format!("{{face={key}}}"));
+            }
+        }
+    }
+    if face_lines.is_empty() {
+        return (query_text.to_string(), Vec::new());
+    }
+    let expanded = std::iter::once(query)
+        .chain(std::iter::once("Photo person search tags:".to_string()))
+        .chain(dedupe_strings(face_lines))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (expanded, matched)
+}
+
+fn photo_explorer_enabled(state: &Arc<ApiState>) -> bool {
+    state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_explorer_enabled)
+        .unwrap_or(true)
+}
+
+fn photo_person_has_visible_assets(
+    state: &Arc<ApiState>,
+    person: &crate::photo_store::PhotoPerson,
+    uid: u32,
+) -> bool {
+    if person.cluster_ids.is_empty() {
+        return true;
+    }
+    let assets = state
+        .photo_store
+        .list_assets(crate::photo_store::PhotoAssetQuery {
+            root_id: None,
+            media_type: None,
+            q: None,
+            camera: None,
+            cameras: Vec::new(),
+            camera_match_all: false,
+            place: None,
+            places: Vec::new(),
+            place_match_all: false,
+            date_from: None,
+            date_to: None,
+            dir_prefixes: Vec::new(),
+            person_ids: vec![person.id],
+            person_match_all: false,
+            cluster_ids: Vec::new(),
+            cluster_keys: Vec::new(),
+            index_uid: Some(uid),
+            limit: 24,
+            offset: 0,
+        });
+    match assets {
+        Ok(assets) => assets
+            .iter()
+            .any(|asset| photo_asset_visible_in_index(state, asset, uid)),
+        Err(_) => false,
+    }
+}
+
+fn photo_asset_visible_in_index(
+    state: &Arc<ApiState>,
+    asset: &crate::photo_store::PhotoAsset,
+    uid: u32,
+) -> bool {
+    let visible = state
+        .metadata
+        .get_inode(asset.ino)
+        .ok()
+        .flatten()
+        .map(|inode| check_visible(state, &inode, uid))
+        .unwrap_or(false);
+    visible
+        && state
+            .photo_store
+            .asset_index_visible_for_user(uid, asset)
+            .unwrap_or(true)
+}
+
+fn determine_match_reason(query_text: &str, payload: &Value) -> String {
+    let query = normalize_whitespace(query_text).to_lowercase();
+    let filename = normalize_whitespace(&field_string(payload, "filename")).to_lowercase();
+    let path = normalize_whitespace(&field_string(payload, "path")).to_lowercase();
+    let source_text = normalize_whitespace(&field_string(payload, "source_text")).to_lowercase();
+    let display_text = normalize_whitespace(&field_string(payload, "display_text")).to_lowercase();
+    let summary = normalize_whitespace(&field_string(payload, "summary")).to_lowercase();
+    let search_text = normalize_whitespace(&field_string(payload, "search_text")).to_lowercase();
+    let caption_text = normalize_whitespace(&field_string(payload, "caption_text")).to_lowercase();
+    let ocr_text = normalize_whitespace(&field_string(payload, "ocr_text")).to_lowercase();
+
+    if !query.is_empty() && !filename.is_empty() && filename.contains(&query) {
+        return "filename".to_string();
+    }
+    if !query.is_empty() && !path.is_empty() && path.contains(&query) {
+        return "path".to_string();
+    }
+    if !query.is_empty() && !ocr_text.is_empty() && ocr_text.contains(&query) {
+        return "ocr".to_string();
+    }
+    if !query.is_empty() && !caption_text.is_empty() && caption_text.contains(&query) {
+        return "caption".to_string();
+    }
+    let combined = normalize_whitespace(&format!(
+        "{source_text} {display_text} {summary} {search_text}"
+    ));
+    if !query.is_empty() && !combined.is_empty() && combined.contains(&query) {
+        return "text".to_string();
+    }
+
+    let tokens = tokenize_query(query_text);
+    if !tokens.is_empty() {
+        let fields = [
+            ("filename", filename),
+            ("path", path),
+            ("ocr", ocr_text),
+            ("caption", caption_text),
+            ("text", combined),
+        ];
+        let mut best = ("vector", 0usize);
+        for (field, haystack) in fields {
+            let hits = tokens
+                .iter()
+                .filter(|token| haystack.contains(*token))
+                .count();
+            if hits > best.1 {
+                best = (field, hits);
+            }
+        }
+        if best.1 > 0 {
+            return best.0.to_string();
+        }
+    }
+    "vector".to_string()
+}
+
+fn lexical_score(query: &str, payload: &Value) -> f64 {
+    let tokens = tokenize_query(query);
+    if tokens.is_empty() {
+        return 0.0;
+    }
+    let haystack = [
+        "filename",
+        "path",
+        "source_text",
+        "display_text",
+        "summary",
+        "search_text",
+        "caption_text",
+        "ocr_text",
+        "transcription_provider",
+        "transcription_model",
+        "transcription_language",
+        "search_role",
+        "unit_type",
+    ]
+    .iter()
+    .map(|key| field_string(payload, key))
+    .collect::<Vec<_>>()
+    .join(" ")
+    .to_lowercase();
+    let hits = tokens
+        .iter()
+        .filter(|token| haystack.contains(token.as_str()))
+        .count();
+    hits as f64 / tokens.len().max(1) as f64
+}
+
+fn tokenize_query(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|ch: char| {
+            !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':' | '@' | '#'))
+        })
+        .filter(|token| token.chars().count() >= 2)
+        .map(str::to_string)
+        .collect()
+}
+
+fn unit_search_weight(payload: &Value) -> f64 {
+    let role = field_string(payload, "search_role")
+        .to_lowercase()
+        .if_empty_then(|| field_string(payload, "unit_type").to_lowercase())
+        .if_empty_then(|| field_string(payload, "modality").to_lowercase())
+        .if_empty_then(|| "body".to_string());
+    match role.as_str() {
+        "metadata" => 0.35,
+        "image_caption" | "caption" => 1.15,
+        "image_ocr" | "ocr" => 1.25,
+        "media_transcript" | "transcript" | "summary" => 1.05,
+        _ => 1.0,
+    }
+}
+
+fn localized_search_role_label(payload: &Value) -> String {
+    let role = field_string(payload, "search_role")
+        .to_lowercase()
+        .if_empty_then(|| field_string(payload, "unit_type").to_lowercase())
+        .if_empty_then(|| field_string(payload, "modality").to_lowercase())
+        .if_empty_then(|| "body".to_string());
+    match role.as_str() {
+        "metadata" => "メタデータ",
+        "image_caption" | "caption" => "画像説明",
+        "image_ocr" | "ocr" => "OCR",
+        "text_chunk" | "text" | "body" => "本文",
+        "media_transcript" | "transcript" => "文字起こし",
+        "summary" => "要約",
+        other => other,
+    }
+    .to_string()
+}
+
+fn group_sources_by_file(sources: &[Value]) -> Vec<Value> {
+    let mut grouped: HashMap<String, Value> = HashMap::new();
+    for source in sources {
+        let file_uuid = source.get("uuid").and_then(Value::as_str).unwrap_or("");
+        if file_uuid.is_empty() {
+            continue;
+        }
+        let bucket = grouped.entry(file_uuid.to_string()).or_insert_with(|| {
+            json!({
+                "uuid": file_uuid,
+                "filename": source.get("filename").cloned().unwrap_or(Value::Null),
+                "path": source.get("path").cloned().unwrap_or(Value::Null),
+                "sources": [],
+                "best_score": f64::NEG_INFINITY,
+                "best_relevance": f64::NEG_INFINITY,
+                "total_score": 0.0,
+                "total_relevance": 0.0,
+                "unit_count": 0,
+                "search_roles": [],
+                "match_reasons": [],
+            })
+        });
+        if let Some(obj) = bucket.as_object_mut() {
+            obj.entry("sources".to_string())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap()
+                .push(source.clone());
+            let score = value_f64(source.get("score"), 0.0);
+            let relevance = value_f64(source.get("relevance").or_else(|| source.get("score")), 0.0);
+            obj.insert(
+                "best_score".to_string(),
+                json!(value_f64(obj.get("best_score"), f64::NEG_INFINITY).max(score)),
+            );
+            obj.insert(
+                "best_relevance".to_string(),
+                json!(value_f64(obj.get("best_relevance"), f64::NEG_INFINITY).max(relevance)),
+            );
+            obj.insert(
+                "total_score".to_string(),
+                json!(value_f64(obj.get("total_score"), 0.0) + score),
+            );
+            obj.insert(
+                "total_relevance".to_string(),
+                json!(value_f64(obj.get("total_relevance"), 0.0) + relevance),
+            );
+            obj.insert(
+                "unit_count".to_string(),
+                json!(value_usize(obj.get("unit_count"), 0) + 1),
+            );
+            append_unique_array_value(obj, "search_roles", source.get("search_role"));
+            append_unique_array_value(obj, "match_reasons", source.get("match_reason"));
+        }
+    }
+    let mut groups = grouped.into_values().collect::<Vec<_>>();
+    for group in &mut groups {
+        let top_source = group
+            .get("sources")
+            .and_then(Value::as_array)
+            .and_then(|sources| {
+                sources.iter().max_by(|a, b| {
+                    value_f64(a.get("relevance").or_else(|| a.get("score")), 0.0)
+                        .partial_cmp(&value_f64(
+                            b.get("relevance").or_else(|| b.get("score")),
+                            0.0,
+                        ))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            })
+            .cloned();
+        if let (Some(obj), Some(top_source)) = (group.as_object_mut(), top_source) {
+            obj.insert("top_source".to_string(), top_source);
+        }
+    }
+    groups.sort_by(|a, b| {
+        group_rank_key(b)
+            .partial_cmp(&group_rank_key(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    groups
+}
+
+fn build_rag_review_targets(files: &[Value], max_targets: usize) -> Vec<Value> {
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let top_relevance = value_f64(
+        files[0]
+            .get("best_relevance")
+            .or_else(|| files[0].get("best_score")),
+        0.0,
+    );
+    let second_relevance = files
+        .get(1)
+        .map(|file| {
+            value_f64(
+                file.get("best_relevance")
+                    .or_else(|| file.get("best_score")),
+                0.0,
+            )
+        })
+        .unwrap_or(0.0);
+    let mut review_targets = Vec::new();
+    for (index, file) in files.iter().take(max_targets.max(1)).enumerate() {
+        let path = normalize_virtual_path(file.get("path").and_then(Value::as_str).unwrap_or(""));
+        let filename = file
+            .get("filename")
+            .and_then(Value::as_str)
+            .unwrap_or(&path)
+            .to_string();
+        let relevance = value_f64(
+            file.get("best_relevance")
+                .or_else(|| file.get("best_score")),
+            0.0,
+        );
+        let match_reasons = string_set(file.get("match_reasons"));
+        let search_roles = string_set(file.get("search_roles"));
+        let direct_name_match =
+            contains_str(&match_reasons, "filename") || contains_str(&match_reasons, "path");
+        let mut reasons = Vec::new();
+        if index == 0 {
+            if files.len() > 1
+                && (top_relevance < 0.7
+                    || (second_relevance > 0.0 && top_relevance - second_relevance < 0.12))
+            {
+                reasons.push("候補が近い".to_string());
+            }
+            if relevance < 0.55 {
+                reasons.push("関連度が低め".to_string());
+            }
+            if contains_str(&match_reasons, "vector")
+                && !direct_name_match
+                && (files.len() > 1 || relevance < 0.7)
+            {
+                reasons.push("ベクトル一致".to_string());
+            }
+        }
+        if search_roles
+            .iter()
+            .any(|role| role == "image_caption" || role == "image_ocr")
+            && !direct_name_match
+        {
+            reasons.push("画像候補".to_string());
+        }
+        if (contains_str(&match_reasons, "caption") || contains_str(&match_reasons, "ocr"))
+            && !direct_name_match
+        {
+            reasons.push("画像由来".to_string());
+        }
+        let reasons = dedupe_strings(reasons);
+        if reasons.is_empty() {
+            continue;
+        }
+        review_targets.push(json!({
+            "path": path,
+            "filename": filename,
+            "relevance": round4(relevance),
+            "reasons": reasons,
+            "review_tool": "open_original_file",
+            "match_reasons": match_reasons,
+            "search_roles": search_roles,
+        }));
+    }
+    review_targets
+}
+
+fn context_block(
+    filename: &str,
+    path: &str,
+    label: &str,
+    body: String,
+    match_reason: &str,
+    relevance: f64,
+    source_hint: Option<&str>,
+) -> String {
+    let mut lines = vec![
+        format!("出典: {filename} [{label}]"),
+        format!("保存先: {path}"),
+    ];
+    if let Some(source_hint) = source_hint.filter(|value| !value.is_empty()) {
+        lines.push(format!("参照元: {source_hint}"));
+    }
+    if !match_reason.is_empty() {
+        lines.push(format!("一致理由: {match_reason}"));
+    }
+    lines.push(format!("関連度: {relevance:.3}"));
+    if !body.is_empty() {
+        lines.push(body);
+    }
+    lines
+        .into_iter()
+        .filter(|line| !line.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn source_text_for_context(source: &Value) -> String {
+    ["display_text", "source_text", "summary"]
+        .iter()
+        .find_map(|key| {
+            let text = field_string(source, key);
+            if text.is_empty() {
+                None
+            } else {
+                Some(text)
+            }
+        })
+        .unwrap_or_default()
+}
+
+fn empty_search_result(query_profile: &Value, extra_stats: Value) -> RagSearchResult {
+    let mut stats = json!({
+        "query_kind": query_profile.get("query_kind").and_then(Value::as_str).unwrap_or("semantic"),
+        "candidate_count": 0,
+        "source_count": 0,
+        "file_count": 0,
+        "max_units_per_file": env_usize("AI_INDEX_MAX_UNITS_PER_FILE", 2).max(1),
+        "top_relevance": 0.0,
+        "top_score": 0.0,
+    });
+    if let (Some(obj), Some(extra)) = (stats.as_object_mut(), extra_stats.as_object()) {
+        for (key, value) in extra {
+            obj.insert(key.clone(), value.clone());
+        }
+    }
+    RagSearchResult {
+        contexts: Vec::new(),
+        sources: Vec::new(),
+        files: Vec::new(),
+        stats,
+    }
+}
+
+fn field_string(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
+}
+
+fn value_f64(value: Option<&Value>, default: f64) -> f64 {
+    value
+        .and_then(|value| match value {
+            Value::Number(number) => number.as_f64(),
+            Value::String(text) => text.parse::<f64>().ok(),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
+
+fn value_usize(value: Option<&Value>, default: usize) -> usize {
+    value
+        .and_then(|value| match value {
+            Value::Number(number) => number
+                .as_u64()
+                .and_then(|value| usize::try_from(value).ok()),
+            Value::String(text) => text.parse::<usize>().ok(),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
+
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(default)
+}
+
+fn round4(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
+fn dedupe_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for value in values {
+        let value = normalize_whitespace(&value);
+        if !value.is_empty() && seen.insert(value.clone()) {
+            out.push(value);
+        }
+    }
+    out
+}
+
+fn append_unique_array_value(obj: &mut Map<String, Value>, key: &str, value: Option<&Value>) {
+    let Some(text) = value
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    let array = obj
+        .entry(key.to_string())
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .expect("array initialized above");
+    if !array.iter().any(|item| item.as_str() == Some(text)) {
+        array.push(Value::String(text.to_string()));
+    }
+}
+
+fn string_set(value: Option<&Value>) -> Vec<String> {
+    let mut out = value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn contains_str(values: &[String], needle: &str) -> bool {
+    values.iter().any(|value| value == needle)
+}
+
+fn group_rank_key(value: &Value) -> f64 {
+    value_f64(value.get("best_relevance"), 0.0) * 10_000.0
+        + value_f64(value.get("total_relevance"), 0.0) * 100.0
+        + value_usize(value.get("unit_count"), 0) as f64
+}
+
+fn boolean_file_rank_key(value: &Value) -> f64 {
+    let matched_count = value
+        .get("matched_queries")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0);
+    (value_f64(value.get("best_relevance"), 0.0) + 0.04 * matched_count.saturating_sub(1) as f64)
+        * 10_000.0
+        + value_f64(value.get("relevance_sum"), 0.0) * 100.0
+        + value_f64(value.get("reciprocal_rank"), 0.0)
+}
+
+fn looks_like_filename(lower: &str) -> bool {
+    lower
+        .rsplit_once('.')
+        .map(|(_, ext)| {
+            !ext.is_empty() && ext.len() <= 5 && ext.chars().all(|ch| ch.is_ascii_alphanumeric())
+        })
+        .unwrap_or(false)
+}
+
+fn is_smalltalk(lower: &str) -> bool {
+    matches!(
+        lower.trim(),
+        "hi" | "hello"
+            | "hey"
+            | "こんにちは"
+            | "ありがとう"
+            | "thanks"
+            | "thank you"
+            | "おはよう"
+            | "こんばんは"
+            | "どうも"
+    )
+}
+
+trait IfEmptyThen {
+    fn if_empty_then<F: FnOnce() -> String>(self, fallback: F) -> String;
+}
+
+impl IfEmptyThen for String {
+    fn if_empty_then<F: FnOnce() -> String>(self, fallback: F) -> String {
+        if self.is_empty() {
+            fallback()
+        } else {
+            self
+        }
+    }
+}

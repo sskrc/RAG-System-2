@@ -1,0 +1,565 @@
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::sync::Arc;
+
+use super::util::{check_visible, extract_uid};
+use crate::media_metadata::{ensure_media_metadata, MediaMetadata, MediaMetadataQuery};
+
+#[derive(Debug, Deserialize)]
+pub struct SearchMediaMetadataRequest {
+    pub query: Option<String>,
+    #[serde(default)]
+    pub file_uuids: Vec<String>,
+    pub media_type: Option<String>,
+    pub camera: Option<String>,
+    #[serde(default)]
+    pub cameras: Vec<String>,
+    pub camera_match: Option<String>,
+    pub place: Option<String>,
+    #[serde(default)]
+    pub places: Vec<String>,
+    pub place_match: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    #[serde(default)]
+    pub dir_prefixes: Vec<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SearchMediaMetadataResponse {
+    pub assets: Vec<MediaMetadata>,
+}
+
+fn parse_json_string(raw: Option<&String>) -> Option<Value> {
+    raw.and_then(|value| serde_json::from_str::<Value>(value).ok())
+}
+
+fn strip_rich_metadata_ocr(raw: Option<Value>) -> Option<Value> {
+    raw.map(|value| match value {
+        Value::Object(mut map) => {
+            map.remove("ocr");
+            Value::Object(map)
+        }
+        other => other,
+    })
+}
+
+pub(crate) fn extract_transcription_payload(raw: Option<&Value>) -> Option<Value> {
+    let value = raw.cloned()?;
+    let root = value.as_object()?;
+    if let Some(transcription) = root.get("transcription").and_then(Value::as_object) {
+        return Some(Value::Object(transcription.clone()));
+    }
+    if let Some(ocr) = root.get("ocr").and_then(Value::as_object) {
+        return Some(Value::Object(ocr.clone()));
+    }
+    if root.contains_key("chunks")
+        || root.contains_key("transcription_chunks")
+        || root.contains_key("text")
+        || root.contains_key("provider")
+        || root.contains_key("transcription_provider")
+    {
+        return Some(value);
+    }
+    None
+}
+
+fn extract_ocr_payload(raw: Option<&Value>) -> Option<Value> {
+    let value = raw.cloned()?;
+    let root = value.as_object()?;
+    if let Some(ocr) = root.get("ocr").and_then(Value::as_object) {
+        return Some(Value::Object(ocr.clone()));
+    }
+    if root.contains_key("layout")
+        || root.contains_key("coordinate_space")
+        || root.contains_key("image_size")
+    {
+        return Some(value);
+    }
+    None
+}
+
+pub(crate) fn load_transcription_payload(
+    state: &Arc<super::ApiState>,
+    uuid: &str,
+) -> Option<Value> {
+    if let Ok(Some(stored)) = state.media_metadata_store.get_transcription_by_uuid(uuid) {
+        if let Some(payload) = extract_transcription_payload(Some(&stored)) {
+            return Some(payload);
+        }
+    }
+
+    let inode = state.metadata.get_inode_by_uuid(uuid).ok().flatten()?;
+
+    if let Ok(Some(stored)) = state
+        .media_metadata_store
+        .get_transcription_by_ino(inode.id)
+    {
+        if let Some(payload) = extract_transcription_payload(Some(&stored)) {
+            return Some(payload);
+        }
+    }
+
+    parse_json_string(inode.rich_metadata.as_ref())
+        .and_then(|raw| extract_transcription_payload(Some(&raw)))
+}
+
+fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
+    if let Ok(Some(stored)) = state.media_metadata_store.get_transcription_by_uuid(uuid) {
+        if let Some(payload) = extract_ocr_payload(Some(&stored)) {
+            return Some(payload);
+        }
+    }
+
+    let inode = state.metadata.get_inode_by_uuid(uuid).ok().flatten()?;
+
+    if let Ok(Some(stored)) = state
+        .media_metadata_store
+        .get_transcription_by_ino(inode.id)
+    {
+        if let Some(payload) = extract_ocr_payload(Some(&stored)) {
+            return Some(payload);
+        }
+    }
+
+    parse_json_string(inode.rich_metadata.as_ref()).and_then(|raw| extract_ocr_payload(Some(&raw)))
+}
+
+fn merge_rich_metadata_payload(existing: Option<Value>, incoming: Value) -> Value {
+    match (existing, incoming) {
+        (Some(Value::Object(mut existing_map)), Value::Object(incoming_map)) => {
+            for (key, value) in incoming_map {
+                existing_map.insert(key, value);
+            }
+            Value::Object(existing_map)
+        }
+        (_, incoming) => incoming,
+    }
+}
+
+fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value> {
+    match (raw, extra) {
+        (None, None) => None,
+        (Some(raw), None) => Some(raw),
+        (None, Some(extra)) => Some(extra),
+        (Some(Value::Object(mut raw_map)), Some(Value::Object(extra_map))) => {
+            for (key, value) in extra_map {
+                raw_map.insert(key, value);
+            }
+            Some(Value::Object(raw_map))
+        }
+        (Some(Value::Object(mut raw_map)), Some(extra)) => {
+            raw_map.insert("ocr".to_string(), extra);
+            Some(Value::Object(raw_map))
+        }
+        (Some(raw), Some(Value::Object(extra_map))) => {
+            let mut merged = Map::new();
+            merged.insert("media".to_string(), raw);
+            for (key, value) in extra_map {
+                merged.insert(key, value);
+            }
+            Some(Value::Object(merged))
+        }
+        (Some(raw), Some(extra)) => {
+            let mut merged = Map::new();
+            merged.insert("media".to_string(), raw);
+            merged.insert("ocr".to_string(), extra);
+            Some(Value::Object(merged))
+        }
+    }
+}
+
+pub async fn post_rich_metadata(
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<Value>,
+) -> impl IntoResponse {
+    let mut inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    let existing_rich_metadata =
+        strip_rich_metadata_ocr(parse_json_string(inode.rich_metadata.as_ref()));
+    let payload = strip_rich_metadata_ocr(Some(payload)).unwrap_or(Value::Null);
+    inode.rich_metadata =
+        Some(merge_rich_metadata_payload(existing_rich_metadata, payload).to_string());
+    match state.metadata.save_inode(Arc::new(inode)) {
+        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+pub async fn post_transcription(
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<Value>,
+) -> impl IntoResponse {
+    let Some(normalized_payload) = extract_transcription_payload(Some(&payload)) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Transcription payload must be a JSON object",
+        )
+            .into_response();
+    };
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    match state
+        .media_metadata_store
+        .upsert_transcription(&uuid, inode.id, &normalized_payload)
+    {
+        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+pub async fn get_rich_metadata(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    // 1. Resolve path from UUID
+    let mut inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    // Visibility check
+    if !inode.is_visible(uid, &state.admin_uids) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+
+    if crate::common::media_types::media_kind_for_name(&inode.name).is_some() {
+        let stored_rich_metadata =
+            strip_rich_metadata_ocr(parse_json_string(inode.rich_metadata.as_ref()));
+        return match ensure_media_metadata(
+            state.media_metadata_store.as_ref(),
+            state.metadata.as_ref(),
+            &state.storage,
+            &Arc::new(inode),
+        )
+        .await
+        {
+            Ok(Some(metadata)) => metadata
+                .raw_metadata
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .map(|raw_json| merge_rich_metadata(Some(raw_json), stored_rich_metadata.clone()))
+                .flatten()
+                .map(|json| (StatusCode::OK, Json(json)).into_response())
+                .or_else(|| {
+                    stored_rich_metadata
+                        .clone()
+                        .map(|json| (StatusCode::OK, Json(json)).into_response())
+                })
+                .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response()),
+            Ok(None) => stored_rich_metadata
+                .clone()
+                .map(|json| (StatusCode::OK, Json(json)).into_response())
+                .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response()),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        };
+    }
+
+    // 2. Check if rich_metadata is stored in DB and if it's complete
+    let mut needs_reextract = false;
+    if let Some(meta_str) = &inode.rich_metadata {
+        if let Ok(json) = serde_json::from_str::<Value>(meta_str) {
+            // Special check for Gerber: if it has archive_type="gerber" but NO gerber_files, it's incomplete
+            if json.get("archive_type").and_then(|v| v.as_str()) == Some("gerber") {
+                if json.get("gerber_files").is_none() {
+                    needs_reextract = true;
+                }
+            }
+
+            if !needs_reextract {
+                return (StatusCode::OK, Json(json)).into_response();
+            }
+        } else {
+            needs_reextract = true;
+        }
+    } else {
+        needs_reextract = true;
+    }
+
+    if !needs_reextract {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Unexpected state").into_response();
+    }
+
+    let path = state
+        .storage
+        .get_read_path(&uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id));
+
+    let path = match path {
+        Some(p) => p,
+        None => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    // 3. Run unified metadata extractor
+    if let Some(new_meta) =
+        crate::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
+    {
+        // Update the DB with the newly extracted metadata
+        inode.rich_metadata = Some(new_meta.clone());
+        if let Err(e) = state.metadata.save_inode(Arc::new(inode)) {
+            eprintln!("Failed to save updated rich metadata: {}", e);
+        }
+
+        if let Ok(json) = serde_json::from_str::<Value>(&new_meta) {
+            return (StatusCode::OK, Json(json)).into_response();
+        }
+    }
+
+    (StatusCode::NO_CONTENT, "").into_response()
+}
+
+pub async fn get_ocr_metadata(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    if !inode.is_visible(uid, &state.admin_uids) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+
+    load_ocr_payload(&state, &uuid)
+        .map(|payload| (StatusCode::OK, Json(payload)).into_response())
+        .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response())
+}
+
+pub async fn get_transcription(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    if !inode.is_visible(uid, &state.admin_uids) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+
+    load_transcription_payload(&state, &uuid)
+        .map(|payload| (StatusCode::OK, Json(payload)).into_response())
+        .unwrap_or_else(|| (StatusCode::NO_CONTENT, "").into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn post_merges_rich_metadata_without_clobbering_existing_keys() {
+        let existing = serde_json::json!({
+            "ocr": {
+                "text": "hello"
+            },
+            "preserved": true
+        });
+        let merged = merge_rich_metadata_payload(
+            Some(existing),
+            serde_json::json!({
+                "transcription": {
+                    "text": "world"
+                }
+            }),
+        );
+
+        assert_eq!(merged["ocr"]["text"], "hello");
+        assert_eq!(merged["preserved"], true);
+        assert_eq!(merged["transcription"]["text"], "world");
+    }
+
+    #[test]
+    fn extracts_nested_transcription_payload() {
+        let payload = serde_json::json!({
+            "transcription": {
+                "text": "hello",
+                "chunks": []
+            }
+        });
+
+        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        assert_eq!(extracted["text"], "hello");
+        assert!(extracted.get("transcription").is_none());
+    }
+
+    #[test]
+    fn extracts_direct_transcription_payload() {
+        let payload = serde_json::json!({
+            "text": "hello",
+            "chunks": []
+        });
+
+        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        assert_eq!(extracted["text"], "hello");
+    }
+
+    #[test]
+    fn extracts_nested_ocr_payload() {
+        let payload = serde_json::json!({
+            "ocr": {
+                "text": "hello",
+                "layout": {}
+            }
+        });
+
+        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        assert_eq!(extracted["text"], "hello");
+        assert!(extracted.get("ocr").is_none());
+    }
+
+    #[test]
+    fn strips_ocr_from_rich_metadata_payloads() {
+        let original = serde_json::json!({
+            "ocr": {
+                "text": "hello",
+                "layout": {}
+            },
+            "preserved": true
+        });
+
+        let stripped = strip_rich_metadata_ocr(Some(original)).unwrap();
+        assert_eq!(stripped["preserved"], true);
+        assert!(stripped.get("ocr").is_none());
+    }
+
+    #[test]
+    fn extracts_direct_ocr_payload() {
+        let payload = serde_json::json!({
+            "text": "hello",
+            "layout": {},
+            "coordinate_space": "normalized",
+            "image_size": {
+                "width": 100,
+                "height": 200
+            }
+        });
+
+        let extracted = extract_ocr_payload(Some(&payload)).unwrap();
+        assert_eq!(extracted["text"], "hello");
+        assert!(extracted.get("layout").is_some());
+    }
+
+    #[test]
+    fn extracts_nested_ocr_payload_for_ocr_endpoint() {
+        let payload = serde_json::json!({
+            "ocr": {
+                "text": "hello",
+                "layout": {}
+            },
+            "transcription": {
+                "text": "world"
+            }
+        });
+
+        let extracted = extract_ocr_payload(Some(&payload)).unwrap();
+        assert_eq!(extracted["text"], "hello");
+        assert!(extracted.get("ocr").is_none());
+    }
+}
+
+pub async fn get_media_metadata(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(inode)) if check_visible(&state, &inode, uid) => inode,
+        Ok(_) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+
+    // This normalized API intentionally omits raw_metadata. Callers that need
+    // the original ExifTool/ffprobe JSON use /metadata/rich, while filters and
+    // RAG context use this stable schema.
+    match ensure_media_metadata(
+        state.media_metadata_store.as_ref(),
+        state.metadata.as_ref(),
+        &state.storage,
+        &inode,
+    )
+    .await
+    {
+        Ok(Some(metadata)) => (StatusCode::OK, Json(metadata)).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Media metadata not available").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+pub async fn search_media_metadata(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<SearchMediaMetadataRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let requested_limit = payload.limit.unwrap_or(20).clamp(1, 320);
+    let records = match state.media_metadata_store.search(
+        state.metadata.as_ref(),
+        MediaMetadataQuery {
+            q: payload.query,
+            file_uuids: payload.file_uuids,
+            media_type: payload.media_type,
+            camera: payload.camera,
+            cameras: payload.cameras,
+            camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
+            place: payload.place,
+            places: payload.places,
+            place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
+            date_from: payload.date_from,
+            date_to: payload.date_to,
+            dir_prefixes: payload.dir_prefixes,
+            // Fetch extra candidates because ACL filtering happens through the
+            // filesystem metadata abstraction, not inside this auxiliary DB.
+            limit: (requested_limit * 4).min(320),
+            offset: payload.offset.unwrap_or(0),
+        },
+    ) {
+        Ok(records) => records,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+
+    let assets = records
+        .into_iter()
+        .filter(|record| {
+            state
+                .metadata
+                .get_inode(record.ino)
+                .ok()
+                .flatten()
+                .is_some_and(|inode| check_visible(&state, &inode, uid))
+        })
+        .take(requested_limit as usize)
+        .collect();
+    (StatusCode::OK, Json(SearchMediaMetadataResponse { assets })).into_response()
+}

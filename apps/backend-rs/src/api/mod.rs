@@ -1,0 +1,982 @@
+use crate::common::metadata::MetadataStore;
+use crate::storage::Storage;
+use axum::extract::DefaultBodyLimit;
+use axum::{
+    extract::{Json, Multipart, Path as AxumPath, State},
+    response::IntoResponse,
+    routing::{any, delete, get, post, put},
+    Router,
+};
+use axum_extra::extract::cookie::{Key, PrivateCookieJar};
+use base64::Engine;
+use rand::RngCore;
+use std::sync::{atomic::AtomicU64, Arc, RwLock};
+use std::time::Duration;
+use tokio::net::TcpListener;
+
+pub mod ai;
+pub mod ai_chat;
+pub mod auth;
+pub mod branding;
+pub mod config;
+pub mod convert;
+pub mod db;
+pub mod editor_collab;
+pub mod files;
+pub mod logs;
+pub mod media;
+pub mod media_meta;
+pub mod pages;
+pub mod photos;
+pub mod shares;
+pub mod system;
+pub mod tasks;
+pub mod upload;
+pub mod util;
+pub mod webdav;
+pub mod wopi;
+
+pub struct ApiState {
+    pub metadata: Arc<dyn MetadataStore>,
+    pub config_store: Arc<crate::config_store::ConfigStore>,
+    pub storage: Storage,
+    pub media_metadata_store: Arc<crate::media_metadata::MediaMetadataStore>,
+    pub photo_store: Arc<crate::photo_store::PhotoStore>,
+    pub photo_similarity_tx:
+        tokio::sync::mpsc::Sender<crate::photo_similarity_worker::PhotoSimilarityJob>,
+    pub task_queue: Arc<crate::task_queue::TaskQueue>,
+    pub admin_uids: std::collections::HashSet<u32>,
+    pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
+    pub db_type: String,
+    pub mount_point: String,
+    pub auto_index: bool,
+    pub ai_processing_enabled: bool,
+    pub conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
+    pub image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
+    pub ai_client: reqwest::Client,
+    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    pub editor_collab: Arc<editor_collab::CollabManager>,
+    pub cookie_key: Key,
+    pub internal_token: Option<String>,
+    pub wopi_token_secret: String,
+    pub branding_assets: Arc<branding::BrandingAssets>,
+    pub startup_benchmarks: Arc<RwLock<crate::ai_chat::StartupBenchmarksSnapshot>>,
+    pub startup_benchmarks_generation: Arc<AtomicU64>,
+}
+
+impl ApiState {
+    pub fn remember_oidc_admin_uid(&self, uid: u32) {
+        if let Ok(mut admin_uids) = self.oidc_admin_uids.write() {
+            admin_uids.insert(uid);
+        }
+    }
+
+    pub fn is_admin_uid(&self, uid: u32) -> bool {
+        uid == 0
+            || self.admin_uids.contains(&uid)
+            || self
+                .oidc_admin_uids
+                .read()
+                .map(|admin_uids| admin_uids.contains(&uid))
+                .unwrap_or(false)
+    }
+}
+
+fn queue_rag_index_for_renamed_inode(state: Arc<ApiState>, ino: u64) {
+    if !state.auto_index || !state.ai_processing_enabled {
+        return;
+    }
+
+    let Some(inode_arc) = state.metadata.get_inode(ino).ok().flatten() else {
+        return;
+    };
+    let inode = inode_arc.as_ref();
+    if inode.kind != crate::common::inode::FileKind::File || inode.inline_pattern.is_some() {
+        return;
+    }
+
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return;
+    };
+    if inode.name.starts_with(".noscan_benchmark") {
+        return;
+    }
+
+    let full_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+        .unwrap_or_else(|_| inode.name.clone());
+    let filename = inode.name.clone();
+    let task = crate::task_queue::Task {
+        id: uuid::Uuid::new_v4().to_string(),
+        task_type: "rag_index".to_string(),
+        payload: serde_json::json!({
+            "uuid": file_uuid.clone(),
+            "filename": filename.clone(),
+            "path": full_path.clone(),
+        }),
+    };
+    let task_queue = state.task_queue.clone();
+    let metadata = state.metadata.clone();
+
+    std::thread::spawn(move || {
+        if let Err(e) = task_queue.enqueue_sync(&task) {
+            eprintln!(
+                "AI_INDEX_QUEUE: failed to auto-queue RAG index task for ino {}: {}",
+                ino, e
+            );
+        } else {
+            crate::util::log_event(
+                metadata.as_ref(),
+                "AI_INDEX_QUEUE",
+                "INFO",
+                "INFO",
+                ino,
+                Some(&file_uuid),
+                Some(&full_path),
+                &format!(
+                    "Auto-queued RAG index task for renamed file {} ({})",
+                    filename, file_uuid
+                ),
+            );
+        }
+    });
+}
+
+fn no_auth_uid() -> u32 {
+    std::env::var("FS_NO_AUTH_UID")
+        .ok()
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|uid| *uid != 0)
+        .unwrap_or(1000)
+}
+
+pub async fn start_api_server(
+    port: u16,
+    metadata: Arc<dyn MetadataStore>,
+    config_store: Arc<crate::config_store::ConfigStore>,
+    storage: Storage,
+    media_metadata_store: Arc<crate::media_metadata::MediaMetadataStore>,
+    photo_store: Arc<crate::photo_store::PhotoStore>,
+    task_queue: Arc<crate::task_queue::TaskQueue>,
+    admin_uids: std::collections::HashSet<u32>,
+    db_type: String,
+    mount_point: String,
+    auto_index: bool,
+    ai_processing_enabled: bool,
+    conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
+    image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
+    event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let cookie_key = Key::generate();
+    let internal_token = std::env::var("FS_INTERNAL_API_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let ai_client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_keepalive(Duration::from_secs(30))
+        .build()?;
+    let wopi_token_secret = std::env::var("FS_WOPI_TOKEN_SECRET")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| internal_token.clone())
+        .unwrap_or_else(|| {
+            let mut bytes = [0u8; 32];
+            rand::thread_rng().fill_bytes(&mut bytes);
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        });
+    let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
+    let editor_collab = Arc::new(editor_collab::CollabManager::new());
+    let (photo_similarity_tx, photo_similarity_rx) =
+        tokio::sync::mpsc::channel(crate::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
+    tokio::spawn(
+        crate::photo_similarity_worker::start_photo_similarity_worker(
+            photo_store.clone(),
+            photo_similarity_rx,
+            event_tx.clone(),
+        ),
+    );
+    let state = Arc::new(ApiState {
+        metadata,
+        config_store,
+        storage,
+        media_metadata_store,
+        photo_store,
+        photo_similarity_tx,
+        task_queue,
+        admin_uids,
+        oidc_admin_uids: Arc::new(RwLock::new(std::collections::HashSet::new())),
+        db_type,
+        mount_point,
+        auto_index,
+        ai_processing_enabled,
+        conversion_manager,
+        image_upscale_manager,
+        ai_client,
+        event_tx,
+        editor_collab: editor_collab.clone(),
+        cookie_key,
+        internal_token,
+        wopi_token_secret,
+        branding_assets,
+        startup_benchmarks: Arc::new(RwLock::new(
+            crate::ai_chat::StartupBenchmarksSnapshot::default(),
+        )),
+        startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
+    });
+    crate::ai_chat::spawn_startup_benchmarks(state.clone());
+
+    {
+        let watcher_state = state.clone();
+        tokio::spawn(async move {
+            let mut rx = watcher_state.event_tx.subscribe();
+            loop {
+                match rx.recv().await {
+                    Ok(crate::common::event::FsEvent::FileModified { ino, .. }) => {
+                        editor_collab::handle_file_modified_event(watcher_state.clone(), ino).await;
+                    }
+                    Ok(crate::common::event::FsEvent::Renamed {
+                        ino,
+                        old_name,
+                        new_name,
+                        ..
+                    }) => {
+                        if old_name != new_name {
+                            queue_rag_index_for_renamed_inode(watcher_state.clone(), ino);
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    let auth_state = auth::AuthState {
+        api_state: state.clone(),
+    };
+
+    let app = Router::new()
+        .route("/api/v1/internal/metadata/:ino", get(files::get_metadata))
+        .route(
+            "/api/v1/internal/metadata/uuid/:uuid",
+            get(files::get_metadata_by_uuid),
+        )
+        .route(
+            "/api/v1/internal/metadata/:ino/children",
+            get(files::get_children),
+        )
+        .route(
+            "/api/v1/internal/metadata/:ino/children/events",
+            get(files::get_children_stream),
+        )
+        // Shares (Internal)
+        .merge(shares::internal_router())
+        .route("/api/v1/internal/files", get(files::list_files))
+        .route(
+            "/api/v1/internal/files/:uuid",
+            get(files::get_file_content).put(files::update_file_content),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/editor/events",
+            get(editor_collab::stream_events),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/editor/ws",
+            get(editor_collab::websocket_events),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/editor/update",
+            post(editor_collab::post_doc_updates),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/editor/awareness",
+            post(editor_collab::post_awareness_update),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/editor/save",
+            post(editor_collab::save_document),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/:filename",
+            get(files::get_file_content_with_filename),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/zip/list",
+            get(files::list_archive_contents),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/archive/list",
+            get(files::list_archive_contents),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/archive/contents",
+            get(files::list_archive_contents),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/archive/extract",
+            get(files::get_archive_file_content),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/rom/detect",
+            get(files::detect_rom_type),
+        )
+        .route(
+            "/api/v1/internal/files/download_batch",
+            post(files::download_batch),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/thumbnail",
+            get(files::get_file_thumbnail),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/rich",
+            get(media_meta::get_rich_metadata).post(media_meta::post_rich_metadata),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/ocr",
+            get(media_meta::get_ocr_metadata),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/transcription",
+            get(media_meta::get_transcription).post(media_meta::post_transcription),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/media",
+            get(media_meta::get_media_metadata),
+        )
+        .route(
+            "/api/v1/internal/media-metadata/search",
+            post(media_meta::search_media_metadata),
+        )
+        .route(
+            "/api/v1/internal/photos/roots",
+            get(photos::list_roots).post(photos::create_root),
+        )
+        .route(
+            "/api/v1/internal/photos/roots/:id",
+            axum::routing::patch(photos::patch_root).delete(photos::delete_root),
+        )
+        .route(
+            "/api/v1/internal/photos/roots/:id/scan",
+            post(photos::scan_root),
+        )
+        .route(
+            "/api/v1/internal/photos/assets",
+            get(photos::list_assets).post(photos::search_assets),
+        )
+        .route(
+            "/api/v1/internal/photos/cameras",
+            get(photos::list_camera_options),
+        )
+        .route(
+            "/api/v1/internal/photos/directories",
+            get(photos::list_directories),
+        )
+        .route(
+            "/api/v1/internal/photos/index-settings",
+            get(photos::get_index_settings).patch(photos::patch_index_settings),
+        )
+        .route(
+            "/api/v1/internal/photos/events",
+            get(photos::stream_photo_events),
+        )
+        .route(
+            "/api/v1/internal/photos/assets/by-file/:uuid",
+            get(photos::get_asset_by_file_uuid),
+        )
+        .route("/api/v1/internal/photos/assets/:id", get(photos::get_asset))
+        .route(
+            "/api/v1/internal/photos/assets/:id/preview",
+            get(photos::preview_asset),
+        )
+        .route(
+            "/api/v1/internal/photos/assets/:id/preview/regenerate",
+            post(photos::regenerate_asset_preview),
+        )
+        .route(
+            "/api/v1/internal/photos/assets/:id/reindex",
+            post(photos::reindex_asset),
+        )
+        .route(
+            "/api/v1/internal/photos/assets/:id/index-result",
+            post(photos::apply_asset_index_result),
+        )
+        .route(
+            "/api/v1/internal/photos/people",
+            get(photos::list_people).post(photos::create_person),
+        )
+        .route(
+            "/api/v1/internal/photos/people/:id",
+            axum::routing::patch(photos::patch_person),
+        )
+        .route(
+            "/api/v1/internal/photos/people/:id/merge",
+            post(photos::merge_person),
+        )
+        .route(
+            "/api/v1/internal/photos/face-clusters",
+            get(photos::list_face_clusters),
+        )
+        .route(
+            "/api/v1/internal/photos/face-clusters/:id/person",
+            post(photos::assign_cluster_to_person),
+        )
+        .route(
+            "/api/v1/internal/photos/face-clusters/:id/faces",
+            get(photos::list_cluster_faces),
+        )
+        .route(
+            "/api/v1/internal/photos/face-clusters/merge",
+            post(photos::merge_face_clusters),
+        )
+        .route(
+            "/api/v1/internal/photos/face-clusters/split",
+            post(photos::split_faces),
+        )
+        .route(
+            "/api/v1/internal/photos/faces/:id/move",
+            post(photos::move_face),
+        )
+        .route(
+            "/api/v1/internal/photos/faces/:id/ignore",
+            post(photos::ignore_face),
+        )
+        .route(
+            "/api/v1/internal/photos/faces/:id/not-a-face",
+            post(photos::mark_not_a_face),
+        )
+        .route(
+            "/api/v1/internal/photos/faces/:id/confirm",
+            post(photos::confirm_face),
+        )
+        .route(
+            "/api/v1/internal/photos/faces/:id/thumbnail",
+            get(photos::get_face_thumbnail),
+        )
+        .route(
+            "/api/v1/internal/photos/similarity/groups",
+            get(photos::list_similarity_groups),
+        )
+        .route(
+            "/api/v1/internal/photos/similarity/groups/:id",
+            axum::routing::patch(photos::patch_similarity_group),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/sqlite/tables",
+            get(db::list_tables),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/sqlite/tables/:table/content",
+            get(db::get_table_data),
+        )
+        .route(
+            "/api/v1/internal/fs/directories",
+            post(files::create_directory),
+        )
+        .route("/api/v1/internal/fs/upload", post(upload::upload_file))
+        // New routes
+        .route("/api/v1/internal/fs/upload/init", post(upload::upload_init))
+        .route(
+            "/api/v1/internal/fs/upload/chunk/:upload_id",
+            post(upload::upload_chunk),
+        )
+        .route(
+            "/api/v1/internal/fs/upload/finish/:upload_id",
+            post(upload::upload_finish),
+        )
+        .route("/api/v1/internal/fs/files/:ino", delete(files::delete_file))
+        .route(
+            "/api/v1/internal/files/batch-move",
+            post(files::batch_move_files),
+        )
+        .route(
+            "/api/v1/internal/files/batch-copy",
+            post(files::batch_copy_files),
+        )
+        .route(
+            "/api/v1/internal/files/:ino/rename",
+            post(files::rename_file),
+        )
+        .route(
+            "/api/v1/internal/files/:ino/link-status",
+            get(files::get_link_status),
+        )
+        .route("/api/v1/internal/files/:ino/acl", put(files::update_acl))
+        .route("/api/v1/internal/tasks", post(tasks::enqueue_task))
+        .route(
+            "/api/v1/internal/tasks/pending",
+            get(tasks::get_pending_tasks),
+        )
+        .route("/api/v1/internal/tasks/events", get(tasks::task_events))
+        .route(
+            "/api/v1/internal/logs",
+            get(logs::get_logs).post(logs::post_log),
+        )
+        .route("/api/v1/internal/logs/events", get(logs::stream_logs))
+        .route("/api/v1/internal/user/info", get(get_user_info))
+        .route(
+            "/api/v1/internal/system/stats",
+            get(system::get_system_stats),
+        )
+        .route(
+            "/api/v1/internal/system/disk-usage",
+            get(system::get_disk_usage),
+        )
+        .route(
+            "/api/v1/internal/system/office-status",
+            get(system::get_office_status),
+        )
+        .route(
+            "/api/v1/internal/system/speed-test",
+            get(system::get_speed_test),
+        )
+        .route("/api/v1/internal/fs/events", get(system::stream_events))
+        .route(
+            "/api/v1/internal/files/:uuid/summary/events",
+            get(system::stream_summary_events),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/summary/push",
+            post(system::push_summary_event),
+        )
+        .route("/api/v1/internal/convert", post(convert::convert_media))
+        .route(
+            "/api/v1/internal/convert/capabilities",
+            get(convert::get_capabilities),
+        )
+        .route(
+            "/api/v1/internal/media/capabilities",
+            get(media::get_capabilities),
+        )
+        .route(
+            "/api/v1/internal/convert/activity",
+            get(convert::get_activity),
+        )
+        .route(
+            "/api/v1/internal/convert/jobs/:job_id",
+            get(convert::get_job_status).delete(convert::cancel_job),
+        )
+        .route(
+            "/api/v1/internal/convert/jobs/:job_id/download",
+            get(convert::download_job_result),
+        )
+        .route(
+            "/api/v1/internal/config",
+            get(config::get_config).patch(config::update_config),
+        )
+        .route(
+            "/api/v1/internal/config/favicon",
+            post(upload_branding_favicon),
+        )
+        .merge(crate::google_oauth::runtime_start_router())
+        .route("/api/v1/internal/ai/chat", post(ai_chat::chat))
+        .route(
+            "/api/v1/internal/ai/operations/execute",
+            post(ai_chat::execute_operation),
+        )
+        .route("/api/v1/internal/ai/status", get(ai_chat::status))
+        .route(
+            "/api/v1/internal/ai/image-upscale",
+            post(ai::proxy_image_upscale_start),
+        )
+        .route(
+            "/api/v1/internal/ai/image-upscale/capabilities",
+            get(ai::proxy_image_upscale_capabilities),
+        )
+        .route(
+            "/api/v1/internal/ai/image-upscale/activity",
+            get(ai::proxy_image_upscale_activity),
+        )
+        .route(
+            "/api/v1/internal/ai/image-upscale/jobs/:job_id",
+            get(ai::proxy_image_upscale_job).delete(ai::proxy_image_upscale_cancel),
+        )
+        .route(
+            "/api/v1/internal/ai/image-upscale/jobs/:job_id/events",
+            get(ai::proxy_image_upscale_job_events),
+        )
+        .route(
+            "/api/v1/internal/ai/image-upscale/jobs/:job_id/download",
+            get(ai::proxy_image_upscale_download),
+        )
+        .route("/api/v1/internal/ai/summary/:uuid", get(ai::proxy_summary))
+        .route(
+            "/api/v1/internal/ai/transcript/:uuid",
+            get(ai::proxy_transcript),
+        )
+        .route(
+            "/api/v1/internal/wopi/token/:uuid",
+            get(wopi::issue_wopi_token),
+        )
+        .merge(pages::internal_router().with_state(state.clone()))
+        .route("/dav", any(webdav::handle))
+        .route("/dav/", any(webdav::handle))
+        .route("/dav/*path", any(webdav::handle))
+        // WOPI routes for Collabora Online
+        // We do not have wopi::router or auth::router as sub-routers correctly merging with state in Axum 0.7 without WithState wrappers
+        // For auth routes, since they require ApiState anyway, we map them directly here:
+        .route(
+            "/api/auth/login",
+            get(auth::login_handler).with_state(auth_state.clone()),
+        )
+        .route(
+            "/api/auth/callback",
+            get(auth::callback_handler).with_state(auth_state.clone()),
+        )
+        .route(
+            "/api/auth/logout",
+            get(auth::logout_handler).with_state(auth_state.clone()),
+        )
+        .route(
+            "/api/auth/frontchannel-logout",
+            get(auth::frontchannel_logout_handler).with_state(auth_state.clone()),
+        )
+        // The file routes are still mostly under auth middleware, except auth/login, etc.
+        .route(
+            "/api/wopi/files/:uuid/contents",
+            get(wopi::get_file).post(wopi::put_file),
+        )
+        .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
+        .route(
+            "/browser/dist/cool.html",
+            any(system::proxy_collabora_cool_html),
+        )
+        // Shares (Public) - These bypass auth_middleware completely
+        .merge(crate::google_oauth::callback_router())
+        .merge(config::public_router().with_state(state.clone()))
+        .merge(public_branding_router().with_state(state.clone()))
+        .merge(shares::public_router().with_state(state.clone()))
+        .merge(pages::public_router().with_state(state.clone()))
+        .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
+        .layer(tower_http::cors::CorsLayer::permissive())
+        .layer(axum::middleware::from_fn(webdav_options_middleware))
+        .with_state(state);
+
+    let bind_host = std::env::var("FS_API_BIND_HOST")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let addr = format!("{}:{}", bind_host, port);
+    let listener = TcpListener::bind(&addr).await?;
+    println!("Core API Server listening on {}", addr);
+
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn webdav_options_middleware(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if req.method() == axum::http::Method::OPTIONS && req.uri().path().starts_with("/dav") {
+        return webdav::options_response();
+    }
+    next.run(req).await
+}
+
+async fn get_user_info(
+    headers: axum::http::HeaderMap,
+    State(state): axum::extract::State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    let uid_str = headers
+        .get("X-User-ID")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("1000"); // Default for testing
+    let uid: u32 = uid_str.parse().unwrap_or(1000);
+
+    let is_admin = state.is_admin_uid(uid);
+    let username = users::get_user_by_uid(uid)
+        .map(|u| u.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("UID {}", uid));
+
+    Json(serde_json::json!({
+        "uid": uid,
+        "username": username,
+        "is_admin": is_admin
+    }))
+}
+
+pub fn public_branding_router() -> Router<Arc<ApiState>> {
+    Router::new().route("/api/v1/public/branding/:name", get(get_branding_asset))
+}
+
+async fn get_branding_asset(
+    State(state): State<Arc<ApiState>>,
+    AxumPath(name): AxumPath<String>,
+) -> impl IntoResponse {
+    match branding::read_asset_response(&state.branding_assets, &name).await {
+        Ok(response) => response,
+        Err((status, message)) => (status, message).into_response(),
+    }
+}
+
+async fn upload_branding_favicon(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    mut multipart: Multipart,
+) -> impl IntoResponse {
+    let uid = crate::api::util::extract_uid(&headers);
+    if !state.is_admin_uid(uid) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "Admin privileges required",
+        )
+            .into_response();
+    }
+
+    let mut image_bytes: Option<Vec<u8>> = None;
+    loop {
+        let next_field = match multipart.next_field().await {
+            Ok(field) => field,
+            Err(e) => {
+                return (
+                    axum::http::StatusCode::BAD_REQUEST,
+                    format!("Failed to read favicon upload: {}", e),
+                )
+                    .into_response()
+            }
+        };
+        let Some(mut field) = next_field else {
+            break;
+        };
+
+        if field.name().unwrap_or("") != "file" {
+            continue;
+        }
+
+        let mut bytes = Vec::new();
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+                Ok(None) => break,
+                Err(e) => {
+                    return (
+                        axum::http::StatusCode::BAD_REQUEST,
+                        format!("Failed to read favicon upload: {}", e),
+                    )
+                        .into_response()
+                }
+            }
+        }
+        image_bytes = Some(bytes);
+        break;
+    }
+
+    let Some(bytes) = image_bytes else {
+        return (axum::http::StatusCode::BAD_REQUEST, "No file field found").into_response();
+    };
+
+    match state.branding_assets.update_from_source(bytes).await {
+        Ok(result) => axum::response::Json(serde_json::json!({
+            "updated_at_ms": result.updated_at_ms
+        }))
+        .into_response(),
+        Err(message) => (axum::http::StatusCode::BAD_REQUEST, message).into_response(),
+    }
+}
+
+fn ldap_escape_dn_value(value: &str) -> String {
+    let mut escaped = String::new();
+    for (idx, ch) in value.chars().enumerate() {
+        match ch {
+            ',' | '+' | '"' | '\\' | '<' | '>' | ';' | '=' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            '#' if idx == 0 => escaped.push_str("\\#"),
+            _ => escaped.push(ch),
+        }
+    }
+    if escaped.ends_with(' ') {
+        escaped.pop();
+        escaped.push_str("\\ ");
+    }
+    escaped
+}
+
+fn authentik_ldap_config() -> Option<(String, String)> {
+    let ldap_uri = std::env::var("SSSD_LDAP_URI")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "ldap://127.0.0.1:389".to_string());
+    let base_dn = std::env::var("AUTHENTIK_LDAP_BASE_DN")
+        .ok()
+        .or_else(|| std::env::var("SSSD_LDAP_SEARCH_BASE").ok())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "DC=rag,DC=local".to_string());
+    Some((ldap_uri, base_dn))
+}
+
+fn uid_from_ldap_entry(attrs: &std::collections::HashMap<String, Vec<String>>) -> Option<u32> {
+    attrs
+        .get("uidNumber")
+        .and_then(|values| values.first())
+        .and_then(|value| value.parse::<u32>().ok())
+}
+
+fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Option<u32> {
+    if username.trim().is_empty() || password.is_empty() {
+        return None;
+    }
+    let (ldap_uri, base_dn) = authentik_ldap_config()?;
+    let user_dn = format!(
+        "cn={},ou=users,{}",
+        ldap_escape_dn_value(username.trim()),
+        base_dn
+    );
+
+    let mut ldap = ldap3::LdapConn::new(&ldap_uri).ok()?;
+    ldap.simple_bind(&user_dn, password).ok()?.success().ok()?;
+
+    if let Some(user) = users::get_user_by_name(username.trim()) {
+        return Some(user.uid());
+    }
+
+    let (entries, _result) = ldap
+        .search(
+            &user_dn,
+            ldap3::Scope::Base,
+            "(objectClass=*)",
+            vec!["uidNumber"],
+        )
+        .ok()?
+        .success()
+        .ok()?;
+    entries
+        .into_iter()
+        .map(ldap3::SearchEntry::construct)
+        .find_map(|entry| uid_from_ldap_entry(&entry.attrs))
+}
+
+fn parse_basic_auth(headers: &axum::http::HeaderMap) -> Option<(String, String)> {
+    let auth = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())?;
+    let encoded = auth.strip_prefix("Basic ")?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    let decoded = String::from_utf8(decoded).ok()?;
+    let (user, password) = decoded.split_once(':')?;
+    Some((user.to_string(), password.to_string()))
+}
+
+fn unauthorized_response(path: &str) -> axum::response::Response {
+    if path.starts_with("/dav") {
+        axum::response::Response::builder()
+            .status(axum::http::StatusCode::UNAUTHORIZED)
+            .header(
+                axum::http::header::WWW_AUTHENTICATE,
+                "Basic realm=\"RAG-System WebDAV\"",
+            )
+            .body(axum::body::Body::empty())
+            .unwrap()
+    } else {
+        axum::http::StatusCode::UNAUTHORIZED.into_response()
+    }
+}
+
+pub async fn auth_middleware(
+    State(state): State<Arc<ApiState>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, axum::response::Response> {
+    let auth_enabled = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|c| c.auth_enabled)
+        .unwrap_or(false);
+
+    // Internal token shortcut (for worker / trusted backend callers)
+    if let Some(expected) = &state.internal_token {
+        if let Some(incoming) = req
+            .headers()
+            .get("X-Internal-Token")
+            .and_then(|h| h.to_str().ok())
+        {
+            if incoming == expected {
+                let user_header_is_valid = req
+                    .headers()
+                    .get("X-User-ID")
+                    .and_then(|h| h.to_str().ok())
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .is_some();
+                if !user_header_is_valid {
+                    req.headers_mut()
+                        .insert("X-User-ID", axum::http::HeaderValue::from_static("0"));
+                }
+                return Ok(next.run(req).await);
+            }
+        }
+    }
+
+    if !auth_enabled {
+        if let Ok(header_val) = axum::http::HeaderValue::from_str(&no_auth_uid().to_string()) {
+            req.headers_mut().insert("X-User-ID", header_val);
+        }
+        return Ok(next.run(req).await);
+    }
+
+    // Auth is enabled. Check if the path is auth-related to bypass the check.
+    let path = req.uri().path();
+    if path.starts_with("/dav") {
+        if let Some((username, password)) = parse_basic_auth(req.headers()) {
+            let auth_result = tokio::task::spawn_blocking(move || {
+                authenticate_webdav_with_authentik(&username, &password)
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(uid) = auth_result {
+                if let Ok(header_val) = axum::http::HeaderValue::from_str(&uid.to_string()) {
+                    req.headers_mut().insert("X-User-ID", header_val);
+                    return Ok(next.run(req).await);
+                }
+            }
+        }
+    }
+
+    if path.starts_with("/api/auth/")
+        || path.starts_with("/api/setup")
+        || path.starts_with("/api/wopi/")
+    {
+        return Ok(next.run(req).await);
+    }
+
+    // Try extracting session cookie from PrivateCookieJar (encrypted)
+    let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
+    if let Some(cookie) = jar.get(auth::COOKIE_SESSION_NAME) {
+        if let Some(session) = auth::decode_session_value(cookie.value()) {
+            if session.oidc_admin {
+                state.remember_oidc_admin_uid(session.uid);
+            }
+
+            if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
+                req.headers_mut().insert("X-User-ID", header_val);
+                req.headers_mut().insert(
+                    "X-User-Is-Admin",
+                    axum::http::HeaderValue::from_static(if session.oidc_admin {
+                        "true"
+                    } else {
+                        "false"
+                    }),
+                );
+                return Ok(next.run(req).await);
+            }
+        }
+    }
+
+    // Missing or invalid session cookie
+    Err(unauthorized_response(path))
+}

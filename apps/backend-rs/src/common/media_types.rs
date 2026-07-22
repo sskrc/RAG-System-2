@@ -1,0 +1,262 @@
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::Path;
+
+pub const PHOTO_IMAGE_EXTENSIONS: &[&str] = &[
+    "apng", "arw", "avif", "bmp", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "gif", "hdr",
+    "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2", "jpc", "jpeg", "jpg", "jxl", "ktx",
+    "ktx2", "nef", "orf", "pam", "pbm", "pgm", "png", "pnm", "ppm", "psb", "psd", "raf", "rw2",
+    "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
+];
+
+pub const PHOTO_VIDEO_EXTENSIONS: &[&str] = &[
+    "3g2", "3gp", "3gpp", "avi", "m2ts", "m4v", "mkv", "mov", "mp4", "mts", "ogv", "webm", "wmv",
+];
+
+pub const CONVERSION_AUDIO_INPUT_EXTENSIONS: &[&str] = &[
+    "aa", "aac", "aax", "ac3", "aif", "aifc", "aiff", "alac", "amr", "ape", "au", "caf", "dff",
+    "dsd", "dsf", "dts", "dtshd", "eac3", "f32", "f64", "flac", "gsm", "it", "m4a", "m4b", "m4p",
+    "mka", "mlp", "mod", "mp1", "mp2", "mp3", "mpa", "mpc", "oga", "ogg", "oma", "opus", "ra",
+    "ram", "raw", "rmi", "s3m", "shn", "snd", "spx", "tak", "tta", "voc", "vqf", "w64", "wav",
+    "weba", "wma", "wv", "xm",
+];
+
+pub const CONVERSION_VIDEO_INPUT_EXTENSIONS: &[&str] = &[
+    "264", "265", "3g2", "3gp", "3gpp", "amv", "asf", "av1", "avchd", "avi", "bik", "dav", "divx",
+    "dv", "dvr-ms", "evo", "f4v", "flc", "fli", "flv", "gifv", "h264", "h265", "hevc", "m1v",
+    "m2t", "m2ts", "m2v", "m4v", "mjpeg", "mjpg", "mkv", "mk3d", "mov", "mp4", "mpe", "mpeg",
+    "mpg", "mpv", "mts", "mxf", "nut", "nsv", "ogm", "ogv", "qt", "rm", "rmvb", "roq", "smk",
+    "swf", "tod", "trp", "ts", "vob", "vro", "webm", "wm", "wmv", "wtv", "xvid", "y4m", "yuv",
+];
+
+pub const CONVERSION_IMAGE_INPUT_EXTENSIONS: &[&str] = &[
+    "apng", "avif", "bmp", "cin", "cr2", "cr3", "cur", "dds", "dib", "dng", "dpx", "eps", "exr",
+    "farbfeld", "ff", "gif", "hdr", "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2",
+    "jpc", "jpeg", "jpg", "jxl", "ktx", "ktx2", "mng", "nef", "pam", "pbm", "pcx", "pfm", "pgm",
+    "pic", "pict", "png", "pnm", "ppm", "psb", "psd", "qoi", "ras", "rgb", "rgba", "sgi", "sr",
+    "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
+];
+
+pub const CONVERSION_AUDIO_TARGET_FORMATS: &[&str] = &["mp3", "wav", "flac"];
+pub const CONVERSION_VIDEO_TARGET_FORMATS: &[&str] = &["mp4", "webm", "gif", "mp3", "wav"];
+pub const CONVERSION_IMAGE_TARGET_FORMATS: &[&str] = &["jpg", "png", "webp", "gif"];
+
+pub const THUMBNAIL_3D_EXTENSIONS: &[&str] = &[
+    "glb", "gltf", "obj", "fbx", "stl", "ply", "3ds", "3mf", "usdz", "dae", "x3d",
+];
+
+pub const THUMBNAIL_IMAGEMAGICK_EXTENSIONS: &[&str] = &[
+    "apng", "arw", "avif", "cr2", "cr3", "cur", "dng", "eps", "exr", "heic", "heif", "j2c", "j2k",
+    "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm", "pnm", "ppm", "psb",
+    "psd", "raf", "rw2", "svg", "xbm", "xcf", "xpm",
+];
+
+pub const BROWSER_IMAGE_EXTENSIONS: &[&str] =
+    &["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "svg"];
+pub const BROWSER_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "ogg", "mov", "mkv"];
+
+#[derive(Debug, Serialize)]
+pub struct MediaCapabilities {
+    pub photo: PhotoMediaCapabilities,
+    pub thumbnail: ThumbnailCapabilities,
+    pub conversion: ConversionCapabilities,
+    pub browser: BrowserCapabilities,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoMediaCapabilities {
+    pub image_extensions: Vec<&'static str>,
+    pub video_extensions: Vec<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ThumbnailCapabilities {
+    pub image_extensions: Vec<&'static str>,
+    pub video_extensions: Vec<&'static str>,
+    pub audio_extensions: Vec<&'static str>,
+    pub three_d_extensions: Vec<&'static str>,
+    pub generated_format: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConversionCapabilities {
+    pub extensions: HashMap<String, String>,
+    pub formats: HashMap<String, Vec<&'static str>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BrowserCapabilities {
+    pub image_extensions: Vec<&'static str>,
+    pub video_extensions: Vec<&'static str>,
+}
+
+pub fn extension_lower(name: &str) -> Option<String> {
+    Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+}
+
+fn contains_extension(values: &[&str], extension: &str) -> bool {
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    values.contains(&extension.as_str())
+}
+
+fn push_unique(out: &mut Vec<&'static str>, values: &[&'static str]) {
+    for value in values {
+        if !out.contains(value) {
+            out.push(value);
+        }
+    }
+}
+
+pub fn media_kind_for_extension(extension: &str) -> Option<&'static str> {
+    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
+    if contains_extension(PHOTO_IMAGE_EXTENSIONS, &extension) {
+        return Some("image");
+    }
+    if contains_extension(PHOTO_VIDEO_EXTENSIONS, &extension) {
+        return Some("video");
+    }
+    None
+}
+
+pub fn media_kind_for_name(name: &str) -> Option<&'static str> {
+    extension_lower(name).and_then(|extension| media_kind_for_extension(&extension))
+}
+
+pub fn conversion_media_type_for_extension(extension: &str) -> Option<&'static str> {
+    if contains_extension(CONVERSION_AUDIO_INPUT_EXTENSIONS, extension) {
+        return Some("audio");
+    }
+    if contains_extension(CONVERSION_VIDEO_INPUT_EXTENSIONS, extension) {
+        return Some("video");
+    }
+    if contains_extension(CONVERSION_IMAGE_INPUT_EXTENSIONS, extension) {
+        return Some("image");
+    }
+    None
+}
+
+pub fn conversion_target_formats(media_type: &str) -> Option<&'static [&'static str]> {
+    match media_type {
+        "audio" => Some(CONVERSION_AUDIO_TARGET_FORMATS),
+        "video" => Some(CONVERSION_VIDEO_TARGET_FORMATS),
+        "image" => Some(CONVERSION_IMAGE_TARGET_FORMATS),
+        _ => None,
+    }
+}
+
+pub fn normalize_conversion_target_format(value: &str) -> Option<String> {
+    let normalized = value.trim().trim_start_matches('.').to_ascii_lowercase();
+    let normalized = match normalized.as_str() {
+        "jpeg" => "jpg",
+        other => other,
+    };
+    if CONVERSION_AUDIO_TARGET_FORMATS.contains(&normalized)
+        || CONVERSION_VIDEO_TARGET_FORMATS.contains(&normalized)
+        || CONVERSION_IMAGE_TARGET_FORMATS.contains(&normalized)
+    {
+        return Some(normalized.to_string());
+    }
+    None
+}
+
+pub fn conversion_target_allowed(media_type: &str, target_format: &str) -> bool {
+    conversion_target_formats(media_type)
+        .map(|formats| formats.contains(&target_format))
+        .unwrap_or(false)
+}
+
+pub fn is_thumbnail_supported_extension(extension: &str) -> bool {
+    conversion_media_type_for_extension(extension).is_some()
+        || contains_extension(PHOTO_IMAGE_EXTENSIONS, extension)
+        || contains_extension(PHOTO_VIDEO_EXTENSIONS, extension)
+        || contains_extension(THUMBNAIL_3D_EXTENSIONS, extension)
+}
+
+pub fn is_thumbnail_video_extension(extension: &str) -> bool {
+    contains_extension(CONVERSION_VIDEO_INPUT_EXTENSIONS, extension)
+        || contains_extension(PHOTO_VIDEO_EXTENSIONS, extension)
+}
+
+pub fn is_thumbnail_audio_extension(extension: &str) -> bool {
+    contains_extension(CONVERSION_AUDIO_INPUT_EXTENSIONS, extension)
+}
+
+pub fn is_thumbnail_3d_extension(extension: &str) -> bool {
+    contains_extension(THUMBNAIL_3D_EXTENSIONS, extension)
+}
+
+pub fn is_imagemagick_thumbnail_extension(extension: &str) -> bool {
+    contains_extension(THUMBNAIL_IMAGEMAGICK_EXTENSIONS, extension)
+}
+
+pub fn thumbnail_image_extensions() -> Vec<&'static str> {
+    let mut values = Vec::new();
+    push_unique(&mut values, PHOTO_IMAGE_EXTENSIONS);
+    push_unique(&mut values, CONVERSION_IMAGE_INPUT_EXTENSIONS);
+    values
+}
+
+pub fn thumbnail_video_extensions() -> Vec<&'static str> {
+    let mut values = Vec::new();
+    push_unique(&mut values, PHOTO_VIDEO_EXTENSIONS);
+    push_unique(&mut values, CONVERSION_VIDEO_INPUT_EXTENSIONS);
+    values
+}
+
+pub fn conversion_extensions_map() -> HashMap<String, String> {
+    let mut extensions = HashMap::new();
+    for ext in CONVERSION_AUDIO_INPUT_EXTENSIONS {
+        extensions.insert((*ext).to_string(), "audio".to_string());
+    }
+    for ext in CONVERSION_VIDEO_INPUT_EXTENSIONS {
+        extensions.insert((*ext).to_string(), "video".to_string());
+    }
+    for ext in CONVERSION_IMAGE_INPUT_EXTENSIONS {
+        extensions.insert((*ext).to_string(), "image".to_string());
+    }
+    extensions
+}
+
+pub fn conversion_formats_map() -> HashMap<String, Vec<&'static str>> {
+    HashMap::from([
+        (
+            "audio".to_string(),
+            CONVERSION_AUDIO_TARGET_FORMATS.to_vec(),
+        ),
+        (
+            "video".to_string(),
+            CONVERSION_VIDEO_TARGET_FORMATS.to_vec(),
+        ),
+        (
+            "image".to_string(),
+            CONVERSION_IMAGE_TARGET_FORMATS.to_vec(),
+        ),
+    ])
+}
+
+pub fn media_capabilities() -> MediaCapabilities {
+    MediaCapabilities {
+        photo: PhotoMediaCapabilities {
+            image_extensions: PHOTO_IMAGE_EXTENSIONS.to_vec(),
+            video_extensions: PHOTO_VIDEO_EXTENSIONS.to_vec(),
+        },
+        thumbnail: ThumbnailCapabilities {
+            image_extensions: thumbnail_image_extensions(),
+            video_extensions: thumbnail_video_extensions(),
+            audio_extensions: CONVERSION_AUDIO_INPUT_EXTENSIONS.to_vec(),
+            three_d_extensions: THUMBNAIL_3D_EXTENSIONS.to_vec(),
+            generated_format: "webp",
+        },
+        conversion: ConversionCapabilities {
+            extensions: conversion_extensions_map(),
+            formats: conversion_formats_map(),
+        },
+        browser: BrowserCapabilities {
+            image_extensions: BROWSER_IMAGE_EXTENSIONS.to_vec(),
+            video_extensions: BROWSER_VIDEO_EXTENSIONS.to_vec(),
+        },
+    }
+}

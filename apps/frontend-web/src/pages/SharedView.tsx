@@ -1,0 +1,1268 @@
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import axios from 'axios';
+import { motion } from 'framer-motion';
+import { Download, File as FileIcon, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
+import { formatSize } from '../utils/fileUtils';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { FileList } from '../components/FileExplorer/Components/FileList';
+import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
+import ExplorerToolbar from '../components/FileExplorer/Components/ExplorerToolbar';
+import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmModal';
+import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
+import type { Inode } from '../types';
+
+const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
+const PhotoExplorer = React.lazy(() => import('../components/Photos/PhotoExplorer'));
+
+interface SharedItemInfo {
+    name: string;
+    is_dir: boolean;
+    size: number;
+    mtime: number;
+    file_uuid?: string | null;
+    preview_url?: string | null;
+    has_password: boolean;
+    expires_at?: number | null;
+    mime_type?: string;
+    allow_write?: boolean;
+    allow_photo_mode?: boolean;
+    [key: string]: unknown;
+}
+
+interface SharedPreviewFile {
+    file: Inode;
+    subPath?: string;
+    parentUuid?: string;
+}
+
+const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid?: string | null) => {
+    let url = `/api/v1/public/shares/${token}/${endpoint}`;
+    const uuid = fileUuid?.trim();
+    if (uuid) {
+        url += `?uuid=${encodeURIComponent(uuid)}`;
+    }
+    return url;
+};
+
+const toSharedInode = (item: SharedItemInfo, path: string, token: string): Inode => {
+    const isDir = Boolean(item.is_dir);
+    const fileUuid = item.file_uuid?.trim() || null;
+    const inodeId = path || item.name || 'root';
+    return {
+        id: inodeId as any,
+        parent_id: 0,
+        name: item.name,
+        kind: isDir ? 'Directory' : 'File',
+        size: Number(item.size) || 0,
+        mtime: item.mtime ? new Date(Number(item.mtime) * 1000).toISOString() : '',
+        file_uuid: fileUuid,
+        content_hash: null,
+        acl: { entries: {}, inherit: true, inherit_owner: true },
+        owner_uid: 0,
+        owner_gid: 0,
+        mode: 0,
+        mime_type: item.mime_type || undefined,
+        thumbnail_url: isDir || !fileUuid ? undefined : publicShareFileUrl(token, 'thumbnail', fileUuid),
+        content_url: isDir || !fileUuid ? undefined : publicShareFileUrl(token, 'content', fileUuid),
+        preview_url: isDir || !fileUuid ? undefined : (item.preview_url || publicShareFileUrl(token, 'preview', fileUuid)),
+    };
+};
+
+const getUiText = (t: (key: string) => string) => ({
+    password: {
+        title: t('shared.password.title'),
+        subtitle: t('shared.password.subtitle'),
+        placeholder: t('shared.password.placeholder'),
+        unlock: t('shared.password.unlock'),
+        verifying: t('shared.password.verifying'),
+        invalid: t('shared.password.invalid'),
+        verifyFailed: t('shared.password.verifyFailed'),
+        network: t('shared.password.network'),
+    },
+    error: {
+        title: t('shared.error.title'),
+        subtitle: t('shared.error.subtitle'),
+        failedFetch: t('shared.error.failedFetch'),
+        failedContents: t('shared.error.failedContents'),
+    },
+    actions: {
+        downloadZip: t('shared.actions.downloadZip'),
+        downloadFile: t('shared.actions.downloadFile'),
+        downloadSelected: t('shared.actions.downloadSelected'),
+        viewPreview: t('shared.actions.viewPreview'),
+        upload: t('shared.actions.upload'),
+        newFolder: t('shared.actions.newFolder'),
+        rename: t('shared.actions.rename'),
+        delete: t('shared.actions.delete'),
+        filesMode: t('shared.actions.filesMode'),
+        photosMode: t('shared.actions.photosMode'),
+        newFolderDefault: t('shared.actions.newFolderDefault'),
+        newFolderPrompt: t('shared.actions.newFolderPrompt'),
+        renamePrompt: t('shared.actions.renamePrompt'),
+        directoryContents: t('shared.actions.directoryContents'),
+        items: t('shared.actions.items'),
+        noPreview: t('shared.actions.noPreview'),
+        noPreviewDesc: t('shared.actions.noPreviewDesc'),
+        emptyDir: t('shared.actions.emptyDir'),
+        dropToUpload: t('shared.actions.dropToUpload'),
+        downloadSelectedFailed: t('shared.actions.downloadSelectedFailed'),
+    },
+    table: {
+        name: t('shared.table.name'),
+        size: t('shared.table.size'),
+        modified: t('shared.table.modified'),
+    },
+    footer: {
+        secure: t('shared.footer.secure'),
+    },
+    pages: {
+        download: t('shared.pages.download'),
+        files: t('shared.pages.files'),
+        photos: t('shared.pages.photos'),
+    }
+});
+const SharedView: React.FC = () => {
+    const { t, i18n } = useTranslation();
+    const [token, setToken] = useState<string>('');
+    const [info, setInfo] = useState<SharedItemInfo | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [password, setPassword] = useState('');
+    const [needsPassword, setNeedsPassword] = useState(false);
+    const [verifying, setVerifying] = useState(false);
+    const [contentsLoading, setContentsLoading] = useState(false);
+    const [verifyError, setVerifyError] = useState<string>('');
+    const [instanceName, setInstanceName] = useState<string>('RAG-System');
+    const [contents, setContents] = useState<any[]>([]);
+    const [currentPath, setCurrentPath] = useState<string>('');
+    const [currentDirectoryUuid, setCurrentDirectoryUuid] = useState<string>('');
+    const [previewFile, setPreviewFile] = useState<SharedPreviewFile | null>(null);
+    const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
+    const [search, setSearch] = useState('');
+    const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
+    const [writeBusy, setWriteBusy] = useState(false);
+    const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+    const [newFolderName, setNewFolderName] = useState('');
+    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+    const [itemsToDelete, setItemsToDelete] = useState<Inode[]>([]);
+    const [dragUploadActive, setDragUploadActive] = useState(false);
+    const toolbarFileInputRef = useRef<HTMLInputElement | null>(null);
+    const newFolderInputRef = useRef<HTMLInputElement | null>(null);
+    const fileNavigatorRef = useRef<HTMLDivElement | null>(null);
+    const pageStripRef = useRef<HTMLDivElement | null>(null);
+    const directoryUuidByPathRef = useRef<Map<string, string>>(new Map());
+    const [activePage, setActivePage] = useState(0);
+    const dragUploadDepthRef = useRef(0);
+    const isMobile = useIsMobile(900);
+
+    const setCurrentDirectory = useCallback((path: string, uuid?: string | null) => {
+        const normalizedUuid = uuid?.trim() || '';
+        directoryUuidByPathRef.current.set(path, normalizedUuid);
+        setCurrentPath(path);
+        setCurrentDirectoryUuid(normalizedUuid);
+    }, []);
+
+    useEffect(() => {
+        const pathParts = window.location.pathname.split('/');
+        const tokenFromUrl = pathParts[pathParts.length - 1];
+        setToken(tokenFromUrl);
+        fetchInfo(tokenFromUrl);
+        fetchSystemLanguage();
+    }, []);
+
+    useEffect(() => {
+        const directoryUuid = directoryUuidByPathRef.current.get(currentPath);
+        if (directoryUuid !== undefined) {
+            setCurrentDirectoryUuid(directoryUuid);
+        }
+    }, [currentPath]);
+
+    useEffect(() => {
+        if (token && info?.is_dir && currentDirectoryUuid && !needsPassword) {
+            void fetchContents(token, currentDirectoryUuid);
+        }
+    }, [currentDirectoryUuid, needsPassword]);
+
+    useEffect(() => {
+        setSelectedFiles([]);
+        setIsCreatingFolder(false);
+    }, [currentPath]);
+
+    useEffect(() => {
+        if (!isCreatingFolder) return;
+        const timer = window.setTimeout(() => newFolderInputRef.current?.select(), 50);
+        return () => window.clearTimeout(timer);
+    }, [isCreatingFolder]);
+
+    const fetchSystemLanguage = async () => {
+        try {
+            const res = await axios.get('/api/v1/public/config/language');
+            const lang = (res.data?.default_language || '').toString().trim();
+            const name = (res.data?.instance_name || '').toString().trim();
+            if (lang) {
+                i18n.changeLanguage(lang);
+            }
+            if (name) {
+                setInstanceName(name);
+                document.title = name;
+            }
+        } catch {
+            // Keep default ('ja') when endpoint is unavailable.
+        }
+    };
+
+    const fetchInfo = async (shareTokenValue: string) => {
+        setLoading(true);
+        try {
+            const res = await axios.get(`/api/v1/public/shares/${shareTokenValue}/info`);
+            const data = res.data as SharedItemInfo;
+            setInfo(data);
+            const rootUuid = data.file_uuid?.trim() || '';
+            setCurrentDirectory('', rootUuid);
+            if (!data.has_password) {
+                setNeedsPassword(false);
+                if (!data.is_dir) {
+                    setPreviewFile({ file: toSharedInode(data, '', shareTokenValue) });
+                }
+            } else {
+                setNeedsPassword(true);
+            }
+            setLoading(false);
+        } catch (e: any) {
+            setError(e.response?.data || getUiText(t).error.failedFetch);
+            setLoading(false);
+        }
+    };
+
+    const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
+        setContentsLoading(true);
+        try {
+            const res = await axios.get(`/api/v1/public/shares/${shareTokenValue}/content`, {
+                params: { uuid: directoryUuid || undefined }
+            });
+            if (Array.isArray(res.data)) {
+                setContents(res.data);
+            }
+            setNeedsPassword(false);
+            setContentsLoading(false);
+        } catch (e: any) {
+            if (e.response?.status === 401) {
+                setNeedsPassword(true);
+            } else {
+                setError(e.response?.data || getUiText(t).error.failedContents);
+            }
+            setContentsLoading(false);
+        }
+    };
+
+    const handleVerify = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setVerifying(true);
+        setVerifyError('');
+        try {
+            await axios.post(`/api/v1/public/shares/${token}/verify`, { password });
+            setNeedsPassword(false);
+            if (info && !info.is_dir) {
+                setPreviewFile({ file: toSharedInode(info, '', token) });
+            }
+        } catch (e: any) {
+            const text = getUiText(t).password;
+            if (e.response?.status === 401) {
+                setVerifyError(text.invalid);
+            } else {
+                setVerifyError(text.verifyFailed);
+            }
+        } finally {
+            setVerifying(false);
+        }
+    };
+
+    const handleDownload = () => {
+        if (info?.is_dir) {
+            const uuid = info.file_uuid?.trim() || currentDirectoryUuid;
+            window.location.href = `/api/v1/public/shares/${token}/download?uuid=${encodeURIComponent(uuid)}`;
+        } else {
+            const uuid = info?.file_uuid?.trim() || '';
+            window.location.href = `/api/v1/public/shares/${token}/content?uuid=${encodeURIComponent(uuid)}`;
+        }
+    };
+
+    const handleDownloadSelected = async () => {
+        if (!info?.is_dir || selectedFiles.length === 0) return;
+        const uuids = selectedFiles
+            .map((file) => String(file.file_uuid || '').trim())
+            .filter(Boolean);
+        if (uuids.length === 0) return;
+
+        if (uuids.length === 1) {
+            window.location.href = `/api/v1/public/shares/${token}/download?uuid=${encodeURIComponent(uuids[0])}`;
+            return;
+        }
+
+        try {
+            const response = await axios.post(
+                `/api/v1/public/shares/${token}/download`,
+                { uuids },
+                { responseType: 'blob' },
+            );
+            const blobUrl = window.URL.createObjectURL(response.data);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = 'selected.zip';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(blobUrl);
+        } catch (e: any) {
+            let message = e.response?.data;
+            if (message instanceof Blob) {
+                message = await message.text().catch(() => '');
+            }
+            alert(message || getUiText(t).actions.downloadSelectedFailed);
+        }
+    };
+
+    const refreshCurrentDirectory = () => {
+        if (token && info?.is_dir && currentDirectoryUuid) {
+            fetchContents(token, currentDirectoryUuid);
+        }
+    };
+
+    const handleUploadFiles = async (files: FileList | null) => {
+        if (!files || files.length === 0 || !info?.allow_write) return;
+        setWriteBusy(true);
+        try {
+            for (const file of Array.from(files)) {
+                const formData = new FormData();
+                formData.append('parent_uuid', currentDirectoryUuid);
+                formData.append('overwrite', 'false');
+                formData.append('file', file);
+                await axios.post(`/api/v1/public/shares/${token}/upload`, formData);
+            }
+            refreshCurrentDirectory();
+        } finally {
+            setWriteBusy(false);
+        }
+    };
+
+    const handleStartCreateDirectory = () => {
+        if (!info?.allow_write) return;
+        setNewFolderName(getUiText(t).actions.newFolderDefault);
+        setIsCreatingFolder(true);
+    };
+
+    const confirmCreateDirectory = async () => {
+        if (!info?.allow_write) return;
+        const name = newFolderName.trim();
+        if (!name) {
+            setIsCreatingFolder(false);
+            return;
+        }
+        setWriteBusy(true);
+        try {
+            await axios.post(`/api/v1/public/shares/${token}/directories`, {
+                parent_uuid: currentDirectoryUuid,
+                name,
+                overwrite: false,
+            });
+            setIsCreatingFolder(false);
+            setNewFolderName(getUiText(t).actions.newFolderDefault);
+            refreshCurrentDirectory();
+        } catch (e: any) {
+            alert(e.response?.data || getUiText(t).error.failedContents);
+        } finally {
+            setWriteBusy(false);
+        }
+    };
+
+    const selectedUuid = selectedFiles[0]?.file_uuid?.trim() || '';
+
+    const handleRenameSelected = async () => {
+        if (!info?.allow_write || selectedFiles.length !== 1 || !selectedUuid) return;
+        const nextName = window.prompt(getUiText(t).actions.renamePrompt, selectedFiles[0].name);
+        if (!nextName?.trim() || nextName.trim() === selectedFiles[0].name) return;
+        setWriteBusy(true);
+        try {
+            await axios.post(`/api/v1/public/shares/${token}/files/rename`, {
+                uuid: selectedUuid,
+                new_name: nextName.trim(),
+            });
+            setSelectedFiles([]);
+            refreshCurrentDirectory();
+        } finally {
+            setWriteBusy(false);
+        }
+    };
+
+    const handleDeleteSelected = (files = selectedFiles) => {
+        if (!info?.allow_write || files.length === 0) return;
+        setItemsToDelete(files);
+        setDeleteConfirmOpen(true);
+    };
+
+    const confirmDeleteSelected = async () => {
+        const items = itemsToDelete;
+        if (!info?.allow_write || items.length === 0) return;
+        setDeleteConfirmOpen(false);
+        setWriteBusy(true);
+        try {
+            for (const item of items) {
+                await axios.delete(`/api/v1/public/shares/${token}/files`, {
+                    params: { uuid: String(item.file_uuid || '') },
+                });
+            }
+            setItemsToDelete([]);
+            setSelectedFiles([]);
+            refreshCurrentDirectory();
+        } finally {
+            setWriteBusy(false);
+        }
+    };
+
+    const ui = useMemo(() => getUiText(t), [t]);
+    const canWriteShare = Boolean(info?.is_dir && info.allow_write);
+    const canUsePhotoMode = Boolean(info?.is_dir && info.allow_photo_mode);
+    const sharedPages = useMemo(() => {
+        const pages: Array<{ key: 'download' | 'files' | 'photos'; label: string }> = [
+            { key: 'download', label: ui.pages.download },
+        ];
+
+        if (info?.is_dir) {
+            pages.push({ key: 'files', label: ui.pages.files });
+            if (canUsePhotoMode) {
+                pages.push({ key: 'photos', label: ui.pages.photos });
+            }
+        }
+
+        return pages;
+    }, [canUsePhotoMode, info?.is_dir, ui.pages.download, ui.pages.files, ui.pages.photos]);
+    const activePageKey = sharedPages[activePage]?.key || 'download';
+    const canDropUpload = Boolean(canWriteShare && activePageKey === 'files' && !writeBusy);
+
+    useEffect(() => {
+        if (activePage >= sharedPages.length) {
+            setActivePage(Math.max(0, sharedPages.length - 1));
+        }
+    }, [activePage, sharedPages.length]);
+
+    useEffect(() => {
+        const container = pageStripRef.current;
+        if (!container) return;
+
+        const syncPage = () => {
+            const width = container.clientWidth || 1;
+            const nextPage = Math.round(container.scrollLeft / width);
+            if (nextPage !== activePage) {
+                setActivePage(Math.max(0, Math.min(nextPage, sharedPages.length - 1)));
+            }
+        };
+
+        const handleResize = () => {
+            const width = container.clientWidth || 1;
+            container.scrollTo({ left: width * activePage, behavior: 'auto' });
+        };
+
+        container.addEventListener('scroll', syncPage, { passive: true });
+        window.addEventListener('resize', handleResize);
+        window.visualViewport?.addEventListener('resize', handleResize);
+
+        return () => {
+            container.removeEventListener('scroll', syncPage);
+            window.removeEventListener('resize', handleResize);
+            window.visualViewport?.removeEventListener('resize', handleResize);
+        };
+    }, [activePage, sharedPages.length]);
+
+    const navigateToPage = useCallback((index: number) => {
+        const container = pageStripRef.current;
+        if (!container) return;
+        const nextPage = Math.max(0, Math.min(index, sharedPages.length - 1));
+        setActivePage(nextPage);
+        const width = container.clientWidth || 1;
+        container.scrollTo({ left: width * nextPage, behavior: 'smooth' });
+    }, [sharedPages.length]);
+
+    const dragHasFiles = (event: React.DragEvent<HTMLElement>) =>
+        Array.from(event.dataTransfer.types || []).includes('Files');
+
+    const handleUploadDragEnter = (event: React.DragEvent<HTMLElement>) => {
+        if (!dragHasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!canDropUpload) return;
+        dragUploadDepthRef.current += 1;
+        setDragUploadActive(true);
+    };
+
+    const handleUploadDragOver = (event: React.DragEvent<HTMLElement>) => {
+        if (!dragHasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!canDropUpload) return;
+        event.dataTransfer.dropEffect = 'copy';
+        setDragUploadActive(true);
+    };
+
+    const handleUploadDragLeave = (event: React.DragEvent<HTMLElement>) => {
+        if (!dragUploadActive) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dragUploadDepthRef.current = Math.max(0, dragUploadDepthRef.current - 1);
+        if (dragUploadDepthRef.current === 0) {
+            setDragUploadActive(false);
+        }
+    };
+
+    const handleUploadDrop = (event: React.DragEvent<HTMLElement>) => {
+        if (!dragHasFiles(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dragUploadDepthRef.current = 0;
+        setDragUploadActive(false);
+        if (!canDropUpload) return;
+        void handleUploadFiles(event.dataTransfer.files);
+    };
+
+    const mapToInode = useCallback((item: any): Inode => {
+        const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+        return toSharedInode(item as SharedItemInfo, itemPath, token);
+    }, [currentPath, token]);
+
+    const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
+
+    const filteredInodes = useMemo(() => {
+        const needle = search.toLowerCase();
+        const filtered = inodes.filter(f => f.name.toLowerCase().includes(needle));
+        const items = [...filtered].sort((a, b) => {
+            let aVal: any = a[sortConfig.key as keyof Inode];
+            let bVal: any = b[sortConfig.key as keyof Inode];
+
+            if (sortConfig.key === 'name') {
+                aVal = (aVal || '').toLowerCase();
+                bVal = (bVal || '').toLowerCase();
+            } else if (sortConfig.key === 'mtime') {
+                aVal = new Date(aVal).getTime();
+                bVal = new Date(bVal).getTime();
+            }
+
+            if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
+            if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+            return 0;
+        });
+
+        return items.sort((a, b) => {
+            if (a.kind === 'Directory' && b.kind !== 'Directory') return -1;
+            if (a.kind !== 'Directory' && b.kind === 'Directory') return 1;
+            return 0;
+        });
+    }, [inodes, search, sortConfig]);
+
+    const handleSort = useCallback((key: string) => {
+        let direction: 'asc' | 'desc' = 'asc';
+        if (sortConfig.key === key && sortConfig.direction === 'asc') {
+            direction = 'desc';
+        }
+        setSortConfig({ key, direction });
+    }, [sortConfig]);
+
+    const openSharedFile = useCallback((file: Inode) => {
+        const itemPath = String(file.id);
+        if (file.kind === 'Directory') {
+            setCurrentDirectory(itemPath, file.file_uuid || '');
+            setSelectedFiles([]);
+            return;
+        }
+
+        setPreviewFile({
+            file,
+            subPath: itemPath,
+            parentUuid: currentDirectoryUuid || info?.file_uuid || undefined,
+        });
+    }, [currentDirectoryUuid, info?.file_uuid, setCurrentDirectory]);
+
+    const previewableInodes = useMemo(
+        () => filteredInodes.filter(file => file.kind !== 'Directory'),
+        [filteredInodes]
+    );
+
+    const previewIndex = useMemo(() => {
+        if (!previewFile) return -1;
+        return previewableInodes.findIndex(file => String(file.id) === String(previewFile.file.id));
+    }, [previewFile, previewableInodes]);
+
+    const hasPreviewPrev = previewIndex > 0;
+    const hasPreviewNext = previewIndex !== -1 && previewIndex < previewableInodes.length - 1;
+
+    const moveSharedPreview = useCallback((offset: -1 | 1) => {
+        if (previewIndex === -1) return;
+        const nextFile = previewableInodes[previewIndex + offset];
+        if (!nextFile) return;
+        setPreviewFile({
+            file: nextFile,
+            subPath: String(nextFile.id),
+            parentUuid: previewFile?.parentUuid || currentDirectoryUuid || info?.file_uuid || undefined,
+        });
+    }, [currentDirectoryUuid, info?.file_uuid, previewFile?.parentUuid, previewIndex, previewableInodes]);
+
+    const {
+        focusedFileId,
+        focusFileWithoutSelection,
+        handleFileClick,
+        handleKeyDown: handleFileNavigatorKeyDown,
+        handleMouseDownCapture: handleFileNavigatorMouseDownCapture,
+    } = useFileNavigatorSelection({
+        files: filteredInodes,
+        selectedFiles,
+        setSelectedFiles,
+        viewMode,
+        fileNavigatorRef,
+        disabled: !info?.is_dir || activePageKey !== 'files' || !!previewFile,
+        onOpenFile: openSharedFile,
+        onDeleteFiles: canWriteShare ? handleDeleteSelected : undefined,
+    });
+
+    if (loading && !info) {
+        return (
+            <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: 'var(--app-viewport-height)',
+                width: '100vw',
+                background: 'var(--bg-color)',
+                color: 'white'
+            }}>
+                <div style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '24px',
+                    padding: '40px',
+                    borderRadius: '24px',
+                    background: 'var(--surface-color)',
+                    backdropFilter: 'var(--glass-blur)',
+                    border: '1px solid var(--border-color)',
+                    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)'
+                }}>
+                    <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-primary)' }} />
+                    <div style={{
+                        fontSize: '18px',
+                        fontWeight: 500,
+                        color: 'rgba(255, 255, 255, 0.8)',
+                        letterSpacing: '0.5px'
+                    }}>
+                        {t('shared.loading')}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    if (error) {
+        const text = getUiText(t);
+        return (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100vw', background: 'var(--bg-color)', color: 'var(--text-primary)', padding: '24px' }}>
+                <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid rgba(239, 68, 68, 0.2)', boxShadow: '0 20px 40px rgba(0,0,0,0.4)' }}>
+                    <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
+                        <AlertCircle size={40} style={{ color: '#ef4444' }} />
+                    </div>
+                    <h1 style={{ fontSize: '28px', fontWeight: 800, marginBottom: '16px', color: '#ef4444' }}>{text.error.title}</h1>
+                    <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.6, marginBottom: '8px' }}>{text.error.subtitle}</p>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{error}</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (needsPassword) {
+        const text = getUiText(t).password;
+        return (
+            <div
+                style={{
+                    position: 'fixed',
+                    inset: 0,
+                    margin: 0,
+                    width: '100vw',
+                    height: 'var(--app-viewport-height)',
+                    background: '#0f1115',
+                    color: '#e5e7eb',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '12px',
+                    boxSizing: 'border-box',
+                    zIndex: 9999
+                }}
+            >
+                <motion.div
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    style={{
+                        width: 'min(92vw, 420px)',
+                        background: 'rgba(255,255,255,0.04)',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        borderRadius: '14px',
+                        padding: '18px'
+                    }}
+                >
+                    <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Lock size={16} />
+                        {text.title}
+                    </div>
+                    <div style={{ color: '#94a3b8', fontSize: '12px', marginBottom: '12px' }}>
+                        {text.subtitle}
+                    </div>
+                    <form onSubmit={handleVerify} style={{ display: 'flex', gap: '8px' }}>
+                        <input
+                            type="password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder={text.placeholder}
+                            style={{
+                                flex: 1,
+                                background: '#0b0d11',
+                                color: '#fff',
+                                border: '1px solid rgba(255,255,255,0.16)',
+                                borderRadius: '8px',
+                                padding: '9px 10px',
+                                fontSize: '13px'
+                            }}
+                            autoFocus
+                        />
+                        <button
+                            type="submit"
+                            disabled={verifying}
+                            style={{
+                                background: '#4f46e5',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '9px 12px',
+                                cursor: verifying ? 'default' : 'pointer',
+                                fontSize: '13px',
+                                opacity: verifying ? 0.8 : 1
+                            }}
+                        >
+                            {verifying ? text.verifying : text.unlock}
+                        </button>
+                    </form>
+                    <div style={{ marginTop: '10px', color: '#fda4af', fontSize: '12px', minHeight: '16px' }}>
+                        {verifyError}
+                    </div>
+                </motion.div>
+            </div>
+        );
+    }
+
+    const pathStack = [
+        { id: '', name: info?.name || 'Share' },
+        ...currentPath.split('/').filter(Boolean).map((part, idx, arr) => ({
+            id: arr.slice(0, idx + 1).join('/'),
+            name: part
+        }))
+    ];
+    const rootFileUuid = info?.file_uuid?.trim() || '';
+    const rootContentUrl = rootFileUuid ? publicShareFileUrl(token, 'content', rootFileUuid) : '';
+    const rootPreviewUrl = rootFileUuid
+        ? (info?.preview_url?.trim() || publicShareFileUrl(token, 'preview', rootFileUuid))
+        : '';
+
+    if (!info?.is_dir && previewFile) {
+        return (
+            <div style={{ height: 'var(--app-viewport-height)', width: '100%', background: 'var(--bg-color)' }}>
+                <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                    <FullPreviewOverlay
+                        file={previewFile.file}
+                        fileUuid={previewFile.file.file_uuid || undefined}
+                        filename={previewFile.file.name}
+                        onClose={() => setPreviewFile(null)}
+                        shareToken={token}
+                        shareSubPath={previewFile.subPath}
+                        shareParentUuid={previewFile.parentUuid}
+                        isPersistent={true}
+                    />
+                </React.Suspense>
+            </div>
+        );
+    }
+
+    if (info?.is_dir) {
+        return (
+            <div style={{
+                height: 'var(--app-viewport-height)',
+                width: '100%',
+                background: 'var(--bg-color)',
+                color: 'var(--text-primary)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden'
+            }}>
+                <header
+                    style={{
+                        flexShrink: 0,
+                        padding: isMobile ? '12px 12px 0' : '16px 24px 0',
+                        borderBottom: '1px solid rgba(255,255,255,0.08)',
+                        background: 'rgba(5,6,10,0.88)',
+                        backdropFilter: 'blur(18px)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '12px',
+                        zIndex: 20
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                            <h1 style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'white', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {instanceName}
+                            </h1>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 600, margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>
+                                {t('shared.securePortal')}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div
+                        role="tablist"
+                        aria-label={instanceName}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'stretch',
+                            gap: '6px',
+                            overflowX: 'auto',
+                            scrollbarWidth: 'none',
+                            minWidth: 0,
+                            paddingBottom: '10px',
+                            borderBottom: '1px solid rgba(255,255,255,0.08)'
+                        }}
+                    >
+                        {sharedPages.map((page, index) => {
+                            const isActive = activePage === index;
+                            return (
+                                <button
+                                    key={page.key}
+                                    onClick={() => navigateToPage(index)}
+                                    aria-selected={isActive}
+                                    role="tab"
+                                    style={{
+                                        appearance: 'none',
+                                        border: 'none',
+                                        borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
+                                        borderTopLeftRadius: '12px',
+                                        borderTopRightRadius: '12px',
+                                        padding: isMobile ? '11px 14px' : '12px 16px',
+                                        background: isActive ? 'rgba(99, 102, 241, 0.14)' : 'transparent',
+                                        color: isActive ? 'white' : 'var(--text-muted)',
+                                        fontSize: '13px',
+                                        fontWeight: 700,
+                                        whiteSpace: 'nowrap',
+                                        flexShrink: 0,
+                                        cursor: 'pointer',
+                                        transition: 'background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease'
+                                    }}
+                                >
+                                    {page.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </header>
+
+                <div
+                    ref={pageStripRef}
+                    className="shared-pager-scroll"
+                    style={{
+                        flex: 1,
+                        minHeight: 0,
+                        display: 'flex',
+                        overflowX: 'auto',
+                        overflowY: 'hidden',
+                        scrollSnapType: 'x mandatory',
+                        WebkitOverflowScrolling: 'touch',
+                        background: '#0a0a0f'
+                    }}
+                >
+                    <section
+                        style={{
+                            flex: '0 0 100%',
+                            minWidth: '100%',
+                            height: '100%',
+                            scrollSnapAlign: 'start',
+                            overflow: 'hidden'
+                        }}
+                    >
+                        <div style={{ position: 'relative', height: '100%', overflowY: 'auto', padding: isMobile ? '18px 12px 22px' : '32px 28px 36px' }}>
+                            <div
+                                aria-hidden="true"
+                                style={{
+                                    position: 'absolute',
+                                    inset: '12% auto auto 50%',
+                                    width: 'min(80vw, 860px)',
+                                    height: 'min(80vw, 860px)',
+                                    transform: 'translateX(-50%)',
+                                    background: 'radial-gradient(circle, rgba(99, 102, 241, 0.16), rgba(99, 102, 241, 0.04) 35%, transparent 68%)',
+                                    filter: 'blur(12px)',
+                                    pointerEvents: 'none',
+                                    opacity: 0.85
+                                }}
+                            />
+                            <motion.div
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                style={{
+                                    minHeight: '100%',
+                                    maxWidth: '1180px',
+                                    margin: '0 auto',
+                                    display: 'grid',
+                                    gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.2fr) minmax(280px, 0.8fr)',
+                                    gap: isMobile ? '22px' : '40px',
+                                    alignItems: 'center',
+                                    position: 'relative',
+                                    zIndex: 1
+                                }}
+                            >
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '14px' : '18px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
+                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'rgba(99, 102, 241, 0.10)', borderRadius: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(99, 102, 241, 0.18)', boxShadow: '0 16px 28px -12px rgba(99, 102, 241, 0.18)', flexShrink: 0 }}>
+                                            <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
+                                        </div>
+                                        <div style={{ minWidth: 0, flex: 1 }}>
+                                            <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
+                                                {ui.pages.download}
+                                            </p>
+                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 850, margin: '8px 0 0', color: 'white', wordBreak: 'break-all', lineHeight: 1.05 }}>
+                                                {info?.name}
+                                            </h2>
+                                        </div>
+                                    </div>
+
+                                    <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: isMobile ? '14px' : '16px', lineHeight: 1.7, maxWidth: '44rem' }}>
+                                        {info?.is_dir
+                                            ? '共有フォルダ全体をZIPでまとめてダウンロードできます。'
+                                            : 'このファイルをそのままダウンロードできます。'}
+                                    </p>
+
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                        <span style={{ background: 'rgba(99, 102, 241, 0.1)', color: 'var(--accent-primary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}>
+                                            {formatSize(info?.size || 0)}
+                                        </span>
+                                        {info?.mtime && (
+                                            <span style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--text-muted)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px' }}>
+                                                {new Date(info.mtime * 1000).toLocaleDateString()}
+                                            </span>
+                                        )}
+                                        {info?.expires_at && (
+                                            <span
+                                                title={new Date(info.expires_at * 1000).toLocaleString()}
+                                                style={{ background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
+                                            >
+                                                {t('shared.expires')}: {new Date(info.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: '14px', maxWidth: isMobile ? 'none' : '420px', marginLeft: isMobile ? 0 : 'auto' }}>
+                                    <button
+                                        onClick={handleDownload}
+                                        className="ui-btn"
+                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 800, borderRadius: '18px', background: 'var(--accent-primary)', color: 'white', boxShadow: '0 18px 34px rgba(99, 102, 241, 0.24)', border: 'none' }}
+                                    >
+                                        <Download size={18} />
+                                        {ui.actions.downloadZip}
+                                    </button>
+
+                                    <div style={{ padding: isMobile ? '0' : '2px 4px 0', color: 'var(--text-muted)', fontSize: '13px', lineHeight: 1.8 }}>
+                                        {info?.is_dir
+                                            ? 'ファイルタブで中身を確認し、写真が有効なら写真タブで見られます。'
+                                            : 'ダウンロード後はそのまま開けます。'}
+                                    </div>
+                                </div>
+                            </motion.div>
+                        </div>
+                    </section>
+
+                    <section
+                        style={{
+                            flex: '0 0 100%',
+                            minWidth: '100%',
+                            height: '100%',
+                            scrollSnapAlign: 'start',
+                            overflow: 'hidden'
+                        }}
+                    >
+                        <div
+                            onDragEnter={handleUploadDragEnter}
+                            onDragOver={handleUploadDragOver}
+                            onDragLeave={handleUploadDragLeave}
+                            onDrop={handleUploadDrop}
+                            style={{ padding: isMobile ? '12px' : '24px', height: '100%', display: 'flex', flexDirection: 'column', gap: '16px', position: 'relative' }}
+                        >
+                            <ExplorerToolbar
+                                onBack={() => {
+                                    const parts = currentPath.split('/');
+                                    parts.pop();
+                                    const nextPath = parts.join('/');
+                                    setCurrentDirectory(nextPath, directoryUuidByPathRef.current.get(nextPath));
+                                }}
+                                canBack={!!currentPath}
+                                pathStack={pathStack}
+                                onNavigate={(id) => setCurrentDirectory(id, directoryUuidByPathRef.current.get(id))}
+                                search={search}
+                                onSearchChange={setSearch}
+                                viewMode={viewMode}
+                                onViewModeChange={setViewMode}
+                                toolbarActions={
+                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'nowrap' }}>
+                                        <button
+                                            onClick={() => void handleDownloadSelected()}
+                                            disabled={selectedFiles.length === 0}
+                                            className="glass"
+                                            title={ui.actions.downloadSelected}
+                                            style={{
+                                                padding: isMobile ? '8px' : '8px 10px',
+                                                border: '1px solid rgba(255,255,255,0.1)',
+                                                borderRadius: '8px',
+                                                color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                                cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '8px',
+                                                background: 'rgba(255,255,255,0.05)',
+                                                opacity: selectedFiles.length > 0 ? 1 : 0.55,
+                                                whiteSpace: 'nowrap'
+                                            }}
+                                        >
+                                            <Download size={16} />
+                                            {!isMobile && (
+                                                <span style={{ fontSize: '13px', fontWeight: 600 }}>
+                                                    {selectedFiles.length > 0
+                                                        ? `${ui.actions.downloadSelected} (${selectedFiles.length})`
+                                                        : ui.actions.downloadSelected}
+                                                </span>
+                                            )}
+                                        </button>
+
+                                        {canWriteShare && (
+                                            <>
+                                                <button
+                                                    onClick={() => void handleRenameSelected()}
+                                                    disabled={writeBusy || selectedFiles.length !== 1}
+                                                    className="glass"
+                                                    title={ui.actions.rename}
+                                                    style={{
+                                                        padding: isMobile ? '8px' : '8px 10px',
+                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                        borderRadius: '8px',
+                                                        color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                                        cursor: selectedFiles.length === 1 ? 'pointer' : 'not-allowed',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: '8px',
+                                                        background: 'rgba(255,255,255,0.05)',
+                                                        opacity: selectedFiles.length === 1 ? 1 : 0.55,
+                                                        whiteSpace: 'nowrap'
+                                                    }}
+                                                >
+                                                    <Pencil size={16} />
+                                                    {!isMobile && (
+                                                        <span style={{ fontSize: '13px', fontWeight: 600 }}>{ui.actions.rename}</span>
+                                                    )}
+                                                </button>
+                                                <button
+                                                    onClick={() => handleDeleteSelected()}
+                                                    disabled={writeBusy || selectedFiles.length === 0}
+                                                    className="glass"
+                                                    title={ui.actions.delete}
+                                                    style={{
+                                                        padding: isMobile ? '8px' : '8px 10px',
+                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                        borderRadius: '8px',
+                                                        color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
+                                                        cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: '8px',
+                                                        background: 'rgba(255,255,255,0.05)',
+                                                        opacity: selectedFiles.length > 0 ? 1 : 0.55,
+                                                        whiteSpace: 'nowrap'
+                                                    }}
+                                                >
+                                                    <Trash2 size={16} />
+                                                    {!isMobile && (
+                                                        <span style={{ fontSize: '13px', fontWeight: 600 }}>{ui.actions.delete}</span>
+                                                    )}
+                                                </button>
+                                            </>
+                                        )}
+                                    </div>
+                                }
+                                onCreateFolder={canWriteShare ? handleStartCreateDirectory : undefined}
+                                fileInputRef={toolbarFileInputRef}
+                                onUpload={canWriteShare ? (event) => {
+                                    void handleUploadFiles(event.target.files);
+                                    event.target.value = '';
+                                } : undefined}
+                                isMobile={isMobile}
+                            />
+
+                            {dragUploadActive && (
+                                <div
+                                    style={{
+                                        position: 'absolute',
+                                        inset: isMobile ? '64px 12px 12px' : '72px 24px 24px',
+                                        border: '2px dashed rgba(99,102,241,0.8)',
+                                        borderRadius: '12px',
+                                        background: 'rgba(15,23,42,0.72)',
+                                        color: 'white',
+                                        zIndex: 20,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        pointerEvents: 'none',
+                                        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)',
+                                    }}
+                                >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontWeight: 700 }}>
+                                        <UploadCloud size={24} />
+                                        {ui.actions.dropToUpload}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                                <div style={{ flex: 1, overflowY: 'auto' }} className="explorer-scroll-container">
+                                    <div
+                                        ref={fileNavigatorRef}
+                                        tabIndex={0}
+                                        onMouseDownCapture={handleFileNavigatorMouseDownCapture}
+                                        onKeyDown={handleFileNavigatorKeyDown}
+                                        style={{ minHeight: '100%', outline: 'none', display: 'flex', flexDirection: 'column' }}
+                                    >
+                                        {viewMode === 'list' ? (
+                                            <FileList
+                                                files={filteredInodes}
+                                                selectedFiles={selectedFiles}
+                                                focusedFileId={focusedFileId}
+                                                sortConfig={sortConfig}
+                                                onSort={handleSort}
+                                                onFileClick={handleFileClick}
+                                                onFileDoubleClick={openSharedFile}
+                                                onFileFocus={focusFileWithoutSelection}
+                                                isCreatingFolder={canWriteShare && isCreatingFolder}
+                                                newFolderName={newFolderName}
+                                                setNewFolderName={setNewFolderName}
+                                                newFolderInputRef={newFolderInputRef}
+                                                onConfirmCreateFolder={confirmCreateDirectory}
+                                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                                loading={contentsLoading}
+                                                isMobile={isMobile}
+                                            />
+                                        ) : (
+                                            <FileGrid
+                                                files={filteredInodes}
+                                                selectedFiles={selectedFiles}
+                                                focusedFileId={focusedFileId}
+                                                loading={contentsLoading}
+                                                onFileClick={handleFileClick}
+                                                onFileDoubleClick={openSharedFile}
+                                                onFileFocus={focusFileWithoutSelection}
+                                                isCreatingFolder={canWriteShare && isCreatingFolder}
+                                                newFolderName={newFolderName}
+                                                setNewFolderName={setNewFolderName}
+                                                newFolderInputRef={newFolderInputRef}
+                                                onConfirmCreateFolder={confirmCreateDirectory}
+                                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                                isMobile={isMobile}
+                                            />
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {canUsePhotoMode && (
+                        <section
+                            style={{
+                                flex: '0 0 100%',
+                                minWidth: '100%',
+                                height: '100%',
+                                scrollSnapAlign: 'start',
+                                overflow: 'hidden'
+                            }}
+                        >
+                            <div style={{ height: '100%', minHeight: 0, overflow: 'hidden', background: '#000' }}>
+                                <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                                    <PhotoExplorer
+                                        apiBase={`/api/v1/public/shares/${token}/photos`}
+                                        shareToken={token}
+                                    />
+                                </React.Suspense>
+                            </div>
+                        </section>
+                    )}
+                </div>
+
+                {previewFile && (
+                    <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+                        <FullPreviewOverlay
+                            file={previewFile.file}
+                            fileUuid={previewFile.file.file_uuid || undefined}
+                            filename={previewFile.file.name}
+                            onClose={() => setPreviewFile(null)}
+                            shareToken={token}
+                            shareSubPath={previewFile.subPath}
+                            shareParentUuid={previewFile.parentUuid}
+                            onPrev={hasPreviewPrev ? () => moveSharedPreview(-1) : undefined}
+                            onNext={hasPreviewNext ? () => moveSharedPreview(1) : undefined}
+                            hasPrev={hasPreviewPrev}
+                            hasNext={hasPreviewNext}
+                        />
+                    </React.Suspense>
+                )}
+                <DeleteConfirmModal
+                    isOpen={deleteConfirmOpen}
+                    onClose={() => {
+                        setDeleteConfirmOpen(false);
+                        setItemsToDelete([]);
+                    }}
+                    onConfirm={confirmDeleteSelected}
+                    items={itemsToDelete}
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '20px 12px' : '40px' }}>
+            <div style={{ width: '100%', maxWidth: '800px', background: 'rgba(255,255,255,0.02)', borderRadius: '24px', padding: isMobile ? '12px' : '16px', border: '1px solid rgba(255,255,255,0.05)', boxShadow: '0 30px 60px rgba(0,0,0,0.5)', overflow: 'hidden' }}>
+                {info?.mime_type?.startsWith('image/') ? (
+                    <img
+                        src={rootPreviewUrl || rootContentUrl}
+                        alt={info.name}
+                        style={{ width: '100%', height: 'auto', display: 'block', borderRadius: '12px' }}
+                        onError={(event) => {
+                            if (rootContentUrl && event.currentTarget.src !== rootContentUrl) {
+                                event.currentTarget.src = rootContentUrl;
+                            }
+                        }}
+                    />
+                ) : (
+                    <div style={{ padding: isMobile ? '48px 0' : '80px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: '20px' }}>
+                        <FileIcon size={isMobile ? 64 : 80} strokeWidth={1} opacity={0.3} />
+                        <div style={{ textAlign: 'center' }}>
+                            <p style={{ margin: '0 0 8px 0', fontSize: isMobile ? '16px' : '18px', fontWeight: 600, color: 'var(--text-secondary)' }}>{ui.actions.noPreview}</p>
+                            <p style={{ margin: 0, fontSize: '14px' }}>{ui.actions.noPreviewDesc}</p>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+export default SharedView;

@@ -1,0 +1,194 @@
+export class WorldSynth {
+    private module: any | null = null;
+    private audioCtx: AudioContext;
+
+    constructor(audioCtx: AudioContext) {
+        this.audioCtx = audioCtx;
+    }
+
+    async init() {
+        if (this.module) return;
+
+        return new Promise<void>((resolve, reject) => {
+            const existingScript = document.getElementById('world-wasm-script');
+            if (existingScript) {
+                this.waitForModule(resolve);
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.id = 'world-wasm-script';
+            script.src = '/world.js';
+            script.onload = () => {
+                this.waitForModule(resolve);
+            };
+            script.onerror = reject;
+            document.body.appendChild(script);
+        });
+    }
+
+    private waitForModule(resolve: () => void) {
+        if ((window as any).createWorldModule) {
+            (window as any).createWorldModule().then((mod: any) => {
+                this.module = mod;
+                resolve();
+            });
+        } else {
+            setTimeout(() => this.waitForModule(resolve), 50);
+        }
+    }
+
+    private xF64Cache: Map<AudioBuffer, Float64Array> = new Map();
+    private bufferPool: Map<string, { ptr: number, size: number }> = new Map();
+
+    private getBuffer(key: string, sizeInBytes: number): number {
+        const existing = this.bufferPool.get(key);
+        if (existing && existing.size >= sizeInBytes) {
+            return existing.ptr;
+        }
+        if (existing) {
+            this.module._WorldFreeSpace(existing.ptr);
+        }
+        const ptr = this.module._WorldAllocSpace(sizeInBytes);
+        this.bufferPool.set(key, { ptr, size: sizeInBytes });
+        return ptr;
+    }
+
+    async decodeAudioData(arrayBuffer: ArrayBuffer): Promise<AudioBuffer> {
+        return this.audioCtx.decodeAudioData(arrayBuffer);
+    }
+
+    analyzePitch(audioBuffer: AudioBuffer, framePeriod: number = 5.0, f0Floor: number = 71.0, f0Ceil: number = 800.0) {
+        if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not initialized!");
+
+        const x = audioBuffer.getChannelData(0);
+        const xLength = x.length;
+        const fs = audioBuffer.sampleRate;
+
+        const f0Length = this.module.ccall(
+            'WorldGetSamplesForHarvest',
+            'number',
+            ['number', 'number', 'number'],
+            [fs, xLength, framePeriod]
+        );
+
+        const bytesPerDouble = 8;
+        const xPtr = this.getBuffer('x', xLength * bytesPerDouble);
+        const temporalPositionsPtr = this.getBuffer('temporalPositions', f0Length * bytesPerDouble);
+        const f0Ptr = this.getBuffer('f0', f0Length * bytesPerDouble);
+
+        let xF64 = this.xF64Cache.get(audioBuffer);
+        if (!xF64) {
+            xF64 = new Float64Array(x);
+            this.xF64Cache.set(audioBuffer, xF64);
+        }
+
+        this.module.HEAPF64.set(xF64, xPtr / bytesPerDouble);
+
+        this.module.ccall(
+            'WorldHarvest',
+            null,
+            ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number'],
+            [xPtr, xLength, fs, framePeriod, f0Floor, f0Ceil, temporalPositionsPtr, f0Ptr]
+        );
+
+        const temporalPositions = new Float64Array(this.module.HEAPF64.buffer, temporalPositionsPtr, f0Length).slice();
+        const f0 = new Float64Array(this.module.HEAPF64.buffer, f0Ptr, f0Length).slice();
+
+        return { f0, temporalPositions, f0Length, fs, framePeriod, x, xLength, xF64 };
+    }
+
+    analyzeSpectrogram(xF64: Float64Array, fs: number, temporalPositions: Float64Array, f0: Float64Array, q1: number = -0.15) {
+        if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not ready");
+
+        const xLength = xF64.length;
+        const f0Length = f0.length;
+
+        const fftSize = this.module.ccall('WorldGetFFTSizeForCheapTrick', 'number', ['number'], [fs]);
+        const specSize = Math.floor(fftSize / 2) + 1;
+
+        const bytesPerDouble = 8;
+        const xPtr = this.getBuffer('x', xLength * bytesPerDouble);
+        const temporalPositionsPtr = this.getBuffer('temporalPositions', f0Length * bytesPerDouble);
+        const f0Ptr = this.getBuffer('f0', f0Length * bytesPerDouble);
+        const spectrogramPtr = this.getBuffer('spectrogram', f0Length * specSize * bytesPerDouble);
+
+        this.module.HEAPF64.set(xF64, xPtr / bytesPerDouble);
+        this.module.HEAPF64.set(temporalPositions, temporalPositionsPtr / bytesPerDouble);
+        this.module.HEAPF64.set(f0, f0Ptr / bytesPerDouble);
+
+        this.module.ccall(
+            'WorldCheapTrick',
+            null,
+            ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number'],
+            [xPtr, xLength, fs, temporalPositionsPtr, f0Ptr, f0Length, q1, spectrogramPtr]
+        );
+
+        const spectrogram = new Float64Array(this.module.HEAPF64.buffer, spectrogramPtr, f0Length * specSize).slice();
+
+        return { spectrogram, fftSize, specSize };
+    }
+
+    analyzeAperiodicity(xF64: Float64Array, fs: number, temporalPositions: Float64Array, f0: Float64Array, threshold: number = 0.85) {
+        if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not ready");
+
+        const xLength = xF64.length;
+        const f0Length = f0.length;
+
+        const fftSize = this.module.ccall('WorldGetFFTSizeForCheapTrick', 'number', ['number'], [fs]);
+        const specSize = Math.floor(fftSize / 2) + 1;
+
+        const bytesPerDouble = 8;
+        const xPtr = this.getBuffer('x', xLength * bytesPerDouble);
+        const temporalPositionsPtr = this.getBuffer('temporalPositions', f0Length * bytesPerDouble);
+        const f0Ptr = this.getBuffer('f0', f0Length * bytesPerDouble);
+        const aperiodicityPtr = this.getBuffer('aperiodicity', f0Length * specSize * bytesPerDouble);
+
+        this.module.HEAPF64.set(xF64, xPtr / bytesPerDouble);
+        this.module.HEAPF64.set(temporalPositions, temporalPositionsPtr / bytesPerDouble);
+        this.module.HEAPF64.set(f0, f0Ptr / bytesPerDouble);
+
+        this.module.ccall(
+            'WorldD4C',
+            null,
+            ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number'],
+            [xPtr, xLength, fs, temporalPositionsPtr, f0Ptr, f0Length, threshold, aperiodicityPtr]
+        );
+
+        const aperiodicity = new Float64Array(this.module.HEAPF64.buffer, aperiodicityPtr, f0Length * specSize).slice();
+
+        return { aperiodicity };
+    }
+
+    synthesize(f0: Float64Array, spectrogram: Float64Array, aperiodicity: Float64Array, fftSize: number, framePeriod: number, fs: number) {
+        if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not ready");
+
+        const f0Length = f0.length;
+        const specSize = Math.floor(fftSize / 2) + 1;
+        const yLength = Math.floor((f0Length - 1) * framePeriod / 1000.0 * fs) + 1;
+
+        const bytesPerDouble = 8;
+        const f0Ptr = this.getBuffer('synth_f0', f0Length * bytesPerDouble);
+        const spectrogramPtr = this.getBuffer('synth_spec', f0Length * specSize * bytesPerDouble);
+        const aperiodicityPtr = this.getBuffer('synth_aper', f0Length * specSize * bytesPerDouble);
+        const yPtr = this.getBuffer('synth_y', yLength * bytesPerDouble);
+
+        this.module.HEAPF64.set(f0, f0Ptr / bytesPerDouble);
+        this.module.HEAPF64.set(spectrogram, spectrogramPtr / bytesPerDouble);
+        this.module.HEAPF64.set(aperiodicity, aperiodicityPtr / bytesPerDouble);
+
+        this.module.ccall(
+            'WorldSynthesis',
+            null,
+            ['number', 'number', 'number', 'number', 'number', 'number', 'number', 'number', 'number'],
+            [f0Ptr, f0Length, spectrogramPtr, aperiodicityPtr, fftSize, framePeriod, fs, yLength, yPtr]
+        );
+
+        const yF64 = new Float64Array(this.module.HEAPF64.buffer, yPtr, yLength);
+        const y = new Float32Array(yF64);
+
+        const audioBuffer = this.audioCtx.createBuffer(1, yLength, fs);
+        audioBuffer.getChannelData(0).set(y);
+        return audioBuffer;
+    }
+}

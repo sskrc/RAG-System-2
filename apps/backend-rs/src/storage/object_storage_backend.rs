@@ -1,0 +1,526 @@
+use crate::backend::{BackendFile, BackendResult, StdFile, StorageBackend};
+use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+use crate::common::metadata::MetadataStore;
+use crate::metadata_store_sqlite::SqliteMetadataStore;
+use crate::storage::Storage;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+pub struct ObjectStorageBackend {
+    metadata: Arc<SqliteMetadataStore>,
+    storage: Storage,
+}
+
+impl ObjectStorageBackend {
+    pub fn new(metadata: Arc<SqliteMetadataStore>, storage: Storage) -> Self {
+        Self { metadata, storage }
+    }
+}
+
+// Delegate MetadataStore methods to self.metadata
+impl MetadataStore for ObjectStorageBackend {
+    fn get_inode(
+        &self,
+        ino: u64,
+    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_inode(ino)
+    }
+    fn get_inode_by_uuid(
+        &self,
+        uuid: &str,
+    ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_inode_by_uuid(uuid)
+    }
+    fn save_inode(
+        &self,
+        inode: Arc<Inode>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.save_inode(inode)
+    }
+    fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.remove_inode(ino)
+    }
+    fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.next_inode()
+    }
+    fn get_cas_uuid(
+        &self,
+        hash: &str,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_cas_uuid(hash)
+    }
+    fn set_cas_uuid(
+        &self,
+        hash: String,
+        uuid: String,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.set_cas_uuid(hash, uuid)
+    }
+    fn remove_cas_uuid(&self, hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.remove_cas_uuid(hash)
+    }
+    fn get_ref_count(&self, uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_ref_count(uuid)
+    }
+    fn increment_ref_count(
+        &self,
+        uuid: &str,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.increment_ref_count(uuid)
+    }
+    fn decrement_ref_count(
+        &self,
+        uuid: &str,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.decrement_ref_count(uuid)
+    }
+    fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.save_metadata()
+    }
+    fn set_next_inode(&self, next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.set_next_inode(next)
+    }
+    fn get_cas_blocks(
+        &self,
+        start_after: Option<String>,
+        limit: usize,
+    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_cas_blocks(start_after, limit)
+    }
+    fn get_system_param(
+        &self,
+        key: &str,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_system_param(key)
+    }
+    fn set_system_param(
+        &self,
+        key: String,
+        value: String,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.set_system_param(key, value)
+    }
+    fn log_audit(
+        &self,
+        entry: crate::common::audit::AuditEntry,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.log_audit(entry)
+    }
+    fn get_audit_logs(
+        &self,
+        limit: usize,
+        since_id: Option<i64>,
+    ) -> Result<Vec<crate::common::audit::AuditEntry>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.metadata.get_audit_logs(limit, since_id)
+    }
+    fn list_inodes(
+        &self,
+        limit: usize,
+        offset: usize,
+    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_inodes(limit, offset)
+    }
+    fn get_recursive_size(
+        &self,
+        ino: u64,
+    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_recursive_size(ino)
+    }
+    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.clear_visibility_cache()
+    }
+    fn create_share(
+        &self,
+        share: crate::common::metadata::Share,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.create_share(share)
+    }
+    fn get_share(
+        &self,
+        token: &str,
+    ) -> Result<Option<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.metadata.get_share(token)
+    }
+    fn delete_share(&self, token: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.delete_share(token)
+    }
+    fn list_shares_for_inode(
+        &self,
+        inode_id: u64,
+    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_shares_for_inode(inode_id)
+    }
+    fn list_all_shares(
+        &self,
+    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_all_shares()
+    }
+    fn upsert_page(
+        &self,
+        page: crate::common::metadata::PublishedPage,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.upsert_page(page)
+    }
+    fn get_page(
+        &self,
+        slug: &str,
+    ) -> Result<
+        Option<crate::common::metadata::PublishedPage>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        self.metadata.get_page(slug)
+    }
+    fn delete_page(&self, slug: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.delete_page(slug)
+    }
+    fn list_pages(
+        &self,
+    ) -> Result<Vec<crate::common::metadata::PublishedPage>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.metadata.list_pages()
+    }
+    fn delete_pages_for_inode(
+        &self,
+        inode_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.delete_pages_for_inode(inode_id)
+    }
+    fn get_local_path(&self, ino: u64) -> Option<std::path::PathBuf> {
+        self.metadata.get_local_path(ino)
+    }
+
+    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        <Self as StorageBackend>::remove_inode_data(self, ino)
+    }
+}
+
+impl StorageBackend for ObjectStorageBackend {
+    fn as_metadata(&self) -> &dyn MetadataStore {
+        self
+    }
+
+    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn BackendFile>, i32> {
+        let inode_arc = self
+            .metadata
+            .get_inode(ino)
+            .map_err(|_| libc::EIO)?
+            .ok_or(libc::ENOENT)?;
+
+        // If it's an inline file, handle it.
+        if inode_arc.inline_pattern.is_some() {
+            let acc_mode = flags & libc::O_ACCMODE;
+            if acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR {
+                // Opened for write -> must materialize to have a physical file
+                self.materialize(ino).map_err(|_| libc::EIO)?;
+            } else {
+                // Opened for read-only -> VirtualFS will handle read/write from pattern.
+                // We return a NullFile handle so FUSE gets a valid fh.
+                return Ok(Box::new(crate::backend::NullFile));
+            }
+        }
+
+        // Re-get inode in case it was materialized
+        let inode_arc = self
+            .metadata
+            .get_inode(ino)
+            .map_err(|_| libc::EIO)?
+            .ok_or(libc::ENOENT)?;
+        let uuid = inode_arc.file_uuid.as_ref().ok_or(libc::ENOENT)?;
+
+        let path = if (flags & libc::O_ACCMODE) == libc::O_RDONLY {
+            self.storage.get_read_path(uuid).ok_or(libc::ENOENT)?
+        } else {
+            // Write/Update
+            let paths = self.storage.get_existing_paths(uuid);
+            if paths.is_empty() {
+                self.storage
+                    .allocate_write_paths(uuid)
+                    .first()
+                    .cloned()
+                    .ok_or(libc::EIO)?
+            } else {
+                paths[0].clone()
+            }
+        };
+
+        let mut options = fs::OpenOptions::new();
+        let acc_mode = flags & libc::O_ACCMODE;
+        if acc_mode == libc::O_RDONLY || acc_mode == libc::O_RDWR {
+            options.read(true);
+        }
+        if acc_mode == libc::O_WRONLY || acc_mode == libc::O_RDWR {
+            options.write(true);
+        }
+        if (flags & libc::O_APPEND) != 0 {
+            options.append(true);
+        }
+        if (flags & libc::O_TRUNC) != 0 {
+            options.truncate(true);
+        }
+        if (flags & libc::O_CREAT) != 0 {
+            options.create(true);
+        }
+
+        let file = options
+            .open(path)
+            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        Ok(Box::new(StdFile(file)))
+    }
+
+    fn statfs(&self) -> (u64, u64, u64, u32) {
+        let (t, f, a, b) = self.storage.get_total_stats();
+        (t, f, a, b as u32)
+    }
+
+    fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(inode) = self.metadata.get_inode(ino)? {
+            if inode.kind == FileKind::File {
+                if let Some(uuid) = &inode.file_uuid {
+                    self.storage.delete_physical_file(uuid);
+                }
+            }
+        }
+        self.metadata.remove_inode(ino)
+    }
+
+    fn import_file(
+        &self,
+        parent: u64,
+        name: &str,
+        source_path: &Path,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+        rich_metadata: Option<String>,
+    ) -> BackendResult<Arc<Inode>> {
+        let parent_arc = self
+            .metadata
+            .get_inode(parent)?
+            .ok_or_else(|| format!("Parent inode {} not found", parent))?;
+        let mut parent_inode = (*parent_arc).clone();
+        if parent_inode.kind != FileKind::Directory {
+            return Err("Parent is not a directory".into());
+        }
+        if parent_inode.children.contains_key(name) {
+            return Err(format!("'{}' already exists", name).into());
+        }
+
+        let new_ino = self.metadata.next_inode()?;
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let paths = self.storage.allocate_write_paths(&uuid);
+        if paths.is_empty() {
+            return Err("Failed to allocate object storage paths".into());
+        }
+
+        let write_result: Result<(), Box<dyn std::error::Error + Send + Sync>> = (|| {
+            for path in &paths {
+                if let Some(dir) = path.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+            }
+            fs::copy(source_path, &paths[0])?;
+            for mirror_path in paths.iter().skip(1) {
+                fs::copy(&paths[0], mirror_path)?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = write_result {
+            self.storage.delete_physical_file(&uuid);
+            return Err(err);
+        }
+
+        let now = SystemTime::now();
+        let size = fs::metadata(source_path)?.len();
+        let inode = Arc::new(Inode {
+            id: new_ino,
+            parent_id: parent,
+            name: name.to_string(),
+            kind: FileKind::File,
+            owner_uid,
+            owner_gid,
+            mode,
+            acl,
+            file_uuid: Some(uuid),
+            content_hash: None,
+            size,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            children: Default::default(),
+            visible_users: Default::default(),
+            rich_metadata,
+            storage_mode: Some(StorageMode::Object),
+        });
+
+        parent_inode.children.insert(name.to_string(), new_ino);
+        parent_inode.mtime = now;
+        parent_inode.ctime = now;
+
+        self.metadata.save_inode(inode.clone())?;
+        self.metadata.save_inode(Arc::new(parent_inode))?;
+
+        Ok(inode)
+    }
+
+    fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
+        let inode_arc = self
+            .metadata
+            .get_inode(ino)?
+            .ok_or_else(|| format!("Inode {} not found", ino))?;
+        let uuid = inode_arc
+            .file_uuid
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+        let mut paths = self.storage.get_existing_paths(&uuid);
+        if paths.is_empty() {
+            paths = self.storage.allocate_write_paths(&uuid);
+        }
+        if paths.is_empty() {
+            return Err("Failed to allocate object storage paths".into());
+        }
+
+        for path in &paths {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(path, content)?;
+        }
+
+        let mut inode = (*inode_arc).clone();
+        let now = SystemTime::now();
+        inode.size = content.len() as u64;
+        inode.mtime = now;
+        inode.ctime = now;
+        inode.content_hash = None;
+        inode.file_uuid = Some(uuid);
+        inode.inline_pattern = None;
+        let updated = Arc::new(inode);
+        self.metadata.save_inode(updated.clone())?;
+        Ok(updated)
+    }
+
+    fn create_directory(
+        &self,
+        parent: u64,
+        name: &str,
+        owner_uid: u32,
+        owner_gid: u32,
+        mode: u32,
+        acl: Acl,
+    ) -> BackendResult<Arc<Inode>> {
+        let parent_arc = self
+            .metadata
+            .get_inode(parent)?
+            .ok_or_else(|| format!("Parent inode {} not found", parent))?;
+        let mut parent_inode = (*parent_arc).clone();
+        if parent_inode.kind != FileKind::Directory {
+            return Err("Parent is not a directory".into());
+        }
+        if parent_inode.children.contains_key(name) {
+            return Err(format!("'{}' already exists", name).into());
+        }
+
+        let new_ino = self.metadata.next_inode()?;
+        let now = SystemTime::now();
+        let inode = Arc::new(Inode {
+            id: new_ino,
+            parent_id: parent,
+            name: name.to_string(),
+            kind: FileKind::Directory,
+            owner_uid,
+            owner_gid,
+            mode,
+            acl,
+            file_uuid: Some(uuid::Uuid::new_v4().to_string()),
+            content_hash: None,
+            size: 0,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 2,
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            children: Default::default(),
+            visible_users: Default::default(),
+            rich_metadata: None,
+            storage_mode: Some(StorageMode::Object),
+        });
+
+        parent_inode.children.insert(name.to_string(), new_ino);
+        parent_inode.mtime = now;
+        parent_inode.ctime = now;
+
+        self.metadata.save_inode(inode.clone())?;
+        self.metadata.save_inode(Arc::new(parent_inode))?;
+
+        Ok(inode)
+    }
+
+    fn truncate(
+        &self,
+        ino: u64,
+        size: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(inode) = self.metadata.get_inode(ino)? {
+            if let Some(uuid) = &inode.file_uuid {
+                let paths = self.storage.get_existing_paths(uuid);
+                if paths.is_empty() {
+                    return Err(Box::new(std::io::Error::from(std::io::ErrorKind::NotFound)));
+                }
+                for p in paths {
+                    let file = std::fs::OpenOptions::new().write(true).open(&p)?;
+                    file.set_len(size)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn materialize(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(inode_arc) = self.metadata.get_inode(ino)? {
+            if let Some(pattern) = inode_arc.inline_pattern {
+                let uuid = inode_arc
+                    .file_uuid
+                    .as_ref()
+                    .cloned()
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+                let paths = self.storage.allocate_write_paths(&uuid);
+                let chunk_size = 65536;
+                let buf = vec![pattern; chunk_size];
+
+                for p in paths {
+                    let mut f = std::fs::File::create(&p)?;
+                    let mut remaining = inode_arc.size;
+                    use std::io::Write;
+                    while remaining > 0 {
+                        let to_write = std::cmp::min(remaining, chunk_size as u64);
+                        f.write_all(&buf[..to_write as usize])?;
+                        remaining -= to_write;
+                    }
+                }
+
+                let mut inode = (*inode_arc).clone();
+                inode.file_uuid = Some(uuid);
+                inode.inline_pattern = None;
+                self.metadata.save_inode(Arc::new(inode))?;
+            }
+        }
+        Ok(())
+    }
+}

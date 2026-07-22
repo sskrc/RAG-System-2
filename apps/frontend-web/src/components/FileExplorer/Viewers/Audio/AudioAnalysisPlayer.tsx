@@ -1,0 +1,954 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Volume2, VolumeX, Settings, Activity, Waves, Image as ImageIcon, FileText } from 'lucide-react';
+import VerticalResetSlider from './VerticalResetSlider';
+import PlaybackToggleButton from './PlaybackToggleButton';
+import TranscriptPanel from '../Common/TranscriptPanel';
+
+interface AudioAnalysisPlayerProps {
+    fileUuid: string;
+    filename: string;
+    compact?: boolean;
+    onClose?: () => void;
+    shareToken?: string;
+    shareSubPath?: string;
+    storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
+}
+
+const EQ_BANDS = [
+    { freq: 25, label: '25' },
+    { freq: 40, label: '40' },
+    { freq: 63, label: '63' },
+    { freq: 100, label: '100' },
+    { freq: 160, label: '160' },
+    { freq: 250, label: '250' },
+    { freq: 400, label: '400' },
+    { freq: 630, label: '630' },
+    { freq: 1000, label: '1k' },
+    { freq: 1600, label: '1.6k' },
+    { freq: 2500, label: '2.5k' },
+    { freq: 4000, label: '4k' },
+    { freq: 6300, label: '6.3k' },
+    { freq: 10000, label: '10k' },
+    { freq: 16000, label: '16k' },
+    { freq: 20000, label: '20k' },
+    { freq: 24000, label: '24k' }
+];
+
+const getFreqMagnitude = (
+    data: Uint8Array,
+    freq: number,
+    sampleRate: number,
+    fftSize: number
+) => {
+    const bin = freq / (sampleRate / fftSize);
+    const i0 = Math.floor(bin);
+    const i1 = Math.min(data.length - 1, i0 + 1);
+    if (i0 < 0 || i0 >= data.length) return 0;
+    const t = Math.max(0, Math.min(1, bin - i0));
+    return data[i0] * (1 - t) + data[i1] * t;
+};
+
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath, storageMode }) => {
+    const { t } = useTranslation();
+    // --- State ---
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
+    const [volume, setVolume] = useState(1.0);
+    const [isMuted, setIsMuted] = useState(false);
+
+    // EQ State
+    const [showEq, setShowEq] = useState(false);
+    const [eqEnabled, setEqEnabled] = useState(true);
+    const [eqGains, setEqGains] = useState<number[]>(new Array(EQ_BANDS.length).fill(0));
+    const [showTranscript, setShowTranscript] = useState(false);
+
+    // Visualization State
+    const [visType, setVisType] = useState<'spectrum' | 'scope' | 'artwork'>('spectrum');
+    const [hasArtwork, setHasArtwork] = useState(false);
+    const [artworkLoaded, setArtworkLoaded] = useState(false);
+    const [visChangedByUser, setVisChangedByUser] = useState(false);
+    const [isNarrowLayout, setIsNarrowLayout] = useState(false);
+
+    // --- Refs (Web Audio) ---
+    const audioContextRef = useRef<AudioContext | null>(null);
+    const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+    const gainNodeRef = useRef<GainNode | null>(null);
+    const monitorNodeRef = useRef<GainNode | null>(null);
+    const analyserRef = useRef<AnalyserNode | null>(null); // Main visualizer
+    const splitRef = useRef<ChannelSplitterNode | null>(null);
+    const analyserLRef = useRef<AnalyserNode | null>(null);
+    const analyserRRef = useRef<AnalyserNode | null>(null);
+    const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
+
+    // DOM Refs
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const audioElRef = useRef<HTMLAudioElement | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const meterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const animationFrameRef = useRef<number>(0);
+
+    // Peak levels for meter (dB)
+    const peaksRef = useRef({ L: -100, R: -100, LTime: 0, RTime: 0 });
+    const isSlimTransport = compact || isNarrowLayout;
+    const controlsBarHeight = isSlimTransport ? 56 : 80;
+
+    // --- Helpers ---
+    const formatTime = (seconds: number) => {
+        if (!isFinite(seconds) || isNaN(seconds)) return "0:00";
+        const m = Math.floor(seconds / 60);
+        const s = Math.floor(seconds % 60);
+        return `${m}:${s.toString().padStart(2, '0')}`;
+    };
+
+    useLayoutEffect(() => {
+        const element = rootRef.current;
+        if (!element) return;
+
+        const BREAKPOINT = 720;
+        const updateLayout = (width: number) => {
+            setIsNarrowLayout(width < BREAKPOINT);
+        };
+
+        updateLayout(element.getBoundingClientRect().width);
+
+        if (typeof ResizeObserver === 'undefined') {
+            const handleResize = () => {
+                updateLayout(element.getBoundingClientRect().width);
+            };
+
+            window.addEventListener('resize', handleResize);
+            return () => window.removeEventListener('resize', handleResize);
+        }
+
+        const observer = new ResizeObserver((entries) => {
+            const width = entries[0]?.contentRect.width ?? element.getBoundingClientRect().width;
+            updateLayout(width);
+        });
+        observer.observe(element);
+
+        return () => observer.disconnect();
+    }, []);
+
+    const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
+
+    const resolveThumbnailUrl = () => {
+        if (isPhysicalStorage) return '';
+        if (shareToken) {
+            let url = `/api/v1/public/shares/${shareToken}/thumbnail`;
+            const uuid = fileUuid?.trim();
+            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
+            return url;
+        }
+        return `/api/fs/files/${fileUuid}/thumbnail`;
+    };
+
+    // --- Initialization ---
+    useEffect(() => {
+        // Create Audio element programmatically to avoid "already connected" error in Strict Mode
+        const audio = new Audio();
+        audio.crossOrigin = "anonymous";
+
+        const resolveSourceUrl = () => {
+            if (shareToken) {
+                let url = `/api/v1/public/shares/${shareToken}/content`;
+                const uuid = fileUuid?.trim();
+                if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
+                return url;
+            }
+            return `/api/fs/files/${fileUuid}`;
+        };
+
+        audio.src = resolveSourceUrl();
+        audioElRef.current = audio;
+
+        // 1. Initialize AudioContext
+        const CtxClass = window.AudioContext || (window as any).webkitAudioContext;
+        const ctx = new CtxClass();
+        audioContextRef.current = ctx;
+
+        // 2. Create Nodes
+        const source = ctx.createMediaElementSource(audio);
+        sourceRef.current = source;
+
+        const gainNode = ctx.createGain();
+        gainNode.gain.value = volume;
+        gainNodeRef.current = gainNode;
+        const monitorNode = ctx.createGain();
+        monitorNode.gain.value = 1.0;
+        monitorNodeRef.current = monitorNode;
+
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 4096;
+        analyser.smoothingTimeConstant = 0.8;
+        analyserRef.current = analyser;
+
+        const splitter = ctx.createChannelSplitter(2);
+        splitRef.current = splitter;
+
+        const analyserL = ctx.createAnalyser();
+        analyserL.fftSize = 1024; // smaller for meter
+        analyserL.smoothingTimeConstant = 0.3; // faster response
+        analyserLRef.current = analyserL;
+
+        const analyserR = ctx.createAnalyser();
+        analyserR.fftSize = 1024;
+        analyserR.smoothingTimeConstant = 0.3;
+        analyserRRef.current = analyserR;
+
+        // 3. Create EQ Filters
+        const filters: BiquadFilterNode[] = [];
+        EQ_BANDS.forEach(band => {
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'peaking';
+            // Clamp to Nyquist for non-hires content while allowing hi-res bands when available.
+            filter.frequency.value = Math.min(band.freq, (ctx.sampleRate / 2) * 0.98);
+            filter.Q.value = 2.1;
+            filter.gain.value = 0;
+            filters.push(filter);
+        });
+        eqFiltersRef.current = filters;
+
+        // 4. Connect Graph
+        // Path A: Source -> EQ Chain -> Gain -> Monitor -> Destination
+        // Path B: Monitor -> Analyser (Main Vis)
+        // Path C: Monitor -> Splitter -> Analyser L/R (Meter)
+
+        // EQ Chain
+        let lastNode: AudioNode = source;
+        filters.forEach(f => {
+            lastNode.connect(f);
+            lastNode = f;
+        });
+        // Connect end of EQ to Gain
+        lastNode.connect(gainNode);
+        gainNode.connect(monitorNode);
+        monitorNode.connect(ctx.destination);
+
+        // Visualizers tap from post-gain output (what the user actually hears).
+        monitorNode.connect(analyser);
+        monitorNode.connect(splitter);
+        splitter.connect(analyserL, 0);
+        splitter.connect(analyserR, 1);
+
+        // Event Listeners
+        const onTimeUpdate = () => setCurrentTime(audio.currentTime);
+        const onDurationChange = () => setDuration(audio.duration);
+        const onEnded = () => setIsPlaying(false);
+        const onPlay = () => setIsPlaying(true);
+        const onPause = () => setIsPlaying(false);
+        // Error handling
+        const onError = (e: Event) => console.error("Audio Load Error", e);
+
+        audio.addEventListener('timeupdate', onTimeUpdate);
+        audio.addEventListener('durationchange', onDurationChange);
+        audio.addEventListener('ended', onEnded);
+        audio.addEventListener('play', onPlay);
+        audio.addEventListener('pause', onPause);
+        audio.addEventListener('error', onError);
+
+        /* 
+        // Auto play only if NOT compact (Respect autoplay policy: wait for gesture)
+        if (!compact) {
+            audio.play().catch(e => console.warn("Auto-play blocked", e));
+        }
+        */
+
+        return () => {
+            audio.pause();
+            audio.src = '';
+            audio.removeEventListener('timeupdate', onTimeUpdate);
+            audio.removeEventListener('durationchange', onDurationChange);
+            audio.removeEventListener('ended', onEnded);
+            audio.removeEventListener('play', onPlay);
+            audio.removeEventListener('pause', onPause);
+            audio.removeEventListener('error', onError);
+
+            if (ctx.state !== 'closed') ctx.close();
+        };
+    }, [fileUuid, compact, shareToken, shareSubPath]); // Re-run if source changes
+
+    // --- Artwork mode defaults ---
+    useEffect(() => {
+        setHasArtwork(false);
+        setArtworkLoaded(false);
+        setVisChangedByUser(false);
+        setVisType('spectrum');
+        setShowEq(false);
+        setShowTranscript(false);
+    }, [fileUuid, shareToken, shareSubPath]);
+
+    useEffect(() => {
+        if (!artworkLoaded || !hasArtwork || visChangedByUser) return;
+        setVisType('artwork');
+    }, [artworkLoaded, hasArtwork, visChangedByUser]);
+
+    // --- EQ Updates ---
+    useEffect(() => {
+        eqFiltersRef.current.forEach((filter, i) => {
+            // We need to make sure filter is valid. 
+            // The filters are created in the mounting effect, so this effect should run after.
+            if (filter) {
+                const v = eqEnabled ? eqGains[i] : 0;
+                filter.gain.setTargetAtTime(v, audioContextRef.current?.currentTime || 0, 0.1);
+            }
+        });
+    }, [eqGains, eqEnabled]);
+
+    // --- Volume Updates ---
+    useEffect(() => {
+        if (gainNodeRef.current && audioContextRef.current) {
+            const v = isMuted ? 0 : volume;
+            gainNodeRef.current.gain.setTargetAtTime(v, audioContextRef.current.currentTime, 0.1);
+        }
+    }, [volume, isMuted]);
+
+    // --- Visualization Loop ---
+    useEffect(() => {
+        const draw = () => {
+            if (!analyserRef.current || !canvasRef.current || !meterCanvasRef.current) {
+                animationFrameRef.current = requestAnimationFrame(draw);
+                return;
+            }
+
+            // 1. Draw Main Viz (Spectrum / Scope)
+            if (!compact) {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d')!;
+                const w = canvas.width;
+                const h = canvas.height;
+                const analyser = analyserRef.current;
+
+                ctx.clearRect(0, 0, w, h);
+
+                if (visType === 'artwork') {
+                    // Artwork mode uses image rendering; no canvas drawing needed here.
+                } else if (visType === 'spectrum') {
+                    const bufferLength = analyser.frequencyBinCount;
+                    const dataArray = new Uint8Array(bufferLength);
+                    analyser.getByteFrequencyData(dataArray);
+
+                    const minFreq = 20;
+                    const maxFreq = Math.max(minFreq + 1, Math.min(24000, (analyser.context.sampleRate / 2) * 0.98));
+                    const barCount = Math.max(48, Math.floor(w / 3));
+                    const barWidth = w / barCount;
+                    const logBase = maxFreq / minFreq;
+
+                    for (let i = 0; i < barCount; i++) {
+                        const t = i / Math.max(1, barCount - 1);
+                        const freq = minFreq * Math.pow(logBase, t);
+                        const mag = getFreqMagnitude(dataArray, freq, analyser.context.sampleRate, analyser.fftSize);
+                        const barHeight = (mag / 255) * h;
+                        const x = i * barWidth;
+
+                        // Gradient-like color
+                        const hue = (i / barCount) * 300 + 200; // Blue-ish to Purple
+                        ctx.fillStyle = `hsla(${hue}, 80%, 60%, 0.8)`;
+                        ctx.fillRect(x, h - barHeight, Math.max(1, barWidth - 1), barHeight);
+                    }
+                } else {
+                    // Oscilloscope
+                    const bufferLength = analyser.fftSize;
+                    const dataArray = new Uint8Array(bufferLength);
+                    analyser.getByteTimeDomainData(dataArray);
+
+                    ctx.lineWidth = 2;
+                    ctx.strokeStyle = '#6366f1'; // Accent color
+                    ctx.beginPath();
+
+                    const sliceWidth = w * 1.0 / bufferLength;
+                    let x = 0;
+
+                    for (let i = 0; i < bufferLength; i++) {
+                        const v = dataArray[i] / 128.0;
+                        const y = v * h / 2;
+
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+
+                        x += sliceWidth;
+                    }
+                    ctx.lineTo(w, h / 2);
+                    ctx.stroke();
+                }
+            } else {
+                // Compact mode: simplified visualizer (just oscilloscope-like wave or simple spectrum)
+                // Let's use simple spectrum
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d')!;
+                const w = canvas.width;
+                const h = canvas.height;
+                const analyser = analyserRef.current;
+
+                ctx.clearRect(0, 0, w, h);
+
+                const bufferLength = analyser.frequencyBinCount;
+                const dataArray = new Uint8Array(bufferLength);
+                analyser.getByteFrequencyData(dataArray);
+
+                // Draw line spectrum
+                ctx.beginPath();
+                ctx.strokeStyle = 'var(--accent-primary)';
+                ctx.lineWidth = 1;
+
+                const minFreq = 20;
+                const maxFreq = Math.max(minFreq + 1, Math.min(24000, (analyser.context.sampleRate / 2) * 0.98));
+                const pointCount = Math.max(64, Math.floor(w / 2));
+                const logBase = maxFreq / minFreq;
+
+                for (let i = 0; i < pointCount; i++) {
+                    const x = (i / Math.max(1, pointCount - 1)) * w;
+                    const t = i / Math.max(1, pointCount - 1);
+                    const freq = minFreq * Math.pow(logBase, t);
+                    const mag = getFreqMagnitude(dataArray, freq, analyser.context.sampleRate, analyser.fftSize);
+                    const v = mag / 255.0;
+                    const y = h - (v * h);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+
+            // 2. Draw Stereo Meter
+            const mCanvas = meterCanvasRef.current;
+            const mCtx = mCanvas.getContext('2d')!;
+            const mw = mCanvas.width;
+            const mh = mCanvas.height;
+
+            mCtx.clearRect(0, 0, mw, mh);
+
+            // Get levels (Logarithmic dB)
+            const getDB = (analyserNode: AnalyserNode | null) => {
+                if (!analyserNode) return -100;
+                const pcmData = new Uint8Array(analyserNode.fftSize);
+                analyserNode.getByteTimeDomainData(pcmData);
+                let sum = 0;
+                for (let i = 0; i < pcmData.length; i++) {
+                    const val = (pcmData[i] - 128) / 128.0;
+                    sum += val * val;
+                }
+                const rms = Math.sqrt(sum / pcmData.length);
+                if (rms <= 0) return -100;
+                // Convert to dB: 20 * log10(rms)
+                // 0dB = full scale. -60dB is practically silent.
+                return 20 * Math.log10(rms);
+            };
+
+            const dbL = getDB(analyserLRef.current);
+            const dbR = getDB(analyserRRef.current);
+
+            // Update Peaks
+            const now = Date.now();
+            if (dbL > peaksRef.current.L) {
+                peaksRef.current.L = dbL;
+                peaksRef.current.LTime = now;
+            } else if (now - peaksRef.current.LTime > 1500) {
+                peaksRef.current.L -= 0.5; // Slow decay after hold
+            }
+
+            if (dbR > peaksRef.current.R) {
+                peaksRef.current.R = dbR;
+                peaksRef.current.RTime = now;
+            } else if (now - peaksRef.current.RTime > 1500) {
+                peaksRef.current.R -= 0.5;
+            }
+
+            const drawMeterBar = (db: number, peak: number, x: number) => {
+                const barWidth = (mw / 2) - 6;
+                const barHeight = mh - 8;
+                const startY = 4;
+
+                // Scale dB (-60 to 0) to height
+                const getLevelY = (val: number) => {
+                    const normalized = Math.max(0, (val + 60) / 60);
+                    return startY + barHeight * (1 - normalized);
+                };
+
+                const currentY = getLevelY(db);
+                const peakY = getLevelY(peak);
+
+                // No individual track background (fixed visual clutter)
+
+                // Segments
+                const segmentCount = 12;
+                const gap = 1;
+                const segH = (barHeight / segmentCount) - gap;
+                for (let i = 0; i < segmentCount; i++) {
+                    const segY = startY + (i * (segH + gap));
+                    const segDB = - (i / segmentCount) * 60;
+
+                    if (segY >= currentY) {
+                        // Color based on height (dB)
+                        if (segDB > -6) mCtx.fillStyle = '#f87171'; // Red
+                        else if (segDB > -18) mCtx.fillStyle = '#fbbf24'; // Yellow
+                        else mCtx.fillStyle = '#34d399'; // Green
+                    } else {
+                        // Very subtle "off" segment
+                        mCtx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+                    }
+                    mCtx.fillRect(x, segY, barWidth, segH);
+                }
+
+                // Peak Hold Line
+                if (peak > -60) {
+                    mCtx.fillStyle = peak > -6 ? '#f87171' : (peak > -18 ? '#fbbf24' : '#34d399');
+                    mCtx.globalAlpha = 0.6;
+                    mCtx.fillRect(x, peakY, barWidth, 1);
+                    mCtx.globalAlpha = 1.0;
+                }
+            };
+
+            drawMeterBar(dbL, peaksRef.current.L, 4);
+            drawMeterBar(dbR, peaksRef.current.R, mw / 2 + 2);
+
+            // Labels
+            mCtx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+            mCtx.font = '600 7px Inter';
+            mCtx.textAlign = 'center';
+            mCtx.fillText('L', 4 + (mw / 4) - 2, mh - 1);
+            mCtx.fillText('R', mw / 2 + 2 + (mw / 4) - 2, mh - 1);
+
+            animationFrameRef.current = requestAnimationFrame(draw);
+        };
+
+        draw();
+        return () => cancelAnimationFrame(animationFrameRef.current);
+    }, [visType, compact]);
+
+
+    // --- Handlers ---
+    const togglePlay = () => {
+        const el = audioElRef.current;
+        if (!el) return;
+        if (el.paused) {
+            if (audioContextRef.current?.state === 'suspended') {
+                audioContextRef.current.resume();
+            }
+            el.play();
+        } else {
+            el.pause();
+        }
+    };
+
+    const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const time = parseFloat(e.target.value);
+        if (audioElRef.current) {
+            audioElRef.current.currentTime = time;
+            setCurrentTime(time);
+            setDuration(audioElRef.current.duration); // Force update
+        }
+    };
+
+    const resetEQ = () => {
+        setEqGains(new Array(EQ_BANDS.length).fill(0));
+    };
+
+    const handleTranscriptSeek = (seconds: number) => {
+        const el = audioElRef.current;
+        if (!el) return;
+        const nextTime = Math.max(0, seconds);
+        el.currentTime = nextTime;
+        setCurrentTime(nextTime);
+        setDuration(el.duration);
+    };
+
+    const toggleTranscript = () => {
+        if (showTranscript) {
+            setShowTranscript(false);
+            return;
+        }
+        setShowEq(false);
+        setShowTranscript(true);
+    };
+
+    const seekSlider = (
+        <input
+            type="range"
+            min="0"
+            max={duration || 100}
+            step="0.1"
+            value={currentTime}
+            onChange={handleSeek}
+            style={{
+                width: '100%',
+                height: 6,
+                accentColor: 'var(--accent-primary)',
+                cursor: 'pointer'
+            }}
+            aria-label={t('preview.audio.seekPosition', 'Seek position')}
+        />
+    );
+
+    return (
+        <div ref={rootRef} style={{
+            width: '100%', height: '100%',
+            background: '#0d0d14',
+            display: 'flex', flexDirection: 'column',
+            position: 'relative',
+            overflow: 'hidden',
+            minWidth: 0
+        }}>
+            {/* Audio Element (programmatically created) */}
+
+            {/* VISUALIZER AREA - Only in full mode */}
+            {!compact && (
+                <div style={{
+                    flex: 1,
+                    position: 'relative',
+                    background: '#000',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: 0 // Allow shrinking
+                }}>
+                    {/* Main Canvas (Spectrum/Scope) */}
+                    <canvas
+                        ref={canvasRef}
+                        width={800} height={300}
+                        style={{
+                            width: '100%', height: '100%',
+                            position: 'absolute', inset: 0,
+                            display: visType === 'artwork' ? 'none' : 'block'
+                        }}
+                    />
+
+                    {visType === 'artwork' && hasArtwork && (
+                        <img
+                            src={resolveThumbnailUrl()}
+                            alt={`${filename} artwork`}
+                            style={{
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'contain',
+                                position: 'absolute',
+                                inset: 0
+                            }}
+                        />
+                    )}
+
+                    <img
+                        src={resolveThumbnailUrl()}
+                        alt=""
+                        style={{ display: 'none' }}
+                        onLoad={() => {
+                            setArtworkLoaded(true);
+                            setHasArtwork(true);
+                        }}
+                        onError={() => {
+                            setArtworkLoaded(true);
+                            setHasArtwork(false);
+                            if (visType === 'artwork') setVisType('spectrum');
+                        }}
+                    />
+
+                    {/* VIS SWITCHER */}
+                    <div
+                        className="glass"
+                        style={{
+                            position: 'absolute', top: 16, right: 16,
+                            display: 'flex', gap: '4px', padding: '4px',
+                            borderRadius: '10px', backdropFilter: 'blur(4px)'
+                        }}
+                    >
+                        <button
+                            onClick={() => {
+                                setVisChangedByUser(true);
+                                setVisType('spectrum');
+                            }}
+                            style={{
+                                background: visType === 'spectrum' ? 'rgba(255,255,255,0.1)' : 'transparent',
+                                border: 'none', borderRadius: 6, padding: 6,
+                                cursor: 'pointer',
+                                color: visType === 'spectrum' ? 'var(--accent-primary)' : '#aaa',
+                                width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                            }}
+                            title={t('preview.audio.spectrumAnalyzer')}
+                        >
+                            <Activity size={16} />
+                        </button>
+                        <button
+                            onClick={() => {
+                                setVisChangedByUser(true);
+                                setVisType('scope');
+                            }}
+                            style={{
+                                background: visType === 'scope' ? 'rgba(255,255,255,0.1)' : 'transparent',
+                                border: 'none', borderRadius: 6, padding: 6,
+                                cursor: 'pointer',
+                                color: visType === 'scope' ? 'var(--accent-primary)' : '#aaa',
+                                width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                            }}
+                            title={t('preview.audio.oscilloscope')}
+                        >
+                            <Waves size={16} />
+                        </button>
+                        {hasArtwork && (
+                            <button
+                                onClick={() => {
+                                    setVisChangedByUser(true);
+                                    setVisType('artwork');
+                                }}
+                                style={{
+                                    background: visType === 'artwork' ? 'rgba(255,255,255,0.1)' : 'transparent',
+                                    border: 'none', borderRadius: 6, padding: 6,
+                                    cursor: 'pointer',
+                                    color: visType === 'artwork' ? 'var(--accent-primary)' : '#aaa',
+                                    width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                }}
+                                title={t('preview.audio.artwork')}
+                            >
+                                <ImageIcon size={16} />
+                            </button>
+                        )}
+                    </div>
+
+                    {/* EQ Overlay Panel */}
+                    {showEq && !isSlimTransport && (
+                        <div style={{
+                            position: 'absolute', inset: 0,
+                            background: 'rgba(13, 13, 20, 0.85)',
+                            backdropFilter: 'blur(10px)',
+                            padding: '24px',
+                            display: 'flex', flexDirection: 'column',
+                            zIndex: 10
+                        }}>
+                            {/* EQ Controls (Existing code) ... */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                    <span style={{ fontWeight: 700, color: '#fff' }}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: '#ccc' }}>
+                                        <div className="switch">
+                                            <input
+                                                type="checkbox"
+                                                checked={eqEnabled}
+                                                onChange={e => setEqEnabled(e.target.checked)}
+                                            />
+                                            <span className="slider round"></span>
+                                        </div>
+                                        {t('preview.audio.enable')}
+                                    </label>
+                                </div>
+                                <button onClick={resetEQ} style={{
+                                    background: 'transparent', border: '1px solid #444', color: '#ccc',
+                                    borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer'
+                                }}>{t('preview.reset')}</button>
+                            </div>
+                            <div style={{
+                                flex: 1,
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'flex-end',
+                                gap: 4
+                            }}>
+                                {EQ_BANDS.map((band, i) => (
+                                    <div key={i} style={{
+                                        display: 'flex', flexDirection: 'column', alignItems: 'center',
+                                        gap: 8, height: '100%', flex: 1
+                                    }}>
+
+                                        <div style={{ flex: 1, position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
+                                            <VerticalResetSlider
+                                                min={-12}
+                                                max={12}
+                                                step={0.1}
+                                                value={eqGains[i]}
+                                                defaultValue={0}
+                                                onChange={(next) => {
+                                                    const newGains = [...eqGains];
+                                                    newGains[i] = next;
+                                                    setEqGains(newGains);
+                                                }}
+                                                disabled={!eqEnabled}
+                                                style={{ width: 8, opacity: eqEnabled ? 1 : 0.5 }}
+                                            />
+                                        </div>
+                                        <div style={{ textAlign: 'center' }}>
+                                            <div style={{ fontSize: 10, color: 'var(--accent-primary)', marginBottom: 2 }}>
+                                                {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
+                                            </div>
+                                            <div style={{ fontSize: 9, color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
+                                                {band.label}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* CONTROLS BAR */}
+            <div style={{
+                height: controlsBarHeight,
+                background: '#11111a',
+                borderTop: '1px solid rgba(255,255,255,0.05)',
+                display: 'flex',
+                alignItems: 'center',
+                padding: isSlimTransport ? '0 12px' : '0 24px',
+                gap: isSlimTransport ? 12 : 24,
+                minWidth: 0
+            }}>
+                <canvas
+                    ref={meterCanvasRef}
+                    width={60}
+                    height={isSlimTransport ? 40 : 50}
+                    style={{
+                        background: 'rgba(0, 0, 0, 0.25)',
+                        borderRadius: '4px',
+                        flexShrink: 0,
+                        border: '1px solid rgba(255, 255, 255, 0.05)',
+                        display: isSlimTransport ? 'none' : 'block'
+                    }}
+                />
+
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: isSlimTransport ? 8 : 16,
+                    minWidth: 0,
+                    flexShrink: 0
+                }}>
+                    <PlaybackToggleButton
+                        isPlaying={isPlaying}
+                        onClick={togglePlay}
+                        size={isSlimTransport ? 40 : 48}
+                        iconSize={isSlimTransport ? 16 : 24}
+                        style={{
+                            flexShrink: 0,
+                            boxShadow: isSlimTransport ? '0 4px 16px rgba(99,102,241,0.35)' : undefined
+                        }}
+                    />
+
+                    {!isSlimTransport && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                            <div style={{
+                                fontSize: 14,
+                                fontWeight: 600,
+                                color: '#fff',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                maxWidth: 220
+                            }}>
+                                {filename}
+                            </div>
+                            <div style={{ fontSize: 12, color: '#888', fontFamily: 'monospace' }}>
+                                {formatTime(currentTime)} / {formatTime(duration)}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <div style={{
+                    flex: 1,
+                    minWidth: 0,
+                    display: 'flex',
+                    alignItems: 'center'
+                }}>
+                    {seekSlider}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <button
+                        onClick={toggleTranscript}
+                        aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
+                        style={{
+                            background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
+                            border: '1px solid rgba(255,255,255,0.1)',
+                            borderRadius: 6,
+                            padding: isSlimTransport ? 7 : '8px 10px',
+                            cursor: 'pointer',
+                            color: showTranscript ? 'var(--accent-primary)' : '#aaa',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: isSlimTransport ? 0 : 6,
+                            flexShrink: 0
+                        }}
+                    >
+                        <FileText size={16} />
+                        {!isSlimTransport && (
+                            <span style={{ fontSize: 11, fontWeight: 600 }}>
+                                {t('preview.transcript', 'Transcript')}
+                            </span>
+                        )}
+                    </button>
+                </div>
+
+                {!isSlimTransport && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexShrink: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <button onClick={() => setIsMuted(!isMuted)} style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer' }}>
+                                {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                            </button>
+                            <input
+                                type="range"
+                                min="0"
+                                max="1"
+                                step="0.01"
+                                value={isMuted ? 0 : volume}
+                                onChange={e => {
+                                    setVolume(parseFloat(e.target.value));
+                                    setIsMuted(false);
+                                }}
+                                onDoubleClick={() => {
+                                    setVolume(1.0);
+                                    setIsMuted(false);
+                                }}
+                                style={{ width: 80, height: 4, accentColor: '#aaa', cursor: 'pointer' }}
+                            />
+                        </div>
+
+                        <button
+                            onClick={() => {
+                                if (!showEq) {
+                                    setShowTranscript(false);
+                                }
+                                setShowEq(!showEq);
+                            }}
+                            style={{
+                                background: showEq ? 'rgba(255,255,255,0.1)' : 'transparent',
+                                border: '1px solid rgba(255,255,255,0.1)',
+                                borderRadius: 6,
+                                padding: 8,
+                                cursor: 'pointer',
+                                color: showEq ? 'var(--accent-primary)' : '#aaa',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6
+                            }}
+                        >
+                            <Settings size={16} />
+                            <span style={{ fontSize: 11, fontWeight: 600 }}>EQ</span>
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            <TranscriptPanel
+                open={showTranscript}
+                fileUuid={fileUuid}
+                filename={filename}
+                currentTime={currentTime}
+                onSeek={handleTranscriptSeek}
+                onClose={toggleTranscript}
+                shareToken={shareToken}
+                compact={compact}
+                variant="audio"
+                placement="right"
+                style={{
+                    position: 'absolute',
+                    top: isSlimTransport ? 12 : 72,
+                    right: 12,
+                    bottom: controlsBarHeight + 12,
+                    width: isSlimTransport ? 'min(320px, calc(100% - 24px))' : 'min(380px, calc(100% - 24px))',
+                    zIndex: 20,
+                }}
+            />
+        </div>
+    );
+};
+
+export default AudioAnalysisPlayer;

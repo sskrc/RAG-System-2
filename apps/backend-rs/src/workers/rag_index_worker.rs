@@ -1,0 +1,4115 @@
+use crate::common::backend_runtime;
+use crate::common::embedding_native;
+use crate::common::media_types;
+use crate::common::native_binaries;
+use crate::workers::task_queue::Task;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+use chrono::Utc;
+use futures::StreamExt;
+use image::ImageFormat;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+use tokio::fs;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use uuid::Uuid;
+
+const DEFAULT_INTERNAL_API_URL: &str = "http://127.0.0.1:3000/api/v1/internal";
+const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
+const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
+const DEFAULT_VECTOR_SIZE: usize = 1024;
+const DEFAULT_EMBEDDING_NATIVE_BASE_URL: &str = "http://127.0.0.1:8091";
+const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
+const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
+const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
+const DEFAULT_OLLAMA_CHAT_MODEL: &str = "llama3.2:3b";
+const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
+const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
+const LOCAL_WHISPER_CPP_BIN: &str = "/opt/rag-system/native/whisper.cpp/build/bin/whisper-cli";
+const LEGACY_WHISPER_CPP_BIN: &str =
+    "/opt/rag-system/native/whisper.cpp-runtime/build/bin/whisper-cli";
+const LOCAL_WHISPER_CPP_MODEL: &str =
+    "/opt/rag-system/native/whisper.cpp/models/ggml-large-v3-turbo.bin";
+const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
+const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
+const INDEX_QUEUE_NAME: &str = "tasks:rag_index";
+const DELETE_QUEUE_NAME: &str = "tasks:rag_delete";
+const DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS: u64 = 1_572_864;
+const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
+const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;
+const DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS: u64 = 30;
+const DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS: u64 = 180;
+const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
+const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
+const TEXT_PAYLOAD_TRIM_LIMIT: usize = 12_000;
+const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
+
+fn elapsed_ms(started: &Instant) -> u128 {
+    started.elapsed().as_millis()
+}
+
+fn native_log_root() -> PathBuf {
+    env_optional_string("RAG_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/rag-system"))
+        .join("logs")
+        .join("native")
+}
+
+async fn collect_logged_output<R>(
+    reader: R,
+    label: String,
+    stream_name: &'static str,
+    use_stderr: bool,
+) -> String
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
+    let mut text = String::new();
+    let mut lines = BufReader::new(reader).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let line = line.trim_end().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&line);
+        if use_stderr {
+            eprintln!("[{label}][{stream_name}] {line}");
+        } else {
+            println!("[{label}][{stream_name}] {line}");
+        }
+    }
+    text
+}
+
+async fn run_command_with_live_logging(
+    command: &mut Command,
+    label: &str,
+) -> Result<std::process::Output, String> {
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("{label} execution failed: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{label} stdout was not captured"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("{label} stderr was not captured"))?;
+
+    let stdout_task = tokio::spawn(collect_logged_output(
+        stdout,
+        label.to_string(),
+        "stdout",
+        false,
+    ));
+    let stderr_task = tokio::spawn(collect_logged_output(
+        stderr,
+        label.to_string(),
+        "stderr",
+        true,
+    ));
+
+    let status = child
+        .wait()
+        .await
+        .map_err(|error| format!("{label} execution failed: {error}"))?;
+    let stdout = stdout_task.await.unwrap_or_default();
+    let stderr = stderr_task.await.unwrap_or_default();
+
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.into_bytes(),
+        stderr: stderr.into_bytes(),
+    })
+}
+
+async fn persist_whisper_run_log(
+    source_path: &Path,
+    wav_path: &Path,
+    json_prefix: &Path,
+    binary: &str,
+    backend: &str,
+    model: &str,
+    threads: usize,
+    max_len: usize,
+    device: &str,
+    status: &ExitStatus,
+    stdout: &str,
+    stderr: &str,
+) {
+    let log_dir = native_log_root().join("whisper-cpp");
+    if let Err(error) = fs::create_dir_all(&log_dir).await {
+        eprintln!(
+            "Failed to create whisper.cpp log directory {:?}: {}",
+            log_dir, error
+        );
+        return;
+    }
+
+    let timestamp = Utc::now();
+    let log_path = log_dir.join(format!(
+        "{}-{}.log",
+        timestamp.format("%Y%m%dT%H%M%S%.3fZ"),
+        Uuid::new_v4()
+    ));
+    let mut file = match fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&log_path)
+        .await
+    {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!(
+                "Failed to open whisper.cpp log file {:?}: {}",
+                log_path, error
+            );
+            return;
+        }
+    };
+
+    let mut body = String::new();
+    body.push_str(&format!("timestamp: {}\n", timestamp.to_rfc3339()));
+    body.push_str("component: whisper.cpp\n");
+    body.push_str(&format!("source_path: {}\n", source_path.display()));
+    body.push_str(&format!("wav_path: {}\n", wav_path.display()));
+    body.push_str(&format!("json_prefix: {}\n", json_prefix.display()));
+    body.push_str(&format!("binary: {}\n", binary));
+    body.push_str(&format!("backend: {}\n", backend));
+    body.push_str(&format!("model: {}\n", model));
+    body.push_str(&format!("threads: {}\n", threads));
+    body.push_str(&format!("max_len: {}\n", max_len));
+    body.push_str(&format!("device: {}\n", device));
+    body.push_str(&format!("status: {}\n\n", status));
+    body.push_str("stdout:\n");
+    if stdout.trim().is_empty() {
+        body.push_str("<empty>\n");
+    } else {
+        body.push_str(stdout);
+        if !stdout.ends_with('\n') {
+            body.push('\n');
+        }
+    }
+    body.push_str("\nstderr:\n");
+    if stderr.trim().is_empty() {
+        body.push_str("<empty>\n");
+    } else {
+        body.push_str(stderr);
+        if !stderr.ends_with('\n') {
+            body.push('\n');
+        }
+    }
+    body.push('\n');
+
+    if let Err(error) = file.write_all(body.as_bytes()).await {
+        eprintln!(
+            "Failed to write whisper.cpp log file {:?}: {}",
+            log_path, error
+        );
+        return;
+    }
+    let _ = file.flush().await;
+    println!("whisper.cpp run log written to {}", log_path.display());
+}
+
+const TEXT_EXTENSIONS: &[&str] = &[
+    "txt", "md", "markdown", "rst", "json", "toml", "yaml", "yml", "xml", "csv", "tsv", "log",
+    "ini", "conf", "py", "rs", "ts", "tsx", "js", "jsx", "c", "cpp", "h", "hpp", "java", "go",
+    "php", "css", "scss", "html", "sql", "sh", "ps1",
+];
+
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "ods", "odp", "rtf",
+];
+
+#[derive(Debug, Clone)]
+struct RuntimeConfig {
+    redis_url: String,
+    internal_api_url: String,
+    internal_api_token: Option<String>,
+    ocr_api_url: String,
+    collection_name: String,
+    vector_size: usize,
+    qdrant_url: String,
+    qdrant_api_key: Option<String>,
+    embedding: EmbeddingBackend,
+    whisper: WhisperRuntime,
+    remote_config_refresh_seconds: u64,
+    pdf_to_text_timeout_seconds: u64,
+    soffice_timeout_seconds: u64,
+}
+
+#[derive(Debug, Clone)]
+struct RemoteFlags {
+    ai_processing_enabled: bool,
+    image_ai_processing_enabled: bool,
+    yomitoku_ocr_enabled: bool,
+    ai_index_max_image_pixels: u64,
+    ollama_base_url: String,
+    ollama_chat_model: String,
+    ollama_vision_model: String,
+}
+
+impl Default for RemoteFlags {
+    fn default() -> Self {
+        Self {
+            ai_processing_enabled: true,
+            image_ai_processing_enabled: true,
+            yomitoku_ocr_enabled: true,
+            ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
+            ollama_base_url: DEFAULT_OLLAMA_BASE_URL.to_string(),
+            ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
+            ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct BackendClient {
+    client: reqwest::Client,
+    base_url: String,
+    internal_token: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+enum EmbeddingBackend {
+    Native { base_url: String, model: String },
+    Ollama { base_url: String, model: String },
+}
+
+#[derive(Debug, Clone)]
+struct QdrantClient {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: Option<String>,
+    collection_name: String,
+    vector_size: usize,
+}
+
+#[derive(Debug, Clone)]
+struct WhisperRuntime {
+    enabled: bool,
+    bin: String,
+    selection: Option<native_binaries::NativeBinarySelection>,
+    model: Option<String>,
+    threads: usize,
+    max_len: usize,
+    no_gpu: bool,
+    backend_state_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+struct TempWorkspace {
+    dir: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+struct IndexUnit {
+    unit_type: String,
+    modality: String,
+    source_text: String,
+    display_text: String,
+    summary: String,
+    search_text: String,
+    search_role: String,
+    metadata: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DocumentTextResult {
+    text: String,
+    method: String,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TranscriptionChunk {
+    text: String,
+    start: f64,
+    end: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TranscriptionResult {
+    text: String,
+    language: String,
+    provider: String,
+    model: String,
+    device: String,
+    chunks: Vec<TranscriptionChunk>,
+    warnings: Vec<String>,
+}
+
+fn env_string(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
+
+fn env_optional_string(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn env_bool(name: &str, default: bool) -> bool {
+    std::env::var(name)
+        .ok()
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(default)
+}
+
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(default)
+}
+
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn normalize_virtual_path(value: &str) -> Option<String> {
+    let mut path = value.trim().replace('\\', "/");
+    if path.is_empty() {
+        return None;
+    }
+    while path.contains("//") {
+        path = path.replace("//", "/");
+    }
+    if !path.starts_with('/') {
+        path = format!("/{path}");
+    }
+    while path.len() > 1 && path.ends_with('/') {
+        path.pop();
+    }
+    Some(path)
+}
+
+fn file_ext_lower(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn is_text_extension(ext: &str) -> bool {
+    TEXT_EXTENSIONS.contains(&ext.trim_start_matches('.').to_ascii_lowercase().as_str())
+}
+
+fn is_document_extension(ext: &str) -> bool {
+    DOCUMENT_EXTENSIONS.contains(&ext.trim_start_matches('.').to_ascii_lowercase().as_str())
+}
+
+fn normalize_whitespace(text: &str) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\s+").expect("valid whitespace regex"))
+        .replace_all(text, " ")
+        .trim()
+        .to_string()
+}
+
+fn trim_for_payload(text: &str, limit: usize) -> String {
+    let value = text.to_string();
+    if value.chars().count() <= limit {
+        return value;
+    }
+    value.chars().take(limit).collect::<String>() + "\n...[truncated]"
+}
+
+fn trim_text_for_prompt(text: &str, limit: usize) -> String {
+    normalize_whitespace(text)
+        .chars()
+        .take(limit)
+        .collect::<String>()
+}
+
+fn model_name_suggests_vision(model_id: &str) -> bool {
+    let lowered = model_id.trim().to_ascii_lowercase();
+    if lowered.is_empty() {
+        return false;
+    }
+    let compact = lowered.replace(['_', '-', '.'], "");
+    [
+        "llava",
+        "bakllava",
+        "moondream",
+        "minicpm-v",
+        "minicpmv",
+        "qwen-vl",
+        "qwenvl",
+        "qwen2-vl",
+        "qwen25vl",
+        "qwen2.5-vl",
+        "gemma3",
+        "vision",
+        "vlm",
+    ]
+    .iter()
+    .any(|hint| lowered.contains(hint) || compact.contains(&hint.replace(['-', '.'], "")))
+}
+
+fn ollama_values_include_vision(values: Option<&Value>) -> bool {
+    match values {
+        Some(Value::Array(items)) => items.iter().any(|value| {
+            value
+                .as_str()
+                .map(|text| text.trim().eq_ignore_ascii_case("vision"))
+                .unwrap_or(false)
+        }),
+        Some(Value::String(text)) => text.trim().eq_ignore_ascii_case("vision"),
+        _ => false,
+    }
+}
+
+fn ollama_show_response_supports_images(show_data: &Value) -> bool {
+    let Some(obj) = show_data.as_object() else {
+        return false;
+    };
+
+    if obj
+        .get("projector_info")
+        .and_then(Value::as_object)
+        .map(|projector| !projector.is_empty())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if ollama_values_include_vision(obj.get("capabilities")) {
+        return true;
+    }
+    if let Some(details) = obj.get("details").and_then(Value::as_object) {
+        if details
+            .get("projector_info")
+            .and_then(Value::as_object)
+            .map(|projector| !projector.is_empty())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        if ollama_values_include_vision(details.get("capabilities")) {
+            return true;
+        }
+    }
+    if let Some(model_info) = obj.get("model_info").and_then(Value::as_object) {
+        for (key, value) in model_info {
+            let key_text = key.to_ascii_lowercase();
+            if key_text.contains("projector") || key_text.contains("vision") {
+                return true;
+            }
+            if value
+                .as_str()
+                .map(|text| text.to_ascii_lowercase().contains("vision"))
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+async fn ollama_show_model(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<Option<Value>, String> {
+    let response = client
+        .post(format!("{}/api/show", base_url.trim_end_matches('/')))
+        .json(&json!({
+            "model": model,
+            "verbose": false,
+        }))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        let payload = response
+            .json::<Value>()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(Some(payload));
+    }
+
+    let body = response.text().await.unwrap_or_default();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    Err(format!(
+        "ollama show failed for {model}: HTTP {status}: {body}"
+    ))
+}
+
+async fn ollama_pull_model(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<(), String> {
+    eprintln!("Ollama model is missing; pulling {model}");
+    let response = client
+        .post(format!("{}/api/pull", base_url.trim_end_matches('/')))
+        .json(&json!({
+            "model": model,
+            "stream": false,
+        }))
+        .timeout(Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "ollama pull failed for {model}: HTTP {status}: {body}"
+        ));
+    }
+
+    let body = response.text().await.unwrap_or_default();
+    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
+        if let Some(error) = payload.get("error").and_then(Value::as_str) {
+            return Err(format!("ollama pull failed for {model}: {error}"));
+        }
+    }
+
+    eprintln!("Ollama model is ready: {model}");
+    Ok(())
+}
+
+async fn ensure_ollama_model_available(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<Value, String> {
+    match ollama_show_model(client, base_url, model).await? {
+        Some(payload) => Ok(payload),
+        None => {
+            ollama_pull_model(client, base_url, model).await?;
+            ollama_show_model(client, base_url, model)
+                .await?
+                .ok_or_else(|| format!("Ollama model was pulled but is still unavailable: {model}"))
+        }
+    }
+}
+
+fn build_image_analysis_context(filename: &str, media_metadata: Option<&Value>) -> String {
+    let mut lines = vec![format!("name={filename}")];
+    let Some(metadata) = media_metadata.and_then(Value::as_object) else {
+        return lines.join("; ");
+    };
+
+    for (key, label) in [
+        ("captured_at", "captured_at"),
+        ("place_label", "place"),
+        ("camera_make", "camera_make"),
+        ("camera_model", "camera_model"),
+        ("lens_model", "lens"),
+        ("iso", "iso"),
+        ("f_number", "f_number"),
+        ("exposure_time", "exposure_time"),
+        ("focal_length", "focal_length"),
+        ("orientation", "orientation"),
+    ] {
+        let value = metadata
+            .get(key)
+            .and_then(Value::as_str)
+            .map(normalize_whitespace)
+            .unwrap_or_default();
+        if !value.is_empty() {
+            lines.push(format!("{label}={value}"));
+        }
+    }
+
+    let width = metadata.get("width").and_then(Value::as_u64);
+    let height = metadata.get("height").and_then(Value::as_u64);
+    if let (Some(width), Some(height)) = (width, height) {
+        lines.push(format!("dimensions={width}x{height}"));
+    }
+
+    lines.join("; ")
+}
+
+fn prepare_indexable_image_bytes(bytes: &[u8], max_pixels: u64) -> Result<Vec<u8>, String> {
+    let decoded = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
+    let rgb = decoded.to_rgb8();
+    let image = image::DynamicImage::ImageRgb8(rgb);
+    let pixel_count = u64::from(image.width()) * u64::from(image.height());
+    let image = if max_pixels > 0 && pixel_count > max_pixels {
+        let scale = (max_pixels as f64 / pixel_count as f64).sqrt();
+        let target_width = ((image.width() as f64) * scale).max(1.0).round() as u32;
+        let target_height = ((image.height() as f64) * scale).max(1.0).round() as u32;
+        image.thumbnail(target_width, target_height)
+    } else {
+        image
+    };
+
+    let mut cursor = Cursor::new(Vec::new());
+    image
+        .write_to(&mut cursor, ImageFormat::Png)
+        .map_err(|error| error.to_string())?;
+    Ok(cursor.into_inner())
+}
+
+#[derive(Debug, Clone)]
+struct CaptionModelSelection {
+    model: Option<String>,
+    warnings: Vec<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
+struct ImageOcrResponse {
+    text: String,
+    provider: String,
+    device: String,
+    #[serde(default)]
+    layout: Value,
+    #[serde(default)]
+    coordinate_space: String,
+    #[serde(default)]
+    image_size: Value,
+    #[serde(default)]
+    warnings: Vec<String>,
+}
+
+async fn select_caption_model(
+    client: &reqwest::Client,
+    base_url: &str,
+    chat_model: &str,
+    vision_model: &str,
+) -> CaptionModelSelection {
+    let mut warnings = Vec::new();
+    let base_url = base_url.trim().trim_end_matches('/').to_string();
+    let mut seen_models = HashSet::new();
+    for model in [chat_model.trim(), vision_model.trim()] {
+        if model.is_empty() {
+            continue;
+        }
+        if !seen_models.insert(model.to_string()) {
+            continue;
+        }
+        match ensure_ollama_model_available(client, &base_url, model).await {
+            Ok(payload) if ollama_show_response_supports_images(&payload) => {
+                return CaptionModelSelection {
+                    model: Some(model.to_string()),
+                    warnings,
+                };
+            }
+            Ok(_) => warnings.push(format!(
+                "ollama model does not support image input: {model}"
+            )),
+            Err(error) => warnings.push(error),
+        }
+    }
+
+    if model_name_suggests_vision(vision_model) {
+        warnings.push(format!(
+            "ollama vision support could not be confirmed for {vision_model}"
+        ));
+    }
+
+    CaptionModelSelection {
+        model: None,
+        warnings,
+    }
+}
+
+async fn analyze_image_with_ollama(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+    bytes: &[u8],
+    context: &str,
+) -> Result<String, String> {
+    ensure_ollama_model_available(client, base_url, model).await?;
+    let prompt = format!(
+        "あなたは非公開RAGのために画像を索引化しています。見えている事実だけを述べ、足りない情報は推測しないでください。出力は必ず日本語で、1) 全体説明 2) 重要な可視テキスト 3) 検索に役立つ物体やUI要素 を簡潔にまとめてください。\n\nファイル情報: {}",
+        trim_text_for_prompt(context, 400)
+    );
+    let image_b64 = BASE64_STANDARD.encode(bytes);
+    let body = json!({
+        "model": model,
+        "messages": [{
+            "role": "user",
+            "content": prompt,
+            "images": [image_b64],
+        }],
+        "stream": false,
+        // Let Ollama decide the default thinking behavior for the model.
+        // This avoids forcing thinking on vision models like llava that do not support it.
+        "options": {
+            "temperature": 0.2
+        }
+    });
+    let response = client
+        .post(format!("{}/api/chat", base_url.trim_end_matches('/')))
+        .json(&body)
+        .timeout(Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "ollama vision request failed: HTTP {status}: {body}"
+        ));
+    }
+    let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+    let text = payload
+        .get("message")
+        .and_then(Value::as_object)
+        .and_then(|message| message.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let thinking = payload
+        .get("message")
+        .and_then(Value::as_object)
+        .and_then(|message| message.get("thinking"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    if !text.is_empty() {
+        return Ok(text);
+    }
+    if !thinking.is_empty() {
+        return Ok(thinking);
+    }
+    Ok("画像の解析結果を取得できませんでした。".to_string())
+}
+
+async fn fetch_index_image_bytes(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Result<(Vec<u8>, String), String> {
+    match backend
+        .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180))
+        .await
+    {
+        Ok(Some((bytes, content_type))) => Ok((bytes, content_type)),
+        Ok(None) => Err("failed to fetch image bytes".to_string()),
+        Err(error) => Err(error),
+    }
+}
+
+fn score_decoded_text(text: &str) -> f64 {
+    if text.is_empty() {
+        return f64::NEG_INFINITY;
+    }
+    let length = text.chars().count().max(1) as f64;
+    let printable_ratio = text
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\r' | '\t'))
+        .count() as f64
+        / length;
+    let japanese = text
+        .chars()
+        .filter(|ch| {
+            let code = *ch as u32;
+            (0x3040..=0x30ff).contains(&code)
+                || (0x3400..=0x4dbf).contains(&code)
+                || (0x4e00..=0x9fff).contains(&code)
+                || (0xf900..=0xfaff).contains(&code)
+        })
+        .count() as f64;
+    let mojibake_markers = [
+        "Ã", "Â", "ã", "ç", "é", "è", "ê", "ë", "í", "î", "ï", "ñ", "ò", "ó", "ô", "ö", "ù", "ú",
+        "ü",
+    ]
+    .iter()
+    .map(|marker| text.matches(marker).count() as f64)
+    .sum::<f64>();
+    let replacement_chars = text.matches('�').count() as f64;
+    let control_chars = text
+        .chars()
+        .filter(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+        .count() as f64;
+    (japanese * 4.0) + printable_ratio
+        - (mojibake_markers * 2.0)
+        - (replacement_chars * 10.0)
+        - (control_chars * 3.0)
+}
+
+fn decode_text_bytes(data: &[u8], content_type: &str, fallback_encoding: Option<&str>) -> String {
+    use encoding_rs::Encoding;
+
+    if data.is_empty() {
+        return String::new();
+    }
+
+    if data.starts_with(&[0xef, 0xbb, 0xbf]) {
+        if let Ok(text) = std::str::from_utf8(&data[3..]) {
+            return text.to_string();
+        }
+    }
+
+    if let Ok(text) = std::str::from_utf8(data) {
+        return text.to_string();
+    }
+
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(charset) = extract_charset(content_type) {
+        candidates.push(charset);
+    }
+    if let Some(fallback) = fallback_encoding {
+        candidates.push(fallback.to_string());
+    }
+    candidates.extend(
+        [
+            "utf-8-sig",
+            "utf-8",
+            "cp932",
+            "shift_jis",
+            "euc-jp",
+            "iso-2022-jp",
+            "utf-16",
+            "utf-16le",
+            "utf-16be",
+            "latin-1",
+            "windows-1252",
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
+
+    let mut best_text: Option<String> = None;
+    let mut best_score = f64::NEG_INFINITY;
+    let mut seen = HashSet::new();
+    for candidate in candidates {
+        let normalized = candidate.trim().to_ascii_lowercase();
+        if normalized.is_empty() || !seen.insert(normalized.clone()) {
+            continue;
+        }
+        let encoding = if normalized == "utf-8-sig" {
+            Some(encoding_rs::UTF_8)
+        } else {
+            Encoding::for_label(normalized.as_bytes())
+        };
+        let Some(encoding) = encoding else {
+            continue;
+        };
+        let (decoded, _, _) = encoding.decode(data);
+        let candidate_text = decoded.to_string();
+        let score = score_decoded_text(&candidate_text);
+        if score > best_score {
+            best_text = Some(candidate_text);
+            best_score = score;
+        }
+    }
+
+    best_text.unwrap_or_else(|| String::from_utf8_lossy(data).to_string())
+}
+
+fn extract_charset(content_type: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"charset=([^;]+)").expect("valid charset regex"));
+    re.captures(content_type)
+        .and_then(|caps| caps.get(1))
+        .map(|m| {
+            m.as_str()
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_string()
+        })
+        .filter(|value| !value.is_empty())
+}
+
+fn chunk_text(
+    text: &str,
+    filename: Option<&str>,
+    chunk_size: usize,
+    overlap_lines: usize,
+) -> Vec<String> {
+    let mut is_code = false;
+    let mut func_pattern: Option<Regex> = None;
+    if let Some(filename) = filename {
+        let ext = file_ext_lower(filename);
+        if ext == "py" {
+            is_code = true;
+            func_pattern = Some(Regex::new(r"^\s*(def\s|class\s|@)").expect("valid python regex"));
+        } else if matches!(
+            ext.as_str(),
+            "rs" | "ts" | "tsx" | "js" | "jsx" | "c" | "cpp" | "h" | "java" | "go" | "php"
+        ) {
+            is_code = true;
+            func_pattern = Some(
+                Regex::new(r"^\s*(fn\s|pub\s+fn\s|async\s+fn\s|function\s|class\s|const\s+.*=>|void\s|int\s|func\s)")
+                    .expect("valid code regex"),
+            );
+        }
+    }
+
+    let mut chunks = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let mut current_length: usize = 0;
+    let func_pattern = func_pattern;
+
+    for line in text.lines() {
+        if is_code
+            && func_pattern
+                .as_ref()
+                .map(|pattern| current_length >= chunk_size / 2 && pattern.is_match(line))
+                .unwrap_or(false)
+            && !current.is_empty()
+        {
+            chunks.push(current.join("\n"));
+            current = current
+                .into_iter()
+                .rev()
+                .take(overlap_lines)
+                .collect::<Vec<_>>();
+            current.reverse();
+            current_length = current.iter().map(|l| l.chars().count() + 1).sum();
+        }
+
+        current.push(line.to_string());
+        current_length += line.chars().count() + 1;
+        if current_length >= chunk_size {
+            chunks.push(current.join("\n"));
+            current = current
+                .into_iter()
+                .rev()
+                .take(overlap_lines)
+                .collect::<Vec<_>>();
+            current.reverse();
+            current_length = current.iter().map(|l| l.chars().count() + 1).sum();
+        }
+    }
+
+    if !current.is_empty() {
+        chunks.push(current.join("\n"));
+    }
+
+    chunks
+        .into_iter()
+        .map(|chunk| chunk.trim().to_string())
+        .filter(|chunk| !chunk.is_empty())
+        .collect()
+}
+
+fn build_path_only_unit(filename: &str, _path: Option<&str>, modality: &str) -> IndexUnit {
+    let label = match modality {
+        "image" => "画像ファイル",
+        "audio" => "音声ファイル",
+        "video" => "動画ファイル",
+        _ => "ファイル",
+    };
+    let metadata_text = format!("{label}: {filename}");
+    let mut metadata = Map::new();
+    metadata.insert(
+        "index_mode".to_string(),
+        Value::String("path_only".to_string()),
+    );
+    IndexUnit {
+        unit_type: "metadata".to_string(),
+        modality: modality.to_string(),
+        source_text: metadata_text.clone(),
+        display_text: metadata_text.clone(),
+        summary: normalize_whitespace(&metadata_text)
+            .chars()
+            .take(300)
+            .collect::<String>(),
+        search_text: [Some(format!("filename: {filename}")), Some(metadata_text)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n"),
+        search_role: "metadata".to_string(),
+        metadata,
+    }
+}
+
+fn build_text_units_from_text(
+    filename: &str,
+    _path: Option<&str>,
+    text: &str,
+    modality: &str,
+    input_kind: &str,
+    extraction_method: &str,
+    extraction_warnings: &[String],
+) -> Vec<IndexUnit> {
+    chunk_text(text, Some(filename), 1800, 3)
+        .into_iter()
+        .map(|chunk| {
+            let mut metadata = Map::new();
+            metadata.insert(
+                "input_kind".to_string(),
+                Value::String(input_kind.to_string()),
+            );
+            metadata.insert(
+                "extraction_method".to_string(),
+                Value::String(extraction_method.to_string()),
+            );
+            metadata.insert(
+                "extraction_warnings".to_string(),
+                Value::Array(
+                    extraction_warnings
+                        .iter()
+                        .map(|warning| Value::String(warning.clone()))
+                        .collect(),
+                ),
+            );
+            IndexUnit {
+                unit_type: "text_chunk".to_string(),
+                modality: modality.to_string(),
+                source_text: chunk.clone(),
+                display_text: chunk.clone(),
+                summary: normalize_whitespace(&chunk)
+                    .chars()
+                    .take(500)
+                    .collect::<String>(),
+                search_text: format!("filename: {filename}\n{chunk}"),
+                search_role: "text".to_string(),
+                metadata,
+            }
+        })
+        .collect()
+}
+
+async fn build_image_units(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    ollama_client: &reqwest::Client,
+    file_uuid: &str,
+    filename: &str,
+    _path: Option<&str>,
+    task_id: &str,
+    remote_flags: &RemoteFlags,
+    media_metadata: Option<&Value>,
+    caption_selection: &CaptionModelSelection,
+) -> Vec<IndexUnit> {
+    let mut units = vec![build_path_only_unit(filename, _path, "image")];
+
+    if !caption_selection.warnings.is_empty() {
+        eprintln!(
+            "Image caption model selection warnings for {}: {}",
+            filename,
+            caption_selection.warnings.join("; ")
+        );
+    }
+
+    let use_caption = caption_selection.model.is_some();
+    let use_ocr = remote_flags.yomitoku_ocr_enabled;
+    if !use_caption && !use_ocr {
+        return units;
+    }
+
+    let Ok((image_bytes, content_type)) = fetch_index_image_bytes(backend, file_uuid).await else {
+        return units;
+    };
+
+    let mut indexable_bytes = image_bytes.clone();
+    let mut indexable_mime = if content_type.trim().is_empty() {
+        "application/octet-stream".to_string()
+    } else {
+        content_type.clone()
+    };
+    let mut prepared_bytes_warning = None;
+    match prepare_indexable_image_bytes(&image_bytes, remote_flags.ai_index_max_image_pixels) {
+        Ok(bytes) => {
+            indexable_bytes = bytes;
+            indexable_mime = "image/png".to_string();
+        }
+        Err(_) => {
+            prepared_bytes_warning =
+                Some("image preprocessing failed; trying backend thumbnail".to_string());
+            match backend
+                .get_bytes(
+                    &format!("files/{file_uuid}/thumbnail"),
+                    Duration::from_secs(180),
+                )
+                .await
+            {
+                Ok(Some((thumb_bytes, thumb_content_type))) => {
+                    indexable_bytes = thumb_bytes;
+                    prepared_bytes_warning =
+                        Some("image preprocessing failed; using backend thumbnail".to_string());
+                    if !thumb_content_type.trim().is_empty() {
+                        indexable_mime = thumb_content_type;
+                    } else {
+                        indexable_mime = "image/png".to_string();
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    prepared_bytes_warning = Some(format!(
+                        "image preprocessing failed and thumbnail fetch failed: {error}; falling back to original bytes"
+                    ));
+                }
+            }
+        }
+    }
+
+    let analysis_context = build_image_analysis_context(filename, media_metadata);
+    let mut caption_text = String::new();
+    let mut caption_warnings = Vec::new();
+    let mut ocr_text = String::new();
+    let mut ocr_warnings = Vec::new();
+    let mut ocr_provider = "disabled".to_string();
+    let mut ocr_device = "disabled".to_string();
+
+    if let Some(model) = caption_selection.model.as_ref() {
+        let caption_payload = if indexable_bytes.is_empty() {
+            &image_bytes
+        } else {
+            &indexable_bytes
+        };
+        let caption_started_at = Instant::now();
+        match analyze_image_with_ollama(
+            ollama_client,
+            &remote_flags.ollama_base_url,
+            model,
+            caption_payload,
+            &analysis_context,
+        )
+        .await
+        {
+            Ok(text) => {
+                caption_text = normalize_whitespace(&text);
+                log_index_event(
+                    backend,
+                    "CAPTION",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    _path,
+                    Some(task_id),
+                    Some("caption"),
+                    0,
+                    Some(&format!(
+                        "duration_ms={}; provider=ollama; model={}; caption_chars={}",
+                        elapsed_ms(&caption_started_at),
+                        model,
+                        caption_text.chars().count()
+                    )),
+                )
+                .await;
+            }
+            Err(error) => {
+                let duration_ms = elapsed_ms(&caption_started_at);
+                caption_warnings.push(error.clone());
+                log_index_event(
+                    backend,
+                    "CAPTION",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    _path,
+                    Some(task_id),
+                    Some("caption"),
+                    1,
+                    Some(&format!("duration_ms={duration_ms}; error={error}")),
+                )
+                .await;
+            }
+        }
+    }
+
+    if use_ocr {
+        let ocr_payload = if indexable_bytes.is_empty() {
+            &image_bytes
+        } else {
+            &indexable_bytes
+        };
+        let ocr_request = json!({
+            "image_b64": BASE64_STANDARD.encode(ocr_payload),
+            "filename": filename,
+            "mime": indexable_mime,
+        });
+        match ocr_client
+            .post_json_value(
+                "api/ai/ocr",
+                &ocr_request,
+                Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
+            )
+            .await
+        {
+            Ok(Some(value)) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
+                Ok(response) => {
+                    if response.provider != "disabled" {
+                        if let Err(error) = backend
+                            .post_json(
+                                &format!("files/{file_uuid}/metadata/transcription"),
+                                &value,
+                                Duration::from_secs(10),
+                            )
+                            .await
+                        {
+                            ocr_warnings
+                                .push(format!("failed to persist OCR layout metadata: {error}"));
+                        }
+                    }
+                    ocr_text = response.text.trim().to_string();
+                    ocr_provider = response.provider.trim().to_string();
+                    ocr_device = response.device.trim().to_string();
+                    ocr_warnings.extend(
+                        response
+                            .warnings
+                            .into_iter()
+                            .map(|warning| warning.trim().to_string()),
+                    );
+                }
+                Err(error) => ocr_warnings.push(format!("failed to parse OCR response: {error}")),
+            },
+            Ok(None) => {}
+            Err(error) => ocr_warnings.push(error),
+        }
+    }
+
+    if let Some(warning) = prepared_bytes_warning {
+        caption_warnings.push(warning.clone());
+        ocr_warnings.push(warning);
+    }
+
+    if !caption_text.is_empty() {
+        let mut metadata = Map::new();
+        metadata.insert(
+            "caption_text".to_string(),
+            Value::String(caption_text.clone()),
+        );
+        metadata.insert(
+            "caption_provider".to_string(),
+            Value::String("ollama".to_string()),
+        );
+        metadata.insert(
+            "caption_model".to_string(),
+            Value::String(caption_selection.model.clone().unwrap_or_default()),
+        );
+        metadata.insert(
+            "caption_device".to_string(),
+            Value::String("remote".to_string()),
+        );
+        metadata.insert(
+            "caption_warnings".to_string(),
+            Value::Array(
+                caption_warnings
+                    .iter()
+                    .map(|warning| Value::String(warning.clone()))
+                    .collect(),
+            ),
+        );
+        let search_text = [
+            Some(format!("filename: {filename}")),
+            Some(caption_text.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n");
+        units.push(IndexUnit {
+            unit_type: "image_caption".to_string(),
+            modality: "image".to_string(),
+            source_text: caption_text.clone(),
+            display_text: format!("## 画像キャプション\n{caption_text}"),
+            summary: normalize_whitespace(&caption_text)
+                .chars()
+                .take(500)
+                .collect::<String>(),
+            search_text,
+            search_role: "caption".to_string(),
+            metadata,
+        });
+    }
+
+    if !ocr_text.is_empty() {
+        for (index, chunk) in chunk_text(&ocr_text, Some(filename), 1600, 3)
+            .into_iter()
+            .enumerate()
+        {
+            let mut metadata = Map::new();
+            metadata.insert("ocr_text".to_string(), Value::String(chunk.clone()));
+            metadata.insert(
+                "ocr_provider".to_string(),
+                Value::String(ocr_provider.clone()),
+            );
+            metadata.insert("ocr_device".to_string(), Value::String(ocr_device.clone()));
+            metadata.insert("ocr_chunk".to_string(), Value::from(index as i64));
+            metadata.insert(
+                "ocr_warnings".to_string(),
+                Value::Array(
+                    ocr_warnings
+                        .iter()
+                        .map(|warning| Value::String(warning.clone()))
+                        .collect(),
+                ),
+            );
+            metadata.insert(
+                "caption_provider".to_string(),
+                Value::String("ollama".to_string()),
+            );
+            metadata.insert(
+                "caption_model".to_string(),
+                Value::String(caption_selection.model.clone().unwrap_or_default()),
+            );
+            metadata.insert(
+                "caption_device".to_string(),
+                Value::String("remote".to_string()),
+            );
+            let search_text = [
+                Some(format!("filename: {filename}")),
+                Some(chunk.clone()),
+                caption_selection
+                    .model
+                    .as_ref()
+                    .map(|_| caption_text.clone()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n");
+            units.push(IndexUnit {
+                unit_type: "image_ocr".to_string(),
+                modality: "image".to_string(),
+                source_text: chunk.clone(),
+                display_text: format!("## OCR内容\n{chunk}"),
+                summary: normalize_whitespace(&chunk)
+                    .chars()
+                    .take(500)
+                    .collect::<String>(),
+                search_text,
+                search_role: "ocr".to_string(),
+                metadata,
+            });
+        }
+    }
+
+    units
+}
+
+fn build_document_units(
+    filename: &str,
+    path: Option<&str>,
+    file_bytes: &[u8],
+    config: &RuntimeConfig,
+) -> Vec<IndexUnit> {
+    let extracted = extract_document_text(filename, file_bytes, config);
+    if extracted.text.trim().is_empty() {
+        if !extracted.warnings.is_empty() {
+            eprintln!(
+                "Document extraction failed for {}: {}",
+                filename,
+                extracted.warnings.join("; ")
+            );
+        }
+        return vec![build_path_only_unit(filename, path, "file")];
+    }
+
+    build_text_units_from_text(
+        filename,
+        path,
+        &extracted.text,
+        "document",
+        "document",
+        &extracted.method,
+        &extracted.warnings,
+    )
+}
+
+fn build_media_transcription_payload(transcription: &TranscriptionResult) -> Value {
+    json!({
+        "text": transcription.text.clone(),
+        "language": transcription.language.clone(),
+        "provider": transcription.provider.clone(),
+        "model": transcription.model.clone(),
+        "device": transcription.device.clone(),
+        "warnings": transcription.warnings.clone(),
+        "sample_rate": TRANSCRIPTION_SAMPLE_RATE,
+        "mode": "full_file",
+        "chunk_count": transcription.chunks.len(),
+        "chunks": transcription
+            .chunks
+            .iter()
+            .map(|chunk| {
+                json!({
+                    "text": chunk.text,
+                    "start": chunk.start,
+                    "end": chunk.end,
+                })
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn build_media_transcript_units_from_text(
+    filename: &str,
+    _path: Option<&str>,
+    text: &str,
+    media_kind: &str,
+    media_metadata: Option<&Value>,
+) -> Vec<IndexUnit> {
+    let clean_text = text.trim().to_string();
+    if clean_text.is_empty() {
+        return Vec::new();
+    }
+
+    let transcript_label = if media_kind == "audio" {
+        "音声文字起こし"
+    } else {
+        "動画文字起こし"
+    };
+    let mut metadata = Map::new();
+    metadata.insert("input_kind".to_string(), Value::String("media".to_string()));
+    metadata.insert(
+        "media_kind".to_string(),
+        Value::String(media_kind.to_string()),
+    );
+    if let Some(media_metadata) = media_metadata.and_then(Value::as_object) {
+        for key in [
+            "duration_ms",
+            "captured_at",
+            "modified_at",
+            "size",
+            "mime",
+            "width",
+            "height",
+        ] {
+            if let Some(value) = media_metadata.get(key) {
+                metadata.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    vec![IndexUnit {
+        unit_type: "media_transcript".to_string(),
+        modality: media_kind.to_string(),
+        source_text: clean_text.clone(),
+        display_text: format!("## {transcript_label}\n{clean_text}"),
+        summary: normalize_whitespace(&clean_text)
+            .chars()
+            .take(500)
+            .collect::<String>(),
+        search_text: [
+            Some(format!("filename: {filename}")),
+            Some(format!("media_kind: {media_kind}")),
+            Some(clean_text),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n"),
+        search_role: "transcript".to_string(),
+        metadata,
+    }]
+}
+
+async fn persist_media_transcription(
+    backend: &BackendClient,
+    file_uuid: &str,
+    transcription: &TranscriptionResult,
+) -> Result<(), String> {
+    let payload = build_media_transcription_payload(transcription);
+    backend
+        .post_json(
+            &format!("files/{file_uuid}/metadata/transcription"),
+            &payload,
+            Duration::from_secs(10),
+        )
+        .await
+        .map(|_| ())
+}
+
+fn build_media_units(
+    filename: &str,
+    path: Option<&str>,
+    media_kind: &str,
+    transcription: Option<TranscriptionResult>,
+    media_metadata: Option<&Value>,
+) -> Vec<IndexUnit> {
+    if let Some(transcription) = transcription {
+        let units = build_media_transcript_units_from_text(
+            filename,
+            path,
+            &transcription.text,
+            media_kind,
+            media_metadata,
+        );
+        if !units.is_empty() {
+            return units;
+        }
+    }
+
+    vec![build_path_only_unit(filename, path, media_kind)]
+}
+
+fn unit_embedding_text(unit: &IndexUnit, filename: &str, path: Option<&str>) -> String {
+    let _ = path;
+    let search_text = unit.search_text.trim();
+    let mut parts = vec![
+        format!("filename: {filename}"),
+        format!("unit_type: {}", unit.unit_type),
+        format!("search_role: {}", unit.search_role),
+    ];
+    if !search_text.is_empty() {
+        parts.push(search_text.to_string());
+    } else if !unit.source_text.trim().is_empty() {
+        parts.push(unit.source_text.trim().to_string());
+    }
+    if !unit.summary.trim().is_empty() {
+        parts.push(unit.summary.trim().to_string());
+    }
+    parts
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str) -> String {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("rag-v3:{file_uuid}:{unit_index}:{unit_type}").as_bytes(),
+    )
+    .to_string()
+}
+
+fn build_index_log_detail(
+    file_uuid: Option<&str>,
+    filename: Option<&str>,
+    path: Option<&str>,
+    task_id: Option<&str>,
+    stage: Option<&str>,
+    extra: Option<&str>,
+) -> String {
+    let mut parts = vec!["service=AI_index".to_string()];
+    if let Some(stage) = stage {
+        parts.push(format!("stage={stage}"));
+    }
+    if let Some(file_uuid) = file_uuid {
+        parts.push(format!("uuid={file_uuid}"));
+    }
+    if let Some(filename) = filename {
+        parts.push(format!("filename={filename}"));
+    }
+    if let Some(path) = path {
+        parts.push(format!("path={path}"));
+    }
+    if let Some(task_id) = task_id {
+        parts.push(format!("task_id={task_id}"));
+    }
+    if let Some(extra) = extra {
+        parts.push(extra.to_string());
+    }
+    parts.join("; ")
+}
+
+fn normalized_target(filename: Option<&str>, file_uuid: Option<&str>) -> String {
+    filename
+        .filter(|value| !value.trim().is_empty())
+        .or(file_uuid)
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+fn prefer_existing_path(primary: Option<String>, fallback: &str) -> Option<String> {
+    if let Some(primary) = primary {
+        if Path::new(&primary).exists() {
+            return Some(primary);
+        }
+    }
+
+    if Path::new(fallback).exists() {
+        Some(fallback.to_string())
+    } else {
+        None
+    }
+}
+
+impl RuntimeConfig {
+    fn from_env() -> Self {
+        let embedding_provider = env_string("AI_EMBEDDING_PROVIDER", "native").to_ascii_lowercase();
+        let embedding = if embedding_provider == "ollama" {
+            EmbeddingBackend::Ollama {
+                base_url: env_string("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+                model: env_string("AI_EMBEDDING_MODEL", "BAAI/bge-m3"),
+            }
+        } else {
+            let env_model = env_string("AI_EMBEDDING_NATIVE_MODEL", DEFAULT_EMBEDDING_NATIVE_MODEL);
+            let model =
+                if Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
+                    "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string()
+                } else {
+                    env_model
+                };
+            EmbeddingBackend::Native {
+                base_url: env_string(
+                    "AI_EMBEDDING_NATIVE_BASE_URL",
+                    DEFAULT_EMBEDDING_NATIVE_BASE_URL,
+                ),
+                model,
+            }
+        };
+
+        Self {
+            redis_url: env_string("FS_REDIS_URL", "redis://127.0.0.1:6379"),
+            internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
+            internal_api_token: env_optional_string("FS_INTERNAL_API_TOKEN"),
+            ocr_api_url: env_string("INTERNAL_AI_WORKER_URL", DEFAULT_INTERNAL_AI_WORKER_URL),
+            collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
+            vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
+            qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
+            qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
+            embedding,
+            whisper: WhisperRuntime::from_env(),
+            remote_config_refresh_seconds: env_u64(
+                "AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS",
+                DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS,
+            ),
+            pdf_to_text_timeout_seconds: env_u64(
+                "AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS",
+                DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS,
+            ),
+            soffice_timeout_seconds: env_u64(
+                "AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS",
+                DEFAULT_SOFFICE_TIMEOUT_SECONDS,
+            ),
+        }
+    }
+}
+
+impl BackendClient {
+    fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            client,
+            base_url: base_url.trim().trim_end_matches('/').to_string(),
+            internal_token,
+        })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!(
+            "{}/{}",
+            self.base_url.trim_end_matches('/'),
+            path.trim_start_matches('/')
+        )
+    }
+
+    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let mut request = self.client.request(method, self.url(path));
+        request = request.header("X-User-ID", "0");
+        if let Some(token) = &self.internal_token {
+            request = request.header("X-Internal-Token", token);
+        }
+        request
+    }
+
+    async fn get_json(&self, path: &str) -> Result<Option<Value>, String> {
+        let response = self
+            .request(reqwest::Method::GET, path)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let status = response.status();
+        let body: Value = response.json().await.map_err(|error| error.to_string())?;
+        if !status.is_success() {
+            return Err(format!("GET {path} failed: HTTP {status}: {body}"));
+        }
+        Ok(Some(body))
+    }
+
+    async fn get_bytes(
+        &self,
+        path: &str,
+        timeout: Duration,
+    ) -> Result<Option<(Vec<u8>, String)>, String> {
+        let response = self
+            .request(reqwest::Method::GET, path)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "GET {path} failed: HTTP {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            ));
+        }
+        Ok(Some((bytes.to_vec(), content_type)))
+    }
+
+    async fn download_to_temp(
+        &self,
+        path: &str,
+        suffix: &str,
+        timeout: Duration,
+    ) -> Result<Option<PathBuf>, String> {
+        let response = self
+            .request(reqwest::Method::GET, path)
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("GET {path} failed: HTTP {status}: {body}"));
+        }
+
+        let temp_path =
+            std::env::temp_dir().join(format!("rag-index-{}{}", Uuid::new_v4(), suffix));
+        let mut file = fs::File::create(&temp_path)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| error.to_string())?;
+            file.write_all(&chunk)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        file.flush().await.map_err(|error| error.to_string())?;
+        Ok(Some(temp_path))
+    }
+
+    async fn post_json(
+        &self,
+        path: &str,
+        payload: &Value,
+        timeout: Duration,
+    ) -> Result<bool, String> {
+        let response = self
+            .request(reqwest::Method::POST, path)
+            .timeout(timeout)
+            .json(payload)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("POST {path} failed: HTTP {status}: {body}"));
+        }
+        Ok(true)
+    }
+
+    async fn post_json_value(
+        &self,
+        path: &str,
+        payload: &Value,
+        timeout: Duration,
+    ) -> Result<Option<Value>, String> {
+        let response = self
+            .request(reqwest::Method::POST, path)
+            .timeout(timeout)
+            .json(payload)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "POST {path} failed: HTTP {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            ));
+        }
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        Ok(Some(value))
+    }
+
+    async fn push_summary_event(&self, file_uuid: &str, event: Value) {
+        let _ = self
+            .post_json(
+                &format!("files/{file_uuid}/summary/push"),
+                &json!({ "event": event }),
+                Duration::from_secs(2),
+            )
+            .await;
+    }
+
+    async fn post_log(&self, uid: u32, action: &str, path: &str, status: i32, detail: &str) {
+        let payload = json!({
+            "uid": uid,
+            "action": action,
+            "path": path,
+            "status": status,
+            "detail": detail,
+        });
+        let _ = self
+            .post_json("logs", &payload, Duration::from_secs(2))
+            .await;
+    }
+
+    async fn resolve_virtual_metadata(
+        &self,
+        file_uuid: &str,
+    ) -> Result<Option<ResolvedMetadata>, String> {
+        let Some(value) = self.get_json(&format!("metadata/uuid/{file_uuid}")).await? else {
+            return Ok(None);
+        };
+        let inode = value.get("inode").and_then(Value::as_object);
+        let filename = inode
+            .and_then(|obj| obj.get("name"))
+            .and_then(Value::as_str)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                value
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(|value| value.trim().to_string())
+                    .filter(|value| !value.is_empty())
+            });
+        let path = value
+            .get("virtual_path")
+            .and_then(Value::as_str)
+            .and_then(normalize_virtual_path)
+            .or_else(|| {
+                value
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(normalize_virtual_path)
+            });
+
+        let Some(filename) = filename else {
+            return Ok(None);
+        };
+        let Some(path) = path else {
+            return Ok(None);
+        };
+
+        Ok(Some(ResolvedMetadata { filename, path }))
+    }
+
+    async fn get_media_metadata(&self, file_uuid: &str) -> Result<Option<Value>, String> {
+        self.get_json(&format!("files/{file_uuid}/metadata/media"))
+            .await
+    }
+}
+
+impl EmbeddingBackend {
+    fn provider_id(&self) -> &'static str {
+        match self {
+            EmbeddingBackend::Native { .. } => "llama.cpp",
+            EmbeddingBackend::Ollama { .. } => "ollama",
+        }
+    }
+
+    fn model_id(&self) -> &str {
+        match self {
+            EmbeddingBackend::Native { model, .. } => model.as_str(),
+            EmbeddingBackend::Ollama { model, .. } => model.as_str(),
+        }
+    }
+
+    async fn embed_texts(
+        &self,
+        client: &reqwest::Client,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f64>>, String> {
+        match self {
+            EmbeddingBackend::Native { base_url, model } => {
+                embedding_native::embed_texts(client, base_url, model, texts).await
+            }
+            EmbeddingBackend::Ollama { base_url, model } => {
+                embed_texts_ollama(client, base_url, model, texts).await
+            }
+        }
+    }
+}
+
+impl QdrantClient {
+    fn new(
+        base_url: String,
+        api_key: Option<String>,
+        collection_name: String,
+        vector_size: usize,
+    ) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            client,
+            base_url: base_url.trim().trim_end_matches('/').to_string(),
+            api_key,
+            collection_name,
+            vector_size,
+        })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!(
+            "{}/{}",
+            self.base_url.trim_end_matches('/'),
+            path.trim_start_matches('/')
+        )
+    }
+
+    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let mut request = self.client.request(method, self.url(path));
+        if let Some(api_key) = &self.api_key {
+            request = request.header("api-key", api_key);
+        }
+        request
+    }
+
+    async fn ensure_collection(&self) -> Result<(), String> {
+        let payload = json!({
+            "vectors": {
+                "size": self.vector_size,
+                "distance": "Cosine",
+            }
+        });
+        let response = self
+            .request(
+                reqwest::Method::PUT,
+                &format!("collections/{}", self.collection_name),
+            )
+            .json(&payload)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        if !status.is_success() && status != reqwest::StatusCode::CONFLICT {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!(
+                "Qdrant collection creation failed: HTTP {status}: {body}"
+            ));
+        }
+
+        let index_payload = json!({
+            "field_name": "unit_index",
+            "field_schema": "integer",
+        });
+        let response = self
+            .request(
+                reqwest::Method::PUT,
+                &format!("collections/{}/index", self.collection_name),
+            )
+            .json(&index_payload)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        if !status.is_success() && status != reqwest::StatusCode::CONFLICT {
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!(
+                "Qdrant payload index creation failed: HTTP {status}: {body}"
+            ));
+        }
+        Ok(())
+    }
+
+    async fn upsert_points(&self, points: &[Value]) -> Result<(), String> {
+        let payload = json!({ "points": points });
+        let response = self
+            .request(
+                reqwest::Method::PUT,
+                &format!("collections/{}/points", self.collection_name),
+            )
+            .query(&[("wait", "true")])
+            .json(&payload)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("Qdrant upsert failed: HTTP {status}: {body}"));
+        }
+        Ok(())
+    }
+
+    async fn delete_by_uuid(&self, file_uuid: &str) -> Result<(), String> {
+        let payload = json!({
+            "filter": {
+                "must": [
+                    {
+                        "key": "uuid",
+                        "match": {
+                            "value": file_uuid,
+                        }
+                    }
+                ]
+            }
+        });
+        let response = self
+            .request(
+                reqwest::Method::POST,
+                &format!("collections/{}/points/delete", self.collection_name),
+            )
+            .query(&[("wait", "true")])
+            .json(&payload)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("Qdrant delete failed: HTTP {status}: {body}"));
+        }
+        Ok(())
+    }
+}
+
+impl WhisperRuntime {
+    fn from_env() -> Self {
+        let model = prefer_existing_path(
+            env_optional_string("WHISPER_CPP_MODEL")
+                .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
+            LOCAL_WHISPER_CPP_MODEL,
+        );
+        let selection = native_binaries::resolve_whisper_binary();
+        let bin = selection
+            .as_ref()
+            .map(|selected| selected.executable_path.display().to_string())
+            .or_else(|| {
+                env_optional_string("WHISPER_CPP_BIN").and_then(|candidate| {
+                    let path = PathBuf::from(candidate);
+                    if path.is_file() {
+                        Some(path.display().to_string())
+                    } else {
+                        None
+                    }
+                })
+            })
+            .or_else(|| {
+                if Path::new(LEGACY_WHISPER_CPP_BIN).exists() {
+                    Some(LEGACY_WHISPER_CPP_BIN.to_string())
+                } else if Path::new(LOCAL_WHISPER_CPP_BIN).exists() {
+                    Some(LOCAL_WHISPER_CPP_BIN.to_string())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| DEFAULT_WHISPER_CPP_BIN.to_string());
+
+        Self {
+            enabled: model.is_some(),
+            bin,
+            selection,
+            model,
+            threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
+            max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
+            no_gpu: env_bool("WHISPER_CPP_NO_GPU", false),
+            backend_state_dir: backend_runtime::state_dir_from_env(
+                "WHISPER_CPP_BACKEND_STATE_DIR",
+                Some("GGML_BACKEND_STATE_DIR"),
+            ),
+        }
+    }
+
+    fn runtime_device(&self) -> String {
+        if let Some(selection) = self.selection.as_ref() {
+            return selection.backend.clone();
+        }
+
+        if self.no_gpu {
+            return "cpu".to_string();
+        }
+
+        if let Some(state_dir) = self.backend_state_dir.as_ref() {
+            if let Some(label) = backend_runtime::selected_backend_label_from_state_dir(state_dir) {
+                return label;
+            }
+        }
+
+        "gpu".to_string()
+    }
+
+    async fn transcribe_media_file(
+        &self,
+        source_path: &Path,
+        _filename: &str,
+        _media_kind: &str,
+    ) -> Result<TranscriptionResult, String> {
+        if !self.enabled {
+            return Err("whisper.cpp model is not configured".to_string());
+        }
+
+        let model = self
+            .model
+            .clone()
+            .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
+        if !Path::new(&model).exists() {
+            return Err(format!("whisper.cpp model not found: {model}"));
+        }
+
+        let workspace = TempWorkspace::new("rag-whisper");
+        let wav_path = workspace.dir.join("input.wav");
+        let json_prefix = workspace.dir.join("transcript");
+
+        let ffmpeg_args = vec![
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-nostdin".to_string(),
+            "-i".to_string(),
+            source_path.to_string_lossy().to_string(),
+            "-ar".to_string(),
+            TRANSCRIPTION_SAMPLE_RATE.to_string(),
+            "-ac".to_string(),
+            "1".to_string(),
+            "-c:a".to_string(),
+            "pcm_s16le".to_string(),
+            wav_path.to_string_lossy().to_string(),
+        ];
+        let ffmpeg_output = Command::new("ffmpeg")
+            .args(&ffmpeg_args)
+            .output()
+            .await
+            .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+
+        if !ffmpeg_output.status.success() {
+            let stderr = String::from_utf8_lossy(&ffmpeg_output.stderr)
+                .trim()
+                .to_string();
+            return Err(if stderr.is_empty() {
+                "ffmpeg did not produce a normalized wav".to_string()
+            } else {
+                format!("ffmpeg failed: {stderr}")
+            });
+        }
+
+        let whisper_args = vec![
+            "-m".to_string(),
+            model.clone(),
+            "-f".to_string(),
+            wav_path.to_string_lossy().to_string(),
+            "-l".to_string(),
+            "auto".to_string(),
+            "-ojf".to_string(),
+            "-of".to_string(),
+            json_prefix.to_string_lossy().to_string(),
+            "-ml".to_string(),
+            self.max_len.to_string(),
+            "-t".to_string(),
+            self.threads.to_string(),
+        ];
+        let mut command = Command::new(&self.bin);
+        command.args(&whisper_args);
+        if let Some(state_dir) = self.backend_state_dir.as_ref() {
+            command.env("GGML_BACKEND_STATE_DIR", state_dir);
+        }
+        if self.no_gpu {
+            command.arg("-ng");
+        }
+        let completed = run_command_with_live_logging(&mut command, "whisper.cpp").await?;
+        let stdout_text = String::from_utf8_lossy(&completed.stdout).to_string();
+        let stderr_text = String::from_utf8_lossy(&completed.stderr).to_string();
+        let binary_label = self
+            .selection
+            .as_ref()
+            .map(|selected| selected.display_label())
+            .unwrap_or_else(|| self.bin.clone());
+        let backend_label = self.runtime_device();
+        persist_whisper_run_log(
+            source_path,
+            &wav_path,
+            &json_prefix,
+            &binary_label,
+            &backend_label,
+            &model,
+            self.threads,
+            self.max_len,
+            &backend_label,
+            &completed.status,
+            &stdout_text,
+            &stderr_text,
+        )
+        .await;
+        if !completed.status.success() {
+            let stderr = stderr_text.trim().to_string();
+            let stdout = stdout_text.trim().to_string();
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("whisper.cpp exited with {}", completed.status)
+            };
+            return Err(detail);
+        }
+
+        let json_path = json_prefix.with_extension("json");
+        let raw = fs::read_to_string(&json_path)
+            .await
+            .map_err(|error| format!("whisper.cpp JSON output missing: {error}"))?;
+        let payload: Value = serde_json::from_str(&raw)
+            .map_err(|error| format!("failed to parse whisper.cpp JSON: {error}"))?;
+        let chunks = extract_transcription_chunks(&payload);
+        let language = payload
+            .get("language")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                payload
+                    .get("result")
+                    .and_then(Value::as_object)
+                    .and_then(|result| result.get("language"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let text = extract_transcription_text(&payload, &chunks, &language);
+
+        drop(workspace);
+        Ok(TranscriptionResult {
+            text,
+            language,
+            provider: "whisper.cpp".to_string(),
+            model,
+            device: self.runtime_device(),
+            chunks,
+            warnings: Vec::new(),
+        })
+    }
+}
+
+impl TempWorkspace {
+    fn new(prefix: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("{}-{}", prefix, Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&dir);
+        Self { dir }
+    }
+}
+
+impl Drop for TempWorkspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct ResolvedMetadata {
+    filename: String,
+    path: String,
+}
+
+fn parse_timestamp_string(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = trimmed.parse::<f64>() {
+        return Some(parsed);
+    }
+
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"^(?:(\d+):)?(\d+):(\d+)(?:[.,](\d+))?$").expect("valid timestamp regex")
+    });
+    let caps = re.captures(trimmed)?;
+    let hours = caps
+        .get(1)
+        .and_then(|m| m.as_str().parse::<u64>().ok())
+        .unwrap_or(0);
+    let minutes = caps.get(2)?.as_str().parse::<u64>().ok()?;
+    let seconds = caps.get(3)?.as_str().parse::<u64>().ok()?;
+    let fraction = caps.get(4).map(|m| m.as_str()).unwrap_or("");
+    let frac = if fraction.is_empty() {
+        0.0
+    } else {
+        format!("0.{fraction}").parse::<f64>().ok()?
+    };
+    Some((hours * 3600 + minutes * 60 + seconds) as f64 + frac)
+}
+
+fn parse_timestamp_value(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => parse_timestamp_string(text),
+        _ => None,
+    }
+}
+
+fn parse_offset_value(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64().map(|value| value / 1000.0),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            if let Ok(parsed) = trimmed.parse::<f64>() {
+                return Some(if parsed > 1000.0 {
+                    parsed / 1000.0
+                } else {
+                    parsed
+                });
+            }
+            parse_timestamp_string(trimmed)
+        }
+        _ => None,
+    }
+}
+
+fn extract_transcription_chunks(payload: &Value) -> Vec<TranscriptionChunk> {
+    let entries = payload
+        .get("transcription")
+        .and_then(Value::as_array)
+        .or_else(|| payload.get("segments").and_then(Value::as_array))
+        .or_else(|| payload.get("chunks").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default();
+
+    let mut chunks = Vec::new();
+    for entry in entries {
+        let Some(entry_obj) = entry.as_object() else {
+            continue;
+        };
+        let text = entry_obj
+            .get("text")
+            .or_else(|| entry_obj.get("word"))
+            .or_else(|| entry_obj.get("token"))
+            .or_else(|| entry_obj.get("segment"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let mut start = None;
+        let mut end = None;
+        if let Some(timestamps) = entry_obj.get("timestamps").and_then(Value::as_object) {
+            start = timestamps
+                .get("from")
+                .or_else(|| timestamps.get("start"))
+                .and_then(parse_timestamp_value);
+            end = timestamps
+                .get("to")
+                .or_else(|| timestamps.get("end"))
+                .and_then(parse_timestamp_value);
+        }
+        if start.is_none() || end.is_none() {
+            if let Some(offsets) = entry_obj.get("offsets").and_then(Value::as_object) {
+                if start.is_none() {
+                    start = offsets
+                        .get("from")
+                        .or_else(|| offsets.get("start"))
+                        .and_then(parse_offset_value);
+                }
+                if end.is_none() {
+                    end = offsets
+                        .get("to")
+                        .or_else(|| offsets.get("end"))
+                        .and_then(parse_offset_value);
+                }
+            }
+        }
+        if start.is_none() || end.is_none() {
+            if let Some(timestamp) = entry_obj.get("timestamp").and_then(Value::as_array) {
+                if timestamp.len() >= 2 {
+                    if start.is_none() {
+                        start = timestamp.first().and_then(parse_offset_value);
+                    }
+                    if end.is_none() {
+                        end = timestamp.get(1).and_then(parse_offset_value);
+                    }
+                }
+            }
+        }
+        if start.is_none() || end.is_none() {
+            if start.is_none() {
+                start = entry_obj.get("start").and_then(|value| {
+                    parse_offset_value(value).or_else(|| parse_timestamp_value(value))
+                });
+            }
+            if end.is_none() {
+                end = entry_obj.get("end").and_then(|value| {
+                    parse_offset_value(value).or_else(|| parse_timestamp_value(value))
+                });
+            }
+        }
+        let Some(mut start) = start else {
+            continue;
+        };
+        let Some(mut end) = end else {
+            continue;
+        };
+        if end < start {
+            std::mem::swap(&mut start, &mut end);
+        }
+        chunks.push(TranscriptionChunk { text, start, end });
+    }
+    chunks
+}
+
+fn is_cjk_language(language: &str) -> bool {
+    matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "ja" | "zh" | "zh-cn" | "zh-tw" | "zh-hans" | "zh-hant" | "ko"
+    )
+}
+
+fn extract_transcription_text(
+    payload: &Value,
+    chunks: &[TranscriptionChunk],
+    language: &str,
+) -> String {
+    for key in ["text", "transcript"] {
+        if let Some(text) = payload.get(key).and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if let Some(result) = payload.get("result").and_then(Value::as_object) {
+        if let Some(text) = result.get("text").and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+
+    for key in ["transcription", "segments", "chunks"] {
+        if let Some(entries) = payload.get(key).and_then(Value::as_array) {
+            let texts = entries
+                .iter()
+                .filter_map(|entry| entry.as_object())
+                .map(|entry| {
+                    entry
+                        .get("text")
+                        .or_else(|| entry.get("word"))
+                        .or_else(|| entry.get("token"))
+                        .or_else(|| entry.get("segment"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                })
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>();
+            if !texts.is_empty() {
+                if is_cjk_language(language) {
+                    return texts.join("");
+                }
+                let combined = texts.join("");
+                if combined.chars().any(|ch| {
+                    matches!(ch, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+                }) && texts.iter().all(|text| !text.chars().any(char::is_whitespace))
+                {
+                    return combined;
+                }
+                return texts.join(" ");
+            }
+        }
+    }
+
+    let texts = chunks
+        .iter()
+        .map(|chunk| chunk.text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>();
+    if texts.is_empty() {
+        return String::new();
+    }
+
+    if is_cjk_language(language) {
+        return texts.join("");
+    }
+
+    let combined = texts.join("");
+    if combined.chars().any(|ch| {
+        matches!(ch, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+    }) && texts.iter().all(|text| !text.chars().any(char::is_whitespace))
+    {
+        return combined;
+    }
+
+    texts.join(" ")
+}
+
+async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
+    let mut flags = current.clone();
+    if let Ok(Some(value)) = backend.get_json("config").await {
+        if let Some(enabled) = value.get("ai_processing_enabled").and_then(Value::as_bool) {
+            flags.ai_processing_enabled = enabled;
+        }
+        if let Some(enabled) = value
+            .get("image_ai_processing_enabled")
+            .and_then(Value::as_bool)
+        {
+            flags.image_ai_processing_enabled = enabled;
+        }
+        if let Some(enabled) = value.get("yomitoku_ocr_enabled").and_then(Value::as_bool) {
+            flags.yomitoku_ocr_enabled = enabled;
+        }
+        if let Some(max_pixels) = value
+            .get("ai_index_max_image_pixels")
+            .and_then(Value::as_u64)
+        {
+            flags.ai_index_max_image_pixels = max_pixels.max(1);
+        }
+        if let Some(base_url) = value
+            .get("ollama_base_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            flags.ollama_base_url = base_url.to_string();
+        }
+        if let Some(model) = value
+            .get("ollama_chat_model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            flags.ollama_chat_model = model.to_string();
+        }
+        if let Some(model) = value
+            .get("ollama_vision_model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            flags.ollama_vision_model = model.to_string();
+        }
+    }
+    flags
+}
+
+fn media_kind_for_filename(filename: &str, media_metadata: Option<&Value>) -> Option<String> {
+    if let Some(kind) = media_metadata
+        .and_then(|value| value.get("media_type"))
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| value == "audio" || value == "video")
+    {
+        return Some(kind);
+    }
+
+    let ext = file_ext_lower(filename);
+    if let Some(kind) = media_types::conversion_media_type_for_extension(&ext) {
+        if kind == "audio" || kind == "video" {
+            return Some(kind.to_string());
+        }
+    }
+    None
+}
+
+fn extract_xml_text(data: &[u8]) -> String {
+    let Ok(text) = std::str::from_utf8(data) else {
+        return String::new();
+    };
+    let Ok(document) = roxmltree::Document::parse(text) else {
+        return String::new();
+    };
+    let mut chunks = Vec::new();
+    for node in document.descendants() {
+        if node.is_text() {
+            if let Some(text) = node.text() {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    chunks.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+    normalize_whitespace(&chunks.join(" "))
+}
+
+fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
+    use std::io::Cursor;
+    let mut warnings = Vec::new();
+    let mut archive = match zip::ZipArchive::new(Cursor::new(data)) {
+        Ok(archive) => archive,
+        Err(error) => {
+            return DocumentTextResult {
+                text: String::new(),
+                method: "zip_xml".to_string(),
+                warnings: vec![format!("failed to open archive: {error}")],
+            };
+        }
+    };
+
+    let mut names = Vec::new();
+    if ext == "docx" {
+        for index in 0..archive.len() {
+            if let Ok(file) = archive.by_index(index) {
+                let name = file.name().to_string();
+                if name == "word/document.xml"
+                    || Regex::new(r"^word/(?:header|footer|footnotes|endnotes)\d*\.xml$")
+                        .ok()
+                        .map(|pattern| pattern.is_match(&name))
+                        .unwrap_or(false)
+                {
+                    names.push(name);
+                }
+            }
+        }
+    } else if ext == "pptx" {
+        for index in 0..archive.len() {
+            if let Ok(file) = archive.by_index(index) {
+                let name = file.name().to_string();
+                if Regex::new(r"^ppt/slides/slide\d+\.xml$")
+                    .ok()
+                    .map(|pattern| pattern.is_match(&name))
+                    .unwrap_or(false)
+                {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+    } else if ext == "xlsx" {
+        for index in 0..archive.len() {
+            if let Ok(file) = archive.by_index(index) {
+                let name = file.name().to_string();
+                if name == "xl/sharedStrings.xml"
+                    || Regex::new(r"^xl/worksheets/sheet\d+\.xml$")
+                        .ok()
+                        .map(|pattern| pattern.is_match(&name))
+                        .unwrap_or(false)
+                {
+                    names.push(name);
+                }
+            }
+        }
+    } else if matches!(ext, "odt" | "ods" | "odp") {
+        names.push("content.xml".to_string());
+    }
+
+    let mut chunks = Vec::new();
+    for name in names.into_iter().take(160) {
+        match archive.by_name(&name) {
+            Ok(mut entry) => {
+                let mut data = Vec::new();
+                if std::io::copy(&mut entry, &mut data).is_ok() {
+                    let text = extract_xml_text(&data);
+                    if !text.trim().is_empty() {
+                        chunks.push(text);
+                    }
+                }
+            }
+            Err(error) => warnings.push(format!("failed to read {name}: {error}")),
+        }
+    }
+
+    DocumentTextResult {
+        text: chunks.join("\n"),
+        method: "zip_xml".to_string(),
+        warnings,
+    }
+}
+
+fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
+    let decoded = decode_text_bytes(data, mime, None);
+    let text = Regex::new(r#"\\'[0-9a-fA-F]{2}"#)
+        .map(|re| re.replace_all(&decoded, " ").to_string())
+        .unwrap_or(decoded);
+    let text = Regex::new(r#"\\[a-zA-Z]+\d* ?"#)
+        .map(|re| re.replace_all(&text, " ").to_string())
+        .unwrap_or(text);
+    let text = Regex::new(r#"[{}]"#)
+        .map(|re| re.replace_all(&text, " ").to_string())
+        .unwrap_or(text);
+    DocumentTextResult {
+        text: normalize_whitespace(&text),
+        method: "rtf".to_string(),
+        warnings: Vec::new(),
+    }
+}
+
+fn extract_pdf_text(source_path: &Path, _timeout_seconds: u64) -> DocumentTextResult {
+    let Some(binary) = which("pdftotext") else {
+        return DocumentTextResult {
+            text: String::new(),
+            method: "pdftotext".to_string(),
+            warnings: vec!["pdftotext is not available".to_string()],
+        };
+    };
+
+    let args = vec![
+        "-layout".to_string(),
+        "-enc".to_string(),
+        "UTF-8".to_string(),
+        "-nopgbrk".to_string(),
+        source_path.to_string_lossy().to_string(),
+        "-".to_string(),
+    ];
+    let output = std::process::Command::new(binary).args(&args).output();
+    match output {
+        Ok(output) if output.status.success() => DocumentTextResult {
+            text: String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            method: "pdftotext".to_string(),
+            warnings: Vec::new(),
+        },
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("pdftotext exited with {}", output.status)
+            };
+            DocumentTextResult {
+                text: String::new(),
+                method: "pdftotext".to_string(),
+                warnings: vec![detail],
+            }
+        }
+        Err(error) => DocumentTextResult {
+            text: String::new(),
+            method: "pdftotext".to_string(),
+            warnings: vec![format!("pdftotext failed: {error}")],
+        },
+    }
+}
+
+fn extract_with_soffice(source_path: &Path, _timeout_seconds: u64) -> DocumentTextResult {
+    let Some(binary) = which("soffice").or_else(|| which("libreoffice")) else {
+        return DocumentTextResult {
+            text: String::new(),
+            method: "soffice".to_string(),
+            warnings: vec!["soffice is not available".to_string()],
+        };
+    };
+
+    let workspace = TempWorkspace::new("rag-soffice");
+    let args = vec![
+        "--headless".to_string(),
+        "--convert-to".to_string(),
+        "txt:Text".to_string(),
+        "--outdir".to_string(),
+        workspace.dir.to_string_lossy().to_string(),
+        source_path.to_string_lossy().to_string(),
+    ];
+    let output = std::process::Command::new(binary).args(&args).output();
+    let result = match output {
+        Ok(output) if output.status.success() => {
+            let expected_names = vec![
+                source_path
+                    .with_extension("txt")
+                    .file_name()
+                    .map(|s| s.to_os_string()),
+                Some(std::ffi::OsString::from(format!(
+                    "{}.txt",
+                    source_path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("output")
+                ))),
+            ];
+            let mut found = None;
+            for candidate in expected_names.into_iter().flatten() {
+                let candidate_path = workspace.dir.join(candidate);
+                if candidate_path.exists() {
+                    found = Some(candidate_path);
+                    break;
+                }
+            }
+            if found.is_none() {
+                if let Ok(entries) = std::fs::read_dir(&workspace.dir) {
+                    for entry in entries.flatten() {
+                        if entry
+                            .path()
+                            .extension()
+                            .and_then(|s| s.to_str())
+                            .map(|ext| ext.eq_ignore_ascii_case("txt"))
+                            .unwrap_or(false)
+                        {
+                            found = Some(entry.path());
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(path) = found {
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => DocumentTextResult {
+                        text: normalize_whitespace(&text),
+                        method: "soffice".to_string(),
+                        warnings: Vec::new(),
+                    },
+                    Err(error) => DocumentTextResult {
+                        text: String::new(),
+                        method: "soffice".to_string(),
+                        warnings: vec![format!("failed to read soffice output: {error}")],
+                    },
+                }
+            } else {
+                DocumentTextResult {
+                    text: String::new(),
+                    method: "soffice".to_string(),
+                    warnings: vec!["soffice did not create a text file".to_string()],
+                }
+            }
+        }
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("soffice exited with {}", output.status)
+            };
+            DocumentTextResult {
+                text: String::new(),
+                method: "soffice".to_string(),
+                warnings: vec![detail],
+            }
+        }
+        Err(error) => DocumentTextResult {
+            text: String::new(),
+            method: "soffice".to_string(),
+            warnings: vec![format!("soffice failed: {error}")],
+        },
+    };
+    drop(workspace);
+    result
+}
+
+fn extract_document_text(
+    filename: &str,
+    file_bytes: &[u8],
+    config: &RuntimeConfig,
+) -> DocumentTextResult {
+    let ext = file_ext_lower(filename);
+    match ext.as_str() {
+        "pdf" => {
+            let workspace = TempWorkspace::new("rag-pdf");
+            let input_path = workspace.dir.join(format!("input.{}", ext));
+            let _ = std::fs::write(&input_path, file_bytes);
+            let result = extract_pdf_text(&input_path, config.pdf_to_text_timeout_seconds);
+            drop(workspace);
+            result
+        }
+        "docx" | "pptx" | "xlsx" | "odt" | "ods" | "odp" => extract_zip_xml_text(file_bytes, &ext),
+        "rtf" => extract_rtf_text(file_bytes, "text/rtf"),
+        "doc" | "ppt" | "xls" => {
+            let workspace = TempWorkspace::new("rag-soffice-src");
+            let input_path = workspace.dir.join(format!("input.{}", ext));
+            let _ = std::fs::write(&input_path, file_bytes);
+            let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
+            drop(workspace);
+            result
+        }
+        _ => {
+            if is_document_extension(&ext) {
+                let workspace = TempWorkspace::new("rag-doc");
+                let input_path = workspace.dir.join(format!("input.{}", ext));
+                let _ = std::fs::write(&input_path, file_bytes);
+                let result = extract_with_soffice(&input_path, config.soffice_timeout_seconds);
+                drop(workspace);
+                result
+            } else {
+                DocumentTextResult {
+                    text: String::new(),
+                    method: "none".to_string(),
+                    warnings: vec![format!("unsupported document extension: {ext}")],
+                }
+            }
+        }
+    }
+}
+
+fn which(program: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    for candidate in std::env::split_paths(&path) {
+        let full = candidate.join(program);
+        if full.exists() {
+            return Some(full.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+async fn embed_texts_ollama(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+    texts: &[String],
+) -> Result<Vec<Vec<f64>>, String> {
+    let clean = texts
+        .iter()
+        .map(|text| {
+            if text.trim().is_empty() {
+                "empty".to_string()
+            } else {
+                text.clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    let base = base_url.trim().trim_end_matches('/').to_string();
+    let payload = json!({
+        "model": model,
+        "input": clean,
+    });
+    let response = client
+        .post(format!("{base}/api/embed"))
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if response.status().is_success() {
+        let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+        if let Some(vectors) = payload.get("embeddings").and_then(Value::as_array) {
+            let mut embeddings = Vec::new();
+            for vector in vectors {
+                if let Some(items) = vector.as_array() {
+                    let parsed = items.iter().filter_map(Value::as_f64).collect::<Vec<f64>>();
+                    if !parsed.is_empty() {
+                        embeddings.push(parsed);
+                    }
+                }
+            }
+            if embeddings.len() == clean.len() {
+                return Ok(embeddings);
+            }
+        }
+    }
+
+    let mut embeddings = Vec::with_capacity(clean.len());
+    for text in clean {
+        let response = client
+            .post(format!("{base}/api/embeddings"))
+            .json(&json!({
+                "model": model,
+                "prompt": text,
+            }))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        let payload: Value = response.json().await.map_err(|error| error.to_string())?;
+        if !status.is_success() {
+            let detail = payload
+                .get("error")
+                .or_else(|| payload.get("status"))
+                .map(Value::to_string)
+                .unwrap_or_default();
+            return Err(format!("ollama embedding failed: HTTP {status}: {detail}"));
+        }
+        let Some(vector) = payload.get("embedding").and_then(Value::as_array) else {
+            return Err("ollama embedding response did not include an embedding".to_string());
+        };
+        let parsed = vector
+            .iter()
+            .filter_map(Value::as_f64)
+            .collect::<Vec<f64>>();
+        if parsed.is_empty() {
+            return Err("ollama embedding response did not include an embedding".to_string());
+        }
+        embeddings.push(parsed);
+    }
+    Ok(embeddings)
+}
+
+async fn log_index_event(
+    backend: &BackendClient,
+    action: &str,
+    file_uuid: Option<&str>,
+    filename: Option<&str>,
+    path: Option<&str>,
+    task_id: Option<&str>,
+    stage: Option<&str>,
+    status: i32,
+    extra: Option<&str>,
+) {
+    let target = normalized_target(filename, file_uuid);
+    let detail = build_index_log_detail(file_uuid, filename, path, task_id, stage, extra);
+    if status == 0 {
+        println!("AI index {}: {}", action.to_lowercase(), detail);
+    } else {
+        eprintln!("AI index {}: {}", action.to_lowercase(), detail);
+    }
+    backend
+        .post_log(1000, action, &target, status, &detail)
+        .await;
+}
+
+async fn process_ingestion(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    qdrant: &QdrantClient,
+    embedding_client: &reqwest::Client,
+    task: &Task,
+    remote_flags: &RemoteFlags,
+) -> bool {
+    let task_id = task.id.as_str();
+    let payload = task.payload.as_object().cloned().unwrap_or_default();
+    let file_uuid = payload
+        .get("uuid")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let task_filename = payload
+        .get("filename")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let task_path = payload
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(normalize_virtual_path);
+
+    let Some(file_uuid) = file_uuid else {
+        log_index_event(
+            backend,
+            "ERROR",
+            None,
+            Some(&task_filename),
+            task_path.as_deref(),
+            Some(task_id),
+            None,
+            1,
+            Some("missing uuid in task payload"),
+        )
+        .await;
+        return false;
+    };
+
+    let resolved = match backend.resolve_virtual_metadata(&file_uuid).await {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(&file_uuid),
+                Some(&task_filename),
+                task_path.as_deref(),
+                Some(task_id),
+                None,
+                1,
+                Some("failed to resolve virtual path from backend metadata"),
+            )
+            .await;
+            return false;
+        }
+        Err(error) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(&file_uuid),
+                Some(&task_filename),
+                task_path.as_deref(),
+                Some(task_id),
+                None,
+                1,
+                Some(&error),
+            )
+            .await;
+            return false;
+        }
+    };
+
+    let filename = resolved.filename;
+    let path = resolved.path;
+    log_index_event(
+        backend,
+        "PATH_RESOLVE",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        None,
+        0,
+        Some("path_source=backend_metadata"),
+    )
+    .await;
+
+    if !remote_flags.ai_processing_enabled {
+        log_index_event(
+            backend,
+            "SKIP",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            None,
+            0,
+            Some("ai_processing_enabled=false"),
+        )
+        .await;
+        return true;
+    }
+
+    log_index_event(
+        backend,
+        "START",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        None,
+        0,
+        None,
+    )
+    .await;
+    backend
+        .push_summary_event(
+            &file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "fetching",
+            }),
+        )
+        .await;
+
+    let ext = file_ext_lower(&filename);
+    let is_text = is_text_extension(&ext) || ext.is_empty();
+    let is_document = is_document_extension(&ext);
+    let is_image = media_types::media_kind_for_name(&filename) == Some("image");
+    let mut media_metadata: Option<Value> = None;
+    let mut stage = "fetch";
+
+    let units = if is_image {
+        let caption_selection = if remote_flags.image_ai_processing_enabled {
+            select_caption_model(
+                embedding_client,
+                &remote_flags.ollama_base_url,
+                &remote_flags.ollama_chat_model,
+                &remote_flags.ollama_vision_model,
+            )
+            .await
+        } else {
+            CaptionModelSelection {
+                model: None,
+                warnings: Vec::new(),
+            }
+        };
+        let caption_enabled = caption_selection.model.is_some();
+        let ocr_enabled = remote_flags.yomitoku_ocr_enabled;
+        if !caption_enabled && !ocr_enabled {
+            log_index_event(
+                backend,
+                "METADATA_ONLY",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some("image"),
+                0,
+                Some("path-only image indexing"),
+            )
+            .await;
+            vec![build_path_only_unit(&filename, Some(&path), "image")]
+        } else {
+            stage = "analyze";
+            backend
+                .push_summary_event(
+                    &file_uuid,
+                    json!({
+                        "status": "generating",
+                        "stage": "analyzing",
+                    }),
+                )
+                .await;
+            log_index_event(
+                backend,
+                "ANALYZE",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some(stage),
+                0,
+                Some(&format!(
+                    "caption_generation={}; ocr_generation={}",
+                    if caption_enabled {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    },
+                    if ocr_enabled { "enabled" } else { "disabled" }
+                )),
+            )
+            .await;
+            if media_metadata.is_none() {
+                media_metadata = match backend.get_media_metadata(&file_uuid).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        eprintln!("Image metadata fetch failed for {}: {}", filename, error);
+                        None
+                    }
+                };
+            }
+            build_image_units(
+                backend,
+                ocr_client,
+                embedding_client,
+                &file_uuid,
+                &filename,
+                Some(&path),
+                task_id,
+                remote_flags,
+                media_metadata.as_ref(),
+                &caption_selection,
+            )
+            .await
+        }
+    } else if is_text {
+        stage = "chunk";
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "generating",
+                    "stage": "chunking",
+                }),
+            )
+            .await;
+        log_index_event(
+            backend,
+            "CHUNK",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some(stage),
+            0,
+            Some(&format!(
+                "extension={}",
+                if ext.is_empty() { "none" } else { &ext }
+            )),
+        )
+        .await;
+        match backend
+            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(120))
+            .await
+        {
+            Ok(Some((bytes, content_type))) => {
+                let text = decode_text_bytes(&bytes, &content_type, None);
+                build_text_units_from_text(
+                    &filename,
+                    Some(&path),
+                    &text,
+                    "text",
+                    "text",
+                    "native",
+                    &[],
+                )
+            }
+            Ok(None) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    Some(&path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("failed to fetch text bytes"),
+                )
+                .await;
+                return false;
+            }
+            Err(error) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    Some(&path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some(&error),
+                )
+                .await;
+                return false;
+            }
+        }
+    } else if is_document {
+        stage = "document";
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "generating",
+                    "stage": "document",
+                }),
+            )
+            .await;
+        log_index_event(
+            backend,
+            "DOCUMENT",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some(stage),
+            0,
+            Some(&format!(
+                "extension={}",
+                if ext.is_empty() { "none" } else { &ext }
+            )),
+        )
+        .await;
+        match backend
+            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180))
+            .await
+        {
+            Ok(Some((bytes, _content_type))) => {
+                build_document_units(&filename, Some(&path), &bytes, config)
+            }
+            Ok(None) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    Some(&path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("failed to fetch document bytes"),
+                )
+                .await;
+                return false;
+            }
+            Err(error) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(&file_uuid),
+                    Some(&filename),
+                    Some(&path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some(&error),
+                )
+                .await;
+                return false;
+            }
+        }
+    } else {
+        if media_metadata.is_none() {
+            media_metadata = match backend.get_media_metadata(&file_uuid).await {
+                Ok(value) => value,
+                Err(error) => {
+                    log_index_event(
+                        backend,
+                        "ERROR",
+                        Some(&file_uuid),
+                        Some(&filename),
+                        Some(&path),
+                        Some(task_id),
+                        Some(stage),
+                        1,
+                        Some(&error),
+                    )
+                    .await;
+                    None
+                }
+            };
+        }
+        let media_kind = media_kind_for_filename(&filename, media_metadata.as_ref());
+        if let Some(media_kind) = media_kind {
+            stage = "transcribe";
+            backend
+                .push_summary_event(
+                    &file_uuid,
+                    json!({
+                        "status": "generating",
+                        "stage": "transcribing",
+                    }),
+                )
+                .await;
+            log_index_event(
+                backend,
+                "TRANSCRIBE",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some(stage),
+                0,
+                Some(&format!(
+                    "media_kind={media_kind}; extension={}",
+                    if ext.is_empty() { "none" } else { &ext }
+                )),
+            )
+            .await;
+
+            let suffix = if ext.is_empty() {
+                ".bin".to_string()
+            } else {
+                format!(".{ext}")
+            };
+            let transcription = match backend
+                .download_to_temp(
+                    &format!("files/{file_uuid}"),
+                    &suffix,
+                    Duration::from_secs(300),
+                )
+                .await
+            {
+                Ok(Some(temp_path)) => {
+                    let transcription_started_at = Instant::now();
+                    let result = config
+                        .whisper
+                        .transcribe_media_file(&temp_path, &filename, &media_kind)
+                        .await;
+                    let transcription_duration_ms = elapsed_ms(&transcription_started_at);
+                    let _ = fs::remove_file(&temp_path).await;
+                    match result {
+                        Ok(transcription) => {
+                            let transcription_provider = transcription.provider.as_str();
+                            let transcription_model = transcription.model.as_str();
+                            let transcription_device = transcription.device.as_str();
+                            let transcription_language = if transcription.language.is_empty() {
+                                "unknown"
+                            } else {
+                                transcription.language.as_str()
+                            };
+                            log_index_event(
+                                backend,
+                                "TRANSCRIBE",
+                                Some(&file_uuid),
+                                Some(&filename),
+                                Some(&path),
+                                Some(task_id),
+                                Some(stage),
+                                0,
+                                Some(&format!(
+                                    "duration_ms={}; provider={}; model={}; device={}; language={}; text_chars={}; chunks={}; media_kind={}; extension={}",
+                                    transcription_duration_ms,
+                                    transcription_provider,
+                                    transcription_model,
+                                    transcription_device,
+                                    transcription_language,
+                                    transcription.text.chars().count(),
+                                    transcription.chunks.len(),
+                                    media_kind,
+                                    if ext.is_empty() { "none" } else { &ext }
+                                )),
+                            )
+                            .await;
+                            Some(transcription)
+                        }
+                        Err(error) => {
+                            log_index_event(
+                                backend,
+                                "ERROR",
+                                Some(&file_uuid),
+                                Some(&filename),
+                                Some(&path),
+                                Some(task_id),
+                                Some(stage),
+                                1,
+                                Some(&format!(
+                                    "duration_ms={transcription_duration_ms}; transcription failed: {error}"
+                                )),
+                            )
+                            .await;
+                            None
+                        }
+                    }
+                }
+                Ok(None) => None,
+                Err(error) => {
+                    log_index_event(
+                        backend,
+                        "ERROR",
+                        Some(&file_uuid),
+                        Some(&filename),
+                        Some(&path),
+                        Some(task_id),
+                        Some(stage),
+                        1,
+                        Some(&error),
+                    )
+                    .await;
+                    None
+                }
+            };
+
+            if let Some(ref transcription) = transcription {
+                if let Err(error) =
+                    persist_media_transcription(backend, &file_uuid, transcription).await
+                {
+                    eprintln!(
+                        "Failed to persist media transcription metadata for {}: {}",
+                        filename, error
+                    );
+                }
+            }
+
+            if let Some(transcription) = transcription {
+                build_media_units(
+                    &filename,
+                    Some(&path),
+                    &media_kind,
+                    Some(transcription),
+                    media_metadata.as_ref(),
+                )
+            } else {
+                build_media_units(
+                    &filename,
+                    Some(&path),
+                    &media_kind,
+                    None,
+                    media_metadata.as_ref(),
+                )
+            }
+        } else {
+            log_index_event(
+                backend,
+                "METADATA_ONLY",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some("metadata"),
+                0,
+                Some("unsupported extension"),
+            )
+            .await;
+            vec![build_path_only_unit(&filename, Some(&path), "file")]
+        }
+    };
+
+    if units.is_empty() {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some(stage),
+            1,
+            Some("no indexable units were produced"),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": stage,
+                    "message": "No indexable units were produced",
+                }),
+            )
+            .await;
+        return false;
+    }
+
+    let mut unit_types = std::collections::BTreeMap::<String, usize>::new();
+    for unit in &units {
+        *unit_types.entry(unit.unit_type.clone()).or_default() += 1;
+    }
+
+    backend
+        .push_summary_event(
+            &file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "embedding",
+            }),
+        )
+        .await;
+    log_index_event(
+        backend,
+        "EMBED",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        Some("embed"),
+        0,
+        Some(&format!(
+            "units={}; unit_types={}; embedding_provider={}; embedding_model={}",
+            units.len(),
+            serde_json::to_string(&unit_types).unwrap_or_else(|_| "{}".to_string()),
+            config.embedding.provider_id(),
+            config.embedding.model_id(),
+        )),
+    )
+    .await;
+
+    let embedding_inputs = units
+        .iter()
+        .map(|unit| unit_embedding_text(unit, &filename, Some(&path)))
+        .collect::<Vec<_>>();
+    let embeddings = match config
+        .embedding
+        .embed_texts(embedding_client, &embedding_inputs)
+        .await
+    {
+        Ok(embeddings) => embeddings,
+        Err(error) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some("embed"),
+                1,
+                Some(&error),
+            )
+            .await;
+            backend
+                .push_summary_event(
+                    &file_uuid,
+                    json!({
+                        "status": "error",
+                        "stage": "embedding",
+                        "message": error,
+                    }),
+                )
+                .await;
+            return false;
+        }
+    };
+
+    if embeddings.len() != units.len() {
+        let error = format!(
+            "embedding count mismatch: units={} embeddings={}",
+            units.len(),
+            embeddings.len()
+        );
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some("embed"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "embedding",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let mut points = Vec::new();
+    for (index, (unit, vector)) in units.iter().zip(embeddings.iter()).enumerate() {
+        let mut payload = Map::new();
+        // Qdrant payload stays filename-centric; the current path is resolved
+        // from backend metadata at search/report time so renames do not leave
+        // stale paths behind in the vector index.
+        payload.insert("schema_version".to_string(), Value::from(5));
+        payload.insert("uuid".to_string(), Value::String(file_uuid.clone()));
+        payload.insert("filename".to_string(), Value::String(filename.clone()));
+        payload.insert("unit_index".to_string(), Value::from(index as i64));
+        payload.insert(
+            "unit_type".to_string(),
+            Value::String(unit.unit_type.clone()),
+        );
+        payload.insert("modality".to_string(), Value::String(unit.modality.clone()));
+        payload.insert(
+            "source_text".to_string(),
+            Value::String(trim_for_payload(&unit.source_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "display_text".to_string(),
+            Value::String(trim_for_payload(
+                &unit.display_text,
+                TEXT_PAYLOAD_TRIM_LIMIT,
+            )),
+        );
+        payload.insert(
+            "summary".to_string(),
+            Value::String(trim_for_payload(&unit.summary, 1000)),
+        );
+        payload.insert(
+            "search_text".to_string(),
+            Value::String(trim_for_payload(&unit.search_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "search_role".to_string(),
+            Value::String(unit.search_role.clone()),
+        );
+        payload.insert("timestamp".to_string(), Value::from(now));
+        for (key, value) in &unit.metadata {
+            payload.insert(key.clone(), value.clone());
+        }
+        points.push(json!({
+            "id": make_point_id(&file_uuid, index, &unit.unit_type),
+            "vector": vector,
+            "payload": payload,
+        }));
+    }
+
+    log_index_event(
+        backend,
+        "UPSERT",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        Some("upsert"),
+        0,
+        Some(&format!(
+            "collection={}; points={}",
+            config.collection_name,
+            points.len()
+        )),
+    )
+    .await;
+    if let Err(error) = qdrant.delete_by_uuid(&file_uuid).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "delete",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+    if let Err(error) = qdrant.upsert_points(&points).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some("upsert"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                &file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "upsert",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+
+    log_index_event(
+        backend,
+        "UPSERT_DONE",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        Some("upsert"),
+        0,
+        Some(&format!(
+            "collection={}; points={}",
+            config.collection_name,
+            points.len()
+        )),
+    )
+    .await;
+
+    let mut final_summary = units
+        .iter()
+        .filter(|unit| !unit.summary.trim().is_empty())
+        .map(|unit| unit.summary.trim().to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if final_summary.trim().is_empty() && !units.is_empty() {
+        final_summary = normalize_whitespace(&units[0].source_text)
+            .chars()
+            .take(500)
+            .collect::<String>();
+    }
+    if final_summary.trim().is_empty() {
+        final_summary = "Indexed.".to_string();
+    }
+
+    backend
+        .push_summary_event(
+            &file_uuid,
+            json!({
+                "status": "completed",
+                "summary": final_summary,
+                "units": units.len(),
+            }),
+        )
+        .await;
+    log_index_event(
+        backend,
+        "COMPLETE",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        Some("complete"),
+        0,
+        Some(&format!(
+            "units={}; unit_types={}; summary_chars={}",
+            units.len(),
+            serde_json::to_string(&unit_types).unwrap_or_else(|_| "{}".to_string()),
+            final_summary.chars().count(),
+        )),
+    )
+    .await;
+    true
+}
+
+async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: &Task) -> bool {
+    let task_id = task.id.as_str();
+    let payload = task.payload.as_object().cloned().unwrap_or_default();
+    let file_uuid = payload.get("uuid").and_then(Value::as_str);
+    let filename = payload
+        .get("filename")
+        .and_then(Value::as_str)
+        .or(file_uuid)
+        .unwrap_or("unknown");
+    let path = payload
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(normalize_virtual_path);
+
+    let Some(file_uuid) = file_uuid else {
+        log_index_event(
+            backend,
+            "ERROR",
+            None,
+            Some(filename),
+            path.as_deref(),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some("missing uuid in deletion task payload"),
+        )
+        .await;
+        return false;
+    };
+
+    log_index_event(
+        backend,
+        "START",
+        Some(file_uuid),
+        Some(filename),
+        path.as_deref(),
+        Some(task_id),
+        Some("delete"),
+        0,
+        None,
+    )
+    .await;
+    if let Err(error) = qdrant.delete_by_uuid(file_uuid).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(filename),
+            path.as_deref(),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some(&error),
+        )
+        .await;
+        return false;
+    }
+    log_index_event(
+        backend,
+        "DELETE",
+        Some(file_uuid),
+        Some(filename),
+        path.as_deref(),
+        Some(task_id),
+        Some("delete"),
+        0,
+        Some("deleted existing qdrant units"),
+    )
+    .await;
+    true
+}
+
+async fn refresh_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
+    fetch_remote_flags(backend, current).await
+}
+
+pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let config = RuntimeConfig::from_env();
+    let backend = BackendClient::new(
+        config.internal_api_url.clone(),
+        config.internal_api_token.clone(),
+    )?;
+    let qdrant = QdrantClient::new(
+        config.qdrant_url.clone(),
+        config.qdrant_api_key.clone(),
+        config.collection_name.clone(),
+        config.vector_size,
+    )?;
+    qdrant.ensure_collection().await?;
+
+    let redis_client = redis::Client::open(config.redis_url.clone())?;
+    let mut redis_conn = redis_client.get_multiplexed_async_connection().await?;
+    let embedding_client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .build()?;
+    let ocr_client = BackendClient::new(
+        config.ocr_api_url.clone(),
+        config.internal_api_token.clone(),
+    )?;
+
+    let mut remote_flags = RemoteFlags::default();
+    let mut last_remote_refresh = Instant::now()
+        .checked_sub(Duration::from_secs(config.remote_config_refresh_seconds))
+        .unwrap_or_else(Instant::now);
+
+    println!(
+        "RAG index worker started. Listening to {} and {}",
+        DELETE_QUEUE_NAME, INDEX_QUEUE_NAME
+    );
+
+    loop {
+        if last_remote_refresh.elapsed()
+            >= Duration::from_secs(config.remote_config_refresh_seconds)
+        {
+            remote_flags = refresh_remote_flags(&backend, &remote_flags).await;
+            last_remote_refresh = Instant::now();
+        }
+
+        let result: Result<Option<(String, String)>, redis::RedisError> = redis::cmd("BRPOP")
+            .arg(&[DELETE_QUEUE_NAME, INDEX_QUEUE_NAME])
+            .arg(5)
+            .query_async(&mut redis_conn)
+            .await;
+        let Some((queue_name, message)) = (match result {
+            Ok(Some(pair)) => Some(pair),
+            Ok(None) => None,
+            Err(error) => {
+                eprintln!("RAG index worker Redis error: {error}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                redis_conn = redis_client.get_multiplexed_async_connection().await?;
+                continue;
+            }
+        }) else {
+            continue;
+        };
+
+        let task: Task = match serde_json::from_str(&message) {
+            Ok(task) => task,
+            Err(error) => {
+                eprintln!("RAG index worker failed to parse task from {queue_name}: {error}");
+                continue;
+            }
+        };
+
+        let payload = task.payload.as_object().cloned().unwrap_or_default();
+        let filename = payload
+            .get("filename")
+            .and_then(Value::as_str)
+            .or_else(|| payload.get("uuid").and_then(Value::as_str))
+            .unwrap_or("unknown")
+            .to_string();
+        println!(
+            "Worker: Processing task {} - {} ({}) from {}",
+            task.id, task.task_type, filename, queue_name
+        );
+
+        let success = match task.task_type.as_str() {
+            "rag_index" => {
+                process_ingestion(
+                    &config,
+                    &backend,
+                    &ocr_client,
+                    &qdrant,
+                    &embedding_client,
+                    &task,
+                    &remote_flags,
+                )
+                .await
+            }
+            "rag_delete" => process_deletion(&backend, &qdrant, &task).await,
+            other => {
+                eprintln!("RAG index worker received unsupported task type: {other}");
+                false
+            }
+        };
+
+        if !success {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+}

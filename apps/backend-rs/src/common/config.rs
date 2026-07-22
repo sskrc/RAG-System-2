@@ -1,0 +1,240 @@
+use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_PHOTO_PREVIEW_MAX_EDGE: u32 = 1280;
+pub const DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY: u8 = 80;
+pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 80;
+
+#[derive(Default, Serialize, Deserialize, Debug, Clone)]
+pub struct Config {
+    pub mount_point: String,
+    pub dedup_secure_verify: Option<bool>,
+    pub redis_url: Option<String>,
+    pub auto_index: Option<bool>,
+    pub auth_enabled: Option<bool>,
+    pub allow_sharing: Option<bool>,
+    pub allow_publishing: Option<bool>,
+    pub photo_explorer_enabled: Option<bool>,
+    pub photo_face_detection_enabled: Option<bool>,
+    pub photo_derivative_generation_enabled: Option<bool>,
+    pub photo_similarity_detection_enabled: Option<bool>,
+    pub photo_video_analysis_enabled: Option<bool>,
+    pub media_conversion_enabled: Option<bool>,
+    pub image_upscale_enabled: Option<bool>,
+    pub ai_processing_enabled: Option<bool>,
+    pub image_ai_processing_enabled: Option<bool>,
+    pub yomitoku_ocr_enabled: Option<bool>,
+    pub ai_chat_provider: Option<String>,
+    pub ai_caption_provider: Option<String>,
+    pub ai_embedding_provider: Option<String>,
+    pub ai_embedding_model: Option<String>,
+    pub ai_embedding_device: Option<String>,
+    pub ai_index_device_policy: Option<String>,
+    pub ai_index_require_idle: Option<bool>,
+    pub ai_index_idle_grace_seconds: Option<u64>,
+    pub ai_index_max_image_pixels: Option<u64>,
+    pub ai_transformers_model_id: Option<String>,
+    pub ollama_base_url: Option<String>,
+    pub ollama_chat_model: Option<String>,
+    pub ollama_vision_model: Option<String>,
+    pub photo_preview_max_edge: Option<u32>,
+    pub photo_preview_webp_quality: Option<u8>,
+    pub photo_preview_video_crf: Option<u8>,
+    pub default_language: Option<String>,
+    pub instance_name: Option<String>,
+    pub api_port: Option<u16>,
+    pub oidc_issuer_url: Option<String>,
+    pub oidc_client_id: Option<String>,
+    pub oidc_client_secret: Option<String>,
+    pub oidc_redirect_url: Option<String>,
+    pub backends: Option<Vec<BackendConfig>>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BackendConfig {
+    pub name: String,
+    pub backend_type: String,                    // "object", "fs", "gdrive"
+    pub path: Option<String>,                    // For "fs"
+    pub db_connection: Option<String>,           // For "object"
+    pub storage_pools: Option<Vec<StoragePool>>, // For "object"
+    pub google_client_id: Option<String>,        // For "gdrive"
+    pub google_client_secret: Option<String>,    // For "gdrive"
+    pub google_refresh_token: Option<String>,    // For "gdrive"
+    pub google_root_folder_id: Option<String>,   // For "gdrive"; defaults to "root"
+    pub google_shared_drive_id: Option<String>,  // Optional shared drive support
+    pub google_cache_dir: Option<String>,        // Optional local download cache
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct StoragePool {
+    pub path: String,
+    pub group: String,
+}
+
+impl Config {
+    pub fn load_from_env() -> Result<Self, Box<dyn std::error::Error>> {
+        let mount_point = std::env::var("FS_MOUNT_POINT").unwrap_or_else(|_| "".to_string());
+        let rag_data_dir = std::env::var("RAG_DATA_DIR")
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty());
+
+        let dedup_secure_verify = std::env::var("FS_DEDUP_SECURE_VERIFY")
+            .ok()
+            .and_then(|s| s.parse().ok());
+
+        let redis_url = std::env::var("FS_REDIS_URL").ok();
+        let auto_index = std::env::var("FS_AUTO_INDEX")
+            .ok()
+            .and_then(|s| s.parse().ok());
+
+        let auth_enabled = std::env::var("FS_AUTH_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let allow_sharing = std::env::var("FS_ALLOW_SHARING")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let allow_publishing = std::env::var("FS_ALLOW_PUBLISHING")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let photo_explorer_enabled = std::env::var("FS_PHOTO_EXPLORER_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let photo_face_detection_enabled = std::env::var("PHOTO_FACE_DETECTION_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let photo_derivative_generation_enabled =
+            std::env::var("PHOTO_DERIVATIVE_GENERATION_ENABLED")
+                .ok()
+                .and_then(|s| s.parse().ok());
+        let photo_similarity_detection_enabled =
+            std::env::var("PHOTO_SIMILARITY_DETECTION_ENABLED")
+                .ok()
+                .and_then(|s| s.parse().ok());
+        let photo_video_analysis_enabled = std::env::var("PHOTO_VIDEO_ANALYSIS_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let media_conversion_enabled = std::env::var("FS_MEDIA_CONVERSION_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let image_upscale_enabled = std::env::var("FS_IMAGE_UPSCALE_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_processing_enabled = std::env::var("FS_AI_PROCESSING_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let image_ai_processing_enabled = std::env::var("FS_IMAGE_AI_PROCESSING_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let yomitoku_ocr_enabled = std::env::var("FS_YOMITOKU_OCR_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_chat_provider = std::env::var("AI_CHAT_PROVIDER").ok();
+        let ai_caption_provider = std::env::var("AI_CAPTION_PROVIDER").ok();
+        let ai_embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER").ok();
+        let ai_embedding_model = std::env::var("AI_EMBEDDING_MODEL").ok();
+        let ai_embedding_device = std::env::var("AI_EMBEDDING_DEVICE").ok();
+        let ai_index_device_policy = std::env::var("AI_INDEX_DEVICE_POLICY").ok();
+        let ai_index_require_idle = std::env::var("AI_INDEX_REQUIRE_IDLE")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_index_idle_grace_seconds = std::env::var("AI_INDEX_IDLE_GRACE_SECONDS")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_index_max_image_pixels = std::env::var("AI_INDEX_MAX_IMAGE_PIXELS")
+            .ok()
+            .and_then(|s| s.parse().ok());
+        let ai_transformers_model_id = std::env::var("AI_TRANSFORMERS_MODEL_ID").ok();
+        let ollama_base_url = std::env::var("OLLAMA_BASE_URL").ok();
+        let ollama_chat_model = std::env::var("OLLAMA_CHAT_MODEL").ok();
+        let ollama_vision_model = std::env::var("OLLAMA_VISION_MODEL").ok();
+        let photo_preview_max_edge = std::env::var("PHOTO_PREVIEW_MAX_EDGE")
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok());
+        let photo_preview_webp_quality = std::env::var("PHOTO_PREVIEW_WEBP_QUALITY")
+            .ok()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .map(|value| value.clamp(1, 100));
+        let photo_preview_video_crf = std::env::var("PHOTO_PREVIEW_VIDEO_CRF")
+            .ok()
+            .and_then(|s| s.trim().parse::<u8>().ok())
+            .map(|value| value.min(100));
+        let default_language = std::env::var("FS_DEFAULT_LANGUAGE").ok();
+        let instance_name = std::env::var("FS_INSTANCE_NAME").ok();
+        let api_port = std::env::var("FS_API_PORT")
+            .ok()
+            .and_then(|s| s.parse().ok());
+
+        let oidc_issuer_url = std::env::var("FS_OIDC_ISSUER_URL").ok();
+        let oidc_client_id = std::env::var("FS_OIDC_CLIENT_ID").ok();
+        let oidc_client_secret = std::env::var("FS_OIDC_CLIENT_SECRET").ok();
+        let oidc_redirect_url = std::env::var("FS_OIDC_REDIRECT_URL").ok();
+
+        let backends = std::env::var("FS_BACKENDS")
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .or_else(|| {
+                rag_data_dir.as_ref().map(|data_dir| {
+                    vec![BackendConfig {
+                        name: "".to_string(),
+                        backend_type: "object".to_string(),
+                        path: None,
+                        db_connection: Some(format!("{}/metadata/metadata.db", data_dir)),
+                        storage_pools: Some(vec![StoragePool {
+                            path: format!("{}/files", data_dir),
+                            group: "default".to_string(),
+                        }]),
+                        google_client_id: None,
+                        google_client_secret: None,
+                        google_refresh_token: None,
+                        google_root_folder_id: None,
+                        google_shared_drive_id: None,
+                        google_cache_dir: None,
+                    }]
+                })
+            });
+
+        Ok(Self {
+            mount_point,
+            dedup_secure_verify,
+            redis_url,
+            auto_index,
+            auth_enabled,
+            allow_sharing,
+            allow_publishing,
+            photo_explorer_enabled,
+            photo_face_detection_enabled,
+            photo_derivative_generation_enabled,
+            photo_similarity_detection_enabled,
+            photo_video_analysis_enabled,
+            media_conversion_enabled,
+            image_upscale_enabled,
+            ai_processing_enabled,
+            image_ai_processing_enabled,
+            yomitoku_ocr_enabled,
+            ai_chat_provider,
+            ai_caption_provider,
+            ai_embedding_provider,
+            ai_embedding_model,
+            ai_embedding_device,
+            ai_index_device_policy,
+            ai_index_require_idle,
+            ai_index_idle_grace_seconds,
+            ai_index_max_image_pixels,
+            ai_transformers_model_id,
+            ollama_base_url,
+            ollama_chat_model,
+            ollama_vision_model,
+            photo_preview_max_edge,
+            photo_preview_webp_quality,
+            photo_preview_video_crf,
+            default_language,
+            instance_name,
+            api_port,
+            oidc_issuer_url,
+            oidc_client_id,
+            oidc_client_secret,
+            oidc_redirect_url,
+            backends,
+        })
+    }
+}

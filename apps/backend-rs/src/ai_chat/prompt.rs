@@ -1,0 +1,297 @@
+use super::*;
+
+pub(super) fn merge_unique_items(target: &mut Vec<Value>, incoming: &[Value]) {
+    let mut seen: HashSet<String> = target
+        .iter()
+        .filter_map(|item| {
+            item.as_object().and_then(|obj| {
+                obj.get("source_key")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        obj.get("path")
+                            .and_then(Value::as_str)
+                            .map(|s| s.to_string())
+                    })
+                    .or_else(|| {
+                        obj.get("uuid")
+                            .and_then(Value::as_str)
+                            .map(|s| s.to_string())
+                    })
+            })
+        })
+        .collect();
+    for item in incoming {
+        let key = item
+            .as_object()
+            .and_then(|obj| {
+                obj.get("source_key")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        obj.get("path")
+                            .and_then(Value::as_str)
+                            .map(|s| s.to_string())
+                    })
+                    .or_else(|| {
+                        obj.get("uuid")
+                            .and_then(Value::as_str)
+                            .map(|s| s.to_string())
+                    })
+            })
+            .unwrap_or_else(|| format!("item-{}", target.len() + 1));
+        if seen.insert(key) {
+            target.push(item.clone());
+        }
+    }
+}
+
+pub(super) fn assistant_message_from_reply(reply: &AssistantReply) -> Value {
+    let mut map = Map::new();
+    map.insert("role".to_string(), Value::String("assistant".to_string()));
+    map.insert("content".to_string(), Value::String(reply.content.clone()));
+    if !reply.tool_calls.is_empty() {
+        map.insert(
+            "tool_calls".to_string(),
+            Value::Array(
+                reply
+                    .tool_calls
+                    .iter()
+                    .map(|call| {
+                        json!({
+                            "id": call.id,
+                            "type": "function",
+                            "function": {
+                                "name": call.name,
+                                "arguments": call.arguments,
+                            }
+                        })
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    Value::Object(map)
+}
+
+pub(super) fn tool_message(name: &str, id: &str, content: &str) -> Value {
+    json!({
+        "role": "tool",
+        "tool_name": name,
+        "name": name,
+        "tool_call_id": id,
+        "content": content,
+    })
+}
+
+pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -> Value {
+    let mut visible = Map::new();
+    visible.insert(
+        "tool_call_id".to_string(),
+        Value::String(result.call_id.clone()),
+    );
+    visible.insert("tool".to_string(), Value::String(result.tool.clone()));
+    visible.insert(
+        "status".to_string(),
+        Value::String(
+            if result.error.is_some() {
+                "error"
+            } else {
+                "ok"
+            }
+            .to_string(),
+        ),
+    );
+    visible.insert(
+        "content".to_string(),
+        Value::String(ai_visible_text(&result.content, 24_000)),
+    );
+    if let Some(error) = &result.error {
+        visible.insert(
+            "error".to_string(),
+            Value::String(ai_visible_text(error, 4_000)),
+        );
+    }
+    if let Some(retryable) = result.retryable {
+        visible.insert("retryable".to_string(), Value::Bool(retryable));
+    }
+    if let Some(detail) = &result.detail {
+        visible.insert(
+            "hint".to_string(),
+            Value::String(ai_visible_text(detail, 4_000)),
+        );
+    }
+    if !result.sources.is_empty() {
+        visible.insert(
+            "sources".to_string(),
+            Value::Array(ai_visible_items(&result.sources, 20)),
+        );
+    }
+    if !result.presented_files.is_empty() {
+        visible.insert(
+            "presented_files".to_string(),
+            Value::Array(ai_visible_items(&result.presented_files, 20)),
+        );
+    }
+    if !result.images.is_empty() {
+        visible.insert(
+            "images".to_string(),
+            Value::Array(ai_visible_items(&result.images, 10)),
+        );
+    }
+    if let Some(pending) = &result.pending_operation {
+        visible.insert(
+            "pending_operation".to_string(),
+            ai_visible_value(pending, 0),
+        );
+    }
+    if let Some(error) = &result.error {
+        visible.insert(
+            "next_action_instruction".to_string(),
+            Value::String(
+                "この Tool error だけで最終回答にしないでください。retryable=true で別 Tool や別引数なら解決できる場合は、次の Tool Call を返してください。同じ Tool を同じ引数で繰り返してはいけません。".to_string(),
+            ),
+        );
+        if result.tool == "media_search" && is_media_search_metadata_gate_error(error) {
+            visible.insert(
+                "recommended_retry".to_string(),
+                json!({
+                    "tool": "search_rag",
+                    "reason": "被写体・画像内容・曖昧な写真検索は media_search ではなく search_rag を使う必要があります。",
+                }),
+            );
+        }
+    }
+
+    let workflow_state = json!({
+        "found_sources": ai_visible_items(&ctx.sources, 20),
+        "presented_files": ai_visible_items(&ctx.presented_files, 20),
+        "pending_operations": ai_visible_items(&ctx.pending_operations, 8),
+        "failed_calls": ai_visible_items(&ctx.failed_calls, 12),
+    });
+    let payload = json!({
+        "tool_result": Value::Object(visible),
+        "workflow_state": workflow_state,
+    });
+    tool_message(
+        &result.tool,
+        &result.call_id,
+        &serde_json::to_string(&payload).unwrap_or_else(|_| result.content.clone()),
+    )
+}
+
+pub(super) fn call_signature(name: &str, arguments: &Value) -> String {
+    let args = serde_json::to_string(arguments).unwrap_or_else(|_| "{}".to_string());
+    format!("{name}:{args}")
+}
+
+pub(super) fn system_prompt(tool_defs: &[ToolDef]) -> String {
+    let tool_names = tool_defs
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    format!(
+        "あなたは社内向けのRAG/メディア操作アシスタントです。\n\
+        - 必要なときだけ tool を使ってください。\n\
+        - 検索、ファイル操作、メディア取得/変換、外部MCP機能が必要な作業では Tool の結果を見て次の Tool を選び、完了まで繰り返してください。\n\
+        - Tool が失敗したら error, retryable, hint, recommended_retry を読み、別 Tool や別引数で解決できる場合は再試行してください。同じ失敗を同じ引数で繰り返さないでください。\n\
+        - retryable な Tool error の直後に、用件を聞き返すだけの最終回答を出してはいけません。\n\
+        - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。\n\
+        - edit_file_replace, edit_file_lines, write_file, move_file, delete_file, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, mcp_call は確認待ち操作を返します。pending_operation が返ったらそこで止めてユーザー確認を待ってください。\n\
+        - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
+        - 最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは、利用可能なら SearXNG のネット検索 MCP を使ってください。\n\
+        - yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。\n\
+        - カメラ、場所、撮影日の条件には media_search を使い、登録人物/顔の条件がある場合だけ photo_search を使ってください。\n\
+        - 被写体、画像内容、曖昧な写真/画像検索だけなら media_search や photo_search ではなく search_rag または search_files を使ってください。media_search がこの理由で失敗したら search_rag で同じ検索語を再試行してください。\n\
+        - 画像添付がある場合は添付画像の内容を踏まえて応答してください。\n\
+        - 返答は自然な日本語で簡潔に。\n\
+        - Tool の詳細な引数仕様は native tools schema として別途渡されています。\n\
+        - 利用可能な tools: {tool_names}"
+    )
+}
+
+fn ai_visible_items(items: &[Value], limit: usize) -> Vec<Value> {
+    items
+        .iter()
+        .take(limit)
+        .map(|item| ai_visible_value(item, 0))
+        .collect()
+}
+
+fn ai_visible_value(value: &Value, depth: usize) -> Value {
+    if depth > 5 {
+        return Value::String("[truncated]".to_string());
+    }
+    match value {
+        Value::String(text) => Value::String(ai_visible_text(text, 4_000)),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .take(20)
+                .map(|item| ai_visible_value(item, depth + 1))
+                .collect(),
+        ),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (key, item) in map.iter() {
+                if should_hide_ai_visible_key(key) {
+                    continue;
+                }
+                out.insert(key.clone(), ai_visible_value(item, depth + 1));
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+fn should_hide_ai_visible_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    key == "raw"
+        || key == "structuredcontent"
+        || key == "structured_content"
+        || key == "data"
+        || key.contains("token")
+        || key.contains("secret")
+        || key.contains("password")
+        || key.contains("authorization")
+        || key.contains("cookie")
+        || key.contains("api_key")
+}
+
+fn ai_visible_text(text: &str, limit: usize) -> String {
+    let mut out = text.chars().take(limit).collect::<String>();
+    if text.chars().count() > limit {
+        out.push_str("...");
+    }
+    out
+}
+
+pub(super) fn is_media_search_metadata_gate_error(error: &str) -> bool {
+    error.contains("media_search はカメラ、場所、撮影日")
+        || error.contains("camera, person/people, place, date_from/date_to")
+}
+
+pub(super) fn direct_system_prompt() -> String {
+    "あなたは社内向けのRAG/メディア操作アシスタントです。この応答では Tool は提供されていません。挨拶、雑談、一般説明、確認に自然な日本語で簡潔に答えてください。検索、ファイル操作、メディア取得/変換など実データ確認が必要な場合は、必要な操作をユーザーに伝えてください。".to_string()
+}
+
+pub(super) fn request_message_content(
+    request: &ChatRequest,
+    attachment_context: &ChatAttachmentContext,
+) -> String {
+    let mut parts = Vec::new();
+    if !attachment_context.text.trim().is_empty() {
+        parts.push(attachment_context.text.trim().to_string());
+    }
+    if !request.text.trim().is_empty() {
+        parts.push(format!("ユーザー依頼:\n{}", request.text.trim()));
+    }
+    if parts.is_empty() {
+        "ユーザー依頼:\n".to_string()
+    } else {
+        parts.join("\n\n")
+    }
+}

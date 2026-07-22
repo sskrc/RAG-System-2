@@ -1,0 +1,20 @@
+{
+  "name": "utaformatix-core",
+  "version": "0.0.0-unspecified",
+  "main": "utaformatix-core.mjs",
+  "types": "utaformatix-core.d.ts",
+  "devDependencies": {
+    "typescript": "5.5.4"
+  },
+  "dependencies": {
+    "jszip": "3.5.0",
+    "encoding-japanese": "1.0.30",
+    "uuid": "8.3.2",
+    "midi-file": "1.2.4",
+    "js-yaml": "4.1.0",
+    "@sevenc-nanashi/valuetree-ts": "npm:@jsr/sevenc-nanashi__valuetree-ts@0.2.1"
+  },
+  "peerDependencies": {},
+  "optionalDependencies": {},
+  "bundledDependencies": []
+}

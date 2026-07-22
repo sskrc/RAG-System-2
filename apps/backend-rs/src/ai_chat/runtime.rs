@@ -1,0 +1,803 @@
+use super::*;
+
+pub(super) async fn run_chat_request(
+    state: Arc<ApiState>,
+    uid: u32,
+    request: ChatRequest,
+    tx: mpsc::Sender<Value>,
+) {
+    let cfg = resolve_state_config(&state);
+    let request_text = normalize_whitespace(&request.text);
+    let attachment_context = prepare_attachment_context(&state, &request, &request_text).await;
+    let effective_prompt = request_message_content(&request, &attachment_context);
+    let tool_defs = build_tool_definitions(&state).await;
+    let tool_schema = native_tool_schema(&tool_defs);
+    let tools_enabled = !tool_schema.is_empty();
+    let mut messages = Vec::new();
+    let history: Vec<Value> = request
+        .history
+        .iter()
+        .rev()
+        .take(8)
+        .rev()
+        .filter(|entry| matches!(entry.role.as_str(), "user" | "assistant" | "system"))
+        .map(|entry| json!({"role": entry.role, "content": entry.content}))
+        .collect();
+    let normalized_history_count = history.len();
+    messages.push(json!({
+        "role": "system",
+        "content": if tools_enabled {
+            system_prompt(&tool_defs)
+        } else {
+            direct_system_prompt()
+        }
+    }));
+    messages.extend(history);
+    let mut selected_parent_path = "/".to_string();
+    if let Some(selected_uuid) = request.selected_file_uuid.as_deref() {
+        let selected_uuid = selected_uuid.trim();
+        if !selected_uuid.is_empty() {
+            if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(selected_uuid) {
+                if check_visible(&state, &inode, uid) {
+                    if let Ok(path) = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                    {
+                        selected_parent_path = if inode.kind == FileKind::Directory {
+                            normalize_virtual_path(&path)
+                        } else {
+                            virtual_parent_and_name(&path).0
+                        };
+                        messages.push(json!({
+                            "role": "user",
+                            "content": format!("選択中のファイルpath: {path}"),
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    messages.push(json!({"role": "user", "content": effective_prompt}));
+    let mut ctx = ChatSessionState {
+        mode: if tools_enabled {
+            "native_tools".to_string()
+        } else {
+            "direct_no_tool".to_string()
+        },
+        ..Default::default()
+    };
+    let mut final_reply = String::new();
+    let mut final_thinking = String::new();
+    let mut loop_messages = messages.clone();
+    let mut last_tool_turn_had_retryable_error = false;
+    let mut last_tool_turn_had_result = false;
+    let mut retryable_error_reprompt_count = 0usize;
+    let mut generic_completion_reprompt_count = 0usize;
+    let max_agent_steps = agent_max_steps();
+    let mut step = 1usize;
+
+    log_chat_trace(
+        "chat_request",
+        json!({
+            "mode": ctx.mode,
+            "history_count": request.history.len(),
+            "normalized_history_count": normalized_history_count,
+            "message_count": messages.len(),
+            "tools_enabled": tools_enabled,
+            "tools_count": tool_schema.len(),
+            "tool_names": tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>(),
+            "selected_file_uuid": request.selected_file_uuid.clone(),
+            "text": request_text.clone(),
+            "effective_prompt": effective_prompt.clone(),
+            "initial_messages": messages.clone(),
+        }),
+    )
+    .await;
+
+    while max_agent_steps == 0 || step <= max_agent_steps {
+        let stream_model_text = !tools_enabled;
+        log_chat_trace(
+            "llm_input",
+            json!({
+                "step": step,
+                "mode": ctx.mode,
+                "message_count": loop_messages.len(),
+                "messages": loop_messages.clone(),
+                "tools_count": if tools_enabled { tool_schema.len() } else { 0 },
+                "tool_names": if tools_enabled {
+                    tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>()
+                } else {
+                    Vec::<String>::new()
+                },
+            }),
+        )
+        .await;
+        let reply = match ollama_chat_once(
+            &state,
+            loop_messages.clone(),
+            if tools_enabled {
+                Some(tool_schema.clone())
+            } else {
+                None
+            },
+            cfg.chat_model.clone(),
+            true,
+            if stream_model_text { Some(&tx) } else { None },
+            Some(&tx),
+            Some(step),
+        )
+        .await
+        {
+            Ok(reply) => reply,
+            Err(error) => {
+                let _ = tx
+                    .send(json_event(
+                        "token",
+                        [("content", Value::String(format!("(エラー: {error})")))],
+                    ))
+                    .await;
+                let _ = tx.send(json!({"type":"done"})).await;
+                return;
+            }
+        };
+
+        log_chat_trace(
+            "llm_output",
+            json!({
+                "step": step,
+                "mode": ctx.mode,
+                "content": reply.content.clone(),
+                "thinking": reply.thinking.clone(),
+                "tool_calls": reply.tool_calls.iter().map(|call| json!({
+                    "id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                })).collect::<Vec<_>>(),
+            }),
+        )
+        .await;
+        if !reply.thinking.trim().is_empty() {
+            final_thinking.push_str(&reply.thinking);
+        }
+        let reply_content = reply.content.clone();
+        ctx.transcript.push(json!({
+            "step": step,
+            "llm_raw_response_chunk_count": reply.raw_chunks.len(),
+            "parsed": {
+                "content": reply.content,
+                "thinking": reply.thinking,
+                "tool_calls": reply.tool_calls.iter().map(|call| json!({
+                    "id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                })).collect::<Vec<_>>(),
+            }
+        }));
+        loop_messages.push(assistant_message_from_reply(&reply));
+
+        if tools_enabled && !reply.tool_calls.is_empty() && !reply_content.trim().is_empty() {
+            let text_event = json_event(
+                "assistant_text",
+                [
+                    ("content", Value::String(reply_content.clone())),
+                    ("step", Value::Number(step.into())),
+                ],
+            );
+            ctx.tool_trace.push(text_event.clone());
+            let _ = tx.send(text_event).await;
+        }
+
+        if reply.tool_calls.is_empty() {
+            if last_tool_turn_had_retryable_error && retryable_error_reprompt_count < 2 {
+                retryable_error_reprompt_count += 1;
+                final_reply.clear();
+                loop_messages.push(retryable_tool_error_reprompt(&ctx));
+                last_tool_turn_had_retryable_error = false;
+                last_tool_turn_had_result = false;
+                step += 1;
+                continue;
+            }
+            if last_tool_turn_had_result
+                && generic_completion_reprompt_count < 2
+                && is_generic_help_reply(&reply_content)
+            {
+                generic_completion_reprompt_count += 1;
+                final_reply.clear();
+                loop_messages.push(generic_tool_result_reprompt());
+                last_tool_turn_had_result = false;
+                step += 1;
+                continue;
+            }
+            final_reply = reply_content.clone();
+            if tools_enabled && !reply_content.trim().is_empty() {
+                if reply.content_chunks.is_empty() {
+                    let _ = tx
+                        .send(json_event(
+                            "token",
+                            [("content", Value::String(reply_content.clone()))],
+                        ))
+                        .await;
+                } else {
+                    for chunk in &reply.content_chunks {
+                        if chunk.is_empty() {
+                            continue;
+                        }
+                        let _ = tx
+                            .send(json_event(
+                                "token",
+                                [("content", Value::String(chunk.clone()))],
+                            ))
+                            .await;
+                    }
+                }
+            }
+            break;
+        }
+
+        last_tool_turn_had_retryable_error = false;
+        last_tool_turn_had_result = false;
+        for call in reply.tool_calls {
+            let signature = call_signature(&call.name, &call.arguments);
+            let start_event = json_event(
+                "tool_start",
+                [
+                    ("tool", Value::String(call.name.clone())),
+                    ("label", Value::String(call.name.clone())),
+                    (
+                        "detail",
+                        Value::String(tool_call_detail(&call.name, &call.arguments)),
+                    ),
+                    ("call_id", Value::String(call.id.clone())),
+                    ("step", Value::Number(step.into())),
+                ],
+            );
+            let _ = tx.send(start_event.clone()).await;
+            ctx.tool_trace.push(start_event);
+            let started = Instant::now();
+            let outcome = if ctx.failed_signatures.get(&signature).copied().unwrap_or(0) >= 2 {
+                Err("同じ Tool Call が複数回失敗したため、これ以上同じ引数では実行しません。別の検索語、別のURL、別のpath、または別Toolを使ってください。".to_string())
+            } else {
+                dispatch_tool(&state, uid, &call, step, &selected_parent_path).await
+            };
+            match outcome {
+                Ok(mut result) => {
+                    result.duration_ms = Some(started.elapsed().as_millis());
+                    result.mode = Some(ctx.mode.clone());
+                    let tool_returned_error = result.error.is_some();
+                    if tool_returned_error {
+                        let failure_count =
+                            ctx.failed_signatures.entry(signature.clone()).or_insert(0);
+                        *failure_count += 1;
+                        last_tool_turn_had_retryable_error =
+                            result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
+                        ctx.failed_calls.push(json!({
+                            "tool": call.name,
+                            "tool_call_id": call.id,
+                            "arguments": call.arguments,
+                            "error": result.error.clone(),
+                            "retryable": result.retryable,
+                        }));
+                    }
+                    if let Some(pending) = result.pending_operation.clone() {
+                        ctx.pending_operations.push(pending.clone());
+                        result.pending_operation = Some(pending.clone());
+                        let event = result.clone().into_event();
+                        ctx.tool_trace.push(event.clone());
+                        let _ = tx.send(event).await;
+                        ctx.final_answer = final_reply.clone();
+                        ctx.final_context = result.content.clone();
+                        ctx.raw_outputs = json!({
+                            "architecture": "rust_tool_loop",
+                            "tool_mode": ctx.mode,
+                            "mcp": mcp_host_status().await,
+                            "transcript": ctx.transcript,
+                            "final_answer": final_reply,
+                            "workflow_state": {
+                                "pending_operations": ctx.pending_operations,
+                            },
+                            "available_tools": tool_schema,
+                        });
+                        send_metadata_and_done(&tx, &ctx).await;
+                        return;
+                    }
+
+                    if !tool_returned_error
+                        && should_merge_sources(&call.name)
+                        && !result.sources.is_empty()
+                    {
+                        merge_unique_items(&mut ctx.sources, &result.sources);
+                    }
+                    if !tool_returned_error
+                        && call.name == "present_files"
+                        && !result.presented_files.is_empty()
+                    {
+                        merge_unique_items(&mut ctx.presented_files, &result.presented_files);
+                    }
+                    let event = event_result_for_user(&call.name, result.clone()).into_event();
+                    ctx.tool_trace.push(event.clone());
+                    let _ = tx.send(event).await;
+                    let tool_message = tool_result_message(&result, &ctx);
+                    last_tool_turn_had_result = true;
+                    log_chat_trace(
+                        "tool_result_to_ai",
+                        json!({
+                            "step": step,
+                            "tool": call.name,
+                            "call_id": call.id,
+                            "tool_message": tool_message.clone(),
+                        }),
+                    )
+                    .await;
+                    loop_messages.push(tool_message);
+                }
+                Err(error) => {
+                    let mut result = ToolResult::err(&call.name, &call.id, step, error);
+                    if let Some(error) = result.error.as_deref() {
+                        if let Some(hint) = tool_error_hint(&call.name, error) {
+                            result.detail = Some(hint);
+                        }
+                    }
+                    result.duration_ms = Some(started.elapsed().as_millis());
+                    result.mode = Some(ctx.mode.clone());
+                    let failure_count = ctx.failed_signatures.entry(signature).or_insert(0);
+                    *failure_count += 1;
+                    last_tool_turn_had_retryable_error =
+                        result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
+                    ctx.failed_calls.push(json!({
+                        "tool": call.name,
+                        "tool_call_id": call.id,
+                        "arguments": call.arguments,
+                        "error": result.error.clone(),
+                        "retryable": result.retryable,
+                    }));
+                    let event = result.clone().into_event();
+                    ctx.tool_trace.push(event.clone());
+                    let _ = tx.send(event).await;
+                    let tool_message = tool_result_message(&result, &ctx);
+                    last_tool_turn_had_result = true;
+                    log_chat_trace(
+                        "tool_result_to_ai",
+                        json!({
+                            "step": step,
+                            "tool": call.name,
+                            "call_id": call.id,
+                            "tool_message": tool_message.clone(),
+                        }),
+                    )
+                    .await;
+                    loop_messages.push(tool_message);
+                }
+            }
+        }
+        step += 1;
+    }
+
+    if max_agent_steps > 0 && step > max_agent_steps && final_reply.trim().is_empty() {
+        final_reply = "最大ステップ数に到達しました。現在の Tool 実行結果から判断できる範囲で処理を停止しました。".to_string();
+        let _ = tx
+            .send(json_event(
+                "token",
+                [("content", Value::String(final_reply.clone()))],
+            ))
+            .await;
+    }
+
+    ctx.final_answer = final_reply.clone();
+    ctx.final_context = effective_prompt.clone();
+    ctx.raw_outputs = json!({
+        "architecture": "rust_tool_loop",
+        "tool_mode": ctx.mode,
+        "mcp": mcp_host_status().await,
+        "transcript": ctx.transcript,
+        "final_answer": final_reply,
+        "final_thinking": final_thinking,
+        "workflow_state": {
+            "pending_operations": ctx.pending_operations,
+        },
+        "available_tools": tool_schema,
+    });
+    send_metadata_and_done(&tx, &ctx).await;
+}
+
+pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionState) {
+    let metadata = json!({
+        "type": "metadata",
+        "phase": "final",
+        "sources": ctx.sources,
+        "presented_files": ctx.presented_files,
+        "context": ctx.final_context,
+        "tool_trace": ctx.tool_trace,
+        "query_profile": {},
+        "tool_plan": null,
+        "raw_outputs": ctx.raw_outputs,
+        "mode": ctx.mode,
+    });
+    let _ = tx.send(metadata).await;
+    let _ = tx.send(json!({"type":"done"})).await;
+}
+
+fn should_merge_sources(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "search_rag" | "open_original_file" | "media_search" | "photo_search"
+    )
+}
+
+fn should_send_sources(tool_name: &str) -> bool {
+    matches!(tool_name, "search_rag" | "open_original_file")
+}
+
+fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
+    let status_text = if result.error.is_some() {
+        "Tool execution failed."
+    } else {
+        "Tool execution completed. The result was returned to the AI."
+    };
+    let default_summary = if is_web_search_tool_event(tool_name) {
+        trim_text(&web_search_result_for_user(&result.content), 700)
+    } else {
+        trim_text(&result.content, 900)
+    };
+    if result.summary.is_none() && !default_summary.is_empty() {
+        result.summary = Some(default_summary);
+    }
+    if is_mcp_tool_event(tool_name) {
+        let summary = if is_web_search_tool_event(tool_name) {
+            trim_text(&web_search_result_for_user(&result.content), 700)
+        } else {
+            trim_text(&result.content, 700)
+        };
+        if result.summary.is_none() && !summary.is_empty() {
+            result.summary = Some(summary.clone());
+        }
+        result.content = result
+            .summary
+            .clone()
+            .unwrap_or_else(|| status_text.to_string());
+        result.operation_result = None;
+        result.raw = None;
+    } else if tool_name != "present_files"
+        && !tool_name.starts_with("ffmpeg")
+        && !tool_name.starts_with("yt_dlp_download")
+    {
+        let summary = trim_text(&result.content, 900);
+        if result.summary.is_none() && !summary.is_empty() {
+            result.summary = Some(summary);
+        }
+        result.content = result
+            .summary
+            .clone()
+            .unwrap_or_else(|| status_text.to_string());
+        result.images.clear();
+        result.operation_result = None;
+        result.raw = None;
+    }
+    if tool_name != "present_files" {
+        result.presented_files.clear();
+    }
+    if !should_send_sources(tool_name) {
+        result.sources.clear();
+        result.source_count = None;
+    }
+    result
+}
+
+fn is_mcp_tool_event(tool_name: &str) -> bool {
+    is_web_search_tool_event(tool_name) || tool_name.starts_with("mcp__")
+}
+
+fn is_web_search_tool_event(tool_name: &str) -> bool {
+    tool_name == "web_search" || tool_name == "mcp__searxng__web_search"
+}
+
+fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
+    if is_web_search_tool_event(tool_name) {
+        if let Some(query) = field_str(arguments, "query").or_else(|| field_str(arguments, "q")) {
+            let mut parts = vec![format!("query: {}", trim_text(query, 220))];
+            if let Some(categories) = field_str(arguments, "categories") {
+                parts.push(format!("categories: {}", trim_text(categories, 80)));
+            }
+            return parts.join(" / ");
+        }
+    }
+    if let Some(detail) = common_tool_call_detail(tool_name, arguments) {
+        return detail;
+    }
+    let compact = ai_visible_arguments(arguments);
+    trim_text(
+        &serde_json::to_string(&compact).unwrap_or_else(|_| "{}".to_string()),
+        500,
+    )
+}
+
+fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String> {
+    let keys: &[&str] = match tool_name {
+        "search_rag" => &["query", "queries", "query_match", "top_k"],
+        "search_files" => &[
+            "query",
+            "exact_name",
+            "include_dirs",
+            "max_results",
+            "max_depth",
+        ],
+        "list_files" => &["target", "max_entries"],
+        "read_file" | "open_original_file" => &["target", "query", "max_chars"],
+        "inspect_file" => &["target"],
+        "edit_file_replace" => &["target", "search", "old", "replace_all"],
+        "edit_file_lines" => &["target", "start_line", "start", "end_line", "end"],
+        "write_file" => &["target", "filename", "overwrite"],
+        "move_file" => &["target", "destination", "new_name"],
+        "delete_file" => &["target"],
+        "yt_dlp_search" => &["query", "search_source", "source", "limit", "max_results"],
+        "yt_dlp_info" => &["url"],
+        "yt_dlp_download" => &[
+            "url",
+            "urls",
+            "query",
+            "queries",
+            "search_source",
+            "source",
+            "format",
+            "target_format",
+            "parent_path",
+            "output_path",
+            "limit",
+        ],
+        "yt_dlp_download_search" => &[
+            "query",
+            "queries",
+            "search_source",
+            "source",
+            "format",
+            "target_format",
+            "parent_path",
+            "output_path",
+            "limit",
+        ],
+        "media_search" => &[
+            "query",
+            "queries",
+            "camera",
+            "cameras",
+            "place",
+            "places",
+            "date_from",
+            "date_to",
+            "limit",
+        ],
+        "photo_search" => &[
+            "query",
+            "queries",
+            "person",
+            "people",
+            "person_name",
+            "person_names",
+            "date_from",
+            "date_to",
+            "limit",
+        ],
+        "photo_people" => &["query", "name", "limit"],
+        "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
+        "present_files" => &["path", "paths", "target", "targets", "note", "description"],
+        _ => return None,
+    };
+    let parts = keys
+        .iter()
+        .filter_map(|key| {
+            arguments.get(*key).and_then(|value| {
+                if value.is_null() {
+                    None
+                } else {
+                    Some(format!("{key}: {}", display_argument_value(value, 180)))
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(trim_text(&parts.join(" / "), 500))
+    }
+}
+
+fn display_argument_value(value: &Value, limit: usize) -> String {
+    match value {
+        Value::String(text) => trim_text(text, limit),
+        Value::Array(items) => {
+            let values = items
+                .iter()
+                .take(5)
+                .map(|item| display_argument_value(item, 80))
+                .collect::<Vec<_>>();
+            let suffix = if items.len() > 5 { ", ..." } else { "" };
+            format!("[{}{}]", values.join(", "), suffix)
+        }
+        Value::Object(_) => trim_text(
+            &serde_json::to_string(&ai_visible_argument_value(value))
+                .unwrap_or_else(|_| "{}".to_string()),
+            limit,
+        ),
+        other => trim_text(&other.to_string(), limit),
+    }
+}
+
+fn ai_visible_arguments(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (key, item) in map.iter() {
+                let key_lower = key.to_ascii_lowercase();
+                if key_lower.contains("token")
+                    || key_lower.contains("secret")
+                    || key_lower.contains("password")
+                    || key_lower.contains("authorization")
+                    || key_lower.contains("cookie")
+                    || key_lower.contains("api_key")
+                {
+                    continue;
+                }
+                out.insert(key.clone(), ai_visible_argument_value(item));
+            }
+            Value::Object(out)
+        }
+        other => ai_visible_argument_value(other),
+    }
+}
+
+fn ai_visible_argument_value(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(trim_text(text, 240)),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .take(10)
+                .map(ai_visible_argument_value)
+                .collect(),
+        ),
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (key, item) in map.iter().take(20) {
+                out.insert(key.clone(), ai_visible_argument_value(item));
+            }
+            Value::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+fn web_search_result_for_user(content: &str) -> String {
+    let mut lines = Vec::new();
+    let mut skipping_header = true;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if skipping_header
+            && (trimmed.is_empty()
+                || trimmed.starts_with("Query:")
+                || trimmed.starts_with("Search URL:")
+                || trimmed.starts_with("Categories:")
+                || trimmed.starts_with("Language:")
+                || trimmed.starts_with("Time range:")
+                || trimmed.starts_with("Safesearch:"))
+        {
+            continue;
+        }
+        skipping_header = false;
+        lines.push(line);
+    }
+    let result = lines.join("\n").trim().to_string();
+    if result.is_empty() {
+        content.trim().to_string()
+    } else {
+        result
+    }
+}
+
+fn agent_max_steps() -> usize {
+    std::env::var("AI_AGENT_MAX_STEPS")
+        .ok()
+        .and_then(|value| value.trim().parse::<isize>().ok())
+        .map(|value| value.max(0) as usize)
+        .unwrap_or(DEFAULT_AGENT_MAX_STEPS)
+}
+
+fn tool_error_hint(tool_name: &str, error: &str) -> Option<String> {
+    if tool_name == "media_search" && is_media_search_metadata_gate_error(error) {
+        Some(
+            "media_search はメタデータ条件専用です。この依頼は被写体・画像内容・曖昧な写真検索なので、同じ検索語で search_rag を使って再試行してください。"
+                .to_string(),
+        )
+    } else {
+        None
+    }
+}
+
+fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
+    let last_failed = ctx
+        .failed_calls
+        .last()
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    json!({
+        "role": "user",
+        "content": format!(
+            "前回の Tool 実行結果には retryable な error が含まれています。\n\
+             Tool 結果の error / hint / recommended_retry / workflow_state を読み、別 Tool または別引数で解決できる場合は次の Tool Call を返してください。\n\
+             同じ Tool を同じ引数で繰り返してはいけません。\n\
+             まだユーザー依頼が完了していないのに、用件を聞き返すだけの最終回答で終了してはいけません。\n\
+             どうしても続行不能な場合だけ、その理由と必要な追加情報を最終回答してください。\n\
+             failed_call:\n{}",
+            serde_json::to_string_pretty(&last_failed).unwrap_or_else(|_| "{}".to_string())
+        )
+    })
+}
+
+fn generic_tool_result_reprompt() -> Value {
+    json!({
+        "role": "user",
+        "content": "直前の Tool 実行結果は既に会話に含まれています。元のユーザー依頼と Tool 結果を読み、必要なら次の Tool Call を返してください。完了できる場合は、用件を聞き返すのではなく、Tool 結果に基づいて日本語で最終回答してください。",
+    })
+}
+
+fn is_generic_help_reply(content: &str) -> bool {
+    let text = normalize_whitespace(content).to_ascii_lowercase();
+    if text.is_empty() {
+        return false;
+    }
+    text.contains("どのようなお手伝い")
+        || text.contains("何か知りたいこと")
+        || text.contains("お気軽にお申し付け")
+        || text.contains("ご要望をお聞かせ")
+        || text.contains("how can i help")
+        || text.contains("what would you like")
+}
+
+pub(super) async fn chat_stream_inner(
+    state: Arc<ApiState>,
+    uid: u32,
+    request: ChatRequest,
+    tx: mpsc::Sender<Value>,
+) {
+    run_chat_request(state, uid, request, tx).await;
+}
+
+pub(super) async fn with_sse_stream(
+    state: Arc<ApiState>,
+    uid: u32,
+    request: ChatRequest,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let (tx, rx) = mpsc::channel::<Value>(128);
+    tokio::spawn(chat_stream_inner(state, uid, request, tx));
+    let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
+    Sse::new(stream)
+}
+
+pub async fn chat(
+    headers: HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<ChatRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    with_sse_stream(state, uid, request).await
+}
+
+pub async fn status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    (StatusCode::OK, Json(status_payload(&state).await))
+}
+
+pub async fn execute_operation(
+    headers: HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    Json(payload): Json<ExecuteOperationRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let operation = payload.operation;
+    let (status, result) = match execute_pending_operation(&state, uid, &operation).await {
+        Ok(value) => (StatusCode::OK, value),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            json!({
+                "detail": error,
+                "status": "error",
+            }),
+        ),
+    };
+    (status, Json(result))
+}

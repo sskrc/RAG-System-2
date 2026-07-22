@@ -1,0 +1,2354 @@
+use super::util::{check_visible, check_writable, extract_uid};
+use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+use axum::{
+    body::{Body, Bytes},
+    extract::State,
+    http::{header, HeaderMap, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, Utc};
+use roxmltree::{Document, Node};
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::time::SystemTime;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio_util::io::ReaderStream;
+
+const DAV_NS: &str = "DAV:";
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+const DEAD_PROP_XATTR_PREFIX: &str = "user.webdav.prop.";
+const DAV_ALLOW: &str = "OPTIONS, PROPFIND, PROPPATCH, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct DavQName {
+    namespace: Option<String>,
+    local_name: String,
+}
+
+impl DavQName {
+    fn new(namespace: Option<&str>, local_name: &str) -> Self {
+        Self {
+            namespace: namespace.map(|value| value.to_string()),
+            local_name: local_name.to_string(),
+        }
+    }
+
+    fn dav(local_name: &str) -> Self {
+        Self::new(Some(DAV_NS), local_name)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DavDepth {
+    Zero,
+    One,
+    Infinity,
+}
+
+impl DavDepth {
+    fn child_depth(self) -> Self {
+        match self {
+            Self::Zero => Self::Zero,
+            Self::One => Self::Zero,
+            Self::Infinity => Self::Infinity,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+enum PropfindMode {
+    AllProp { include: Vec<DavQName> },
+    PropName,
+    Prop { properties: Vec<DavQName> },
+}
+
+#[derive(Debug, Clone)]
+enum ProppatchInstruction {
+    Set { name: DavQName, value_xml: String },
+    Remove { name: DavQName },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PropertyValue {
+    Empty,
+    Text(String),
+    RawXml(String),
+}
+
+#[derive(Debug)]
+struct DavError {
+    status: StatusCode,
+    message: String,
+}
+
+impl DavError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn internal(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+
+    fn response(self) -> Response {
+        (self.status, self.message).into_response()
+    }
+}
+
+fn dav_status_line(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        200 => "HTTP/1.1 200 OK",
+        204 => "HTTP/1.1 204 No Content",
+        207 => "HTTP/1.1 207 Multi-Status",
+        400 => "HTTP/1.1 400 Bad Request",
+        401 => "HTTP/1.1 401 Unauthorized",
+        403 => "HTTP/1.1 403 Forbidden",
+        404 => "HTTP/1.1 404 Not Found",
+        409 => "HTTP/1.1 409 Conflict",
+        412 => "HTTP/1.1 412 Precondition Failed",
+        415 => "HTTP/1.1 415 Unsupported Media Type",
+        422 => "HTTP/1.1 422 Unprocessable Entity",
+        423 => "HTTP/1.1 423 Locked",
+        424 => "HTTP/1.1 424 Failed Dependency",
+        500 => "HTTP/1.1 500 Internal Server Error",
+        501 => "HTTP/1.1 501 Not Implemented",
+        _ => "HTTP/1.1 200 OK",
+    }
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn xml_namespace_prefix(namespace: &str) -> String {
+    if namespace == DAV_NS {
+        return "D".to_string();
+    }
+    if namespace == XML_NS {
+        return "xml".to_string();
+    }
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    namespace.hash(&mut hasher);
+    format!("ns{:x}", hasher.finish())
+}
+
+fn qname_from_node(node: Node<'_, '_>) -> DavQName {
+    let tag_name = node.tag_name();
+    DavQName::new(tag_name.namespace(), tag_name.name())
+}
+
+fn qname_to_xml_name(qname: &DavQName) -> (Option<String>, String) {
+    if let Some(namespace) = qname.namespace.as_deref() {
+        (
+            Some(xml_namespace_prefix(namespace)),
+            qname.local_name.clone(),
+        )
+    } else {
+        (None, qname.local_name.clone())
+    }
+}
+
+fn serialize_xml_text(value: &str) -> String {
+    xml_escape(value)
+}
+
+fn serialize_xml_node(node: Node<'_, '_>, out: &mut String) {
+    match node.node_type() {
+        roxmltree::NodeType::Root => {
+            for child in node.children() {
+                serialize_xml_node(child, out);
+            }
+        }
+        roxmltree::NodeType::Text => {
+            if let Some(text) = node.text() {
+                out.push_str(&serialize_xml_text(text));
+            }
+        }
+        roxmltree::NodeType::Comment => {
+            out.push_str("<!--");
+            if let Some(text) = node.text() {
+                out.push_str(text);
+            }
+            out.push_str("-->");
+        }
+        roxmltree::NodeType::PI => {
+            if let Some(pi) = node.pi() {
+                out.push_str("<?");
+                out.push_str(pi.target);
+                if let Some(value) = pi.value {
+                    if !value.is_empty() {
+                        out.push(' ');
+                        out.push_str(value);
+                    }
+                }
+                out.push_str("?>");
+            }
+        }
+        roxmltree::NodeType::Element => {
+            let qname = qname_from_node(node);
+            let (prefix, local_name) = qname_to_xml_name(&qname);
+            out.push('<');
+            if let Some(prefix) = &prefix {
+                out.push_str(prefix);
+                out.push(':');
+            }
+            out.push_str(&local_name);
+
+            if let Some(namespace) = qname.namespace.as_deref() {
+                out.push(' ');
+                out.push_str("xmlns:");
+                out.push_str(&prefix.clone().unwrap_or_else(|| "ns".to_string()));
+                out.push_str("=\"");
+                out.push_str(&xml_escape(namespace));
+                out.push('"');
+            }
+
+            for attr in node.attributes() {
+                let attr_name = attr.name();
+                if attr_name.starts_with("xmlns") {
+                    continue;
+                }
+                out.push(' ');
+                if let Some(namespace) = attr.namespace() {
+                    let attr_prefix = xml_namespace_prefix(namespace);
+                    if namespace != XML_NS {
+                        out.push_str("xmlns:");
+                        out.push_str(&attr_prefix);
+                        out.push_str("=\"");
+                        out.push_str(&xml_escape(namespace));
+                        out.push_str("\" ");
+                    }
+                    if namespace == XML_NS {
+                        out.push_str("xml:");
+                        out.push_str(attr_name);
+                    } else {
+                        out.push_str(&attr_prefix);
+                        out.push(':');
+                        out.push_str(attr_name);
+                    }
+                } else {
+                    out.push_str(attr_name);
+                }
+                out.push_str("=\"");
+                out.push_str(&xml_escape(attr.value()));
+                out.push('"');
+            }
+
+            let mut had_child = false;
+            for child in node.children() {
+                had_child = true;
+                serialize_xml_node(child, out);
+            }
+
+            if had_child {
+                out.push_str("</");
+                if let Some(prefix) = &prefix {
+                    out.push_str(prefix);
+                    out.push(':');
+                }
+                out.push_str(&local_name);
+                out.push('>');
+            } else {
+                out.push_str("/>");
+            }
+        }
+    }
+}
+
+fn serialize_xml_fragment(node: Node<'_, '_>) -> String {
+    let mut out = String::new();
+    for child in node.children() {
+        serialize_xml_node(child, &mut out);
+    }
+    out
+}
+
+fn request_charset(headers: Option<&HeaderMap>) -> Option<String> {
+    let content_type = headers?
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())?;
+    for part in content_type.split(';').skip(1) {
+        let part = part.trim();
+        let Some(value) = part.strip_prefix("charset=") else {
+            continue;
+        };
+        return Some(value.trim_matches('"').to_ascii_lowercase());
+    }
+    None
+}
+
+fn decode_utf16_body(body: &[u8], big_endian: bool) -> Result<String, DavError> {
+    if body.len() % 2 != 0 {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "Request body is not valid UTF-16 XML",
+        ));
+    }
+
+    let units = body
+        .chunks_exact(2)
+        .map(|chunk| {
+            if big_endian {
+                u16::from_be_bytes([chunk[0], chunk[1]])
+            } else {
+                u16::from_le_bytes([chunk[0], chunk[1]])
+            }
+        })
+        .collect::<Vec<_>>();
+    String::from_utf16(&units).map_err(|_| {
+        DavError::new(
+            StatusCode::BAD_REQUEST,
+            "Request body is not valid UTF-16 XML",
+        )
+    })
+}
+
+fn body_to_xml_string(
+    headers: Option<&HeaderMap>,
+    body: &Bytes,
+) -> Result<Option<String>, DavError> {
+    if body.is_empty() {
+        return Ok(None);
+    }
+    let xml = if body.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        std::str::from_utf8(&body[3..])
+            .map_err(|_| DavError::new(StatusCode::BAD_REQUEST, "Request body must be valid XML"))?
+            .to_string()
+    } else if body.starts_with(&[0xFE, 0xFF]) {
+        decode_utf16_body(&body[2..], true)?
+    } else if body.starts_with(&[0xFF, 0xFE]) {
+        decode_utf16_body(&body[2..], false)?
+    } else {
+        match request_charset(headers).as_deref() {
+            Some("utf-16le") => decode_utf16_body(body, false)?,
+            Some("utf-16be") => decode_utf16_body(body, true)?,
+            Some("utf-16") => {
+                return Err(DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    "UTF-16 XML bodies must include a BOM or explicit endianness",
+                ))
+            }
+            Some(other) if other != "utf-8" => {
+                return Err(DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    format!("Unsupported XML charset: {}", other),
+                ))
+            }
+            _ => std::str::from_utf8(body)
+                .map_err(|_| {
+                    DavError::new(StatusCode::BAD_REQUEST, "Request body must be UTF-8 XML")
+                })?
+                .to_string(),
+        }
+    };
+    if xml.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(xml.to_string()))
+}
+
+fn parse_depth_header(headers: &HeaderMap) -> Result<Option<DavDepth>, DavError> {
+    let Some(raw) = headers.get("depth").and_then(|v| v.to_str().ok()) else {
+        return Ok(None);
+    };
+    let depth = match raw.trim() {
+        "0" => DavDepth::Zero,
+        "1" => DavDepth::One,
+        value if value.eq_ignore_ascii_case("infinity") => DavDepth::Infinity,
+        _ => {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                "Invalid Depth header value",
+            ))
+        }
+    };
+    Ok(Some(depth))
+}
+
+fn prefer_contains(headers: &HeaderMap, token: &str) -> bool {
+    headers
+        .get("prefer")
+        .and_then(|v| v.to_str().ok())
+        .map(|value| {
+            value
+                .split(',')
+                .map(|part| part.trim())
+                .any(|part| part.eq_ignore_ascii_case(token))
+        })
+        .unwrap_or(false)
+}
+
+fn parse_propfind_request(
+    headers: Option<&HeaderMap>,
+    body: &Bytes,
+) -> Result<PropfindMode, DavError> {
+    let Some(xml) = body_to_xml_string(headers, body)? else {
+        return Ok(PropfindMode::AllProp { include: vec![] });
+    };
+
+    let doc = Document::parse(&xml)
+        .map_err(|e| DavError::new(StatusCode::BAD_REQUEST, format!("Invalid XML: {}", e)))?;
+
+    let root = doc.root_element();
+    if root.tag_name().name() != "propfind" || root.tag_name().namespace() != Some(DAV_NS) {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "PROPFIND body must contain DAV:propfind",
+        ));
+    }
+
+    let mut mode: Option<PropfindMode> = None;
+    for child in root.children().filter(|node| node.is_element()) {
+        if child.tag_name().namespace() != Some(DAV_NS) {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                "PROPFIND body must use DAV elements",
+            ));
+        }
+        if mode.is_some() {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                "PROPFIND body must contain exactly one selector",
+            ));
+        }
+        mode = Some(match child.tag_name().name() {
+            "allprop" => PropfindMode::AllProp {
+                include: child
+                    .children()
+                    .filter(|node| node.is_element() && node.tag_name().name() == "include")
+                    .flat_map(|include| {
+                        include
+                            .children()
+                            .filter(|node| node.is_element())
+                            .map(qname_from_node)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            },
+            "propname" => PropfindMode::PropName,
+            "prop" => PropfindMode::Prop {
+                properties: child
+                    .children()
+                    .filter(|node| node.is_element())
+                    .map(qname_from_node)
+                    .collect(),
+            },
+            _ => {
+                return Err(DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    "Unsupported PROPFIND selector",
+                ))
+            }
+        });
+    }
+
+    Ok(mode.unwrap_or(PropfindMode::AllProp { include: vec![] }))
+}
+
+fn parse_proppatch_request(
+    headers: Option<&HeaderMap>,
+    body: &Bytes,
+) -> Result<Vec<ProppatchInstruction>, DavError> {
+    let Some(xml) = body_to_xml_string(headers, body)? else {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "PROPPATCH requires an XML body",
+        ));
+    };
+
+    let doc = Document::parse(&xml)
+        .map_err(|e| DavError::new(StatusCode::BAD_REQUEST, format!("Invalid XML: {}", e)))?;
+
+    let root = doc.root_element();
+    if root.tag_name().name() != "propertyupdate" || root.tag_name().namespace() != Some(DAV_NS) {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "PROPPATCH body must contain DAV:propertyupdate",
+        ));
+    }
+
+    let mut instructions = Vec::new();
+    for step in root.children().filter(|node| node.is_element()) {
+        if step.tag_name().namespace() != Some(DAV_NS) {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                "PROPPATCH body must use DAV elements",
+            ));
+        }
+        let action = match step.tag_name().name() {
+            "set" => true,
+            "remove" => false,
+            _ => {
+                return Err(DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    "PROPPATCH only supports DAV:set and DAV:remove",
+                ))
+            }
+        };
+
+        let prop = step
+            .children()
+            .find(|node| {
+                node.is_element()
+                    && node.tag_name().name() == "prop"
+                    && node.tag_name().namespace() == Some(DAV_NS)
+            })
+            .ok_or_else(|| {
+                DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    "PROPPATCH instructions must include DAV:prop",
+                )
+            })?;
+
+        for property in prop.children().filter(|node| node.is_element()) {
+            let qname = qname_from_node(property);
+            if action {
+                instructions.push(ProppatchInstruction::Set {
+                    name: qname,
+                    value_xml: serialize_xml_fragment(property),
+                });
+            } else {
+                instructions.push(ProppatchInstruction::Remove { name: qname });
+            }
+        }
+    }
+
+    Ok(instructions)
+}
+
+fn dead_prop_xattr_key(name: &DavQName) -> String {
+    let namespace = name.namespace.as_deref().unwrap_or("");
+    format!(
+        "{}{}|{}",
+        DEAD_PROP_XATTR_PREFIX,
+        percent_encode(namespace),
+        percent_encode(&name.local_name)
+    )
+}
+
+fn parse_dead_prop_xattr_key(key: &str) -> Option<DavQName> {
+    let raw = key.strip_prefix(DEAD_PROP_XATTR_PREFIX)?;
+    let (namespace, local_name) = raw.split_once('|')?;
+    let namespace = percent_decode(namespace).ok()?;
+    let local_name = percent_decode(local_name).ok()?;
+    let namespace = if namespace.is_empty() {
+        None
+    } else {
+        Some(namespace)
+    };
+    Some(DavQName {
+        namespace,
+        local_name,
+    })
+}
+
+fn percent_encode(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::new();
+    for &byte in input.as_bytes() {
+        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+        if keep {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+pub async fn handle(
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    body: Bytes,
+) -> Response {
+    let segments = match dav_segments_from_uri(uri.path()) {
+        Ok(segments) => segments,
+        Err(err) => return err.response(),
+    };
+
+    match method.as_str() {
+        "OPTIONS" => options_response(),
+        "PROPFIND" => handle_propfind(&headers, state, segments, body).await,
+        "GET" => handle_get(&headers, state, segments, false).await,
+        "HEAD" => handle_get(&headers, state, segments, true).await,
+        "PUT" => handle_put(&headers, state, segments, body).await,
+        "MKCOL" => handle_mkcol(&headers, state, segments, body).await,
+        "PROPPATCH" => handle_proppatch(&headers, state, segments, body).await,
+        "DELETE" => handle_delete(&headers, state, segments).await,
+        "MOVE" => handle_copy_move(&headers, state, segments, true).await,
+        "COPY" => handle_copy_move(&headers, state, segments, false).await,
+        _ => method_not_allowed_response(),
+    }
+}
+
+pub(crate) fn options_response() -> Response {
+    Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .header(header::ALLOW, DAV_ALLOW)
+        .header("DAV", "1")
+        .header("MS-Author-Via", "DAV")
+        .header(header::CONTENT_LENGTH, "0")
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn method_not_allowed_response() -> Response {
+    Response::builder()
+        .status(StatusCode::METHOD_NOT_ALLOWED)
+        .header(header::ALLOW, DAV_ALLOW)
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn empty_response(status: StatusCode) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_LENGTH, "0")
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn dav_segments_from_uri(path: &str) -> Result<Vec<String>, DavError> {
+    let Some(rest) = path.strip_prefix("/dav") else {
+        return Err(DavError::new(
+            StatusCode::NOT_FOUND,
+            "WebDAV path not found",
+        ));
+    };
+    normalize_dav_path(rest)
+}
+
+fn normalize_dav_path(path: &str) -> Result<Vec<String>, DavError> {
+    let trimmed = path.trim_start_matches('/');
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut segments = Vec::new();
+    for raw_segment in trimmed.split('/') {
+        if raw_segment.is_empty() {
+            continue;
+        }
+        let segment = percent_decode(raw_segment)?;
+        if segment == "." || segment == ".." || segment.contains('/') || segment.contains('\0') {
+            return Err(DavError::new(
+                StatusCode::BAD_REQUEST,
+                "Invalid WebDAV path segment",
+            ));
+        }
+        segments.push(segment);
+    }
+    Ok(segments)
+}
+
+fn percent_decode(input: &str) -> Result<String, DavError> {
+    fn hex_value(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err(DavError::new(
+                    StatusCode::BAD_REQUEST,
+                    "Invalid percent encoding",
+                ));
+            }
+            let hi = hex_value(bytes[i + 1]).ok_or_else(|| {
+                DavError::new(StatusCode::BAD_REQUEST, "Invalid percent encoding")
+            })?;
+            let lo = hex_value(bytes[i + 2]).ok_or_else(|| {
+                DavError::new(StatusCode::BAD_REQUEST, "Invalid percent encoding")
+            })?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+
+    String::from_utf8(out)
+        .map_err(|_| DavError::new(StatusCode::BAD_REQUEST, "Path is not valid UTF-8"))
+}
+
+fn resolve_existing(
+    state: &Arc<super::ApiState>,
+    segments: &[String],
+    uid: u32,
+) -> Result<Arc<Inode>, DavError> {
+    let mut current = state
+        .metadata
+        .get_inode(crate::common::metadata::ROOT_INODE)
+        .map_err(|e| DavError::internal(e.to_string()))?
+        .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Root directory not found"))?;
+
+    if !check_visible(state, &current, uid) {
+        return Err(DavError::new(StatusCode::NOT_FOUND, "Path not found"));
+    }
+
+    for segment in segments {
+        if current.kind != FileKind::Directory {
+            return Err(DavError::new(StatusCode::NOT_FOUND, "Path not found"));
+        }
+        let child_ino = current
+            .children
+            .get(segment)
+            .copied()
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Path not found"))?;
+        current = state
+            .metadata
+            .get_inode(child_ino)
+            .map_err(|e| DavError::internal(e.to_string()))?
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Path not found"))?;
+        if !check_visible(state, &current, uid) {
+            return Err(DavError::new(StatusCode::NOT_FOUND, "Path not found"));
+        }
+    }
+
+    Ok(current)
+}
+
+fn resolve_parent(
+    state: &Arc<super::ApiState>,
+    segments: &[String],
+    uid: u32,
+) -> Result<(Arc<Inode>, String), DavError> {
+    let Some(name) = segments.last().cloned() else {
+        return Err(DavError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Cannot modify WebDAV root",
+        ));
+    };
+    let parent = resolve_existing(state, &segments[..segments.len() - 1], uid)?;
+    if parent.kind != FileKind::Directory {
+        return Err(DavError::new(
+            StatusCode::CONFLICT,
+            "Parent is not a directory",
+        ));
+    }
+    Ok((parent, name))
+}
+
+async fn handle_propfind(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    body: Bytes,
+) -> Response {
+    let uid = extract_uid(headers);
+    let inode = match resolve_existing(&state, &segments, uid) {
+        Ok(inode) => inode,
+        Err(err) => return err.response(),
+    };
+
+    let selector = match parse_propfind_request(Some(headers), &body) {
+        Ok(selector) => selector,
+        Err(err) => return err.response(),
+    };
+    let depth = match parse_depth_header(headers) {
+        Ok(Some(depth)) => depth,
+        Ok(None) => DavDepth::Infinity,
+        Err(err) => return err.response(),
+    };
+    let prefer_applicable = matches!(depth, DavDepth::One | DavDepth::Infinity);
+    let prefer_minimal = prefer_applicable && prefer_contains(headers, "return=minimal");
+    let include_root = !prefer_applicable || !prefer_contains(headers, "depth-noroot");
+
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    collect_propfind_entries(
+        &state,
+        uid,
+        inode.clone(),
+        segments,
+        depth,
+        include_root,
+        &mut entries,
+        &mut seen,
+    );
+
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    xml.push_str("<D:multistatus xmlns:D=\"DAV:\">\n");
+    for (entry, entry_segments) in entries {
+        append_propfind_response(&mut xml, &entry, &entry_segments, &selector, prefer_minimal);
+    }
+    xml.push_str("</D:multistatus>\n");
+
+    Response::builder()
+        .status(StatusCode::from_u16(207).unwrap())
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header("DAV", "1")
+        .body(Body::from(xml))
+        .unwrap()
+}
+
+async fn handle_proppatch(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    body: Bytes,
+) -> Response {
+    let uid = extract_uid(headers);
+    let inode = match resolve_existing(&state, &segments, uid) {
+        Ok(inode) => inode,
+        Err(err) => return err.response(),
+    };
+    if inode.id == crate::common::metadata::ROOT_INODE {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Cannot modify WebDAV root").into_response();
+    }
+
+    let instructions = match parse_proppatch_request(Some(headers), &body) {
+        Ok(instructions) => instructions,
+        Err(err) => return err.response(),
+    };
+    if instructions.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "PROPPATCH request must contain at least one property",
+        )
+            .into_response();
+    }
+
+    let mut staged = (*inode).clone();
+    let mut statuses = Vec::new();
+    let mut failed = None;
+
+    for instruction in &instructions {
+        if failed.is_some() {
+            statuses.push(StatusCode::FAILED_DEPENDENCY);
+            continue;
+        }
+
+        let result = apply_proppatch_instruction(&mut staged, instruction);
+        match result {
+            Ok(()) => statuses.push(StatusCode::OK),
+            Err(status) => {
+                failed = Some(status);
+                statuses.push(status);
+            }
+        }
+    }
+
+    if failed.is_none() {
+        staged.ctime = SystemTime::now();
+        if let Err(e) = state.metadata.save_inode(Arc::new(staged)) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to save PROPPATCH changes: {}", e),
+            )
+                .into_response();
+        }
+
+        if prefer_contains(headers, "return=minimal") {
+            return empty_response(StatusCode::NO_CONTENT);
+        }
+    }
+
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+    xml.push_str("<D:multistatus xmlns:D=\"DAV:\">\n");
+    xml.push_str("  <D:response>\n");
+    xml.push_str(&format!(
+        "    <D:href>{}</D:href>\n",
+        xml_escape(&href_for_segments(
+            &segments,
+            inode.kind == FileKind::Directory
+        ))
+    ));
+
+    for (instruction, status) in instructions.iter().zip(statuses.iter()) {
+        let name = match instruction {
+            ProppatchInstruction::Set { name, .. } => name,
+            ProppatchInstruction::Remove { name } => name,
+        };
+        xml.push_str("    <D:propstat>\n");
+        xml.push_str("      <D:prop>\n");
+        append_property_element(&mut xml, name, None, true);
+        xml.push_str("      </D:prop>\n");
+        xml.push_str(&format!(
+            "      <D:status>{}</D:status>\n",
+            dav_status_line(*status)
+        ));
+        xml.push_str("    </D:propstat>\n");
+    }
+
+    xml.push_str("  </D:response>\n");
+    xml.push_str("</D:multistatus>\n");
+
+    Response::builder()
+        .status(StatusCode::from_u16(207).unwrap())
+        .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header("DAV", "1")
+        .body(Body::from(xml))
+        .unwrap()
+}
+
+fn collect_propfind_entries(
+    state: &Arc<super::ApiState>,
+    uid: u32,
+    inode: Arc<Inode>,
+    segments: Vec<String>,
+    depth: DavDepth,
+    include_self: bool,
+    entries: &mut Vec<(Arc<Inode>, Vec<String>)>,
+    seen: &mut HashSet<u64>,
+) {
+    if !seen.insert(inode.id) {
+        return;
+    }
+
+    if include_self {
+        entries.push((inode.clone(), segments.clone()));
+    }
+    if depth == DavDepth::Zero || inode.kind != FileKind::Directory {
+        return;
+    }
+
+    let next_depth = depth.child_depth();
+    for (name, child_ino) in &inode.children {
+        match state.metadata.get_inode(*child_ino) {
+            Ok(Some(child)) if check_visible(state, &child, uid) => {
+                let mut child_segments = segments.clone();
+                child_segments.push(name.clone());
+                collect_propfind_entries(
+                    state,
+                    uid,
+                    child,
+                    child_segments,
+                    next_depth,
+                    true,
+                    entries,
+                    seen,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn append_propfind_response(
+    out: &mut String,
+    inode: &Arc<Inode>,
+    segments: &[String],
+    selector: &PropfindMode,
+    prefer_minimal: bool,
+) {
+    let all_props = available_properties_for_inode(inode.as_ref());
+    let available_map: HashMap<DavQName, PropertyValue> = all_props.into_iter().collect();
+
+    out.push_str("  <D:response>\n");
+    out.push_str(&format!(
+        "    <D:href>{}</D:href>\n",
+        xml_escape(&href_for_segments(
+            segments,
+            inode.kind == FileKind::Directory
+        ))
+    ));
+
+    match selector {
+        PropfindMode::AllProp { include } => {
+            let mut props = Vec::new();
+            let mut seen = HashSet::new();
+            for (name, value) in &available_map {
+                if seen.insert(name.clone()) {
+                    props.push((name.clone(), Some(value.clone())));
+                }
+            }
+            for include_name in include {
+                if seen.contains(include_name) {
+                    continue;
+                }
+                if let Some(value) = available_map.get(include_name) {
+                    seen.insert(include_name.clone());
+                    props.push((include_name.clone(), Some(value.clone())));
+                }
+            }
+            props.sort_by(|a, b| {
+                a.0.namespace
+                    .cmp(&b.0.namespace)
+                    .then(a.0.local_name.cmp(&b.0.local_name))
+            });
+            append_propstat(out, StatusCode::OK, &props, false);
+        }
+        PropfindMode::PropName => {
+            let mut props = available_map
+                .keys()
+                .cloned()
+                .map(|name| (name, None))
+                .collect::<Vec<_>>();
+            props.sort_by(|a, b| {
+                a.0.namespace
+                    .cmp(&b.0.namespace)
+                    .then(a.0.local_name.cmp(&b.0.local_name))
+            });
+            append_propstat(out, StatusCode::OK, &props, true);
+        }
+        PropfindMode::Prop { properties } => {
+            let mut found = Vec::new();
+            let mut missing = Vec::new();
+            for name in properties {
+                if let Some(value) = available_map.get(name) {
+                    found.push((name.clone(), Some(value.clone())));
+                } else {
+                    missing.push((name.clone(), None));
+                }
+            }
+
+            if !found.is_empty() {
+                append_propstat(out, StatusCode::OK, &found, false);
+            }
+            if !missing.is_empty() && !prefer_minimal {
+                append_propstat(out, StatusCode::NOT_FOUND, &missing, true);
+            }
+            if prefer_minimal && found.is_empty() {
+                append_propstat(out, StatusCode::OK, &[], true);
+            }
+        }
+    }
+
+    out.push_str("  </D:response>\n");
+}
+
+fn append_propstat(
+    out: &mut String,
+    status: StatusCode,
+    properties: &[(DavQName, Option<PropertyValue>)],
+    propname_only: bool,
+) {
+    out.push_str("    <D:propstat>\n");
+    out.push_str("      <D:prop>\n");
+    for (name, value) in properties {
+        if propname_only {
+            append_property_element(out, name, None, true);
+        } else {
+            append_property_element(out, name, value.as_ref(), false);
+        }
+    }
+    out.push_str("      </D:prop>\n");
+    out.push_str(&format!(
+        "      <D:status>{}</D:status>\n",
+        dav_status_line(status)
+    ));
+    out.push_str("    </D:propstat>\n");
+}
+
+fn append_property_element(
+    out: &mut String,
+    qname: &DavQName,
+    value: Option<&PropertyValue>,
+    name_only: bool,
+) {
+    let (prefix, local_name) = qname_to_xml_name(qname);
+    out.push_str("        <");
+    if let Some(prefix) = &prefix {
+        out.push_str(prefix);
+        out.push(':');
+    }
+    out.push_str(&local_name);
+
+    if let Some(namespace) = qname.namespace.as_deref() {
+        let prefix = prefix.clone().unwrap_or_else(|| "ns".to_string());
+        out.push(' ');
+        out.push_str("xmlns:");
+        out.push_str(&prefix);
+        out.push_str("=\"");
+        out.push_str(&xml_escape(namespace));
+        out.push('"');
+    }
+
+    match (name_only, value) {
+        (true, _) | (_, None) | (_, Some(PropertyValue::Empty)) => {
+            out.push_str("/>\n");
+        }
+        (_, Some(PropertyValue::Text(text))) => {
+            out.push('>');
+            out.push_str(&xml_escape(text));
+            out.push_str("</");
+            if let Some(prefix) = &prefix {
+                out.push_str(prefix);
+                out.push(':');
+            }
+            out.push_str(&local_name);
+            out.push_str(">\n");
+        }
+        (_, Some(PropertyValue::RawXml(xml))) => {
+            if xml.is_empty() {
+                out.push_str("/>\n");
+            } else {
+                out.push('>');
+                out.push_str(xml);
+                out.push_str("</");
+                if let Some(prefix) = &prefix {
+                    out.push_str(prefix);
+                    out.push(':');
+                }
+                out.push_str(&local_name);
+                out.push_str(">\n");
+            }
+        }
+    }
+}
+
+fn available_properties_for_inode(inode: &Inode) -> HashMap<DavQName, PropertyValue> {
+    let mut props = HashMap::new();
+    for (name, value) in live_properties_for_inode(inode) {
+        props.insert(name, value);
+    }
+    for (name, value) in dead_properties_for_inode(inode) {
+        props.insert(name, value);
+    }
+    props
+}
+
+fn live_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
+    let mut props = Vec::new();
+    let display_name = if inode.parent_id == 0 && inode.name == "." {
+        "/".to_string()
+    } else if inode.name.is_empty() {
+        "/".to_string()
+    } else {
+        inode.name.clone()
+    };
+    props.push((
+        DavQName::dav("displayname"),
+        PropertyValue::Text(display_name),
+    ));
+
+    if inode.kind == FileKind::Directory {
+        props.push((
+            DavQName::dav("resourcetype"),
+            PropertyValue::RawXml("<D:collection/>".to_string()),
+        ));
+    } else {
+        props.push((DavQName::dav("resourcetype"), PropertyValue::Empty));
+        props.push((
+            DavQName::dav("getcontentlength"),
+            PropertyValue::Text(inode.size.to_string()),
+        ));
+        props.push((
+            DavQName::dav("getcontenttype"),
+            PropertyValue::Text(
+                mime_guess::from_path(&inode.name)
+                    .first_or_octet_stream()
+                    .to_string(),
+            ),
+        ));
+        props.push((
+            DavQName::dav("getlastmodified"),
+            PropertyValue::Text(http_date(inode.mtime)),
+        ));
+        props.push((DavQName::dav("getetag"), PropertyValue::Text(etag(inode))));
+    }
+
+    props.push((
+        DavQName::dav("creationdate"),
+        PropertyValue::Text(iso_date(inode.crtime)),
+    ));
+    props.push((DavQName::dav("supportedlock"), PropertyValue::Empty));
+    props.push((DavQName::dav("lockdiscovery"), PropertyValue::Empty));
+
+    props
+}
+
+fn dead_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
+    let mut props = Vec::new();
+    for (key, value) in &inode.xattrs {
+        let Some(name) = parse_dead_prop_xattr_key(key) else {
+            continue;
+        };
+        let xml = String::from_utf8(value.clone())
+            .unwrap_or_else(|_| String::from_utf8_lossy(value).into_owned());
+        props.push((name, PropertyValue::RawXml(xml)));
+    }
+    props
+}
+
+fn apply_proppatch_instruction(
+    inode: &mut Inode,
+    instruction: &ProppatchInstruction,
+) -> Result<(), StatusCode> {
+    match instruction {
+        ProppatchInstruction::Set { name, value_xml } => {
+            if name.namespace.as_deref() == Some(DAV_NS) && name.local_name != "displayname" {
+                return Err(StatusCode::CONFLICT);
+            }
+            inode
+                .xattrs
+                .insert(dead_prop_xattr_key(name), value_xml.clone().into_bytes());
+            Ok(())
+        }
+        ProppatchInstruction::Remove { name } => {
+            if name.namespace.as_deref() == Some(DAV_NS) && name.local_name != "displayname" {
+                return Err(StatusCode::CONFLICT);
+            }
+            inode.xattrs.remove(&dead_prop_xattr_key(name));
+            Ok(())
+        }
+    }
+}
+
+async fn handle_get(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    head_only: bool,
+) -> Response {
+    let uid = extract_uid(headers);
+    let inode = match resolve_existing(&state, &segments, uid) {
+        Ok(inode) => inode,
+        Err(err) => return err.response(),
+    };
+
+    if inode.kind != FileKind::File {
+        if head_only && inode.kind == FileKind::Directory {
+            return common_file_builder(&inode, StatusCode::OK)
+                .header(header::CONTENT_LENGTH, "0")
+                .header(header::CONTENT_TYPE, "httpd/unix-directory")
+                .body(Body::empty())
+                .unwrap();
+        }
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            "GET is only available for files",
+        )
+            .into_response();
+    }
+
+    let Some(read_path) = source_file_path(&state, &inode) else {
+        return (StatusCode::NOT_FOUND, "File content not found").into_response();
+    };
+    let file_size = match tokio::fs::metadata(&read_path).await {
+        Ok(meta) => meta.len(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let content_type = mime_guess::from_path(&inode.name)
+        .first_or_octet_stream()
+        .to_string();
+
+    match parse_range(headers, file_size) {
+        Ok(Some((start, end))) => {
+            let content_length = end - start + 1;
+            if head_only {
+                return common_file_builder(&inode, StatusCode::PARTIAL_CONTENT)
+                    .header(
+                        header::CONTENT_RANGE,
+                        format!("bytes {}-{}/{}", start, end, file_size),
+                    )
+                    .header(header::CONTENT_LENGTH, content_length.to_string())
+                    .header(header::CONTENT_TYPE, content_type)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+
+            let mut file = match File::open(&read_path).await {
+                Ok(file) => file,
+                Err(e) => {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
+                }
+            };
+            if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
+                return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+            }
+            let stream = ReaderStream::new(file.take(content_length));
+            common_file_builder(&inode, StatusCode::PARTIAL_CONTENT)
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {}-{}/{}", start, end, file_size),
+                )
+                .header(header::CONTENT_LENGTH, content_length.to_string())
+                .header(header::CONTENT_TYPE, content_type)
+                .body(Body::from_stream(stream))
+                .unwrap()
+        }
+        Ok(None) => {
+            if head_only {
+                return common_file_builder(&inode, StatusCode::OK)
+                    .header(header::CONTENT_LENGTH, file_size.to_string())
+                    .header(header::CONTENT_TYPE, content_type)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+
+            match File::open(&read_path).await {
+                Ok(file) => common_file_builder(&inode, StatusCode::OK)
+                    .header(header::CONTENT_LENGTH, file_size.to_string())
+                    .header(header::CONTENT_TYPE, content_type)
+                    .body(Body::from_stream(ReaderStream::new(file)))
+                    .unwrap(),
+                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            }
+        }
+        Err(()) => Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
+            .body(Body::empty())
+            .unwrap(),
+    }
+}
+
+async fn handle_put(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    body: Bytes,
+) -> Response {
+    if headers.contains_key(header::CONTENT_RANGE) {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            "Partial PUT with Content-Range is not supported",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(headers);
+    match resolve_existing(&state, &segments, uid) {
+        Ok(existing) => {
+            if existing.kind != FileKind::File {
+                return (StatusCode::CONFLICT, "PUT target is not a file").into_response();
+            }
+            if !check_writable(&state, &existing, uid) {
+                return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+            }
+            let updated = match state.metadata.replace_file_contents(existing.id, &body) {
+                Ok(updated) => updated,
+                Err(e) => {
+                    return (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("Failed to replace file contents: {}", e),
+                    )
+                        .into_response()
+                }
+            };
+            if let Some(file_uuid) = updated.file_uuid.as_deref() {
+                let _ = state
+                    .editor_collab
+                    .sync_from_disk(&state, file_uuid, "webdav_put")
+                    .await;
+            }
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::FileModified {
+                    ino: updated.id,
+                    parent_ino: updated.parent_id,
+                });
+            queue_auto_index(&state, &updated);
+            empty_response(StatusCode::NO_CONTENT)
+        }
+        Err(err) if err.status != StatusCode::NOT_FOUND => err.response(),
+        Err(_) => create_put_file(headers, state, segments, body).await,
+    }
+}
+
+async fn create_put_file(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    body: Bytes,
+) -> Response {
+    let uid = extract_uid(headers);
+    let user_default_gid = super::upload::resolve_user_default_gid(uid);
+    let (parent, filename) = match resolve_parent(&state, &segments, uid) {
+        Ok(result) => result,
+        Err(err) if err.status == StatusCode::NOT_FOUND => {
+            return (StatusCode::CONFLICT, "Parent path does not exist").into_response()
+        }
+        Err(err) => return err.response(),
+    };
+
+    if !check_writable(&state, &parent, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    }
+    if parent.children.contains_key(&filename) {
+        return (StatusCode::CONFLICT, "Target already exists").into_response();
+    }
+
+    let upload_id = uuid::Uuid::new_v4().to_string();
+    let temp_dir = super::upload::upload_temp_dir(&upload_id);
+    if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to create WebDAV temp dir: {}", e),
+        )
+            .into_response();
+    }
+    let payload_path = temp_dir.join("payload");
+    if let Err(e) = tokio::fs::write(&payload_path, &body).await {
+        super::upload::cleanup_temp_dir(&temp_dir).await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to write WebDAV payload: {}", e),
+        )
+            .into_response();
+    }
+
+    let sample_len = body.len().min(8192);
+    let is_binary = !crate::common::util::is_text_content(&body[..sample_len]);
+    let acl = super::upload::inherited_acl(&parent);
+    let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
+    let rich_metadata =
+        crate::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
+
+    let new_inode = match state.metadata.import_file(
+        parent.id,
+        &filename,
+        &payload_path,
+        owner_uid,
+        owner_gid,
+        0o644,
+        acl,
+        rich_metadata,
+    ) {
+        Ok(inode) => inode,
+        Err(e) => {
+            super::upload::cleanup_temp_dir(&temp_dir).await;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to import WebDAV file: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    super::upload::cleanup_temp_dir(&temp_dir).await;
+    super::upload::finalize_uploaded_file(
+        &state,
+        uid,
+        owner_gid,
+        &new_inode,
+        parent.id,
+        &filename,
+        "WebDAV PUT",
+        format!("Created file via WebDAV PUT, ino={}", new_inode.id),
+        is_binary,
+    )
+    .await;
+
+    empty_response(StatusCode::CREATED)
+}
+
+async fn handle_mkcol(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+    body: Bytes,
+) -> Response {
+    if !body.is_empty() {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "MKCOL request bodies are not supported",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(headers);
+    if resolve_existing(&state, &segments, uid).is_ok() {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
+    }
+
+    let user_default_gid = super::upload::resolve_user_default_gid(uid);
+    let (parent, dirname) = match resolve_parent(&state, &segments, uid) {
+        Ok(result) => result,
+        Err(err) if err.status == StatusCode::NOT_FOUND => {
+            return (StatusCode::CONFLICT, "Parent path does not exist").into_response()
+        }
+        Err(err) => return err.response(),
+    };
+
+    if !check_writable(&state, &parent, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    }
+    if parent.children.contains_key(&dirname) {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
+    }
+
+    let acl = super::upload::inherited_acl(&parent);
+    let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
+    let mode = if (parent.mode & 0o2000) != 0 {
+        0o2755
+    } else {
+        0o755
+    };
+    let new_inode = match state
+        .metadata
+        .create_directory(parent.id, &dirname, owner_uid, owner_gid, mode, acl)
+    {
+        Ok(inode) => inode,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to create collection: {}", e),
+            )
+                .into_response()
+        }
+    };
+
+    propagate_visibility(&state, parent.id, &new_inode);
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::DirectoryCreated {
+            ino: new_inode.id,
+            parent_ino: parent.id,
+            name: dirname.clone(),
+        });
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: SystemTime::now(),
+        uid,
+        gid: owner_gid,
+        action: "WebDAV MKCOL".to_string(),
+        path: dirname,
+        status: 0,
+        detail: Some(format!("Created collection, ino={}", new_inode.id)),
+    });
+
+    empty_response(StatusCode::CREATED)
+}
+
+async fn handle_delete(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    segments: Vec<String>,
+) -> Response {
+    let uid = extract_uid(headers);
+    let inode = match resolve_existing(&state, &segments, uid) {
+        Ok(inode) => inode,
+        Err(err) => return err.response(),
+    };
+    if inode.id == crate::common::metadata::ROOT_INODE {
+        return (StatusCode::METHOD_NOT_ALLOWED, "Cannot delete WebDAV root").into_response();
+    }
+
+    if inode.kind == FileKind::Directory {
+        match parse_depth_header(headers) {
+            Ok(None) | Ok(Some(DavDepth::Infinity)) => {}
+            Ok(Some(_)) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "DELETE on a collection only supports Depth: infinity",
+                )
+                    .into_response()
+            }
+            Err(err) => return err.response(),
+        }
+    }
+
+    let parent = match state.metadata.get_inode(inode.parent_id) {
+        Ok(Some(parent)) => parent,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Parent not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !check_writable(&state, &parent, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied on parent").into_response();
+    }
+
+    if let Err(e) = super::files::delete_recursive(&state, inode.id).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to delete: {}", e),
+        )
+            .into_response();
+    }
+    if let Err(e) = unlink_parent_child(&state, inode.parent_id, &inode.name) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
+    }
+
+    match inode.kind {
+        FileKind::Directory => {
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::DirectoryDeleted {
+                    ino: inode.id,
+                    parent_ino: inode.parent_id,
+                    name: inode.name.clone(),
+                });
+        }
+        _ => {
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::FileDeleted {
+                    ino: inode.id,
+                    parent_ino: inode.parent_id,
+                    name: inode.name.clone(),
+                });
+        }
+    }
+
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: SystemTime::now(),
+        uid,
+        gid: super::upload::resolve_user_default_gid(uid),
+        action: "WebDAV DELETE".to_string(),
+        path: inode.name.clone(),
+        status: 0,
+        detail: Some(format!("Deleted item, ino={}", inode.id)),
+    });
+
+    empty_response(StatusCode::NO_CONTENT)
+}
+
+async fn handle_copy_move(
+    headers: &HeaderMap,
+    state: Arc<super::ApiState>,
+    source_segments: Vec<String>,
+    is_move: bool,
+) -> Response {
+    let uid = extract_uid(headers);
+    let source = match resolve_existing(&state, &source_segments, uid) {
+        Ok(inode) => inode,
+        Err(err) => return err.response(),
+    };
+    if source.id == crate::common::metadata::ROOT_INODE {
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Cannot copy or move WebDAV root",
+        )
+            .into_response();
+    }
+
+    let depth = match parse_depth_header(headers) {
+        Ok(depth) => depth,
+        Err(err) => return err.response(),
+    };
+
+    let dest_segments = match destination_segments(headers) {
+        Ok(segments) => segments,
+        Err(err) => return err.response(),
+    };
+    let (dest_parent, dest_name) = match resolve_parent(&state, &dest_segments, uid) {
+        Ok(result) => result,
+        Err(err) if err.status == StatusCode::NOT_FOUND => {
+            return (StatusCode::CONFLICT, "Destination parent does not exist").into_response()
+        }
+        Err(err) => return err.response(),
+    };
+
+    if !check_writable(&state, &dest_parent, uid) {
+        return (StatusCode::FORBIDDEN, "Destination is not writable").into_response();
+    }
+
+    if source.kind == FileKind::Directory
+        && is_descendant_or_same(&state, source.id, dest_parent.id)
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "Cannot copy or move a collection into itself",
+        )
+            .into_response();
+    }
+
+    if is_move {
+        let source_parent = match state.metadata.get_inode(source.parent_id) {
+            Ok(Some(parent)) => parent,
+            Ok(None) => return (StatusCode::NOT_FOUND, "Source parent not found").into_response(),
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+        if !check_writable(&state, &source_parent, uid) || !check_writable(&state, &source, uid) {
+            return (StatusCode::FORBIDDEN, "Source is not writable").into_response();
+        }
+    } else if !check_visible(&state, &source, uid) {
+        return (StatusCode::NOT_FOUND, "Source not found").into_response();
+    }
+
+    if source.kind == FileKind::Directory {
+        match (is_move, depth) {
+            (true, None) | (true, Some(DavDepth::Infinity)) => {}
+            (true, Some(_)) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "MOVE on a collection only supports Depth: infinity",
+                )
+                    .into_response()
+            }
+            (false, None) | (false, Some(DavDepth::Infinity)) => {}
+            (false, Some(DavDepth::Zero)) => {}
+            (false, Some(DavDepth::One)) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "COPY on a collection only supports Depth: 0 or infinity",
+                )
+                    .into_response()
+            }
+        }
+    }
+
+    let overwrite = overwrite_enabled(headers);
+    let existing_dest = dest_parent.children.get(&dest_name).copied();
+    if let Some(existing_ino) = existing_dest {
+        if existing_ino == source.id {
+            if is_move {
+                return empty_response(StatusCode::NO_CONTENT);
+            }
+            return (
+                StatusCode::PRECONDITION_FAILED,
+                "Destination is the same as source",
+            )
+                .into_response();
+        }
+        if !overwrite {
+            return (
+                StatusCode::PRECONDITION_FAILED,
+                "Destination already exists",
+            )
+                .into_response();
+        }
+        if let Err(e) = super::files::delete_recursive(&state, existing_ino).await {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to overwrite destination: {}", e),
+            )
+                .into_response();
+        }
+        if let Err(e) = unlink_parent_child(&state, dest_parent.id, &dest_name) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
+        }
+    }
+
+    let created_status = if existing_dest.is_some() {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::CREATED
+    };
+
+    if is_move {
+        match move_inode_to_destination(&state, &source, dest_parent.id, &dest_name, uid) {
+            Ok(()) => empty_response(created_status),
+            Err(err) => err.response(),
+        }
+    } else {
+        let copy_children = match depth {
+            None | Some(DavDepth::Infinity) => true,
+            Some(DavDepth::Zero) => false,
+            Some(DavDepth::One) => false,
+        };
+        match copy_inode_to_destination(
+            &state,
+            source.id,
+            dest_parent.id,
+            &dest_name,
+            uid,
+            copy_children,
+        ) {
+            Ok(_) => empty_response(created_status),
+            Err(err) => err.response(),
+        }
+    }
+}
+
+fn destination_segments(headers: &HeaderMap) -> Result<Vec<String>, DavError> {
+    let raw = headers
+        .get("destination")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| DavError::new(StatusCode::BAD_REQUEST, "Missing Destination header"))?;
+    let path = match url::Url::parse(raw) {
+        Ok(url) => url.path().to_string(),
+        Err(_) => raw.split('?').next().unwrap_or(raw).to_string(),
+    };
+    let Some(rest) = path.strip_prefix("/dav") else {
+        return Err(DavError::new(
+            StatusCode::BAD_REQUEST,
+            "Destination must be under /dav",
+        ));
+    };
+    normalize_dav_path(rest)
+}
+
+fn overwrite_enabled(headers: &HeaderMap) -> bool {
+    headers
+        .get("overwrite")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| !v.eq_ignore_ascii_case("F"))
+        .unwrap_or(true)
+}
+fn parse_range(headers: &HeaderMap, file_size: u64) -> Result<Option<(u64, u64)>, ()> {
+    let Some(range_header) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
+        return Ok(None);
+    };
+    let Some(range_value) = range_header.strip_prefix("bytes=") else {
+        return Err(());
+    };
+    if range_value.contains(',') || file_size == 0 {
+        return Err(());
+    }
+
+    let Some((start_raw, end_raw)) = range_value.split_once('-') else {
+        return Err(());
+    };
+
+    if start_raw.is_empty() {
+        let suffix_len = end_raw.parse::<u64>().map_err(|_| ())?;
+        if suffix_len == 0 {
+            return Err(());
+        }
+        let start = file_size.saturating_sub(suffix_len);
+        return Ok(Some((start, file_size - 1)));
+    }
+
+    let start = start_raw.parse::<u64>().map_err(|_| ())?;
+    if start >= file_size {
+        return Err(());
+    }
+    let end = if end_raw.is_empty() {
+        file_size - 1
+    } else {
+        end_raw.parse::<u64>().map_err(|_| ())?.min(file_size - 1)
+    };
+    if end < start {
+        return Err(());
+    }
+    Ok(Some((start, end)))
+}
+
+fn common_file_builder(inode: &Inode, status: StatusCode) -> axum::http::response::Builder {
+    Response::builder()
+        .status(status)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ETAG, etag(inode))
+        .header(header::LAST_MODIFIED, http_date(inode.mtime))
+}
+
+fn href_for_segments(segments: &[String], is_dir: bool) -> String {
+    if segments.is_empty() {
+        return "/dav/".to_string();
+    }
+    let encoded = segments
+        .iter()
+        .map(|segment| percent_encode_segment(segment))
+        .collect::<Vec<_>>()
+        .join("/");
+    if is_dir {
+        format!("/dav/{}/", encoded)
+    } else {
+        format!("/dav/{}", encoded)
+    }
+}
+
+fn percent_encode_segment(segment: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::new();
+    for &byte in segment.as_bytes() {
+        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
+        if keep {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+fn http_date(time: SystemTime) -> String {
+    let dt: DateTime<Utc> = time.into();
+    dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+}
+
+fn iso_date(time: SystemTime) -> String {
+    let dt: DateTime<Utc> = time.into();
+    dt.to_rfc3339()
+}
+
+fn etag(inode: &Inode) -> String {
+    let mtime_ms = inode
+        .mtime
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    format!("\"{:x}-{:x}-{:x}\"", inode.id, inode.size, mtime_ms)
+}
+
+fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::path::PathBuf> {
+    inode
+        .file_uuid
+        .as_deref()
+        .and_then(|uuid| state.storage.get_read_path(uuid))
+        .or_else(|| state.metadata.get_local_path(inode.id))
+}
+
+fn unlink_parent_child(
+    state: &Arc<super::ApiState>,
+    parent_id: u64,
+    name: &str,
+) -> Result<(), String> {
+    let Some(parent_arc) = state
+        .metadata
+        .get_inode(parent_id)
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(());
+    };
+    let mut parent = (*parent_arc).clone();
+    parent.children.remove(name);
+    let now = SystemTime::now();
+    parent.mtime = now;
+    parent.ctime = now;
+    state
+        .metadata
+        .save_inode(Arc::new(parent))
+        .map_err(|e| e.to_string())
+}
+
+fn move_inode_to_destination(
+    state: &Arc<super::ApiState>,
+    source: &Arc<Inode>,
+    dest_parent_ino: u64,
+    dest_name: &str,
+    uid: u32,
+) -> Result<(), DavError> {
+    let old_parent_ino = source.parent_id;
+    let old_name = source.name.clone();
+
+    if state.metadata.get_storage_mode_ino(source.id) == StorageMode::FileSystem {
+        let source_path = state
+            .metadata
+            .get_local_path(source.id)
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source path not found"))?;
+        let dest_parent_path = state
+            .metadata
+            .get_local_path(dest_parent_ino)
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination path not found"))?;
+        std::fs::rename(&source_path, dest_parent_path.join(dest_name))
+            .map_err(|e| DavError::internal(e.to_string()))?;
+    }
+
+    if old_parent_ino == dest_parent_ino {
+        let mut parent = state
+            .metadata
+            .get_inode(old_parent_ino)
+            .map_err(|e| DavError::internal(e.to_string()))?
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Parent not found"))?
+            .as_ref()
+            .clone();
+        let now = SystemTime::now();
+        parent.children.remove(&old_name);
+        parent.children.insert(dest_name.to_string(), source.id);
+        parent.mtime = now;
+        parent.ctime = now;
+        state
+            .metadata
+            .save_inode(Arc::new(parent))
+            .map_err(|e| DavError::internal(e.to_string()))?;
+    } else {
+        unlink_parent_child(state, old_parent_ino, &old_name).map_err(DavError::internal)?;
+        let mut dest_parent = state
+            .metadata
+            .get_inode(dest_parent_ino)
+            .map_err(|e| DavError::internal(e.to_string()))?
+            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination parent not found"))?
+            .as_ref()
+            .clone();
+        let now = SystemTime::now();
+        dest_parent
+            .children
+            .insert(dest_name.to_string(), source.id);
+        dest_parent.mtime = now;
+        dest_parent.ctime = now;
+        state
+            .metadata
+            .save_inode(Arc::new(dest_parent))
+            .map_err(|e| DavError::internal(e.to_string()))?;
+    }
+
+    let mut updated = source.as_ref().clone();
+    updated.parent_id = dest_parent_ino;
+    updated.name = dest_name.to_string();
+    updated.ctime = SystemTime::now();
+    state
+        .metadata
+        .save_inode(Arc::new(updated))
+        .map_err(|e| DavError::internal(e.to_string()))?;
+
+    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
+        ino: source.id,
+        old_parent_ino,
+        new_parent_ino: dest_parent_ino,
+        old_name: old_name.clone(),
+        new_name: dest_name.to_string(),
+    });
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: SystemTime::now(),
+        uid,
+        gid: super::upload::resolve_user_default_gid(uid),
+        action: "WebDAV MOVE".to_string(),
+        path: dest_name.to_string(),
+        status: 0,
+        detail: Some(format!("Moved from {}", old_name)),
+    });
+
+    Ok(())
+}
+
+fn copy_inode_to_destination(
+    state: &Arc<super::ApiState>,
+    source_ino: u64,
+    dest_parent_ino: u64,
+    dest_name: &str,
+    uid: u32,
+    copy_children: bool,
+) -> Result<Arc<Inode>, DavError> {
+    let source = state
+        .metadata
+        .get_inode(source_ino)
+        .map_err(|e| DavError::internal(e.to_string()))?
+        .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source not found"))?;
+    if !check_visible(state, &source, uid) {
+        return Err(DavError::new(StatusCode::NOT_FOUND, "Source not found"));
+    }
+
+    let dest_parent = state
+        .metadata
+        .get_inode(dest_parent_ino)
+        .map_err(|e| DavError::internal(e.to_string()))?
+        .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination parent not found"))?;
+    if !check_writable(state, &dest_parent, uid) {
+        return Err(DavError::new(
+            StatusCode::FORBIDDEN,
+            "Destination is not writable",
+        ));
+    }
+
+    let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
+    let webdav_xattrs = source
+        .xattrs
+        .iter()
+        .filter(|(key, _)| key.starts_with(DEAD_PROP_XATTR_PREFIX))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect::<HashMap<_, _>>();
+    match source.kind {
+        FileKind::File => {
+            let source_path = source_file_path(state, &source)
+                .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source content not found"))?;
+            let copied = state
+                .metadata
+                .import_file(
+                    dest_parent_ino,
+                    dest_name,
+                    &source_path,
+                    owner_uid,
+                    owner_gid,
+                    mode,
+                    acl,
+                    source.rich_metadata.clone(),
+                )
+                .map_err(|e| DavError::internal(e.to_string()))?;
+            let mut copied = (*copied).clone();
+            copied.xattrs = webdav_xattrs;
+            copied.ctime = SystemTime::now();
+            let copied = Arc::new(copied);
+            state
+                .metadata
+                .save_inode(copied.clone())
+                .map_err(|e| DavError::internal(e.to_string()))?;
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::FileCreated {
+                    ino: copied.id,
+                    parent_ino: dest_parent_ino,
+                    name: dest_name.to_string(),
+                });
+            Ok(copied)
+        }
+        FileKind::Directory => {
+            let copied_dir = state
+                .metadata
+                .create_directory(dest_parent_ino, dest_name, owner_uid, owner_gid, mode, acl)
+                .map_err(|e| DavError::internal(e.to_string()))?;
+            let mut copied_dir = (*copied_dir).clone();
+            copied_dir.xattrs = webdav_xattrs;
+            copied_dir.ctime = SystemTime::now();
+            let copied_dir = Arc::new(copied_dir);
+            state
+                .metadata
+                .save_inode(copied_dir.clone())
+                .map_err(|e| DavError::internal(e.to_string()))?;
+            propagate_visibility(state, dest_parent_ino, &copied_dir);
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::DirectoryCreated {
+                    ino: copied_dir.id,
+                    parent_ino: dest_parent_ino,
+                    name: dest_name.to_string(),
+                });
+
+            if copy_children {
+                for (child_name, child_ino) in &source.children {
+                    let _ = copy_inode_to_destination(
+                        state,
+                        *child_ino,
+                        copied_dir.id,
+                        child_name,
+                        uid,
+                        true,
+                    )?;
+                }
+            }
+            Ok(copied_dir)
+        }
+        _ => Err(DavError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "This inode type cannot be copied",
+        )),
+    }
+}
+
+fn inherited_child_metadata(parent: &Inode, source: &Inode, uid: u32) -> (u32, u32, u32, Acl) {
+    let user_default_gid = super::upload::resolve_user_default_gid(uid);
+    let acl = super::upload::inherited_acl(parent);
+    let (owner_uid, owner_gid) = super::upload::resolve_owner(parent, uid, user_default_gid);
+    let mode = if source.kind == FileKind::Directory && (parent.mode & 0o2000) != 0 {
+        source.mode | 0o2000
+    } else {
+        source.mode
+    };
+    (owner_uid, owner_gid, mode, acl)
+}
+
+fn is_descendant_or_same(state: &Arc<super::ApiState>, ancestor_ino: u64, child_ino: u64) -> bool {
+    let mut cursor = child_ino;
+    let mut seen = std::collections::HashSet::new();
+    while cursor != 0 && seen.insert(cursor) {
+        if cursor == ancestor_ino {
+            return true;
+        }
+        let Ok(Some(inode)) = state.metadata.get_inode(cursor) else {
+            return false;
+        };
+        cursor = inode.parent_id;
+    }
+    false
+}
+
+fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
+    let direct_users = crate::def::VirtualFS::get_direct_visible_users(inode);
+    if direct_users.is_empty() {
+        return;
+    }
+
+    let affected = crate::def::VirtualFS::update_visibility_recursive(
+        state.metadata.as_ref(),
+        parent_id,
+        direct_users,
+        std::collections::HashSet::new(),
+    );
+    for (a_ino, a_parent_ino) in affected {
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::AclUpdated {
+                ino: a_ino,
+                parent_ino: a_parent_ino,
+            });
+    }
+}
+
+fn queue_auto_index(state: &Arc<super::ApiState>, inode: &Arc<Inode>) {
+    if !state.auto_index || !state.ai_processing_enabled {
+        return;
+    }
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return;
+    };
+
+    let index_state = state.clone();
+    let filename = inode.name.clone();
+    let ino = inode.id;
+    tokio::spawn(async move {
+        let full_path = crate::util::get_full_path(index_state.metadata.as_ref(), ino)
+            .unwrap_or_else(|_| filename.clone());
+        let task = crate::task_queue::Task {
+            id: uuid::Uuid::new_v4().to_string(),
+            task_type: "rag_index".to_string(),
+            payload: serde_json::json!({
+                "uuid": file_uuid,
+                "filename": filename,
+                "path": full_path
+            }),
+        };
+        if let Err(e) = index_state.task_queue.enqueue(&task).await {
+            crate::api::util::log_api_error(
+                ino,
+                None,
+                Some(&full_path),
+                &format!("AI_index: Failed to enqueue WebDAV rag_index task: {}", e),
+            );
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, HashMap};
+
+    fn sample_inode() -> Inode {
+        let now = SystemTime::UNIX_EPOCH;
+        Inode {
+            id: 42,
+            parent_id: 1,
+            name: "sample.txt".to_string(),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid: None,
+            content_hash: None,
+            size: 12,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            children: BTreeMap::new(),
+            visible_users: HashMap::new(),
+            rich_metadata: None,
+            storage_mode: Some(StorageMode::FileSystem),
+        }
+    }
+
+    #[test]
+    fn depth_header_parsing_accepts_dav_values() {
+        let headers = HeaderMap::new();
+        assert_eq!(parse_depth_header(&headers).unwrap(), None);
+
+        let mut headers = HeaderMap::new();
+        headers.insert("depth", "0".parse().unwrap());
+        assert_eq!(parse_depth_header(&headers).unwrap(), Some(DavDepth::Zero));
+
+        let mut headers = HeaderMap::new();
+        headers.insert("depth", "1".parse().unwrap());
+        assert_eq!(parse_depth_header(&headers).unwrap(), Some(DavDepth::One));
+
+        let mut headers = HeaderMap::new();
+        headers.insert("depth", "infinity".parse().unwrap());
+        assert_eq!(
+            parse_depth_header(&headers).unwrap(),
+            Some(DavDepth::Infinity)
+        );
+    }
+
+    #[test]
+    fn dead_property_keys_round_trip() {
+        let name = DavQName::new(Some("urn:test/ns"), "display:name");
+        let key = dead_prop_xattr_key(&name);
+        assert_eq!(parse_dead_prop_xattr_key(&key), Some(name));
+    }
+
+    #[test]
+    fn propfind_defaults_to_allprop() {
+        let mode = parse_propfind_request(None, &Bytes::new()).unwrap();
+        assert!(matches!(mode, PropfindMode::AllProp { include } if include.is_empty()));
+    }
+
+    #[test]
+    fn propfind_parses_include_and_propname() {
+        let body = Bytes::from(
+            r#"
+                <propfind xmlns="DAV:">
+                    <allprop>
+                        <include>
+                            <x:custom xmlns:x="urn:test" />
+                        </include>
+                    </allprop>
+                </propfind>
+            "#,
+        );
+        match parse_propfind_request(None, &body).unwrap() {
+            PropfindMode::AllProp { include } => {
+                assert_eq!(include, vec![DavQName::new(Some("urn:test"), "custom")]);
+            }
+            other => panic!("unexpected mode: {:?}", other),
+        }
+
+        let body = Bytes::from(r#"<propfind xmlns="DAV:"><propname/></propfind>"#);
+        assert!(matches!(
+            parse_propfind_request(None, &body).unwrap(),
+            PropfindMode::PropName
+        ));
+    }
+
+    #[test]
+    fn propfind_accepts_utf16le_bodies_with_charset() {
+        let xml = r#"<propfind xmlns="DAV:"><propname/></propfind>"#;
+        let mut bytes = vec![];
+        for unit in xml.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            "application/xml; charset=utf-16le".parse().unwrap(),
+        );
+
+        let body = Bytes::from(bytes);
+        assert!(matches!(
+            parse_propfind_request(Some(&headers), &body).unwrap(),
+            PropfindMode::PropName
+        ));
+    }
+
+    #[test]
+    fn proppatch_allows_displayname_but_not_protected_dav_properties() {
+        let mut inode = sample_inode();
+        let displayname = ProppatchInstruction::Set {
+            name: DavQName::dav("displayname"),
+            value_xml: "My File".to_string(),
+        };
+        apply_proppatch_instruction(&mut inode, &displayname).unwrap();
+        assert!(inode
+            .xattrs
+            .contains_key(&dead_prop_xattr_key(&DavQName::dav("displayname"))));
+
+        let protected = ProppatchInstruction::Set {
+            name: DavQName::dav("getetag"),
+            value_xml: "nope".to_string(),
+        };
+        assert_eq!(
+            apply_proppatch_instruction(&mut inode, &protected).unwrap_err(),
+            StatusCode::CONFLICT
+        );
+    }
+
+    #[test]
+    fn propfind_dead_property_overrides_live_displayname() {
+        let mut inode = sample_inode();
+        inode.xattrs.insert(
+            dead_prop_xattr_key(&DavQName::dav("displayname")),
+            b"Override".to_vec(),
+        );
+        let props = available_properties_for_inode(&inode);
+        assert_eq!(
+            props.get(&DavQName::dav("displayname")).cloned(),
+            Some(PropertyValue::RawXml("Override".to_string()))
+        );
+    }
+}

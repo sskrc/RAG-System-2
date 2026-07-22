@@ -1,0 +1,692 @@
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, Image as ImageIcon, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useUser } from '../UserContext';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import i18n from '../../i18n';
+import AclEditor from '../FileExplorer/Modals/AclEditor';
+import UnifiedConfigForm from '../Config/UnifiedConfigForm';
+import { normalizeConfig, type UnifiedConfig } from '../../types/config';
+import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
+import { copyTextToClipboard } from '../../utils/clipboard';
+
+interface SettingsProps {
+  onConfigChange?: () => void | Promise<void>;
+  onNavigate?: (tab: string) => void;
+  onMenuClick?: () => void;
+}
+
+type PhotoIndexMode = 'blacklist' | 'whitelist';
+
+interface PhotoIndexDirectorySetting {
+  path: string;
+  parent_path?: string | null;
+  name: string;
+  depth: number;
+  asset_count: number;
+  enabled: boolean;
+}
+
+interface PhotoIndexExtensionSetting {
+  extension: string;
+  media_type: string;
+  asset_count: number;
+  enabled: boolean;
+}
+
+interface PhotoIndexSettings {
+  mode: PhotoIndexMode;
+  directories: PhotoIndexDirectorySetting[];
+  extensions: PhotoIndexExtensionSetting[];
+}
+
+const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
+  const { t } = useTranslation();
+  const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
+  const [config, setConfig] = useState<UnifiedConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [rootAclDialogOpen, setRootAclDialogOpen] = useState(false);
+  const [rootAcl, setRootAcl] = useState<{ entries: Record<string, string[]>; inherit: boolean; inherit_owner: boolean } | null>(null);
+  const [rootAclLoading, setRootAclLoading] = useState(false);
+  const [isPhysicalRoot, setIsPhysicalRoot] = useState(false);
+  const [testingSpeed, setTestingSpeed] = useState(false);
+  const [personalLang, setPersonalLang] = useState(i18n.language);
+  const [photoSettingsOpen, setPhotoSettingsOpen] = useState(false);
+  const [photoSettings, setPhotoSettings] = useState<PhotoIndexSettings | null>(null);
+  const [photoSettingsLoading, setPhotoSettingsLoading] = useState(false);
+  const [photoSettingsSaving, setPhotoSettingsSaving] = useState(false);
+  const [photoSettingsError, setPhotoSettingsError] = useState<string | null>(null);
+  const [davCopiedAt, setDavCopiedAt] = useState(0);
+
+  const isMobile = useIsMobile();
+  const cardPadding = isMobile ? '16px' : '24px';
+  const stackGap = isMobile ? '24px' : '32px';
+  const davUrl = typeof window !== 'undefined' ? new URL('/dav/', window.location.origin).href : '/dav/';
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadConfig = async () => {
+      setLoading(true);
+      try {
+        const runtimeConfig = await getRuntimeConfig(i18n.language || 'ja');
+        if (cancelled) return;
+        setConfig(normalizeConfig(runtimeConfig, i18n.language || 'ja'));
+      } catch (error) {
+        console.error('Failed to fetch runtime config:', error);
+        if (!cancelled) {
+          setConfig(null);
+          setStatus({ type: 'error', message: t('settings.load_error', 'Failed to load settings') });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadConfig();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    void runSpeedTest();
+  }, [runSpeedTest]);
+
+  useEffect(() => {
+    if (!davCopiedAt) return;
+    const timer = window.setTimeout(() => setDavCopiedAt(0), 1800);
+    return () => window.clearTimeout(timer);
+  }, [davCopiedAt]);
+
+  const handleLanguageChange = (lng: string) => {
+    setPersonalLang(lng);
+    i18n.changeLanguage(lng);
+  };
+
+  const handleCopyDavUrl = async () => {
+    const copied = await copyTextToClipboard(davUrl);
+    if (copied) {
+      setDavCopiedAt(Date.now());
+    }
+  };
+
+  const readApiError = (error: unknown, fallback: string) => {
+    if (axios.isAxiosError(error)) {
+      const data = error.response?.data;
+      if (typeof data === 'string') return data;
+      if (data && typeof data === 'object') {
+        const body = data as { error?: unknown; detail?: unknown };
+        if (typeof body.error === 'string') return body.error;
+        if (typeof body.detail === 'string') return body.detail;
+      }
+      if (typeof error.message === 'string') return error.message;
+    }
+    return fallback;
+  };
+
+  const loadPhotoSettings = async () => {
+    setPhotoSettingsLoading(true);
+    setPhotoSettingsError(null);
+    try {
+      const { data } = await axios.get('/api/fs/photos/index-settings');
+      setPhotoSettings({
+        mode: data?.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+        directories: Array.isArray(data?.directories) ? data.directories : [],
+        extensions: Array.isArray(data?.extensions) ? data.extensions : [],
+      });
+    } catch (error) {
+      setPhotoSettingsError(readApiError(error, t('settings.photo_index.load_error', 'Failed to load image settings')));
+    } finally {
+      setPhotoSettingsLoading(false);
+    }
+  };
+
+  const openPhotoSettings = async () => {
+    setPhotoSettingsOpen(true);
+    await loadPhotoSettings();
+  };
+
+  const isDescendantPhotoPath = (parent: string, candidate: string) => {
+    if (parent === '/') return candidate !== '/';
+    return candidate.startsWith(`${parent.replace(/\/$/, '')}/`);
+  };
+
+  const togglePhotoDirectory = (path: string, enabled: boolean) => {
+    setPhotoSettings((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        directories: current.directories.map((dir) => (
+          dir.path === path || isDescendantPhotoPath(path, dir.path)
+            ? { ...dir, enabled }
+            : dir
+        )),
+      };
+    });
+  };
+
+  const togglePhotoExtension = (extension: string, enabled: boolean) => {
+    setPhotoSettings((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        extensions: current.extensions.map((item) => (
+          item.extension === extension ? { ...item, enabled } : item
+        )),
+      };
+    });
+  };
+
+  const savePhotoSettings = async () => {
+    if (!photoSettings) return;
+    setPhotoSettingsSaving(true);
+    setPhotoSettingsError(null);
+    try {
+      const { data } = await axios.patch('/api/fs/photos/index-settings', {
+        mode: photoSettings.mode,
+        directories: photoSettings.directories.map((dir) => ({
+          path: dir.path,
+          enabled: dir.enabled,
+        })),
+        extensions: photoSettings.extensions.map((item) => ({
+          extension: item.extension,
+          enabled: item.enabled,
+        })),
+      });
+      setPhotoSettings({
+        mode: data?.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+        directories: Array.isArray(data?.directories) ? data.directories : [],
+        extensions: Array.isArray(data?.extensions) ? data.extensions : [],
+      });
+      setStatus({ type: 'success', message: t('settings.photo_index.save_success', 'Image settings updated successfully') });
+      setPhotoSettingsOpen(false);
+    } catch (error) {
+      setPhotoSettingsError(readApiError(error, t('settings.photo_index.save_error', 'Failed to save image settings')));
+    } finally {
+      setPhotoSettingsSaving(false);
+    }
+  };
+
+  const openRootAclEditor = async () => {
+    setRootAclLoading(true);
+    try {
+      const resp = await axios.get('/api/fs/metadata/1');
+      const data = resp.data;
+      const isPhysical = data?.storage_mode === 'FileSystem';
+      setIsPhysicalRoot(!!isPhysical);
+      setRootAcl(data?.acl || { entries: {}, inherit: true, inherit_owner: false });
+      if (!isPhysical) setRootAclDialogOpen(true);
+    } catch (error) {
+      console.error('Failed to fetch root ACL:', error);
+      setStatus({ type: 'error', message: t('settings.root_acl_load_error', 'Failed to load root ACL') });
+    } finally {
+      setRootAclLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!config) return;
+
+    const validationError = validateUnifiedConfig(config, 'runtime');
+    if (validationError) {
+      setStatus({ type: 'error', message: validationError });
+      return;
+    }
+
+    setSaving(true);
+    setStatus(null);
+    try {
+      if (user?.is_admin) {
+        await saveRuntimeConfig(config);
+        try {
+          const refreshedConfig = await getRuntimeConfig(i18n.language || 'ja');
+          setConfig(normalizeConfig(refreshedConfig, i18n.language || 'ja'));
+        } catch (refreshError) {
+          console.error('Failed to refresh runtime config after save:', refreshError);
+        }
+      }
+      if (onConfigChange) await onConfigChange();
+      setStatus({ type: 'success', message: t('settings.save_success', 'Settings updated successfully') });
+    } catch (error) {
+      console.error('Failed to update config:', error);
+      setStatus({ type: 'error', message: t('settings.save_error', 'Failed to update settings') });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rootAclSection = user?.is_admin ? (
+    <div style={{
+      marginTop: '20px',
+      borderTop: '1px solid var(--border-color)',
+      paddingTop: '16px',
+      display: 'flex',
+      flexDirection: isMobile ? 'column' : 'row',
+      alignItems: isMobile ? 'stretch' : 'center',
+      justifyContent: 'space-between',
+      gap: '16px'
+    }}>
+      <div>
+        <div style={{ fontWeight: 600 }}>{t('settings.root_acl_title', 'Root ACL (/)')}</div>
+        <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc', 'Manage ACL entries for the root directory.')}</div>
+      </div>
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        alignItems: isMobile ? 'stretch' : 'flex-end'
+      }}>
+        <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action" style={{ width: isMobile ? '100%' : 'auto' }}>
+          {rootAclLoading ? t('common.loading', 'Loading...') : t('settings.edit_root_acl', 'Edit Root ACL')}
+        </button>
+        {isPhysicalRoot && <div style={{ fontSize: '11px', color: 'var(--accent-primary)', textAlign: isMobile ? 'left' : 'right', maxWidth: isMobile ? 'none' : '200px' }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
+      </div>
+    </div>
+  ) : null;
+
+  if (loading) return <div className="p-6" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
+  if (!config) return <div className="p-6" style={{ color: '#fca5a5' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
+
+  return (
+    <div style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
+      <div style={{ marginBottom: stackGap, display: 'flex', alignItems: 'center', gap: '16px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          {onMenuClick && (
+            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '10px', border: 'none', color: 'var(--text-primary)', borderRadius: '12px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+              <Menu size={20} />
+            </button>
+          )}
+          {onNavigate && !isMobile && (
+            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: '8px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <ArrowLeft size={20} />
+            </button>
+          )}
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 600, marginBottom: '4px' }}>{t('sidebar.menu.settings')}</h2>
+          <p style={{ color: 'var(--text-muted)' }}>{t('settings.description', 'Manage individual and system configuration.')}</p>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: stackGap }}>
+        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
+          </h3>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'ja' ? '2px solid #4f46e5' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'rgba(79, 70, 229, 0.1)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'en' ? '2px solid #4f46e5' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'rgba(79, 70, 229, 0.1)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
+          </div>
+          <div style={{ marginTop: '24px', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between', gap: '12px', flexDirection: isMobile ? 'column' : 'row' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>{t('settings.show_hidden', 'Show Hidden Files')}</div>
+              <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc', 'Show files and folders starting with a dot.')}</div>
+            </div>
+            <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
+          </div>
+          {config.photo_explorer_enabled && (
+            <div style={{ marginTop: '18px', display: 'flex', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
+              <button
+                type="button"
+                onClick={openPhotoSettings}
+                className="ui-secondary-action"
+                style={{ width: isMobile ? '100%' : 'auto', justifyContent: 'center' }}
+              >
+                <ImageIcon size={16} />
+                {t('settings.photo_index.button', '画像に対する設定')}
+              </button>
+            </div>
+          )}
+        </section>
+
+        <section
+          className="glass"
+          style={{
+            padding: cardPadding,
+            borderRadius: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexDirection: isMobile ? 'column' : 'row' }}>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Link2 size={20} /> {t('settings.webdav.title', 'WebDAV / DAV')}
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0, lineHeight: 1.6 }}>
+                {t('settings.webdav.description', 'Use the same account as the web frontend in any DAV-compatible app to sync and edit files.')}
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: '12px' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '12px', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                {t('settings.webdav.url_label', 'URL')}
+              </div>
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  border: '1px solid var(--border-color)',
+                  background: 'rgba(255,255,255,0.05)',
+                  color: 'var(--text-primary)',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  fontSize: '13px',
+                  lineHeight: 1.5,
+                  wordBreak: 'break-all',
+                  userSelect: 'all',
+                }}
+              >
+                {davUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyDavUrl}
+              className="ui-secondary-action"
+              style={{ minWidth: isMobile ? '100%' : '140px', justifyContent: 'center' }}
+            >
+              {davCopiedAt ? <Check size={16} /> : <Copy size={16} />}
+              {davCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
+            </button>
+          </div>
+        </section>
+
+        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', flexDirection: isMobile ? 'column' : 'row', gap: '12px' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
+                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
+              </div>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: '8px 16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.05)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
+                <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
+                {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
+              </button>
+            </div>
+            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{t('settings.save_data', 'Data Saver (Save-Data)')}: {saveData === null ? t('common.unknown', 'Unknown') : saveData ? t('common.enabled', 'Enabled') : t('common.disabled', 'Disabled')}</div>
+            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{t('settings.effective_type', 'Effective Type')}: {effectiveType ?? t('common.unknown', 'Unknown')}</div>
+            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{t('settings.connection_type', 'Connection Type')}: {connectionType ?? t('common.unknown', 'Unknown')}</div>
+          </div>
+        </section>
+
+        {user?.is_admin && (
+          <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+            <UnifiedConfigForm
+              mode="runtime"
+              config={config as UnifiedConfig}
+              setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
+              saving={saving}
+              error={status?.type === 'error' ? status.message : null}
+              onSubmit={handleSubmit}
+              submitLabel={saving ? t('settings.saving', 'Saving...') : t('settings.save', 'Save All Changes')}
+              beforeBackendsSection={rootAclSection}
+            />
+
+            {status?.type === 'success' && (
+              <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#10b981' }}>
+                <CheckCircle size={16} />
+                {status.message}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+
+      {photoSettingsOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(0, 0, 0, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: isMobile ? '12px' : '24px',
+          }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPhotoSettingsOpen(false);
+          }}
+        >
+          <div
+            className="glass"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('settings.photo_index.title', 'Image settings')}
+            style={{
+              width: 'min(920px, 100%)',
+              maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
+              borderRadius: '8px',
+              border: '1px solid var(--border-color)',
+              boxShadow: '0 24px 80px rgba(0,0,0,0.45)',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              color: 'var(--text-primary)',
+              background: 'rgba(20, 20, 24, 0.96)',
+            }}
+          >
+            <div
+              style={{
+                height: '48px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '0 14px',
+                borderBottom: '1px solid var(--border-color)',
+                background: 'rgba(255,255,255,0.04)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 700 }}>
+                <SlidersHorizontal size={18} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {t('settings.photo_index.title', 'Image settings')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoSettingsOpen(false)}
+                className="glass"
+                aria-label={t('common.close', 'Close')}
+                title={t('common.close', 'Close')}
+                style={{
+                  width: '34px',
+                  height: '34px',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ padding: isMobile ? '14px' : '18px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {photoSettingsLoading ? (
+                <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', color: 'var(--text-muted)' }}>
+                  <Loader2 size={18} className="animate-spin" />
+                  {t('common.loading', 'Loading...')}
+                </div>
+              ) : photoSettings ? (
+                <>
+                  <section style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '10px', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: '6px', padding: '4px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'rgba(255,255,255,0.03)' }}>
+                      {(['blacklist', 'whitelist'] as PhotoIndexMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setPhotoSettings((current) => current ? { ...current, mode } : current)}
+                          className={photoSettings.mode === mode ? 'ui-primary-action' : 'ui-secondary-action'}
+                          style={{ minHeight: '34px', justifyContent: 'center' }}
+                        >
+                          {mode === 'blacklist'
+                            ? t('settings.photo_index.blacklist', 'ブラックリスト')
+                            : t('settings.photo_index.whitelist', 'ホワイトリスト')}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={loadPhotoSettings}
+                      className="ui-secondary-action"
+                      style={{ justifyContent: 'center' }}
+                    >
+                      <RefreshCw size={16} />
+                      {t('photos.buttons.refresh', 'Refresh')}
+                    </button>
+                  </section>
+
+                  <section>
+                    <h4 style={{ margin: '0 0 10px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FileType size={16} /> {t('settings.photo_index.extensions', '拡張子')}
+                    </h4>
+                    {photoSettings.extensions.length > 0 ? (
+                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px' }}>
+                        {photoSettings.extensions.map((item) => (
+                          <label
+                            key={item.extension}
+                            className="glass"
+                            style={{
+                              minHeight: '42px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--border-color)',
+                              padding: '8px 10px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '10px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={item.enabled}
+                              onChange={(e) => togglePhotoExtension(item.extension, e.target.checked)}
+                            />
+                            <span style={{ fontWeight: 700 }}>.{item.extension}</span>
+                            <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{item.asset_count}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>{t('settings.photo_index.no_extensions', '拡張子がありません')}</div>
+                    )}
+                  </section>
+
+                  <section>
+                    <h4 style={{ margin: '0 0 10px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FolderTree size={16} /> {t('settings.photo_index.directories', 'ディレクトリ')}
+                    </h4>
+                    <div style={{ maxHeight: isMobile ? '300px' : '360px', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+                      {photoSettings.directories.map((dir) => (
+                        <label
+                          key={dir.path}
+                          style={{
+                            minHeight: '34px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '6px 10px',
+                            paddingLeft: `${10 + dir.depth * 18}px`,
+                            borderBottom: '1px solid rgba(255,255,255,0.06)',
+                            cursor: 'pointer',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={dir.enabled}
+                            onChange={(e) => togglePhotoDirectory(dir.path, e.target.checked)}
+                          />
+                          <FolderTree size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {dir.path === '/' ? '/' : dir.name}
+                          </span>
+                          <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{dir.asset_count}</span>
+                        </label>
+                      ))}
+                      {photoSettings.directories.length === 0 && (
+                        <div style={{ padding: '16px', color: 'var(--text-muted)', fontSize: '13px' }}>
+                          {t('settings.photo_index.no_directories', '画像のあるディレクトリがありません')}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </>
+              ) : null}
+
+              {photoSettingsError && (
+                <div style={{ padding: '10px 12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+                  {photoSettingsError}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '12px 14px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: 'rgba(255,255,255,0.03)' }}>
+              <button
+                type="button"
+                onClick={() => setPhotoSettingsOpen(false)}
+                className="ui-secondary-action"
+              >
+                {t('common.cancel', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={savePhotoSettings}
+                disabled={!photoSettings || photoSettingsLoading || photoSettingsSaving}
+                className="ui-primary-action"
+              >
+                {photoSettingsSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {photoSettingsSaving ? t('settings.saving', 'Saving...') : t('common.save', 'Save')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rootAclDialogOpen && rootAcl && (
+        <AclEditor
+          fileId={1}
+          initialAcl={rootAcl}
+          ownerUid={0}
+          ownerGid={0}
+          isDir={true}
+          isAdmin={true}
+          onClose={() => setRootAclDialogOpen(false)}
+          onSave={async () => {
+            setRootAclDialogOpen(false);
+            try {
+              const resp = await axios.get('/api/fs/files/1/metadata');
+              setRootAcl(resp.data?.acl || { entries: {}, inherit: true, inherit_owner: false });
+            } catch (e) {
+              console.error('Failed to refresh root ACL', e);
+            }
+          }}
+        />
+      )}
+
+      {status?.type === 'error' && !user?.is_admin && (
+        <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444' }}>
+          <AlertCircle size={16} />
+          {status.message}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default Settings;

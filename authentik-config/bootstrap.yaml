@@ -1,0 +1,81 @@
+# Authentik Bootstrap Configuration
+# This file automates the initial setup of Authentik with LDAP, OIDC, and user management
+
+version: 1
+
+authentik:
+  # Initial admin user
+  admin_user:
+    username: "${AUTHENTIK_ADMIN_USERNAME:-admin}"
+    email: "${AUTHENTIK_ADMIN_EMAIL:-admin@example.com}"
+    password: "${AUTHENTIK_ADMIN_PASSWORD}"
+
+  # LDAP Provider Configuration (for SSSD integration)
+  ldap_provider:
+    name: "LDAP Provider"
+    base_dn: "${LDAP_BASE_DN:-DC=example,DC=com}"
+    bind_dn: "${LDAP_BIND_DN:-CN=admin,DC=example,DC=com}"
+    bind_password: "${LDAP_BIND_PASSWORD}"
+    server: "${LDAP_SERVER:-localhost}"
+    port: 389
+    start_tls: false
+
+    # User settings
+    user_search_base: "${LDAP_USER_SEARCH_BASE:-OU=users,DC=example,DC=com}"
+    user_object_filter: "(objectClass=inetOrgPerson)"
+    user_username_attribute: "uid"
+    user_email_attribute: "mail"
+    user_firstname_attribute: "givenName"
+    user_lastname_attribute: "sn"
+    user_uid_number_attribute: "uidNumber"
+    user_gid_number_attribute: "gidNumber"
+
+    # Group settings
+    group_search_base: "${LDAP_GROUP_SEARCH_BASE:-OU=groups,DC=example,DC=com}"
+    group_object_filter: "(objectClass=groupOfNames)"
+    group_membership_attribute: "member"
+    group_name_attribute: "cn"
+
+    # UID/GID allocation for new users
+    uid_start: "${LDAP_UID_START:-10000}"
+    gid_start: "${LDAP_GID_START:-10000}"
+
+  # OIDC Application for RAG System
+  oidc_application:
+    name: "${OIDC_APP_NAME:-RAG System}"
+    slug: "rag-system"
+    type: "openid-connect"
+    provider_type: "oauth2"
+    authorization_flow: "default-authentication-flow"
+    redirect_uris:
+      - "${OIDC_REDIRECT_URI:-https://example.com/auth/callback}"
+    post_logout_redirect_uris:
+      - "${OIDC_POST_LOGOUT_REDIRECT_URI:-https://example.com/}"
+    client_type: "confidential"
+
+  # Property mappings for OIDC
+  property_mappings:
+    - name: "RAG User ID"
+      scope_name: "openid"
+      expression: "return request.user.uid"
+    - name: "RAG Username"
+      scope_name: "profile"
+      expression: "return request.user.username"
+    - name: "RAG Email"
+      scope_name: "email"
+      expression: "return request.user.email"
+    - name: "RAG Groups"
+      scope_name: "groups"
+      expression: "return request.user.groups"
+
+  # Group for RAG administrators
+  admin_group:
+    name: "${OIDC_ADMIN_GROUP:-RAG-Admin}"
+    attributes:
+      description: "Administrators of the RAG system"
+
+  # Group for regular users
+  user_group:
+    name: "RAG-User"
+    attributes:
+      description: "Regular users of the RAG system"

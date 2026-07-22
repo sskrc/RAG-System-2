@@ -1,0 +1,1335 @@
+use super::*;
+use sha2::{Digest, Sha256};
+
+pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(text_from_bytes(&bytes, max_chars))
+}
+
+pub(super) fn edit_tool_max_file_bytes() -> u64 {
+    std::env::var("AI_EDIT_TOOL_MAX_FILE_BYTES")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(2 * 1024 * 1024)
+}
+
+pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Result<String, String> {
+    if inode.kind == FileKind::Directory {
+        return Err("ディレクトリはテキスト編集できません".to_string());
+    }
+    let max_bytes = edit_tool_max_file_bytes();
+    if inode.size > max_bytes {
+        return Err(format!(
+            "対象ファイルが大きすぎます ({} bytes)。上限は {} bytes です。",
+            inode.size, max_bytes
+        ));
+    }
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return Err("対象ファイルには更新用の内部IDがありません".to_string());
+    };
+    let path = state
+        .storage
+        .get_read_path(uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+        .ok_or_else(|| "file not found".to_string())?;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!(
+            "対象ファイルが大きすぎます ({} bytes)。上限は {} bytes です。",
+            bytes.len(),
+            max_bytes
+        ));
+    }
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+
+pub(super) fn sha256_text(text: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(text.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+pub(super) fn assert_expected_hash(current: &str, expected: &str) -> Result<(), String> {
+    if !expected.trim().is_empty() && sha256_text(current) != expected.trim() {
+        return Err(
+            "確認待ちの間に対象ファイルが変更されました。再度 read_file して新しい内容に対して編集を作成してください。"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn string_arg_exact(value: &Value, key: &str) -> Option<String> {
+    match value.get(key)? {
+        Value::Null => None,
+        Value::String(text) => Some(text.clone()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Number(number) => Some(number.to_string()),
+        other => Some(other.to_string()),
+    }
+}
+
+fn patch_line_without_ending(line: &str) -> &str {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+fn patch_marker_matches(line: &str, marker: &str, keyword: &str) -> bool {
+    let line = patch_line_without_ending(line);
+    line.strip_prefix(marker)
+        .map(|rest| rest.trim_matches(|ch| ch == ' ' || ch == '\t') == keyword)
+        .unwrap_or(false)
+}
+
+fn patch_separator_matches(line: &str) -> bool {
+    let line = patch_line_without_ending(line);
+    line.strip_prefix("=======")
+        .map(|rest| rest.chars().all(|ch| ch == ' ' || ch == '\t'))
+        .unwrap_or(false)
+}
+
+fn remove_trailing_line_ending(value: &mut String) {
+    if value.ends_with('\n') {
+        value.pop();
+        if value.ends_with('\r') {
+            value.pop();
+        }
+    }
+}
+
+fn parse_search_replace_patch(patch: &str) -> Result<Vec<(String, String)>, String> {
+    let lines = patch.split_inclusive('\n').collect::<Vec<_>>();
+    let mut blocks = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        if !patch_marker_matches(lines[index], "<<<<<<<", "SEARCH") {
+            index += 1;
+            continue;
+        }
+        index += 1;
+
+        let mut search = String::new();
+        while index < lines.len() && !patch_separator_matches(lines[index]) {
+            search.push_str(lines[index]);
+            index += 1;
+        }
+        if index >= lines.len() {
+            return Err("SEARCH/REPLACE パッチを解析できませんでした".to_string());
+        }
+        remove_trailing_line_ending(&mut search);
+        index += 1;
+
+        let mut replace = String::new();
+        while index < lines.len() && !patch_marker_matches(lines[index], ">>>>>>>", "REPLACE") {
+            replace.push_str(lines[index]);
+            index += 1;
+        }
+        if index >= lines.len() {
+            return Err("SEARCH/REPLACE パッチを解析できませんでした".to_string());
+        }
+        remove_trailing_line_ending(&mut replace);
+        blocks.push((search, replace));
+        index += 1;
+    }
+    if blocks.is_empty() {
+        Err("SEARCH/REPLACE パッチを解析できませんでした".to_string())
+    } else {
+        Ok(blocks)
+    }
+}
+
+pub(super) fn parse_edit_replace_blocks(args: &Value) -> Result<Vec<(String, String)>, String> {
+    let patch = string_arg_exact(args, "patch")
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| string_arg_exact(args, "diff").filter(|value| !value.trim().is_empty()))
+        .unwrap_or_default();
+    if !patch.trim().is_empty() {
+        return parse_search_replace_patch(patch.trim());
+    }
+
+    let search = string_arg_exact(args, "search").or_else(|| string_arg_exact(args, "old"));
+    let replace = string_arg_exact(args, "replace").or_else(|| string_arg_exact(args, "new"));
+    match (search, replace) {
+        (Some(search), Some(replace)) => Ok(vec![(search, replace)]),
+        _ => Err("search と replace、または patch が必要です".to_string()),
+    }
+}
+
+pub(super) fn apply_edit_replace_blocks(
+    text: &str,
+    blocks: &[(String, String)],
+    replace_all: bool,
+) -> Result<(String, usize), String> {
+    let mut updated = text.to_string();
+    let mut replacements = 0usize;
+    for (search, replace) in blocks {
+        if search.is_empty() {
+            return Err("SEARCH ブロックが空です".to_string());
+        }
+        let count = updated.matches(search).count();
+        if count == 0 {
+            return Err("SEARCH ブロックに一致する文字列が見つかりません".to_string());
+        }
+        if count > 1 && !replace_all {
+            return Err(format!(
+                "SEARCH ブロックが {count} 箇所に一致しました。より具体的な文字列にするか replace_all=true を指定してください。"
+            ));
+        }
+        if replace_all {
+            updated = updated.replace(search, replace);
+            replacements += count;
+        } else {
+            updated = updated.replacen(search, replace, 1);
+            replacements += 1;
+        }
+    }
+    Ok((updated, replacements))
+}
+
+pub(super) fn prepare_edit_replace_text(
+    text: &str,
+    args: &Value,
+) -> Result<(String, usize), String> {
+    let replace_all = as_bool(args.get("replace_all")).unwrap_or(false);
+    let blocks = parse_edit_replace_blocks(args)?;
+    let (updated, replacements) = apply_edit_replace_blocks(text, &blocks, replace_all)?;
+    if updated == text {
+        return Err("置換後の内容が元ファイルと同じです".to_string());
+    }
+    Ok((updated, replacements))
+}
+
+fn usize_arg_any(args: &Value, keys: &[&str]) -> Result<Option<usize>, String> {
+    for key in keys {
+        if let Some(value) = args.get(*key) {
+            let parsed = match value {
+                Value::Number(number) => number
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok()),
+                Value::String(text) => text.trim().parse::<usize>().ok(),
+                _ => None,
+            };
+            return parsed
+                .map(Some)
+                .ok_or_else(|| "start_line/end_line は数値で指定してください".to_string());
+        }
+    }
+    Ok(None)
+}
+
+fn split_lines_keepends(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut start = 0usize;
+    let bytes = text.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\n' => {
+                lines.push(text[start..=index].to_string());
+                index += 1;
+                start = index;
+            }
+            b'\r' if index + 1 < bytes.len() && bytes[index + 1] == b'\n' => {
+                lines.push(text[start..index + 2].to_string());
+                index += 2;
+                start = index;
+            }
+            b'\r' => {
+                lines.push(text[start..=index].to_string());
+                index += 1;
+                start = index;
+            }
+            _ => {
+                index += 1;
+            }
+        }
+    }
+    if start < text.len() {
+        lines.push(text[start..].to_string());
+    }
+    lines
+}
+
+fn preferred_newline(text: &str) -> &'static str {
+    let crlf_count = text.matches("\r\n").count();
+    let lf_count = text.matches('\n').count();
+    if crlf_count * 2 > lf_count {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+fn replacement_line_text(args: &Value) -> String {
+    string_arg_exact(args, "replacement")
+        .or_else(|| string_arg_exact(args, "new_content"))
+        .unwrap_or_default()
+}
+
+pub(super) fn replace_line_range(
+    text: &str,
+    start_line: usize,
+    end_line: usize,
+    replacement: &str,
+) -> Result<String, String> {
+    if start_line < 1 || end_line < start_line {
+        return Err(
+            "start_line/end_line は 1-based で start_line <= end_line にしてください".to_string(),
+        );
+    }
+    let newline = preferred_newline(text);
+    let lines = split_lines_keepends(text);
+    if lines.is_empty() && start_line != 1 {
+        return Err("空ファイルに対しては start_line=1 のみ指定できます".to_string());
+    }
+    let line_count = lines.len().max(1);
+    if start_line > line_count || end_line > line_count {
+        return Err(format!(
+            "行範囲がファイル行数を超えています (行数: {line_count})"
+        ));
+    }
+
+    let mut replacement_text = replacement.to_string();
+    if !replacement_text.is_empty()
+        && !replacement_text.ends_with('\n')
+        && !replacement_text.ends_with('\r')
+        && end_line < lines.len()
+    {
+        replacement_text.push_str(newline);
+    }
+    let replacement_lines = if replacement_text.is_empty() {
+        Vec::new()
+    } else {
+        split_lines_keepends(&replacement_text)
+    };
+    if lines.is_empty() {
+        return Ok(replacement_lines.join(""));
+    }
+
+    let start_index = start_line - 1;
+    let end_index = end_line;
+    let mut out = String::new();
+    for line in &lines[..start_index] {
+        out.push_str(line);
+    }
+    for line in replacement_lines {
+        out.push_str(&line);
+    }
+    for line in &lines[end_index..] {
+        out.push_str(line);
+    }
+    Ok(out)
+}
+
+pub(super) fn prepare_edit_lines_text(
+    text: &str,
+    args: &Value,
+) -> Result<(String, usize, usize), String> {
+    let start_line = usize_arg_any(args, &["start_line", "start"])?.unwrap_or(0);
+    let end_line = usize_arg_any(args, &["end_line", "end"])?.unwrap_or(start_line);
+    let replacement = replacement_line_text(args);
+    let updated = replace_line_range(text, start_line, end_line, &replacement)?;
+    if updated == text {
+        return Err("行置換後の内容が元ファイルと同じです".to_string());
+    }
+    Ok((updated, start_line, end_line))
+}
+
+pub(super) fn allow_private_ytdlp_urls() -> bool {
+    env_flag_enabled("AI_YTDLP_ALLOW_PRIVATE_URLS", false)
+}
+
+pub(super) fn is_http_url_like(value: &str) -> bool {
+    let value = value.trim();
+    value.starts_with("http://") || value.starts_with("https://")
+}
+
+pub(super) fn extract_http_url(text: &str) -> Option<String> {
+    let http = text.find("http://");
+    let https = text.find("https://");
+    let start = match (http, https) {
+        (Some(http), Some(https)) => http.min(https),
+        (Some(http), None) => http,
+        (None, Some(https)) => https,
+        (None, None) => return None,
+    };
+    let rest = &text[start..];
+    let end = rest
+        .char_indices()
+        .find_map(|(idx, ch)| {
+            if ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '<' | '>' | '\'' | '"' | ')' | ']' | '}' | '）' | '、' | '。'
+                )
+            {
+                Some(idx)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(rest.len());
+    let url = rest[..end]
+        .trim()
+        .trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    if is_http_url_like(url) {
+        Some(url.to_string())
+    } else {
+        None
+    }
+}
+
+pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(raw_url.trim())
+        .map_err(|_| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err("yt-dlp URL は http/https の完全な URL にしてください".to_string());
+    }
+    if allow_private_ytdlp_urls() {
+        return Ok(());
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if is_blocked_public_url_ip(ip) {
+            return Err("private/loopback/link-local URL は yt-dlp で利用できません".to_string());
+        }
+        return Ok(());
+    }
+
+    let port = parsed
+        .port_or_known_default()
+        .unwrap_or(if parsed.scheme() == "https" { 443 } else { 80 });
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| format!("URLホストを解決できません: {host}"))?;
+    for address in addresses {
+        if is_blocked_public_url_ip(address.ip()) {
+            return Err(
+                "private/loopback/link-local に解決されるURLは yt-dlp で利用できません".to_string(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn is_blocked_public_url_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, _d] = ip.octets();
+            ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_multicast()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
+                || a == 0
+                || a >= 224
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 169 && b == 254)
+                || (a == 192 && b == 0 && c == 0)
+                || (a == 192 && b == 0 && c == 2)
+                || (a == 198 && matches!(b, 18 | 19))
+                || (a == 198 && b == 51 && c == 100)
+                || (a == 203 && b == 0 && c == 113)
+        }
+        std::net::IpAddr::V6(ip) => {
+            let segments = ip.segments();
+            ip.is_loopback()
+                || ip.is_multicast()
+                || ip.is_unspecified()
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+        }
+    }
+}
+
+pub(super) fn normalize_ffmpeg_target_format(value: &str) -> Result<String, String> {
+    let mut candidate = normalize_whitespace(value)
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    if candidate == "jpeg" {
+        candidate = "jpg".to_string();
+    }
+    if matches!(
+        candidate.as_str(),
+        "gif" | "flac" | "jpg" | "mp3" | "mp4" | "png" | "wav" | "webm" | "webp"
+    ) {
+        Ok(candidate)
+    } else if candidate.is_empty() {
+        Err("ffmpeg target_format is required".to_string())
+    } else {
+        Err(format!("Unsupported target format: {candidate}"))
+    }
+}
+
+pub(super) fn normalize_ffmpeg_quality(value: Option<&Value>) -> Option<String> {
+    let text = value
+        .map(|value| match value {
+            Value::String(text) => text.clone(),
+            Value::Null => String::new(),
+            other => other.to_string(),
+        })
+        .map(|text| normalize_whitespace(&text))
+        .unwrap_or_default();
+    if text.is_empty() {
+        return None;
+    }
+    match text.to_ascii_lowercase().as_str() {
+        "high" | "高" | "高品質" => Some("high".to_string()),
+        "medium" | "中" | "標準" => Some("medium".to_string()),
+        "low" | "低" | "低品質" => Some("low".to_string()),
+        _ => None,
+    }
+}
+
+pub(super) fn ffmpeg_options_from_args(args: &Value) -> Option<HashMap<String, String>> {
+    let quality = normalize_ffmpeg_quality(args.get("quality")).or_else(|| {
+        args.get("options")
+            .and_then(Value::as_object)
+            .and_then(|options| normalize_ffmpeg_quality(options.get("quality")))
+    });
+    quality.map(|quality| {
+        let mut out = HashMap::new();
+        out.insert("quality".to_string(), quality);
+        out
+    })
+}
+
+pub(super) fn build_file_source(
+    path: &str,
+    filename: &str,
+    uuid: Option<&str>,
+    kind: &str,
+    size: Option<u64>,
+) -> Value {
+    json!({
+        "source_key": format!("{path}:file_tool"),
+        "filename": filename,
+        "uuid": uuid.unwrap_or(""),
+        "path": path,
+        "unit_index": Value::Null,
+        "unit_type": kind,
+        "search_role": "file_tool",
+        "display_role_ja": if kind == "directory" { "ディレクトリ" } else { "ファイル" },
+        "score": 1.0,
+        "relevance": 1.0,
+        "match_reason": "file_tool",
+        "size": size.unwrap_or(0),
+    })
+}
+
+pub(super) fn build_presented_file(
+    path: &str,
+    inode: Option<&Inode>,
+    note: &str,
+    source: &str,
+) -> Value {
+    json!({
+        "path": path,
+        "filename": inode.map(|i| i.name.clone()).unwrap_or_else(|| FsPath::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_string()),
+        "uuid": inode.and_then(|i| i.file_uuid.clone()).unwrap_or_default(),
+        "kind": inode.map(|i| format!("{:?}", i.kind)).unwrap_or_else(|| "File".to_string()),
+        "size": inode.map(|i| i.size).unwrap_or(0),
+        "is_dir": inode.map(|i| i.kind == FileKind::Directory).unwrap_or(false),
+        "note": if note.trim().is_empty() { String::new() } else { trim_text(note, 240) },
+        "source": source,
+    })
+}
+
+pub(super) fn summarize_file(inode: &Inode, path: &str) -> String {
+    format!(
+        "path: {path}\nname: {}\nkind: {:?}\nsize: {}\nuid: {}\ngid: {}\nuuid: {}\n",
+        inode.name,
+        inode.kind,
+        inode.size,
+        inode.owner_uid,
+        inode.owner_gid,
+        inode.file_uuid.clone().unwrap_or_default()
+    )
+}
+
+pub(super) fn get_user_default_gid(uid: u32) -> u32 {
+    users::get_user_by_uid(uid)
+        .map(|u| u.primary_group_id())
+        .unwrap_or(uid)
+}
+
+pub(super) fn inherited_acl(parent: &Inode) -> Acl {
+    let mut acl = Acl::default();
+    if parent.acl.inherit {
+        acl.entries = parent.acl.entries.clone();
+        acl.inherit = true;
+        acl.inherit_owner = parent.acl.inherit_owner;
+    }
+    acl
+}
+
+pub(super) fn pending_operation(
+    kind: &str,
+    args: Value,
+    target_path: String,
+    target_name: String,
+    summary: String,
+    warning: &str,
+) -> Value {
+    json!({
+        "operation_id": Uuid::new_v4().simple().to_string(),
+        "kind": kind,
+        "arguments": args,
+        "target": {
+            "path": target_path,
+            "name": target_name,
+        },
+        "expected_sha256": "",
+        "preview": {
+            "summary": summary,
+            "warning": warning,
+        },
+        "created_at": chrono::Utc::now().timestamp(),
+    })
+}
+
+pub(super) fn set_pending_expected_sha256(pending: &mut Value, expected_sha256: String) {
+    if let Some(obj) = pending.as_object_mut() {
+        obj.insert(
+            "expected_sha256".to_string(),
+            Value::String(expected_sha256),
+        );
+    }
+}
+
+pub(super) fn set_pending_expected_absent(pending: &mut Value, expected_absent: bool) {
+    if let Some(obj) = pending.as_object_mut() {
+        obj.insert("expected_absent".to_string(), Value::Bool(expected_absent));
+    }
+}
+
+pub(super) fn set_pending_create_plan(pending: &mut Value, create_plan: Value) {
+    if let Some(obj) = pending.as_object_mut() {
+        obj.insert("create_plan".to_string(), create_plan);
+    }
+}
+
+pub(super) async fn resolve_inode_by_path(
+    state: &ApiState,
+    path: &str,
+    uid: u32,
+) -> Result<Arc<Inode>, String> {
+    let normalized = normalize_virtual_path(path);
+    let root = state
+        .metadata
+        .get_inode(ROOT_INODE)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "root not found".to_string())?;
+    if normalized == "/" {
+        return Ok(root);
+    }
+    let mut current = root;
+    for segment in normalized
+        .trim_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+    {
+        let next_id = current
+            .children
+            .get(segment)
+            .copied()
+            .ok_or_else(|| format!("path not found: {normalized}"))?;
+        let next = state
+            .metadata
+            .get_inode(next_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("path not found: {normalized}"))?;
+        if !check_visible(state, &next, uid) {
+            return Err(format!("permission denied: {normalized}"));
+        }
+        current = next;
+    }
+    Ok(current)
+}
+
+pub(super) async fn list_children_as_values(
+    state: &ApiState,
+    dir: &Inode,
+    uid: u32,
+) -> Result<Vec<Value>, String> {
+    let mut out = Vec::new();
+    for (name, child_id) in &dir.children {
+        if let Some(child) = state
+            .metadata
+            .get_inode(*child_id)
+            .map_err(|e| e.to_string())?
+        {
+            if check_visible(state, &child, uid) {
+                let path = crate::util::get_full_path(state.metadata.as_ref(), child.id)
+                    .unwrap_or_else(|_| format!("/{name}"));
+                out.push(json!({
+                    "ino": child.id,
+                    "parent_ino": child.parent_id,
+                    "name": child.name,
+                    "kind": format!("{:?}", child.kind),
+                    "is_dir": child.kind == FileKind::Directory,
+                    "uuid": child.file_uuid.clone().unwrap_or_default(),
+                    "size": child.size,
+                    "path": path,
+                }));
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct FileSearchResult {
+    pub files: Vec<Value>,
+    pub scanned_dirs: usize,
+    pub truncated: bool,
+}
+
+fn inode_to_file_value(inode: &Inode, path: String) -> Value {
+    json!({
+        "ino": inode.id,
+        "parent_ino": inode.parent_id,
+        "name": inode.name.clone(),
+        "kind": format!("{:?}", inode.kind),
+        "is_dir": inode.kind == FileKind::Directory,
+        "uuid": inode.file_uuid.clone().unwrap_or_default(),
+        "size": inode.size,
+        "path": path,
+    })
+}
+
+pub(super) async fn read_file_content(
+    state: &ApiState,
+    inode: &Inode,
+    max_chars: usize,
+) -> Result<String, String> {
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return Err("file_uuid is missing".to_string());
+    };
+    let path = state
+        .storage
+        .get_read_path(uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+        .ok_or_else(|| "file not found".to_string())?;
+    let ext = file_ext_lower(&inode.name);
+    if is_text_extension(&ext) || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
+        return read_text_file_blocking(&path, max_chars);
+    }
+    let mut file = fs::File::open(&path).await.map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(text_from_bytes(&buf, max_chars))
+}
+
+pub(super) async fn analyze_original_file(
+    state: &ApiState,
+    inode: &Inode,
+    query: &str,
+    max_chars: usize,
+) -> Result<String, String> {
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return Err("file_uuid is missing".to_string());
+    };
+    let path = state
+        .storage
+        .get_read_path(uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+        .ok_or_else(|| "file not found".to_string())?;
+    let ext = file_ext_lower(&inode.name);
+    if image_exts().contains(ext.as_str()) {
+        let bytes = fs::read(&path).await.map_err(|e| e.to_string())?;
+        let mime = mime_guess::from_path(&inode.name)
+            .first_raw()
+            .unwrap_or("image/*")
+            .to_string();
+        let model = resolve_ollama_image_model(state).await?;
+        return analyze_image_with_ollama(state, &model, &bytes, &mime, query).await;
+    }
+    read_text_file_blocking(&path, max_chars)
+}
+
+pub(super) async fn search_files_impl(
+    state: &ApiState,
+    uid: u32,
+    query: &str,
+    max_results: usize,
+    max_scan_dirs: usize,
+    max_depth: usize,
+    exact_name: bool,
+    include_dirs: bool,
+) -> Result<FileSearchResult, String> {
+    let needle = normalize_file_search_target(query).to_lowercase();
+    if needle.is_empty() {
+        return Ok(FileSearchResult {
+            files: Vec::new(),
+            scanned_dirs: 0,
+            truncated: false,
+        });
+    }
+    let has_wildcards = needle.contains('*')
+        || needle.contains('?')
+        || needle.contains('[')
+        || needle.contains(']');
+    let mut results = Vec::new();
+    let mut scanned_dirs = 0usize;
+    let mut queue = VecDeque::from([(ROOT_INODE, "/".to_string(), 0usize)]);
+    let mut seen_dirs = HashSet::new();
+
+    while !queue.is_empty() && results.len() < max_results && scanned_dirs < max_scan_dirs {
+        let Some((ino, path, depth)) = queue.pop_front() else {
+            break;
+        };
+        if !seen_dirs.insert(ino) {
+            continue;
+        }
+        scanned_dirs += 1;
+
+        let Some(dir) = state.metadata.get_inode(ino).map_err(|e| e.to_string())? else {
+            continue;
+        };
+        if dir.kind != FileKind::Directory {
+            continue;
+        }
+
+        let mut children = Vec::new();
+        for child_id in dir.children.values() {
+            let Some(child) = state
+                .metadata
+                .get_inode(*child_id)
+                .map_err(|e| e.to_string())?
+            else {
+                continue;
+            };
+            if !check_visible(state, &child, uid) {
+                continue;
+            }
+            let child_path = join_virtual_child_path(&path, &child.name);
+            children.push((child, child_path));
+        }
+        children.sort_by(|(left, _), (right, _)| {
+            let left_is_file = left.kind != FileKind::Directory;
+            let right_is_file = right.kind != FileKind::Directory;
+            left_is_file
+                .cmp(&right_is_file)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        });
+
+        for (child, child_path) in children {
+            let name_l = child.name.to_lowercase();
+            let path_l = child_path.to_lowercase();
+            let matched = if exact_name {
+                name_l == needle || path_l == needle
+            } else if has_wildcards {
+                fnmatch_like(&name_l, &needle) || fnmatch_like(&path_l, &needle)
+            } else {
+                name_l.contains(&needle) || path_l.contains(&needle)
+            };
+
+            if matched && (include_dirs || child.kind != FileKind::Directory) {
+                results.push(inode_to_file_value(&child, child_path.clone()));
+                if results.len() >= max_results {
+                    break;
+                }
+            }
+
+            if child.kind == FileKind::Directory && depth < max_depth {
+                queue.push_back((child.id, child_path, depth + 1));
+            }
+        }
+    }
+
+    Ok(FileSearchResult {
+        files: results,
+        scanned_dirs,
+        truncated: !queue.is_empty() || scanned_dirs >= max_scan_dirs,
+    })
+}
+
+fn normalize_file_search_target(query: &str) -> String {
+    normalize_whitespace(query)
+        .trim()
+        .trim_matches(|ch| matches!(ch, '"' | '\'' | '`'))
+        .trim_matches(|ch| {
+            matches!(
+                ch,
+                '「' | '」'
+                    | '『'
+                    | '』'
+                    | '（'
+                    | '）'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '<'
+                    | '>'
+            )
+        })
+        .trim()
+        .to_string()
+}
+
+fn join_virtual_child_path(parent: &str, name: &str) -> String {
+    if parent == "/" || parent.is_empty() {
+        format!("/{name}")
+    } else {
+        format!("{}/{}", parent.trim_end_matches('/'), name)
+    }
+}
+
+fn fnmatch_like(text: &str, pattern: &str) -> bool {
+    let text_chars = text.chars().collect::<Vec<_>>();
+    let pattern_chars = pattern.chars().collect::<Vec<_>>();
+    let mut memo = HashMap::new();
+    fnmatch_at(&text_chars, &pattern_chars, 0, 0, &mut memo)
+}
+
+fn fnmatch_at(
+    text: &[char],
+    pattern: &[char],
+    text_idx: usize,
+    pattern_idx: usize,
+    memo: &mut HashMap<(usize, usize), bool>,
+) -> bool {
+    if let Some(value) = memo.get(&(text_idx, pattern_idx)) {
+        return *value;
+    }
+
+    let matched = if pattern_idx >= pattern.len() {
+        text_idx >= text.len()
+    } else {
+        match pattern[pattern_idx] {
+            '*' => {
+                let mut next_pattern = pattern_idx + 1;
+                while next_pattern < pattern.len() && pattern[next_pattern] == '*' {
+                    next_pattern += 1;
+                }
+                if next_pattern >= pattern.len() {
+                    true
+                } else {
+                    (text_idx..=text.len())
+                        .any(|idx| fnmatch_at(text, pattern, idx, next_pattern, memo))
+                }
+            }
+            '?' => {
+                text_idx < text.len()
+                    && fnmatch_at(text, pattern, text_idx + 1, pattern_idx + 1, memo)
+            }
+            '[' => {
+                if let Some((class, next_pattern)) = parse_char_class(pattern, pattern_idx) {
+                    text_idx < text.len()
+                        && class.matches(text[text_idx])
+                        && fnmatch_at(text, pattern, text_idx + 1, next_pattern, memo)
+                } else {
+                    text_idx < text.len()
+                        && text[text_idx] == '['
+                        && fnmatch_at(text, pattern, text_idx + 1, pattern_idx + 1, memo)
+                }
+            }
+            literal => {
+                text_idx < text.len()
+                    && text[text_idx] == literal
+                    && fnmatch_at(text, pattern, text_idx + 1, pattern_idx + 1, memo)
+            }
+        }
+    };
+    memo.insert((text_idx, pattern_idx), matched);
+    matched
+}
+
+#[derive(Debug, Clone)]
+struct CharClass {
+    negated: bool,
+    singles: HashSet<char>,
+    ranges: Vec<(char, char)>,
+}
+
+impl CharClass {
+    fn matches(&self, ch: char) -> bool {
+        let matched = self.singles.contains(&ch)
+            || self
+                .ranges
+                .iter()
+                .any(|(start, end)| *start <= ch && ch <= *end);
+        if self.negated {
+            !matched
+        } else {
+            matched
+        }
+    }
+}
+
+fn parse_char_class(pattern: &[char], start_idx: usize) -> Option<(CharClass, usize)> {
+    let mut idx = start_idx + 1;
+    if idx >= pattern.len() {
+        return None;
+    }
+
+    let mut negated = false;
+    if pattern[idx] == '!' {
+        negated = true;
+        idx += 1;
+    }
+
+    let mut singles = HashSet::new();
+    let mut ranges = Vec::new();
+    let mut previous: Option<char> = None;
+    let mut has_content = false;
+    while idx < pattern.len() {
+        let ch = pattern[idx];
+        if ch == ']' && has_content {
+            if let Some(prev) = previous.take() {
+                singles.insert(prev);
+            }
+            return Some((
+                CharClass {
+                    negated,
+                    singles,
+                    ranges,
+                },
+                idx + 1,
+            ));
+        }
+
+        if ch == '-' && previous.is_some() && idx + 1 < pattern.len() && pattern[idx + 1] != ']' {
+            let start = previous.take().unwrap_or('-');
+            let end = pattern[idx + 1];
+            if start <= end {
+                ranges.push((start, end));
+            } else {
+                ranges.push((end, start));
+            }
+            idx += 2;
+            has_content = true;
+            continue;
+        }
+
+        if let Some(prev) = previous.replace(ch) {
+            singles.insert(prev);
+        }
+        has_content = true;
+        idx += 1;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fnmatch_like_supports_python_style_wildcards() {
+        assert!(fnmatch_like("report-2026.txt", "report-*.txt"));
+        assert!(fnmatch_like("/docs/report-7.txt", "*/report-?.txt"));
+        assert!(fnmatch_like("photo-a.jpg", "photo-[a-c].jpg"));
+        assert!(fnmatch_like("photo-z.jpg", "photo-[!a-c].jpg"));
+        assert!(!fnmatch_like("photo-b.jpg", "photo-[!a-c].jpg"));
+    }
+
+    #[test]
+    fn normalize_file_search_target_strips_ai_wrappers() {
+        assert_eq!(
+            normalize_file_search_target(" 「 /docs/report.txt 」 "),
+            "/docs/report.txt"
+        );
+        assert_eq!(join_virtual_child_path("/", "docs"), "/docs");
+        assert_eq!(
+            join_virtual_child_path("/docs", "report.txt"),
+            "/docs/report.txt"
+        );
+    }
+
+    #[test]
+    fn assert_expected_hash_rejects_changed_text() {
+        let expected = sha256_text("before");
+        assert!(assert_expected_hash("before", &expected).is_ok());
+        assert!(assert_expected_hash("after", &expected).is_err());
+        assert!(assert_expected_hash("after", "").is_ok());
+    }
+
+    #[test]
+    fn edit_replace_rejects_multiple_matches_without_replace_all() {
+        let args = json!({"search": "foo", "replace": "bar"});
+        let error = prepare_edit_replace_text("foo foo", &args).unwrap_err();
+        assert!(error.contains("2 箇所"));
+
+        let args = json!({"search": "foo", "replace": "bar", "replace_all": true});
+        let (updated, count) = prepare_edit_replace_text("foo foo", &args).unwrap();
+        assert_eq!(updated, "bar bar");
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn edit_replace_preserves_search_and_replace_spaces() {
+        let args = json!({"search": "  padded  ", "replace": "  changed  "});
+        let (updated, count) = prepare_edit_replace_text("x  padded  y", &args).unwrap();
+        assert_eq!(updated, "x  changed  y");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn edit_replace_applies_multiple_patch_blocks_in_order() {
+        let patch = "\
+<<<<<<< SEARCH
+alpha = 1
+=======
+alpha = 10
+>>>>>>> REPLACE
+<<<<<<< SEARCH
+beta = 2
+=======
+beta = 20
+>>>>>>> REPLACE";
+        let args = json!({"patch": patch});
+        let (updated, count) = prepare_edit_replace_text("alpha = 1\nbeta = 2\n", &args).unwrap();
+        assert_eq!(updated, "alpha = 10\nbeta = 20\n");
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn edit_replace_rejects_empty_search_missing_match_and_noop() {
+        assert!(
+            prepare_edit_replace_text("text", &json!({"search": "", "replace": "x"}))
+                .unwrap_err()
+                .contains("空です")
+        );
+        assert!(
+            prepare_edit_replace_text("text", &json!({"search": "missing", "replace": "x"}))
+                .unwrap_err()
+                .contains("見つかりません")
+        );
+        assert!(
+            prepare_edit_replace_text("text", &json!({"search": "text", "replace": "text"}))
+                .unwrap_err()
+                .contains("同じです")
+        );
+    }
+
+    #[test]
+    fn edit_lines_preserves_crlf_and_defaults_end_line() {
+        let args = json!({"start_line": 2, "replacement": "B"});
+        let (updated, start, end) = prepare_edit_lines_text("a\r\nb\r\nc\r\n", &args).unwrap();
+        assert_eq!(updated, "a\r\nB\r\nc\r\n");
+        assert_eq!((start, end), (2, 2));
+    }
+
+    #[test]
+    fn edit_lines_rejects_out_of_range_and_noop() {
+        assert!(prepare_edit_lines_text(
+            "a\nb\n",
+            &json!({"start_line": 3, "end_line": 3, "replacement": "x"})
+        )
+        .unwrap_err()
+        .contains("行範囲"));
+        assert!(prepare_edit_lines_text(
+            "a\n",
+            &json!({"start_line": 1, "end_line": 1, "replacement": "a\n"})
+        )
+        .unwrap_err()
+        .contains("同じです"));
+    }
+
+    #[test]
+    fn edit_lines_allows_empty_file_start_line_one() {
+        let (updated, start, end) =
+            prepare_edit_lines_text("", &json!({"start": 1, "replacement": "hello"})).unwrap();
+        assert_eq!(updated, "hello");
+        assert_eq!((start, end), (1, 1));
+        assert!(
+            prepare_edit_lines_text("", &json!({"start": 2, "replacement": "hello"}))
+                .unwrap_err()
+                .contains("空ファイル")
+        );
+    }
+
+    #[test]
+    fn ytdlp_url_helpers_extract_and_block_private_hosts() {
+        assert_eq!(
+            extract_http_url("確認: https://example.com/watch?v=1）。"),
+            Some("https://example.com/watch?v=1".to_string())
+        );
+        assert!(is_blocked_public_url_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_blocked_public_url_ip("10.0.0.1".parse().unwrap()));
+        assert!(is_blocked_public_url_ip("::1".parse().unwrap()));
+        assert!(!is_blocked_public_url_ip("93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn ffmpeg_normalizers_match_python_aliases() {
+        assert_eq!(normalize_ffmpeg_target_format("jpeg").unwrap(), "jpg");
+        assert_eq!(normalize_ffmpeg_target_format(".MP4").unwrap(), "mp4");
+        assert!(normalize_ffmpeg_target_format("exe").is_err());
+        assert_eq!(
+            normalize_ffmpeg_quality(Some(&Value::String("高品質".to_string()))),
+            Some("high".to_string())
+        );
+        assert_eq!(
+            normalize_ffmpeg_quality(Some(&Value::String("標準".to_string()))),
+            Some("medium".to_string())
+        );
+    }
+
+    #[test]
+    fn presented_file_keeps_note_and_source() {
+        let note = "a".repeat(300);
+        let item = build_presented_file("/docs/report.txt", None, &note, "present_files");
+        assert_eq!(
+            item.get("path").and_then(Value::as_str),
+            Some("/docs/report.txt")
+        );
+        assert_eq!(
+            item.get("source").and_then(Value::as_str),
+            Some("present_files")
+        );
+        assert_eq!(
+            item.get("note")
+                .and_then(Value::as_str)
+                .map(|value| value.chars().count()),
+            Some(240)
+        );
+    }
+}
+
+pub(super) fn parse_string_list(value: Option<&Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    match value {
+        Some(Value::String(s)) => {
+            let s = normalize_whitespace(s);
+            if !s.is_empty() {
+                out.push(s);
+            }
+        }
+        Some(Value::Array(items)) => {
+            for item in items {
+                if let Some(s) = item.as_str() {
+                    let s = normalize_whitespace(s);
+                    if !s.is_empty() {
+                        out.push(s);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+pub(super) fn parse_source_values(value: Option<&Value>) -> Vec<String> {
+    fn collect(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::String(s) => {
+                let s = normalize_whitespace(s);
+                if !s.is_empty() {
+                    out.push(s);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    collect(item, out);
+                }
+            }
+            Value::Object(map) => {
+                for key in ["path", "target", "source"] {
+                    if let Some(item) = map.get(key) {
+                        collect(item, out);
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut out = Vec::new();
+    if let Some(value) = value {
+        collect(value, &mut out);
+    }
+    out
+}
+
+pub(super) fn as_bool(value: Option<&Value>) -> Option<bool> {
+    value.and_then(|v| match v {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => {
+            let text = s.trim().to_ascii_lowercase();
+            match text.as_str() {
+                "1" | "true" | "yes" | "y" | "on" | "はい" | "実行" => Some(true),
+                "0" | "false" | "no" | "n" | "off" | "いいえ" => Some(false),
+                _ => None,
+            }
+        }
+        _ => None,
+    })
+}
+
+pub(super) fn as_usize(value: Option<&Value>, default: usize) -> usize {
+    value
+        .and_then(|v| match v {
+            Value::Number(n) => n.as_u64().and_then(|v| usize::try_from(v).ok()),
+            Value::String(s) => s.trim().parse::<usize>().ok(),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
+
+pub(super) fn as_i64(value: Option<&Value>, default: i64) -> i64 {
+    value.and_then(Value::as_i64).unwrap_or(default)
+}
+
+pub(super) fn query_text_from_value(args: &Value) -> String {
+    args.get("query")
+        .and_then(Value::as_str)
+        .or_else(|| args.get("q").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string()
+}
+
+pub(super) fn field_str<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) fn field_str_any<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| field_str(value, key))
+}
+
+pub(super) fn parse_match_mode(value: Option<&Value>) -> bool {
+    matches!(
+        value
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "all" | "and"
+    )
+}
+
+pub(super) fn build_person_value(person: &crate::photo_store::PhotoPerson) -> Value {
+    json!({
+        "id": person.id,
+        "display_name": person.display_name,
+        "normalized_name": person.normalized_name,
+        "aliases": person.aliases,
+        "primary_cluster_id": person.primary_cluster_id,
+        "representative_face_id": person.representative_face_id,
+        "cluster_ids": person.cluster_ids,
+        "cluster_keys": person.cluster_keys,
+        "asset_count": person.asset_count,
+        "face_count": person.face_count,
+        "created_at": person.created_at,
+        "updated_at": person.updated_at,
+    })
+}

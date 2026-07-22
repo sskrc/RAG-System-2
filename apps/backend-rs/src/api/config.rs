@@ -1,0 +1,425 @@
+use crate::api::ApiState;
+use crate::common::app_config::AppConfig;
+use crate::common::config::{BackendConfig, Config};
+use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
+use serde::Serialize;
+use std::sync::Arc;
+
+fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
+    app.auth_enabled = cfg.auth_enabled.unwrap_or(app.auth_enabled);
+    app.allow_sharing = cfg.allow_sharing.unwrap_or(app.allow_sharing);
+    app.allow_publishing = cfg.allow_publishing.unwrap_or(app.allow_publishing);
+    app.photo_explorer_enabled = cfg
+        .photo_explorer_enabled
+        .unwrap_or(app.photo_explorer_enabled);
+    app.photo_face_detection_enabled = cfg
+        .photo_face_detection_enabled
+        .unwrap_or(app.photo_face_detection_enabled);
+    app.photo_derivative_generation_enabled = cfg
+        .photo_derivative_generation_enabled
+        .unwrap_or(app.photo_derivative_generation_enabled);
+    app.photo_similarity_detection_enabled = cfg
+        .photo_similarity_detection_enabled
+        .unwrap_or(app.photo_similarity_detection_enabled);
+    app.photo_video_analysis_enabled = cfg
+        .photo_video_analysis_enabled
+        .unwrap_or(app.photo_video_analysis_enabled);
+    app.media_conversion_enabled = cfg
+        .media_conversion_enabled
+        .unwrap_or(app.media_conversion_enabled);
+    app.image_upscale_enabled = cfg
+        .image_upscale_enabled
+        .unwrap_or(app.image_upscale_enabled);
+    app.ai_processing_enabled = cfg
+        .ai_processing_enabled
+        .unwrap_or(app.ai_processing_enabled);
+    app.image_ai_processing_enabled = cfg
+        .image_ai_processing_enabled
+        .unwrap_or(app.image_ai_processing_enabled);
+    app.yomitoku_ocr_enabled = cfg.yomitoku_ocr_enabled.unwrap_or(app.yomitoku_ocr_enabled);
+    if let Some(value) = cfg.ai_chat_provider {
+        app.ai_chat_provider = value;
+    }
+    if let Some(value) = cfg.ai_caption_provider {
+        app.ai_caption_provider = value;
+    }
+    if let Some(value) = cfg.ai_embedding_provider {
+        app.ai_embedding_provider = value;
+    }
+    if let Some(value) = cfg.ai_embedding_model {
+        app.ai_embedding_model = value;
+    }
+    if let Some(value) = cfg.ai_embedding_device {
+        app.ai_embedding_device = value;
+    }
+    if let Some(value) = cfg.ai_index_device_policy {
+        app.ai_index_device_policy = value;
+    }
+    app.ai_index_require_idle = cfg
+        .ai_index_require_idle
+        .unwrap_or(app.ai_index_require_idle);
+    app.ai_index_idle_grace_seconds = cfg
+        .ai_index_idle_grace_seconds
+        .unwrap_or(app.ai_index_idle_grace_seconds);
+    app.ai_index_max_image_pixels = cfg
+        .ai_index_max_image_pixels
+        .unwrap_or(app.ai_index_max_image_pixels);
+    if let Some(value) = cfg.ai_transformers_model_id {
+        app.ai_transformers_model_id = value;
+    }
+    if let Some(value) = cfg.ollama_base_url {
+        app.ollama_base_url = value;
+    }
+    if let Some(value) = cfg.ollama_chat_model {
+        app.ollama_chat_model = value;
+    }
+    if let Some(value) = cfg.ollama_vision_model {
+        app.ollama_vision_model = value;
+    }
+    app.photo_preview_max_edge = cfg
+        .photo_preview_max_edge
+        .unwrap_or(app.photo_preview_max_edge);
+    app.photo_preview_webp_quality = cfg
+        .photo_preview_webp_quality
+        .unwrap_or(app.photo_preview_webp_quality);
+    app.photo_preview_video_crf = cfg
+        .photo_preview_video_crf
+        .unwrap_or(app.photo_preview_video_crf);
+    if let Some(value) = cfg.redis_url {
+        app.redis_url = value;
+    }
+    if let Some(value) = cfg.default_language {
+        app.default_language = value;
+    }
+    if let Some(value) = cfg.instance_name {
+        app.instance_name = value;
+    }
+    if let Some(value) = cfg.oidc_issuer_url {
+        app.oidc_issuer_url = Some(value);
+    }
+    if let Some(value) = cfg.oidc_client_id {
+        app.oidc_client_id = Some(value);
+    }
+    if let Some(value) = cfg.oidc_client_secret {
+        app.oidc_client_secret = Some(value);
+    }
+    if let Some(value) = cfg.oidc_redirect_url {
+        app.oidc_redirect_url = Some(value);
+    }
+    if let Some(backends) = cfg.backends {
+        app.backends = backends;
+    }
+}
+
+fn app_config_from_env() -> AppConfig {
+    let mut app = AppConfig::default();
+    if let Ok(cfg) = Config::load_from_env() {
+        apply_config_to_app(&mut app, cfg);
+    }
+    app
+}
+
+fn resolve_app_config(state: &ApiState) -> AppConfig {
+    let mut app = app_config_from_env();
+    if let Ok(Some(cfg)) = state.config_store.load() {
+        apply_config_to_app(&mut app, cfg);
+    }
+    app
+}
+
+#[derive(Serialize)]
+pub struct PublicShellConfigResponse {
+    pub default_language: String,
+    pub instance_name: String,
+    pub allow_sharing: bool,
+    pub allow_publishing: bool,
+    pub photo_explorer_enabled: bool,
+    pub photo_derivative_generation_enabled: bool,
+    pub ai_processing_enabled: bool,
+    pub media_conversion_enabled: bool,
+    pub image_upscale_enabled: bool,
+    pub has_object_backend: bool,
+}
+
+pub async fn get_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    Json(resolve_app_config(&state))
+}
+
+#[derive(Serialize)]
+pub struct PublicLanguageResponse {
+    pub default_language: String,
+    pub instance_name: String,
+}
+
+pub async fn get_public_language(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let app = resolve_app_config(&state);
+
+    Json(PublicLanguageResponse {
+        default_language: app.default_language,
+        instance_name: app.instance_name,
+    })
+}
+
+pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let app = resolve_app_config(&state);
+    let has_object_backend = app
+        .backends
+        .iter()
+        .any(|backend| backend.backend_type == "object");
+
+    Json(PublicShellConfigResponse {
+        default_language: app.default_language,
+        instance_name: app.instance_name,
+        allow_sharing: app.allow_sharing,
+        allow_publishing: app.allow_publishing,
+        photo_explorer_enabled: app.photo_explorer_enabled,
+        photo_derivative_generation_enabled: app.photo_derivative_generation_enabled,
+        ai_processing_enabled: app.ai_processing_enabled,
+        media_conversion_enabled: app.media_conversion_enabled,
+        image_upscale_enabled: app.image_upscale_enabled,
+        has_object_backend,
+    })
+}
+
+pub fn public_router() -> Router<Arc<ApiState>> {
+    Router::new()
+        .route("/api/v1/public/config/language", get(get_public_language))
+        .route("/api/v1/public/config/shell", get(get_public_shell_config))
+}
+
+#[derive(serde::Deserialize)]
+pub struct PatchConfig {
+    pub auth_enabled: Option<bool>,
+    pub allow_sharing: Option<bool>,
+    pub allow_publishing: Option<bool>,
+    pub photo_explorer_enabled: Option<bool>,
+    pub photo_face_detection_enabled: Option<bool>,
+    pub photo_derivative_generation_enabled: Option<bool>,
+    pub photo_similarity_detection_enabled: Option<bool>,
+    pub photo_video_analysis_enabled: Option<bool>,
+    pub media_conversion_enabled: Option<bool>,
+    pub image_upscale_enabled: Option<bool>,
+    pub ai_processing_enabled: Option<bool>,
+    pub image_ai_processing_enabled: Option<bool>,
+    pub yomitoku_ocr_enabled: Option<bool>,
+    pub ai_chat_provider: Option<String>,
+    pub ai_caption_provider: Option<String>,
+    pub ai_embedding_provider: Option<String>,
+    pub ai_embedding_model: Option<String>,
+    pub ai_embedding_device: Option<String>,
+    pub ai_index_device_policy: Option<String>,
+    pub ai_index_require_idle: Option<bool>,
+    pub ai_index_idle_grace_seconds: Option<u64>,
+    pub ai_index_max_image_pixels: Option<u64>,
+    pub ai_transformers_model_id: Option<String>,
+    pub ollama_base_url: Option<String>,
+    pub ollama_chat_model: Option<String>,
+    pub ollama_vision_model: Option<String>,
+    pub photo_preview_max_edge: Option<u32>,
+    pub photo_preview_webp_quality: Option<u8>,
+    pub photo_preview_video_crf: Option<u8>,
+    pub backends: Option<Vec<crate::common::config::BackendConfig>>,
+    pub redis_url: Option<String>,
+    pub default_language: Option<String>,
+    pub instance_name: Option<String>,
+    pub oidc_issuer_url: Option<String>,
+    pub oidc_client_id: Option<String>,
+    pub oidc_client_secret: Option<String>,
+    pub oidc_redirect_url: Option<String>,
+}
+use crate::api::util::extract_uid;
+
+fn root_mount_count(backends: &[BackendConfig]) -> usize {
+    backends
+        .iter()
+        .filter(|b| b.name.trim().trim_matches('/').is_empty())
+        .count()
+}
+
+pub async fn update_config(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    Json(payload): Json<PatchConfig>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    if !state.is_admin_uid(uid) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "Admin privileges required",
+        )
+            .into_response();
+    }
+
+    let mut cfg = match state.config_store.load() {
+        Ok(Some(c)) => c,
+        Ok(None) => crate::common::config::Config::load_from_env()
+            .unwrap_or_else(|_| crate::common::config::Config::default()),
+        Err(e) => {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to load config: {}", e),
+            )
+                .into_response()
+        }
+    };
+    let preview_settings_changed = cfg.photo_preview_max_edge != payload.photo_preview_max_edge
+        || cfg.photo_preview_webp_quality != payload.photo_preview_webp_quality
+        || cfg.photo_preview_video_crf != payload.photo_preview_video_crf;
+
+    if let Some(val) = payload.auth_enabled {
+        cfg.auth_enabled = Some(val);
+    }
+    if let Some(val) = payload.allow_sharing {
+        cfg.allow_sharing = Some(val);
+    }
+    if let Some(val) = payload.allow_publishing {
+        cfg.allow_publishing = Some(val);
+    }
+    if let Some(val) = payload.photo_explorer_enabled {
+        cfg.photo_explorer_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_face_detection_enabled {
+        cfg.photo_face_detection_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_derivative_generation_enabled {
+        cfg.photo_derivative_generation_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_similarity_detection_enabled {
+        cfg.photo_similarity_detection_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_video_analysis_enabled {
+        cfg.photo_video_analysis_enabled = Some(val);
+    }
+    if let Some(val) = payload.media_conversion_enabled {
+        cfg.media_conversion_enabled = Some(val);
+    }
+    if let Some(val) = payload.image_upscale_enabled {
+        cfg.image_upscale_enabled = Some(val);
+    }
+    if let Some(val) = payload.ai_processing_enabled {
+        cfg.ai_processing_enabled = Some(val);
+    }
+    if let Some(val) = payload.image_ai_processing_enabled {
+        cfg.image_ai_processing_enabled = Some(val);
+    }
+    if let Some(val) = payload.yomitoku_ocr_enabled {
+        cfg.yomitoku_ocr_enabled = Some(val);
+    }
+    if let Some(val) = payload.ai_chat_provider {
+        cfg.ai_chat_provider = Some(val);
+    }
+    if let Some(val) = payload.ai_caption_provider {
+        cfg.ai_caption_provider = Some(val);
+    }
+    if let Some(val) = payload.ai_embedding_provider {
+        cfg.ai_embedding_provider = Some(val);
+    }
+    if let Some(val) = payload.ai_embedding_model {
+        cfg.ai_embedding_model = Some(val);
+    }
+    if let Some(val) = payload.ai_embedding_device {
+        cfg.ai_embedding_device = Some(val);
+    }
+    if let Some(val) = payload.ai_index_device_policy {
+        cfg.ai_index_device_policy = Some(val);
+    }
+    if let Some(val) = payload.ai_index_require_idle {
+        cfg.ai_index_require_idle = Some(val);
+    }
+    if let Some(val) = payload.ai_index_idle_grace_seconds {
+        cfg.ai_index_idle_grace_seconds = Some(val);
+    }
+    if let Some(val) = payload.ai_index_max_image_pixels {
+        cfg.ai_index_max_image_pixels = Some(val);
+    }
+    if let Some(val) = payload.ai_transformers_model_id {
+        cfg.ai_transformers_model_id = Some(val);
+    }
+    if let Some(val) = payload.ollama_base_url {
+        cfg.ollama_base_url = Some(val);
+    }
+    if let Some(val) = payload.ollama_chat_model {
+        cfg.ollama_chat_model = Some(val);
+    }
+    if let Some(val) = payload.ollama_vision_model {
+        cfg.ollama_vision_model = Some(val);
+    }
+    if let Some(val) = payload.photo_preview_max_edge {
+        cfg.photo_preview_max_edge = Some(val);
+    }
+    if let Some(val) = payload.photo_preview_webp_quality {
+        cfg.photo_preview_webp_quality = Some(val);
+    }
+    if let Some(val) = payload.photo_preview_video_crf {
+        cfg.photo_preview_video_crf = Some(val);
+    }
+    if let Some(val) = payload.redis_url {
+        cfg.redis_url = Some(val);
+    }
+    if let Some(val) = payload.default_language {
+        cfg.default_language = Some(val);
+    }
+    if let Some(val) = payload.instance_name {
+        cfg.instance_name = Some(val);
+    }
+    if let Some(val) = payload.oidc_issuer_url {
+        cfg.oidc_issuer_url = clean_patch_string(val);
+    }
+    if let Some(val) = payload.oidc_client_id {
+        cfg.oidc_client_id = clean_patch_string(val);
+    }
+    if let Some(val) = payload.oidc_client_secret {
+        cfg.oidc_client_secret = clean_patch_string(val);
+    }
+    if let Some(val) = payload.oidc_redirect_url {
+        cfg.oidc_redirect_url = clean_patch_string(val);
+    }
+    if let Some(backends) = payload.backends {
+        if root_mount_count(&backends) > 1 {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                "Only one backend can be mounted at /".to_string(),
+            )
+                .into_response();
+        }
+        cfg.backends = Some(backends);
+    }
+
+    if let Err(e) = state.config_store.save(&cfg) {
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to save config: {}", e),
+        )
+            .into_response();
+    }
+
+    if preview_settings_changed {
+        crate::api::photos::clear_photo_preview_cache(&state.storage).await;
+    }
+
+    // Re-run startup benchmarks so dashboard metrics reflect the new config.
+    crate::ai_chat::spawn_startup_benchmarks(state.clone());
+
+    // Log Audit
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: std::time::SystemTime::now(),
+        uid,
+        gid: 1000,
+        action: "Config Update".to_string(),
+        path: "System Configuration".to_string(),
+        status: 0,
+        detail: Some("Updated one or more system configuration entries".to_string()),
+    });
+
+    (axum::http::StatusCode::OK, "Config updated").into_response()
+}
+
+fn clean_patch_string(value: String) -> Option<String> {
+    let value = value.trim().to_string();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value)
+    }
+}

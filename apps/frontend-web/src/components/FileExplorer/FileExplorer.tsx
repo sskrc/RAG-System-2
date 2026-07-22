@@ -1,0 +1,2225 @@
+import React, { useState, useEffect, useRef } from 'react';
+import axios from 'axios';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+    UploadCloud, Search
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useFileOperations } from '../../hooks/useFileOperations';
+import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../contexts/FileUploadContext';
+import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
+import { useFsWatcher, type FsEvent } from '../../hooks/useFsWatcher';
+import { useConversion } from '../../contexts/ConversionContext';
+import { useConfig } from '../../contexts/ConfigContext';
+import { useUser } from '../UserContext';
+import { useIsMobile } from '../../hooks/useIsMobile';
+
+import FileList from './Components/FileList';
+import FileGrid from './Components/FileGrid';
+
+import ExplorerToolbar from './Components/ExplorerToolbar';
+import MobileActionToolbar from './Components/MobileActionToolbar';
+import type { AiIndexReport } from './Sidebar/aiIndexTypes';
+import {
+    findFileElement,
+    getGridNavigationTarget as getSharedGridNavigationTarget,
+    getSequentialNavigationTarget as getSharedSequentialNavigationTarget,
+    isFileNavigatorEmptyTarget,
+    isKeyboardEditableTarget,
+} from './utils/fileNavigator';
+
+import {
+    isTextFile,
+    isArchiveFile,
+    isBinaryFile,
+    isWasmFile,
+    isVideoFile,
+    isAudioFile,
+    isImageFile,
+    is3DFile,
+    isGCodeFile,
+    isMidiFile,
+    isDicomFile,
+    isOfficeFile,
+    isDrawioFile,
+    isPmxFile,
+    isScratchFile,
+    isFontFile,
+    isIpynbFile,
+    isUrlFile,
+    isX3dFile,
+    isModelFile,
+    isNetpbmFile,
+    isXbmFile,
+    isXpmFile,
+    isPsdFile,
+    isXcfFile,
+    isDdsFile,
+    isTgaFile,
+    isEpsFile,
+    isTorrentFile,
+    isCadFile,
+    isEpubFile,
+    isGeoMapFile
+} from '../../utils/fileUtils';
+import type { Inode } from '../../types';
+
+const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
+const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
+const AiIndexModal = React.lazy(() => import('./Modals/AiIndexModal'));
+const DeleteConfirmModal = React.lazy(() => import('./Modals/DeleteConfirmModal'));
+const ConflictModal = React.lazy(() => import('./Modals/ConflictModal'));
+const MoveToModal = React.lazy(() => import('./Modals/MoveToModal').then((module) => ({ default: module.MoveToModal })));
+const RenameModal = React.lazy(() => import('./Modals/RenameModal'));
+const ShareModal = React.lazy(() => import('./Modals/ShareModal'));
+const FileDetailsSidebar = React.lazy(() => import('./FileDetailsSidebar'));
+const FullPreviewOverlay = React.lazy(() => import('./FullPreviewOverlay'));
+const ConversionModal = React.lazy(() => import('./Modals/ConversionModal'));
+const ImageUpscaleModal = React.lazy(() => import('./Modals/ImageUpscaleModal'));
+
+interface FileExplorerProps {
+    onMenuClick?: () => void;
+}
+
+const FILE_QUERY_PARAM = 'file';
+const DIR_QUERY_PARAM = 'dir';
+const PREVIEW_QUERY_PARAM = 'preview';
+const SINGLE_CLICK_ACTIVATION_DELAY_MS = 300;
+
+const getQueryParamFromUrl = (param: string) => new URLSearchParams(window.location.search).get(param);
+
+const setQueryParamInUrl = (param: string, value: string | null) => {
+    const url = new URL(window.location.href);
+    if (value) {
+        url.searchParams.set(param, value);
+    } else {
+        url.searchParams.delete(param);
+    }
+
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) {
+        window.history.replaceState(window.history.state, '', next);
+    }
+};
+
+const getFileUuidFromUrl = () => getQueryParamFromUrl(FILE_QUERY_PARAM);
+const getDirTokenFromUrl = () => getQueryParamFromUrl(DIR_QUERY_PARAM);
+const getPreviewOpenFromUrl = () => {
+    const value = getQueryParamFromUrl(PREVIEW_QUERY_PARAM)?.toLowerCase();
+    return value === '1' || value === 'true' || value === 'full';
+};
+
+const setFileUuidInUrl = (fileUuid: string | null) => {
+    setQueryParamInUrl(FILE_QUERY_PARAM, fileUuid);
+};
+
+const setDirTokenInUrl = (dirToken: string | null) => {
+    setQueryParamInUrl(DIR_QUERY_PARAM, dirToken);
+};
+
+const setPreviewOpenInUrl = (isOpen: boolean) => {
+    setQueryParamInUrl(PREVIEW_QUERY_PARAM, isOpen ? '1' : null);
+};
+
+const isNumericToken = (value: string) => /^\d+$/.test(value);
+
+const resolveInodeFromToken = async (token: string): Promise<Inode> => {
+    try {
+        const resp = await axios.get(`/api/fs/metadata/uuid/${encodeURIComponent(token)}`);
+        return resp.data as Inode;
+    } catch (uuidErr) {
+        if (!isNumericToken(token)) {
+            throw uuidErr;
+        }
+
+        const resp = await axios.get(`/api/fs/metadata/${token}`);
+        return resp.data as Inode;
+    }
+};
+
+const getDirectoryTokenForUrl = (inode: Pick<Inode, 'file_uuid'>) => inode.file_uuid?.trim() || null;
+
+const AI_INDEX_PLACEHOLDER_SUMMARIES = new Set([
+    'No summary available for this file.',
+    'このファイルの要約はまだありません。',
+    'No index data available yet.',
+]);
+
+const normalizeAiIndexReport = (rawData: unknown): AiIndexReport => {
+    const data = (typeof rawData === 'string'
+        ? { summary: rawData, units: [] }
+        : (rawData || {})) as Partial<AiIndexReport> & Record<string, unknown>;
+
+    return {
+        ...data,
+        summary: typeof data.summary === 'string' ? data.summary : '',
+        units: Array.isArray(data.units) ? data.units : [],
+    } as AiIndexReport;
+};
+
+type FileClipboardMode = 'copy' | 'cut';
+
+interface FileClipboardState {
+    mode: FileClipboardMode;
+    items: Inode[];
+}
+
+const getClipboardFiles = (clipboardData: DataTransfer | null) => {
+    if (!clipboardData) return [];
+
+    const directFiles = Array.from(clipboardData.files || []);
+    if (directFiles.length > 0) return directFiles;
+
+    return Array.from(clipboardData.items || [])
+        .filter(item => item.kind === 'file')
+        .map(item => item.getAsFile())
+        .filter((file): file is File => Boolean(file));
+};
+
+// FileExplorer component
+const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
+    const { t } = useTranslation();
+    const [currentIno, setCurrentIno] = useState<number>(1);
+    const [pathStack, setPathStack] = useState<{ id: number, name: string }[]>([{ id: 1, name: t('explorer.root') }]);
+    const [files, setFiles] = useState<Inode[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState('');
+    const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
+    const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [fileClipboard, setFileClipboard] = useState<FileClipboardState | null>(null);
+    const [sidebarMediaPlaying, setSidebarMediaPlaying] = useState(false);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [fullPreviewFile, setFullPreviewFile] = useState<Inode | null>(null);
+    const [editContent, setEditContent] = useState("");
+    const [saveLoading, setSaveLoading] = useState(false);
+    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
+    const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+    const isMobile = useIsMobile(1024);
+    const [aiIndexReport, setAiIndexReport] = useState<AiIndexReport | null>(null);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const [summaryStatus, setSummaryStatus] = useState<'none' | 'queued' | 'indexing' | 'completed' | 'error'>('none');
+    const [aiServiceAvailable, setAiServiceAvailable] = useState(true);
+    const [aiSummaryFetchStopped, setAiSummaryFetchStopped] = useState(false);
+    const [aiIndexModalOpen, setAiIndexModalOpen] = useState(false);
+    const [aiIndexModalReport, setAiIndexModalReport] = useState<AiIndexReport | null>(null);
+    const [aiIndexModalLoading, setAiIndexModalLoading] = useState(false);
+    const [aiIndexModalError, setAiIndexModalError] = useState<string | null>(null);
+    const [aiIndexModalFileUuid, setAiIndexModalFileUuid] = useState<string | null>(null);
+    // downloadLoading managed by useFileOperations
+    const [midiOptionsOpen, setMidiOptionsOpen] = useState(false);
+    const [splitLoading, setSplitLoading] = useState(false);
+    const [isPageVisible, setIsPageVisible] = useState(() => (
+        typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
+    ));
+    const midiMenuRef = useRef<HTMLDivElement>(null);
+    const mediaHandoffTimeRef = useRef(0);
+    const sidebarAudioRef = useRef<HTMLAudioElement>(null);
+    const sidebarVideoRef = useRef<HTMLVideoElement>(null);
+    const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+    const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
+    const selectionAnchorIdRef = React.useRef<number | null>(null);
+    const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
+    const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
+    const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
+    const [midiHandoff, setMidiHandoff] = useState<{ tick: number, isPlaying: boolean }>({ tick: 0, isPlaying: false });
+    const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
+    const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
+    const [archiveEntries, setArchiveEntries] = useState<any[]>([]);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const folderInputRef = useRef<HTMLInputElement>(null);
+    const sidebarSelectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
+    const sidebarHasSelection = selectedFiles.length > 0;
+    const sidebarDetailsVisible = Boolean(sidebarHasSelection && (!isMobile ? sidebarOpen : mobileInfoOpen));
+    const sidebarDetailsKey = sidebarSelectedFile
+        ? `${sidebarSelectedFile.id}:${sidebarSelectedFile.file_uuid ?? ''}:${sidebarSelectedFile.kind}:${sidebarSelectedFile.name}`
+        : null;
+    const { user, showHidden } = useUser();
+    const { config } = useConfig();
+    const allowSharing = config?.allow_sharing !== false;
+    const mediaConversionEnabled = config?.media_conversion_enabled !== false;
+    const imageUpscaleEnabled = config?.image_upscale_enabled !== false;
+    const aiSummaryEnabled = config?.ai_processing_enabled !== false && aiServiceAvailable && !aiSummaryFetchStopped;
+    const [aclDialogOpen, setAclDialogOpen] = useState(false);
+    const [utaformatixModalOpen, setUtaformatixModalOpen] = useState(false);
+    const [utaformatixModalMounted, setUtaformatixModalMounted] = useState(false);
+    const [conversionModalOpen, setConversionModalOpen] = useState(false);
+    const [imageUpscaleModalOpen, setImageUpscaleModalOpen] = useState(false);
+    const [richMetadata, setRichMetadata] = useState<any>(null);
+    const [metadataLoading, setMetadataLoading] = useState(false);
+    const [isDragging, setIsDragging] = useState(false);
+    const [shareModalOpen, setShareModalOpen] = useState(false);
+    const [shareTarget, setShareTarget] = useState<Inode | null>(null);
+    const aiIndexCacheRef = useRef<Map<string, AiIndexReport>>(new Map());
+    const richMetadataCacheRef = useRef<Map<string, any>>(new Map());
+    const isUrlRestoreInProgressRef = useRef(false);
+    const hasUrlStateHydratedRef = useRef(false);
+    const preserveSelectionForInoRef = useRef<number | null>(null);
+    const currentInoRef = useRef(1);
+    const recentlyUploadedInosRef = useRef<Set<number>>(new Set());
+    const pendingSingleClickTimerRef = useRef<number | null>(null);
+    const pendingSingleClickFileIdRef = useRef<number | null>(null);
+    const activateSingleFileSidebarRef = useRef<(file: Inode) => void>(() => {});
+    // Only the sidebar activation that survived the double-click window may
+    // publish API results; quick selection changes can leave older requests alive.
+    const activeSidebarDetailsUuidRef = useRef<string | null>(null);
+    const sidebarDetailsLoadedKeyRef = useRef<string | null>(null);
+    const handleDoubleClickRef = useRef<(file: Inode) => void>(() => {});
+    const resumeRefreshFrameRef = useRef<number | null>(null);
+
+    // Rename/Move states
+    const [renamingIno, setRenamingIno] = useState<number | null>(null);
+    const [editName, setEditName] = useState("");
+
+    useEffect(() => {
+        if (!mediaConversionEnabled) {
+            setConversionModalOpen(false);
+        }
+        if (!imageUpscaleEnabled) {
+            setImageUpscaleModalOpen(false);
+        }
+    }, [mediaConversionEnabled, imageUpscaleEnabled]);
+
+    const cancelPendingSingleClick = React.useCallback(() => {
+        if (pendingSingleClickTimerRef.current !== null) {
+            window.clearTimeout(pendingSingleClickTimerRef.current);
+            pendingSingleClickTimerRef.current = null;
+        }
+        pendingSingleClickFileIdRef.current = null;
+    }, []);
+
+    const clearSelection = React.useCallback(() => {
+        cancelPendingSingleClick();
+        pendingRevealSelectionIdRef.current = null;
+        pendingUploadRevealIdsRef.current = null;
+        setSelectedFiles([]);
+        activeSidebarDetailsUuidRef.current = null;
+        selectionAnchorIdRef.current = null;
+        setKeyboardFocusFileId(null);
+        setMobileInfoOpen(false);
+        setSidebarOpen(false);
+    }, [cancelPendingSingleClick]);
+
+    const scrollFileIntoView = React.useCallback((file: Inode) => {
+        window.requestAnimationFrame(() => {
+            findFileElement(fileNavigatorRef.current, file)?.scrollIntoView({
+                block: 'center',
+                inline: 'nearest',
+                behavior: 'smooth',
+            });
+        });
+    }, [fileNavigatorRef]);
+
+    const selectFileOnly = React.useCallback((file: Inode) => {
+        activeSidebarDetailsUuidRef.current = null;
+        pendingRevealSelectionIdRef.current = null;
+        selectionAnchorIdRef.current = file.id;
+        setKeyboardFocusFileId(file.id);
+        setSelectedFiles([file]);
+    }, [setKeyboardFocusFileId, setSelectedFiles]);
+
+    const selectUploadedFiles = React.useCallback((uploadedFiles: Inode[]) => {
+        const uniqueUploadedFiles = uploadedFiles.filter((file, index, array) => (
+            array.findIndex(candidate => candidate.id === file.id) === index
+        ));
+
+        if (uniqueUploadedFiles.length === 0) return;
+
+        pendingRevealSelectionIdRef.current = null;
+        pendingUploadRevealIdsRef.current = uniqueUploadedFiles.map(file => file.id);
+
+        if (uniqueUploadedFiles.length === 1) {
+            selectFileOnly(uniqueUploadedFiles[0]);
+            return;
+        }
+
+        activeSidebarDetailsUuidRef.current = null;
+        setSelectedFiles(uniqueUploadedFiles);
+    }, [selectFileOnly, setSelectedFiles]);
+
+    const revealCreatedFile = React.useCallback((file: Inode) => {
+        selectFileOnly(file);
+
+        if (files.some((currentFile) => currentFile.id === file.id)) {
+            pendingRevealSelectionIdRef.current = null;
+            scrollFileIntoView(file);
+            return;
+        }
+
+        pendingRevealSelectionIdRef.current = file.id;
+    }, [files, scrollFileIntoView, selectFileOnly]);
+
+    // Hooks
+    const {
+        fetchFiles,
+        handleCreateFile,
+        handleCreateFolder,
+        confirmCreateItem,
+        handleDelete,
+        confirmDelete,
+        handleDownload,
+        isCreatingFolder,
+        setIsCreatingFolder,
+        createItemKind,
+        newFolderName,
+        setNewFolderName,
+        newFolderInputRef,
+        itemsToDelete,
+        deleteConfirmOpen,
+        setDeleteConfirmOpen,
+        downloadLoading,
+        conflictInfo: opsConflict,
+        setConflictInfo: setOpsConflict,
+        moveToModalOpen,
+        setMoveToModalOpen,
+        itemsToMove,
+        setItemsToMove,
+        handleBatchMove,
+        handleBatchCopy,
+        handleRename
+    } = useFileOperations({
+        currentIno,
+        setFiles,
+        setLoading,
+        setSelectedFiles,
+        onCreateSuccess: revealCreatedFile
+    });
+
+    const {
+        handleUpload,
+        conflictInfo: uploadConflict,
+        setConflictInfo: setUploadConflict
+    } = useFileUploadGlobal();
+
+    const markRecentlyUploadedIno = React.useCallback((ino: number) => {
+        recentlyUploadedInosRef.current.add(ino);
+        window.setTimeout(() => {
+            recentlyUploadedInosRef.current.delete(ino);
+        }, 5000);
+    }, []);
+
+    const removeVisibleInode = React.useCallback((ino: number) => {
+        if (pendingSingleClickFileIdRef.current === ino) {
+            cancelPendingSingleClick();
+        }
+        setFiles(prev => prev.filter(file => file.id !== ino));
+        setSelectedFiles(prev => prev.filter(file => file.id !== ino));
+        setFullPreviewFile(prev => (prev?.id === ino ? null : prev));
+        setKeyboardFocusFileId(prev => (prev === ino ? null : prev));
+        if (selectionAnchorIdRef.current === ino) {
+            selectionAnchorIdRef.current = null;
+        }
+    }, [cancelPendingSingleClick]);
+
+    useEffect(() => {
+        return () => {
+            cancelPendingSingleClick();
+        };
+    }, [cancelPendingSingleClick]);
+
+    const upsertVisibleInode = React.useCallback((inode: Inode) => {
+        const isCurrentDirectory = inode.parent_id === currentInoRef.current;
+
+        setFiles(prev => {
+            if (!isCurrentDirectory) {
+                return prev.filter(file => file.id !== inode.id);
+            }
+            const next = prev.filter(file => file.id !== inode.id && file.name !== inode.name);
+            return [...next, inode];
+        });
+
+        setSelectedFiles(prev => {
+            if (!isCurrentDirectory) {
+                return prev.filter(file => file.id !== inode.id);
+            }
+            return prev.map(file => (file.id === inode.id ? inode : file));
+        });
+
+        setFullPreviewFile(prev => {
+            if (!prev) return prev;
+            const matches = prev.id === inode.id || (isCurrentDirectory && prev.name === inode.name && prev.parent_id === inode.parent_id);
+            if (!matches) return prev;
+            return isCurrentDirectory ? inode : null;
+        });
+
+        setKeyboardFocusFileId(prev => {
+            if (prev === inode.id && !isCurrentDirectory) {
+                return null;
+            }
+            return prev;
+        });
+
+        if (selectionAnchorIdRef.current === inode.id && !isCurrentDirectory) {
+            selectionAnchorIdRef.current = null;
+        }
+    }, []);
+
+    const refreshVisibleInode = React.useCallback(async (ino: number) => {
+        try {
+            const resp = await axios.get(`/api/fs/metadata/${ino}`);
+            upsertVisibleInode(resp.data as Inode);
+        } catch (err) {
+            if (axios.isAxiosError(err) && err.response?.status === 404) {
+                removeVisibleInode(ino);
+                return;
+            }
+            console.warn('Failed to refresh inode metadata:', err);
+        }
+    }, [removeVisibleInode, upsertVisibleInode]);
+
+    const handleFsEvents = React.useCallback((events: FsEvent[]) => {
+        const refreshTargets = new Set<number>();
+        const removeTargets = new Set<number>();
+
+        for (const event of events) {
+            switch (event.type) {
+                case 'file_deleted':
+                case 'directory_deleted':
+                    if (typeof event.ino === 'number') {
+                        removeTargets.add(event.ino);
+                    }
+                    break;
+                case 'renamed':
+                    if (typeof event.ino === 'number') {
+                        refreshTargets.add(event.ino);
+                    }
+                    break;
+                case 'file_created':
+                case 'directory_created':
+                case 'file_modified':
+                case 'acl_updated':
+                    if (typeof event.ino !== 'number') break;
+                    if (recentlyUploadedInosRef.current.has(event.ino)) {
+                        break;
+                    }
+                    refreshTargets.add(event.ino);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        removeTargets.forEach(ino => {
+            removeVisibleInode(ino);
+        });
+
+        refreshTargets.forEach(ino => {
+            void refreshVisibleInode(ino);
+        });
+    }, [refreshVisibleInode, removeVisibleInode]);
+
+    const handleUploadedFileComplete = React.useCallback((_: string, uploadedFile?: Inode) => {
+        if (!uploadedFile) return;
+        markRecentlyUploadedIno(uploadedFile.id);
+        upsertVisibleInode(uploadedFile);
+    }, [markRecentlyUploadedIno, upsertVisibleInode]);
+
+    const uploadFilesAndReveal = React.useCallback(async (
+        filesToUpload: FileList | File[] | FileWithOrWithoutPath[]
+    ) => {
+        if (filesToUpload.length === 0) return;
+
+        const targetIno = currentIno;
+        const uploadedFiles: Inode[] = [];
+
+        await handleUpload(filesToUpload, targetIno, undefined, (_jobId, uploadedFile) => {
+            if (!uploadedFile) return;
+            uploadedFiles.push(uploadedFile);
+            handleUploadedFileComplete(_jobId, uploadedFile);
+        });
+
+        if (currentInoRef.current !== targetIno) {
+            return;
+        }
+
+        selectUploadedFiles(uploadedFiles);
+    }, [currentIno, handleUpload, handleUploadedFileComplete, selectUploadedFiles]);
+
+    // Real-time updates watcher
+    useFsWatcher(currentIno, handleFsEvents, isPageVisible);
+
+    // Refresh file list when conversion job saves to storage
+    const { onJobSaved: onConversionJobSaved } = useConversion();
+    const { onJobSaved: onImageUpscaleJobSaved } = useImageUpscale();
+    useEffect(() => {
+        const unsubscribeConversion = onConversionJobSaved(() => fetchFiles(currentIno));
+        const unsubscribeImageUpscale = onImageUpscaleJobSaved(() => fetchFiles(currentIno));
+        return () => {
+            unsubscribeConversion();
+            unsubscribeImageUpscale();
+        };
+    }, [currentIno, fetchFiles, onConversionJobSaved, onImageUpscaleJobSaved]);
+
+
+
+
+    React.useEffect(() => {
+        if (isMobile && scrollContainerRef.current) {
+            // Initially scroll down to hide search bar (search bar height is approx 54px)
+            scrollContainerRef.current.scrollTop = 54;
+        }
+    }, [currentIno, isMobile, viewMode]);
+
+    useEffect(() => {
+        currentInoRef.current = currentIno;
+        fetchFiles(currentIno);
+        if (preserveSelectionForInoRef.current === currentIno) {
+            preserveSelectionForInoRef.current = null;
+        } else {
+            setSelectedFiles([]);
+            selectionAnchorIdRef.current = null;
+            setKeyboardFocusFileId(null);
+            setSidebarOpen(false);
+        }
+
+        if (!hasUrlStateHydratedRef.current) return;
+
+        let cancelled = false;
+        const syncDirectoryUrl = async () => {
+            if (currentIno <= 1) {
+                setDirTokenInUrl(null);
+                return;
+            }
+
+            try {
+                const resp = await axios.get(`/api/fs/metadata/${currentIno}`);
+                if (cancelled) return;
+
+                const inode = resp.data as Inode;
+                if (inode.kind !== 'Directory') {
+                    setDirTokenInUrl(null);
+                    return;
+                }
+
+                setDirTokenInUrl(getDirectoryTokenForUrl(inode));
+            } catch (err) {
+                if (!cancelled) {
+                    console.warn('Failed to sync directory URL token:', err);
+                    setDirTokenInUrl(null);
+                }
+            }
+        };
+
+        syncDirectoryUrl();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [currentIno, fetchFiles]);
+
+    useEffect(() => {
+        if (selectedFiles.length === 0) {
+            selectionAnchorIdRef.current = null;
+            setSidebarOpen(false);
+        }
+    }, [selectedFiles.length]);
+
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+
+        const scheduleResumeRefresh = () => {
+            if (resumeRefreshFrameRef.current !== null) return;
+            resumeRefreshFrameRef.current = window.requestAnimationFrame(() => {
+                resumeRefreshFrameRef.current = null;
+                fetchFiles(currentIno, true);
+            });
+        };
+
+        const handleVisibilityChange = () => {
+            const visible = document.visibilityState !== 'hidden';
+            setIsPageVisible(visible);
+            if (visible) {
+                scheduleResumeRefresh();
+            } else if (resumeRefreshFrameRef.current !== null) {
+                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
+                resumeRefreshFrameRef.current = null;
+            }
+        };
+
+        const handlePageShow = () => {
+            setIsPageVisible(true);
+            scheduleResumeRefresh();
+        };
+
+        const handlePageHide = () => {
+            setIsPageVisible(false);
+            if (resumeRefreshFrameRef.current !== null) {
+                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
+                resumeRefreshFrameRef.current = null;
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('pageshow', handlePageShow);
+        window.addEventListener('pagehide', handlePageHide);
+
+        return () => {
+            if (resumeRefreshFrameRef.current !== null) {
+                window.cancelAnimationFrame(resumeRefreshFrameRef.current);
+                resumeRefreshFrameRef.current = null;
+            }
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('pageshow', handlePageShow);
+            window.removeEventListener('pagehide', handlePageHide);
+        };
+    }, [currentIno, fetchFiles]);
+
+    const supportsRichMediaMetadata = React.useCallback((filename: string) => {
+        const ext = filename.split('.').pop()?.toLowerCase() || '';
+        // Restrict to common ffprobe/exiftool-friendly media formats.
+        return [
+            'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
+            'dff', 'dsd', 'dsf', 'dts', 'dtshd', 'eac3', 'flac', 'gsm', 'm4a', 'm4b', 'm4p',
+            'mka', 'mp1', 'mp2', 'mp3', 'mpa', 'oga', 'ogg', 'oma', 'opus', 'ra', 'ram', 'rmi',
+            'snd', 'spx', 'tak', 'tta', 'voc', 'w64', 'wav', 'weba', 'wma', 'wv',
+            '264', '265', '3g2', '3gp', '3gpp', 'amv', 'asf', 'av1', 'avchd', 'avi', 'bik',
+            'divx', 'dv', 'dvr-ms', 'evo', 'f4v', 'flc', 'fli', 'flv', 'gifv', 'h264', 'h265',
+            'hevc', 'm1v', 'm2t', 'm2ts', 'm2v', 'm4v', 'mkv', 'mk3d', 'mov', 'mp4', 'mpe',
+            'mpeg', 'mpg', 'mpv', 'mts', 'mxf', 'ogm', 'ogv', 'qt', 'rm', 'rmvb', 'swf', 'tod',
+            'trp', 'ts', 'vob', 'vro', 'webm', 'wm', 'wmv', 'wtv', 'y4m',
+            'apng', 'arw', 'avif', 'bmp', 'cin', 'cr2', 'cr3', 'cur', 'dds', 'dib', 'dng', 'dpx',
+            'exr', 'gif', 'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2',
+            'jpc', 'jpeg', 'jpg', 'jxl', 'mng', 'nef', 'pam', 'pbm', 'pcx', 'pfm', 'pgm', 'png',
+            'pnm', 'ppm', 'psd', 'qoi', 'ras', 'rgb', 'sgi', 'svg', 'tga', 'tif', 'tiff', 'webp',
+            'xbm', 'xpm',
+            'zip'
+        ].includes(ext);
+    }, []);
+
+    const handleNavigate = (ino: number, name: string) => {
+        cancelPendingSingleClick();
+        pendingRevealSelectionIdRef.current = null;
+        pendingUploadRevealIdsRef.current = null;
+        setSidebarOpen(false);
+        setCurrentIno(ino);
+        setPathStack(prev => {
+            const idx = prev.findIndex(p => p.id === ino);
+            if (idx !== -1) return prev.slice(0, idx + 1);
+            return [...prev, { id: ino, name }];
+        });
+    };
+
+    const handleBack = () => {
+        if (pathStack.length > 1) {
+            const prev = pathStack[pathStack.length - 2];
+            handleNavigate(prev.id, prev.name);
+        }
+    };
+
+
+
+
+
+    const handleShare = (file: Inode) => {
+        if (!allowSharing) return;
+        setShareTarget(file);
+        setShareModalOpen(true);
+    };
+
+    const openUtaformatixModal = () => {
+        setUtaformatixModalMounted(true);
+        setUtaformatixModalOpen(true);
+    };
+
+    const activateSingleFileSidebar = (file: Inode) => {
+        setSidebarOpen(true);
+
+        const nextUuid = file.file_uuid?.trim() || null;
+        const nextDetailsKey = nextUuid ? `${file.id}:${nextUuid}:${file.kind}:${file.name}` : null;
+
+        setSidebarMediaPlaying(false);
+
+        if (file.kind === 'Directory' || !nextUuid) {
+            activeSidebarDetailsUuidRef.current = null;
+            sidebarDetailsLoadedKeyRef.current = null;
+            setAiIndexReport(null);
+            setAiIndexModalOpen(false);
+            setAiIndexModalReport(null);
+            setAiIndexModalError(null);
+            setAiIndexModalLoading(false);
+            setAiIndexModalFileUuid(null);
+            setSummaryStatus('none');
+            setSummaryLoading(false);
+            setRichMetadata(null);
+            setMetadataLoading(false);
+            return;
+        }
+
+        if (sidebarDetailsLoadedKeyRef.current !== nextDetailsKey) {
+            setMidiHandoff({ tick: 0, isPlaying: false });
+            activeSidebarDetailsUuidRef.current = null;
+            setAiIndexReport(null);
+            setAiIndexModalOpen(false);
+            setAiIndexModalReport(null);
+            setAiIndexModalError(null);
+            setAiIndexModalLoading(false);
+            setAiIndexModalFileUuid(null);
+            setSummaryStatus('none');
+            setSummaryLoading(false);
+            setRichMetadata(null);
+            setMetadataLoading(false);
+        }
+
+        activeSidebarDetailsUuidRef.current = nextUuid;
+    };
+
+    activateSingleFileSidebarRef.current = activateSingleFileSidebar;
+
+    const selectSingleFile = (file: Inode) => {
+        cancelPendingSingleClick();
+        selectFileOnly(file);
+        activateSingleFileSidebar(file);
+    };
+
+    const scheduleSingleClickActivation = React.useCallback((file: Inode) => {
+        cancelPendingSingleClick();
+        pendingSingleClickFileIdRef.current = file.id;
+        pendingSingleClickTimerRef.current = window.setTimeout(() => {
+            if (pendingSingleClickFileIdRef.current !== file.id) return;
+            pendingSingleClickTimerRef.current = null;
+            pendingSingleClickFileIdRef.current = null;
+            activateSingleFileSidebarRef.current(file);
+        }, SINGLE_CLICK_ACTIVATION_DELAY_MS);
+    }, [cancelPendingSingleClick]);
+
+    const handleFileClick = (e: React.MouseEvent, file: Inode) => {
+        const isSelected = selectedFiles.some(f => f.id === file.id);
+
+        if (e.shiftKey) {
+            cancelPendingSingleClick();
+            const anchorFile =
+                sortedFiles.find(f => f.id === selectionAnchorIdRef.current) ||
+                sortedFiles.find(f => f.id === keyboardFocusFileId) ||
+                (selectedFiles.length > 0 ? selectedFiles[0] : null) ||
+                file;
+
+            selectRangeToFile(file, anchorFile);
+        } else if (e.ctrlKey || e.metaKey) {
+            cancelPendingSingleClick();
+            // Toggle selection
+            let nextSelection: Inode[];
+            if (isSelected) {
+                nextSelection = selectedFiles.filter(f => f.id !== file.id);
+                if (selectedFiles.length === 1) {
+                    selectionAnchorIdRef.current = null;
+                }
+            } else {
+                nextSelection = [...selectedFiles, file];
+                if (selectedFiles.length === 0) {
+                    selectionAnchorIdRef.current = file.id;
+                }
+                if (selectionAnchorIdRef.current == null) {
+                    selectionAnchorIdRef.current = selectedFiles[0]?.id ?? file.id;
+                }
+            }
+            setKeyboardFocusFileId(file.id);
+            if (nextSelection.length === 0) {
+                clearSelection();
+                return;
+            }
+            if (nextSelection.length === 1) {
+                selectSingleFile(nextSelection[0]);
+                return;
+            }
+            activeSidebarDetailsUuidRef.current = null;
+            setSelectedFiles(nextSelection);
+            setSidebarOpen(true);
+        } else {
+            // Selection is visual feedback and must happen immediately; API-backed
+            // sidebar work waits briefly so a double-click can become full preview
+            // without first flashing or fetching the sidebar for the same item.
+            selectFileOnly(file);
+            setSidebarOpen(false);
+            scheduleSingleClickActivation(file);
+        }
+    };
+
+    const fetchAiSummary = React.useCallback(async (uuid: string, background = false, bypassCache = false) => {
+        if (!aiSummaryEnabled) {
+            if (activeSidebarDetailsUuidRef.current === uuid) {
+                setAiIndexReport(null);
+                setSummaryStatus('none');
+                setSummaryLoading(false);
+            }
+            return;
+        }
+
+        if (!bypassCache) {
+            const cached = aiIndexCacheRef.current.get(uuid);
+            if (cached) {
+                if (activeSidebarDetailsUuidRef.current === uuid) {
+                    setAiIndexReport(cached);
+                    setSummaryStatus('completed');
+                    if (!background) {
+                        setSummaryLoading(false);
+                    }
+                }
+                return;
+            }
+        }
+
+        if (!background && activeSidebarDetailsUuidRef.current === uuid) {
+            setSummaryLoading(true);
+            setAiIndexReport(null);
+            setSummaryStatus('none');
+        }
+
+        try {
+            const resp = await axios.get(`/api/fs/ai/summary/${uuid}`, { params: { mode: 'preview' } });
+            const data = normalizeAiIndexReport(resp.data);
+            const summaryText = typeof data.summary === 'string' ? data.summary : '';
+            const units = Array.isArray(data.units) ? data.units : [];
+            const hasIndexData = units.length > 0 || (typeof data.point_count === 'number' && data.point_count > 0);
+            const hasSummary = Boolean(summaryText) && !AI_INDEX_PLACEHOLDER_SUMMARIES.has(summaryText.trim());
+
+            if (hasSummary || hasIndexData) {
+                const report: AiIndexReport = {
+                    ...data,
+                    summary: summaryText,
+                    units,
+                };
+                aiIndexCacheRef.current.set(uuid, report);
+                if (activeSidebarDetailsUuidRef.current !== uuid) return;
+                setAiIndexReport(report);
+                setSummaryStatus('completed');
+            } else {
+                if (activeSidebarDetailsUuidRef.current !== uuid) return;
+                if (!background) {
+                    // Check if it's in queue
+                    const tasksResp = await axios.get('/api/fs/tasks/pending');
+                    if (activeSidebarDetailsUuidRef.current !== uuid) return;
+                    const isQueued = (tasksResp.data || []).some((t: any) =>
+                        t.task_type === 'rag_index' && t.payload?.uuid === uuid
+                    );
+                    if (isQueued) {
+                        setSummaryStatus('queued');
+                    } else {
+                        // Optimized: even if not in pending list, it might be currently processing (popped from redis)
+                        // So we still set to 'queued' to allow SSE to pick up 'generating' or 'token' events.
+                        setSummaryStatus('queued');
+                    }
+                }
+                if (!background) {
+                    setAiIndexReport(null);
+                }
+            }
+        } catch (err) {
+            console.error('Failed to fetch AI summary:', err);
+            if (!background && activeSidebarDetailsUuidRef.current === uuid) {
+                setAiIndexReport(null);
+                setSummaryStatus('none');
+                setSummaryLoading(false);
+                setAiServiceAvailable(false);
+                setAiSummaryFetchStopped(true);
+            }
+            return;
+        }
+
+        if (!background && activeSidebarDetailsUuidRef.current === uuid) {
+            setSummaryLoading(false);
+        }
+    }, [aiSummaryEnabled]);
+
+    const fetchRichMetadata = React.useCallback(async (uuid: string) => {
+        const cached = richMetadataCacheRef.current.get(uuid);
+        if (cached) {
+            if (activeSidebarDetailsUuidRef.current === uuid) {
+                setRichMetadata(cached);
+                setMetadataLoading(false);
+            }
+            return;
+        }
+
+        if (activeSidebarDetailsUuidRef.current === uuid) {
+            setMetadataLoading(true);
+            setRichMetadata(null);
+        }
+        try {
+            const resp = await axios.get(`/api/fs/files/${uuid}/metadata/rich`);
+            richMetadataCacheRef.current.set(uuid, resp.data);
+            if (activeSidebarDetailsUuidRef.current === uuid) {
+                setRichMetadata(resp.data);
+            }
+        } catch (err) {
+            console.error('Failed to fetch rich metadata:', err);
+        }
+        if (activeSidebarDetailsUuidRef.current === uuid) {
+            setMetadataLoading(false);
+        }
+    }, []);
+
+    const clearSidebarDetails = React.useCallback(() => {
+        sidebarDetailsLoadedKeyRef.current = null;
+        activeSidebarDetailsUuidRef.current = null;
+        setAiIndexReport(null);
+        setAiIndexModalOpen(false);
+        setAiIndexModalReport(null);
+        setAiIndexModalError(null);
+        setAiIndexModalLoading(false);
+        setAiIndexModalFileUuid(null);
+        setSummaryStatus('none');
+        setSummaryLoading(false);
+        setRichMetadata(null);
+        setMetadataLoading(false);
+    }, []);
+
+    useEffect(() => {
+        const nextUuid = sidebarSelectedFile?.file_uuid?.trim() || null;
+
+        if (!sidebarSelectedFile || sidebarSelectedFile.kind === 'Directory' || !nextUuid) {
+            clearSidebarDetails();
+            return;
+        }
+
+        if (!sidebarDetailsVisible) {
+            if (sidebarDetailsLoadedKeyRef.current !== sidebarDetailsKey) {
+                clearSidebarDetails();
+            }
+            return;
+        }
+
+        if (sidebarDetailsLoadedKeyRef.current === sidebarDetailsKey) {
+            return;
+        }
+
+        sidebarDetailsLoadedKeyRef.current = sidebarDetailsKey;
+        activeSidebarDetailsUuidRef.current = nextUuid;
+
+        if (aiSummaryEnabled) {
+            void fetchAiSummary(nextUuid);
+        } else {
+            setAiIndexReport(null);
+            setAiIndexModalOpen(false);
+            setAiIndexModalReport(null);
+            setAiIndexModalError(null);
+            setAiIndexModalLoading(false);
+            setAiIndexModalFileUuid(null);
+            setSummaryStatus('none');
+            setSummaryLoading(false);
+        }
+
+        if (supportsRichMediaMetadata(sidebarSelectedFile.name)) {
+            void fetchRichMetadata(nextUuid);
+        } else {
+            setRichMetadata(null);
+            setMetadataLoading(false);
+        }
+    }, [aiSummaryEnabled, clearSidebarDetails, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile, supportsRichMediaMetadata]);
+
+    const openAiIndexModal = React.useCallback(async () => {
+        if (!aiSummaryEnabled) return;
+        const selectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
+        const uuid = selectedFile?.file_uuid;
+        if (!uuid) return;
+
+        setAiIndexModalOpen(true);
+        setAiIndexModalError(null);
+        setAiIndexModalFileUuid(uuid);
+
+        setAiIndexModalReport(null);
+        setAiIndexModalLoading(true);
+
+        try {
+            const resp = await axios.get(`/api/fs/ai/summary/${uuid}`, { params: { mode: 'full' } });
+            const report = normalizeAiIndexReport(resp.data);
+            setAiIndexModalReport(report);
+        } catch (err) {
+            console.error('Failed to load full AI index report:', err);
+            const fallback = aiIndexCacheRef.current.get(uuid) || null;
+            if (fallback) {
+                setAiIndexModalReport(fallback);
+            }
+            setAiIndexModalError(t('sidebar.aiIndexModalLoadFailed') || 'Failed to load the full index details.');
+        } finally {
+            setAiIndexModalLoading(false);
+        }
+    }, [aiSummaryEnabled, selectedFiles, t]);
+
+    const buildPathStackForIno = async (targetIno: number) => {
+        if (targetIno <= 1) return [{ id: 1, name: t('explorer.root') }];
+
+        const chain: { id: number, name: string }[] = [];
+        const seen = new Set<number>();
+        let cursor = targetIno;
+
+        while (cursor > 1 && !seen.has(cursor)) {
+            seen.add(cursor);
+            const resp = await axios.get(`/api/fs/metadata/${cursor}`);
+            const inode = resp.data as Inode;
+            chain.push({ id: inode.id, name: inode.name || `#${inode.id}` });
+            cursor = inode.parent_id;
+        }
+
+        return [{ id: 1, name: t('explorer.root') }, ...chain.reverse()];
+    };
+
+    const openFullPreview = (file: Inode, forceEmulator: boolean = false) => {
+        cancelPendingSingleClick();
+        setSidebarOpen(false);
+        setForceEmulatorActive(forceEmulator);
+        setFullPreviewFile(file);
+    };
+
+    const openFullPreviewWithContent = async (file: Inode, forceEmulator: boolean = false) => {
+        openFullPreview(file, forceEmulator);
+        setEditContent("");
+
+        if (!file.file_uuid) return;
+
+        const isText = isTextFile(file.name);
+        const hasDedicatedPreviewWithoutRawFetch =
+            isBinaryFile(file.name) ||
+            isWasmFile(file.name) ||
+            isVideoFile(file.name) ||
+            isAudioFile(file.name) ||
+            isImageFile(file.name) ||
+            is3DFile(file.name) ||
+            isGCodeFile(file.name) ||
+            isMidiFile(file.name) ||
+            isDicomFile(file.name) ||
+            isOfficeFile(file.name) ||
+            isDrawioFile(file.name) ||
+            isPmxFile(file.name) ||
+            isScratchFile(file.name) ||
+            isFontFile(file.name) ||
+            isIpynbFile(file.name) ||
+            isUrlFile(file.name) ||
+            isX3dFile(file.name) ||
+            isNetpbmFile(file.name) ||
+            isXbmFile(file.name) ||
+            isXpmFile(file.name) ||
+            isPsdFile(file.name) ||
+            isXcfFile(file.name) ||
+            isDdsFile(file.name) ||
+            isTgaFile(file.name) ||
+            isEpsFile(file.name) ||
+            isTorrentFile(file.name) ||
+            isCadFile(file.name) ||
+            isEpubFile(file.name) ||
+            isGeoMapFile(file.name);
+
+        const shouldFetchRawContent = isText || isModelFile(file.name) || !hasDedicatedPreviewWithoutRawFetch;
+        if (isText || isArchiveFile(file.name)) {
+            setPreviewLoading(true);
+            try {
+                if (isArchiveFile(file.name)) {
+                    await fetchArchiveContents(file.file_uuid);
+                } else {
+                    const resp = await axios.get(`/api/fs/files/${file.file_uuid}`);
+                    const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
+                    setEditContent(content);
+                }
+            } catch {
+                setEditContent('Failed to load content for editing.');
+            }
+            setPreviewLoading(false);
+        } else if (shouldFetchRawContent) {
+            setPreviewLoading(true);
+            try {
+                const resp = await axios.get(`/api/fs/files/${file.file_uuid}`);
+                const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
+                setEditContent(content);
+            } catch {
+                setEditContent('Failed to load content.');
+            }
+            setPreviewLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        hasUrlStateHydratedRef.current = true;
+
+        const restoreDirectoryFromInode = async (directory: Inode) => {
+            if (directory.kind !== 'Directory') {
+                return false;
+            }
+
+            const parentIno = directory.parent_id || 1;
+            preserveSelectionForInoRef.current = null;
+            setFileUuidInUrl(null);
+            setDirTokenInUrl(getDirectoryTokenForUrl(directory));
+            setPreviewOpenInUrl(false);
+
+            try {
+                const nextPathStack = await buildPathStackForIno(directory.id);
+                if (!cancelled) setPathStack(nextPathStack);
+            } catch (pathError) {
+                console.warn('Failed to restore directory path from URL:', pathError);
+                if (!cancelled) {
+                    setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
+                }
+            }
+
+            if (cancelled) return true;
+            setCurrentIno(directory.id);
+            setFullPreviewFile(null);
+            setForceEmulatorActive(false);
+            setEditContent("");
+            clearSelection();
+            return true;
+        };
+
+        const restoreFileFromInode = async (file: Inode, openPreview: boolean) => {
+            if (file.kind === 'Directory') {
+                return restoreDirectoryFromInode(file);
+            }
+
+            const parentIno = file.parent_id || 1;
+            preserveSelectionForInoRef.current = currentInoRef.current === parentIno ? null : parentIno;
+            setFileUuidInUrl(file.file_uuid || null);
+
+            try {
+                const nextPathStack = await buildPathStackForIno(parentIno);
+                if (!cancelled) setPathStack(nextPathStack);
+            } catch (pathError) {
+                console.warn('Failed to restore file path from URL:', pathError);
+                if (!cancelled) setPathStack([{ id: 1, name: t('explorer.root') }, { id: parentIno, name: `#${parentIno}` }]);
+            }
+
+            if (cancelled) return true;
+            setCurrentIno(parentIno);
+            setFullPreviewFile(null);
+            setForceEmulatorActive(false);
+            setEditContent("");
+            if (openPreview && file.file_uuid) {
+                selectFileOnly(file);
+                setSidebarOpen(false);
+                await openFullPreviewWithContent(file);
+            } else {
+                selectSingleFile(file);
+                setPreviewOpenInUrl(false);
+            }
+            return true;
+        };
+
+        const restoreExplorerStateFromUrl = async () => {
+            const fileToken = getFileUuidFromUrl();
+            const dirToken = getDirTokenFromUrl();
+            const previewRequested = getPreviewOpenFromUrl();
+            if (!fileToken && !dirToken) {
+                if (previewRequested) setPreviewOpenInUrl(false);
+                return;
+            }
+
+            isUrlRestoreInProgressRef.current = true;
+            try {
+                if (fileToken) {
+                    const file = await resolveInodeFromToken(fileToken);
+                    if (cancelled) return;
+
+                    const restored = await restoreFileFromInode(file, previewRequested);
+                    if (restored) return;
+                }
+
+                if (dirToken) {
+                    const directory = await resolveInodeFromToken(dirToken);
+                    if (cancelled) return;
+
+                    const restored = await restoreDirectoryFromInode(directory);
+                    if (restored) return;
+                    if (!cancelled) setDirTokenInUrl(null);
+                }
+            } catch (err) {
+                console.warn('Failed to restore explorer state from URL:', err);
+                if (fileToken) {
+                    if (!cancelled) setFileUuidInUrl(null);
+                    if (dirToken) {
+                        try {
+                            const directory = await resolveInodeFromToken(dirToken);
+                            if (!cancelled) {
+                                const restored = await restoreDirectoryFromInode(directory);
+                                if (!restored) {
+                                    setDirTokenInUrl(null);
+                                }
+                            }
+                        } catch (dirErr) {
+                            console.warn('Failed to restore directory from URL:', dirErr);
+                            if (!cancelled) setDirTokenInUrl(null);
+                        }
+                    }
+                } else if (dirToken) {
+                    if (!cancelled) setDirTokenInUrl(null);
+                }
+            } finally {
+                isUrlRestoreInProgressRef.current = false;
+            }
+        };
+
+        restoreExplorerStateFromUrl();
+        window.addEventListener('popstate', restoreExplorerStateFromUrl);
+
+        return () => {
+            cancelled = true;
+            window.removeEventListener('popstate', restoreExplorerStateFromUrl);
+        };
+        // Restore should run from the URL on mount/popstate, not on every file list refresh.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+        if (isUrlRestoreInProgressRef.current) return;
+        if (fullPreviewFile) return;
+
+        const selectedFileUuid = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
+            ? selectedFiles[0].file_uuid
+            : null;
+        setFileUuidInUrl(selectedFileUuid || null);
+    }, [fullPreviewFile, selectedFiles]);
+
+    useEffect(() => {
+        if (isUrlRestoreInProgressRef.current) return;
+
+        if (fullPreviewFile?.kind !== 'Directory' && fullPreviewFile?.file_uuid) {
+            setFileUuidInUrl(fullPreviewFile.file_uuid);
+            setPreviewOpenInUrl(true);
+            return;
+        }
+
+        setPreviewOpenInUrl(false);
+        const selectedFileUuid = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
+            ? selectedFiles[0].file_uuid
+            : null;
+        setFileUuidInUrl(selectedFileUuid || null);
+    }, [fullPreviewFile, selectedFiles]);
+
+    useEffect(() => {
+        if (!aiIndexModalOpen) return;
+
+        const selectedFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid || null : null;
+        if (selectedFileUuid === aiIndexModalFileUuid) return;
+
+        setAiIndexModalOpen(false);
+        setAiIndexModalReport(null);
+        setAiIndexModalError(null);
+        setAiIndexModalLoading(false);
+        setAiIndexModalFileUuid(null);
+    }, [aiIndexModalFileUuid, aiIndexModalOpen, selectedFiles]);
+
+    // AI Summary SSE
+    const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
+    const isAiIndexingSession = summaryStatus === 'queued' || summaryStatus === 'indexing';
+
+    useEffect(() => {
+        if (!primaryFileUuid || !isAiIndexingSession || !aiSummaryEnabled || !isPageVisible) return;
+
+        console.log(`Subscribing to summary events for ${primaryFileUuid}...`);
+        const eventSource = new EventSource(`/api/fs/files/${primaryFileUuid}/summary/events`, { withCredentials: true });
+
+        eventSource.onmessage = (e) => {
+            try {
+                const data = JSON.parse(e.data);
+                if (data.status === 'generating') {
+                    setSummaryStatus('indexing');
+                    setAiIndexReport(null);
+                } else if (data.status === 'token') {
+                    setSummaryStatus('indexing');
+                } else if (data.status === 'completed') {
+                    setSummaryStatus('completed');
+                    if (primaryFileUuid) {
+                        void fetchAiSummary(primaryFileUuid, true, true);
+                    }
+                } else if (data.status === 'error') {
+                    setSummaryStatus('error');
+                    setAiIndexReport(null);
+                }
+            } catch (err) {
+                console.error('Failed to parse summary SSE:', err);
+            }
+        };
+
+        return () => {
+            console.log(`Unsubscribing from summary events for ${primaryFileUuid}`);
+            eventSource.close();
+        };
+    }, [primaryFileUuid, isAiIndexingSession, aiSummaryEnabled, fetchAiSummary, isPageVisible]); // Only reconnect if file changes or we enter/exit indexing mode
+
+    const handleDoubleClick = async (file: Inode) => {
+        cancelPendingSingleClick();
+        selectFileOnly(file);
+        if (file.kind === 'Directory') {
+            setFileUuidInUrl(null);
+            setDirTokenInUrl(getDirectoryTokenForUrl(file));
+            setPreviewOpenInUrl(false);
+            handleNavigate(file.id, file.name);
+            return;
+        }
+
+        await openFullPreviewWithContent(file);
+    };
+
+    handleDoubleClickRef.current = handleDoubleClick;
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.defaultPrevented) return;
+            if (e.code !== 'Space') return;
+            if (selectedFiles.length !== 1) return;
+
+            if (isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement)) return;
+
+            e.preventDefault();
+            handleDoubleClickRef.current(selectedFiles[0]);
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [selectedFiles]);
+
+
+    const fetchArchiveContents = async (uuid: string) => {
+        setPreviewLoading(true);
+        try {
+            const resp = await axios.get(`/api/fs/files/${uuid}/archive/list`);
+            setArchiveEntries(resp.data);
+        } catch {
+            setArchiveEntries([]);
+        }
+        setPreviewLoading(false);
+    };
+
+    const handleSave = async () => {
+        if (!fullPreviewFile || !fullPreviewFile.file_uuid) return false;
+        setSaveLoading(true);
+        try {
+            await axios.put(`/api/fs/files/${fullPreviewFile.file_uuid}`, {
+                content: editContent
+            });
+            void refreshVisibleInode(fullPreviewFile.id);
+            return true;
+        } catch (err) {
+            console.error('Save failed:', err);
+            alert(t('explorer.saveFailed'));
+            return false;
+        } finally {
+            setSaveLoading(false);
+        }
+    };
+
+
+
+    const handleSort = (key: string) => {
+        let direction: 'asc' | 'desc' = 'asc';
+        if (sortConfig.key === key && sortConfig.direction === 'asc') {
+            direction = 'desc';
+        }
+        setSortConfig({ key, direction });
+    };
+
+    const handleSplitPolyphony = async (file: Inode) => {
+        if (!file.file_uuid) return;
+        setSplitLoading(true);
+        try {
+            const { splitAndDownload } = await import('../../utils/midiPolyphonySplitter');
+            await splitAndDownload(file.file_uuid, file.name);
+        } catch (err) {
+            console.error('Split failed:', err);
+        }
+        setSplitLoading(false);
+    };
+
+    const handleDragOver = (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        // Only trigger upload overlay if dragging external files
+        const isFileDrag = e.dataTransfer.types.includes('Files');
+        if (isFileDrag) {
+            setIsDragging(true);
+        }
+    };
+
+    const handleDragLeave = (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+    };
+
+    const handleDrop = async (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+
+        // Only handle external file uploads
+        if (!e.dataTransfer.types.includes('Files')) return;
+
+        const items = e.dataTransfer.items;
+        if (!items) return;
+
+        const filesToUpload: { file: File, path?: string }[] = [];
+
+        const scanEntries = async (entry: any, path = "") => {
+            if (entry.isFile) {
+                const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject));
+                filesToUpload.push({ file, path: path + file.name });
+            } else if (entry.isDirectory) {
+                const reader = entry.createReader();
+                const entries = await new Promise<any[]>((resolve, reject) => {
+                    const allEntries: any[] = [];
+                    const read = () => {
+                        reader.readEntries((results: any[]) => {
+                            if (results.length) {
+                                allEntries.push(...results);
+                                read();
+                            } else {
+                                resolve(allEntries);
+                            }
+                        }, reject);
+                    };
+                    read();
+                });
+                for (const childEntry of entries) {
+                    await scanEntries(childEntry, path + entry.name + "/");
+                }
+            }
+        };
+
+        const entries: any[] = [];
+        for (let i = 0; i < items.length; i++) {
+            const entry = items[i].webkitGetAsEntry();
+            if (entry) {
+                entries.push(entry);
+            }
+        }
+
+        for (const entry of entries) {
+            await scanEntries(entry);
+        }
+
+        if (filesToUpload.length > 0) {
+            void uploadFilesAndReveal(filesToUpload);
+        }
+    };
+
+    const sortedFiles = React.useMemo(() => {
+        let filtered = files.filter(f => f.name.toLowerCase().includes(search.toLowerCase()));
+
+        if (!showHidden) {
+            filtered = filtered.filter(f => !f.name.startsWith('.'));
+        }
+
+        const items = [...filtered].sort((a, b) => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            let aVal: any = a[sortConfig.key as keyof Inode];
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            let bVal: any = b[sortConfig.key as keyof Inode];
+
+            // Special cases
+            if (sortConfig.key === 'name') {
+                aVal = (aVal || '').toLowerCase();
+                bVal = (bVal || '').toLowerCase();
+            } else if (sortConfig.key === 'mtime') {
+                aVal = new Date(aVal).getTime();
+                bVal = new Date(bVal).getTime();
+            }
+
+            if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
+            if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+            return 0;
+        });
+
+        // Always put directories first
+        return items.sort((a, b) => {
+            if (a.kind === 'Directory' && b.kind !== 'Directory') return -1;
+            if (a.kind !== 'Directory' && b.kind === 'Directory') return 1;
+            return 0;
+        });
+    }, [files, search, sortConfig, showHidden]);
+
+    React.useEffect(() => {
+        const targetId = pendingRevealSelectionIdRef.current;
+        if (targetId == null) return;
+
+        const targetFile = sortedFiles.find(file => file.id === targetId);
+        if (!targetFile) return;
+
+        pendingRevealSelectionIdRef.current = null;
+        scrollFileIntoView(targetFile);
+    }, [scrollFileIntoView, sortedFiles]);
+
+    React.useEffect(() => {
+        const targetIds = pendingUploadRevealIdsRef.current;
+        if (targetIds == null || targetIds.length === 0) return;
+
+        const targetIdSet = new Set(targetIds);
+        const visibleTargets = sortedFiles.filter(file => targetIdSet.has(file.id));
+
+        if (visibleTargets.length === 0) {
+            if (files.some(file => targetIdSet.has(file.id))) {
+                pendingUploadRevealIdsRef.current = null;
+            }
+            return;
+        }
+
+        pendingUploadRevealIdsRef.current = null;
+
+        if (visibleTargets.length > 1) {
+            activeSidebarDetailsUuidRef.current = null;
+            selectionAnchorIdRef.current = visibleTargets[0]?.id ?? null;
+            setKeyboardFocusFileId(visibleTargets[0]?.id ?? null);
+            setSelectedFiles(visibleTargets);
+        }
+
+        scrollFileIntoView(visibleTargets[0]);
+    }, [files, scrollFileIntoView, sortedFiles]);
+
+    React.useEffect(() => {
+        if (!isCreatingFolder) return;
+
+        const frame = window.requestAnimationFrame(() => {
+            const createRow = fileNavigatorRef.current?.querySelector<HTMLElement>('[data-file-create-row="true"]');
+            createRow?.scrollIntoView({
+                block: 'nearest',
+                inline: 'nearest',
+                behavior: 'smooth',
+            });
+        });
+
+        return () => window.cancelAnimationFrame(frame);
+    }, [isCreatingFolder, viewMode]);
+
+    const setClipboardFromSelection = React.useCallback((mode: FileClipboardMode) => {
+        if (selectedFiles.length === 0) return;
+        setFileClipboard({
+            mode,
+            items: [...selectedFiles],
+        });
+    }, [selectedFiles]);
+
+    const pasteWebClipboard = React.useCallback(async () => {
+        if (!fileClipboard || fileClipboard.items.length === 0) return false;
+
+        const inos = fileClipboard.items.map(item => item.id);
+        if (fileClipboard.mode === 'cut') {
+            await handleBatchMove(inos, currentIno);
+            setFileClipboard(null);
+        } else {
+            await handleBatchCopy(inos, currentIno);
+        }
+
+        await fetchFiles(currentIno, true);
+        return true;
+    }, [currentIno, fetchFiles, fileClipboard, handleBatchCopy, handleBatchMove]);
+
+    const handleClipboardPaste = React.useCallback((clipboardData: DataTransfer | null) => {
+        const pastedFiles = getClipboardFiles(clipboardData);
+        if (pastedFiles.length > 0) {
+            void uploadFilesAndReveal(pastedFiles);
+            return true;
+        }
+
+        if (fileClipboard && fileClipboard.items.length > 0) {
+            void pasteWebClipboard();
+            return true;
+        }
+
+        return false;
+    }, [fileClipboard, uploadFilesAndReveal, pasteWebClipboard]);
+
+    React.useEffect(() => {
+        const onPaste = (e: ClipboardEvent) => {
+            if (e.defaultPrevented || fullPreviewFile) return;
+            if (isKeyboardEditableTarget(e.target)) return;
+
+            if (handleClipboardPaste(e.clipboardData)) {
+                e.preventDefault();
+            }
+        };
+
+        window.addEventListener('paste', onPaste);
+        return () => window.removeEventListener('paste', onPaste);
+    }, [fullPreviewFile, handleClipboardPaste]);
+
+    const focusFileNavigator = (target: EventTarget | null) => {
+        if (isKeyboardEditableTarget(target)) return;
+        fileNavigatorRef.current?.focus({ preventScroll: true });
+    };
+
+    const isExplorerEmptyClickTarget = (target: EventTarget | null) => {
+        return isFileNavigatorEmptyTarget(fileNavigatorRef.current, target);
+    };
+
+    const handleFileNavigatorMouseDownCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+        focusFileNavigator(e.target);
+
+        if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
+        if (!isExplorerEmptyClickTarget(e.target)) return;
+
+        clearSelection();
+    };
+
+    const getFileById = (fileId: number | null | undefined) => {
+        if (fileId == null) return null;
+        return sortedFiles.find(file => file.id === fileId) ?? null;
+    };
+
+    const getKeyboardCursorFile = () => {
+        return getFileById(keyboardFocusFileId) ?? (selectedFiles.length > 0 ? selectedFiles[selectedFiles.length - 1] : null);
+    };
+
+    const getSelectionAnchorFile = () => {
+        return getFileById(selectionAnchorIdRef.current) ?? getKeyboardCursorFile() ?? (selectedFiles.length > 0 ? selectedFiles[0] : null);
+    };
+
+    const revealFileSelection = (file: Inode) => {
+        selectSingleFile(file);
+    };
+
+    const focusFileWithoutSelection = (file: Inode) => {
+        setKeyboardFocusFileId(file.id);
+    };
+
+    const selectRangeToFile = (targetFile: Inode, anchorFile = getSelectionAnchorFile()) => {
+        cancelPendingSingleClick();
+        if (!anchorFile) {
+            revealFileSelection(targetFile);
+            return;
+        }
+
+        selectionAnchorIdRef.current = anchorFile.id;
+
+        const startIndex = sortedFiles.findIndex(file => file.id === anchorFile.id);
+        const endIndex = sortedFiles.findIndex(file => file.id === targetFile.id);
+
+        if (startIndex === -1 || endIndex === -1) {
+            revealFileSelection(targetFile);
+            return;
+        }
+
+        const start = Math.min(startIndex, endIndex);
+        const end = Math.max(startIndex, endIndex);
+        const range = sortedFiles.slice(start, end + 1);
+
+        if (range.length <= 1) {
+            revealFileSelection(targetFile);
+            return;
+        }
+
+        setKeyboardFocusFileId(targetFile.id);
+        activeSidebarDetailsUuidRef.current = null;
+        setSelectedFiles(range);
+        setSidebarOpen(true);
+    };
+
+    const getSequentialNavigationTarget = (
+        direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+        currentFile: Inode | null
+    ) => getSharedSequentialNavigationTarget(sortedFiles, direction, currentFile);
+
+    const getGridNavigationTarget = (
+        direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+        currentFile: Inode | null
+    ) => getSharedGridNavigationTarget(sortedFiles, fileNavigatorRef.current, direction, currentFile);
+
+    const handleFileNavigatorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.defaultPrevented || fullPreviewFile) return;
+        if (isKeyboardEditableTarget(e.target)) return;
+        cancelPendingSingleClick();
+
+        const isModifierShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+        if (isModifierShortcut && !e.shiftKey) {
+            const key = e.key.toLowerCase();
+            if (key === 'a') {
+                e.preventDefault();
+                cancelPendingSingleClick();
+                activeSidebarDetailsUuidRef.current = null;
+                setSelectedFiles(sortedFiles);
+                const anchorFile = sortedFiles[0] ?? null;
+                const focusFile = sortedFiles[sortedFiles.length - 1] ?? null;
+                selectionAnchorIdRef.current = anchorFile?.id ?? null;
+                setKeyboardFocusFileId(focusFile?.id ?? null);
+                setSidebarOpen(sortedFiles.length > 0);
+                return;
+            }
+
+            if (key === 'c') {
+                e.preventDefault();
+                setClipboardFromSelection('copy');
+                return;
+            }
+
+            if (key === 'x') {
+                e.preventDefault();
+                setClipboardFromSelection('cut');
+                return;
+            }
+        }
+
+        if (e.key === 'Delete' && selectedFiles.length > 0) {
+            e.preventDefault();
+            handleDelete(selectedFiles);
+            return;
+        }
+
+        if (e.key === 'Enter') {
+            const currentFile = getKeyboardCursorFile();
+            if (!currentFile) return;
+
+            e.preventDefault();
+            handleDoubleClick(currentFile);
+            return;
+        }
+
+        if (e.code === 'Space') {
+            const currentFile = getKeyboardCursorFile();
+            if (!currentFile) return;
+
+            e.preventDefault();
+            cancelPendingSingleClick();
+
+            if (selectedFiles.some(file => file.id === currentFile.id)) {
+                return;
+            }
+
+            if (selectedFiles.length === 0) {
+                revealFileSelection(currentFile);
+                return;
+            }
+
+            setKeyboardFocusFileId(currentFile.id);
+            activeSidebarDetailsUuidRef.current = null;
+            setSelectedFiles(prev => (prev.some(file => file.id === currentFile.id) ? prev : [...prev, currentFile]));
+            if (selectionAnchorIdRef.current == null) {
+                selectionAnchorIdRef.current = selectedFiles[0]?.id ?? currentFile.id;
+            }
+            setSidebarOpen(true);
+            return;
+        }
+
+        if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+
+        e.preventDefault();
+
+        const currentFile = getKeyboardCursorFile();
+        const nextFile = viewMode === 'list'
+            ? getSequentialNavigationTarget(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile)
+            : getGridNavigationTarget(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight', currentFile);
+
+        if (!nextFile) return;
+
+        if (e.shiftKey) {
+            selectRangeToFile(nextFile, getSelectionAnchorFile() ?? currentFile ?? nextFile);
+            return;
+        }
+
+        if (e.ctrlKey || e.metaKey) {
+            cancelPendingSingleClick();
+            focusFileWithoutSelection(nextFile);
+            return;
+        }
+
+        revealFileSelection(nextFile);
+    };
+
+    return (
+        <div
+            className="animate-fade flex flex-col h-full gap-4"
+            style={{ position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden' }}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+        >
+            <AnimatePresence>
+                {isDragging && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            background: 'rgba(59, 130, 246, 0.15)',
+                            border: '2px dashed var(--accent-primary)',
+                            borderRadius: '16px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            zIndex: 100,
+                            pointerEvents: 'none',
+                            backdropFilter: 'blur(4px)'
+                        }}
+                    >
+                        <div style={{
+                            background: 'var(--surface-color)',
+                            padding: '24px 40px',
+                            borderRadius: '20px',
+                            boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '16px',
+                            border: '1px solid rgba(255,255,255,0.1)'
+                        }}>
+                            <div style={{
+                                width: '64px',
+                                height: '64px',
+                                borderRadius: '32px',
+                                background: 'rgba(59, 130, 246, 0.2)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'var(--accent-primary)'
+                            }}>
+                                <UploadCloud size={32} />
+                            </div>
+                            <span style={{ fontSize: '18px', fontWeight: 600 }}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+            {/* Header Content Area */}
+            <ExplorerToolbar
+                onMenuClick={onMenuClick}
+                onBack={handleBack}
+                canBack={pathStack.length > 1}
+                pathStack={pathStack}
+                onNavigate={handleNavigate}
+                onDropToFolder={(inos, targetIno) => handleBatchMove(inos, targetIno)}
+                onCreateFile={handleCreateFile}
+                onCreateFolder={handleCreateFolder}
+                search={search}
+                onSearchChange={setSearch}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                fileInputRef={fileInputRef}
+                folderInputRef={folderInputRef}
+                onUpload={(e) => {
+                const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
+                if (files.length > 0) {
+                    void uploadFilesAndReveal(files);
+                }
+                e.currentTarget.value = '';
+            }}
+                isMobile={isMobile}
+            />
+
+            <div className="main-content-area flex-1 flex gap-6 overflow-hidden" style={{ minHeight: 0 }}>
+                <div
+                    ref={scrollContainerRef}
+                    className="explorer-scroll-container flex-1 overflow-auto flex flex-col"
+                    style={{ minHeight: 0 }}
+                >
+                    {isMobile && (
+                        <div className="flex items-center" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'rgba(0,0,0,0.1)' }}>
+                            <div className="flex-1" style={{ position: 'relative' }}>
+                                <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                                <input
+                                    type="text"
+                                    placeholder={t('explorer.searchPlaceholder')}
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    className="w-full bg-surface"
+                                    style={{
+                                        border: '1px solid var(--border-color)',
+                                        borderRadius: '10px',
+                                        padding: '10px 12px 10px 38px',
+                                        color: 'white',
+                                        fontSize: '14px',
+                                        outline: 'none'
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    )}
+                    <div
+                        ref={fileNavigatorRef}
+                        tabIndex={0}
+                        onMouseDownCapture={handleFileNavigatorMouseDownCapture}
+                        onKeyDown={handleFileNavigatorKeyDown}
+                        style={{
+                            flex: 1,
+                            minHeight: 0,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            outline: 'none'
+                        }}
+                    >
+                        {viewMode === 'list' ? (
+                            <FileList
+                                files={sortedFiles}
+                                selectedFiles={selectedFiles}
+                                focusedFileId={keyboardFocusFileId}
+                                sortConfig={sortConfig}
+                                onSort={handleSort}
+                                onFileClick={handleFileClick}
+                                onFileDoubleClick={handleDoubleClick}
+                                onFileFocus={focusFileWithoutSelection}
+                                isCreatingFolder={isCreatingFolder}
+                                createItemKind={createItemKind}
+                                newFolderName={newFolderName}
+                                setNewFolderName={setNewFolderName}
+                                newFolderInputRef={newFolderInputRef}
+                                onConfirmCreateFolder={confirmCreateItem}
+                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
+                                loading={loading}
+                                isMobile={isMobile}
+                            />
+                        ) : (
+                            <FileGrid
+                                files={sortedFiles}
+                                selectedFiles={selectedFiles}
+                                focusedFileId={keyboardFocusFileId}
+                                loading={loading}
+                                onFileClick={handleFileClick}
+                                onFileDoubleClick={handleDoubleClick}
+                                onFileFocus={focusFileWithoutSelection}
+                                onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
+                                isCreatingFolder={isCreatingFolder}
+                                createItemKind={createItemKind}
+                                newFolderName={newFolderName}
+                                setNewFolderName={setNewFolderName}
+                                newFolderInputRef={newFolderInputRef}
+                                onConfirmCreateFolder={confirmCreateItem}
+                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                isMobile={isMobile}
+                            />
+                        )}
+                    </div>
+                </div>
+
+                <AnimatePresence mode="wait">
+                    {sidebarDetailsVisible && (
+                        <React.Suspense fallback={null}>
+                            <FileDetailsSidebar
+                                selectedFiles={selectedFiles}
+                                setSelectedFiles={setSelectedFiles}
+                                onDelete={handleDelete}
+                                onDownload={handleDownload}
+                                downloadLoading={downloadLoading}
+                                midiOptionsOpen={midiOptionsOpen}
+                                setMidiOptionsOpen={setMidiOptionsOpen}
+                                splitLoading={splitLoading}
+                                onSplitPolyphony={handleSplitPolyphony}
+                                onOpenUtaformatix={openUtaformatixModal}
+                                onOpenConversion={() => {
+                                    if (mediaConversionEnabled) {
+                                        setConversionModalOpen(true);
+                                    }
+                                }}
+                                onOpenImageUpscale={() => {
+                                    if (imageUpscaleEnabled) {
+                                        setImageUpscaleModalOpen(true);
+                                    }
+                                }}
+                                onOpenEmulator={(file) => {
+                                    openFullPreview(file, true);
+                                }}
+                                metadataLoading={metadataLoading}
+                                richMetadata={richMetadata}
+                                user={user}
+                                onEditAcl={() => setAclDialogOpen(true)}
+                                summaryStatus={summaryStatus}
+                                aiIndexReport={aiIndexReport}
+                                summaryLoading={summaryLoading}
+                                showAiSummary={aiSummaryEnabled}
+                                onOpenAiIndex={openAiIndexModal}
+                                midiMenuRef={midiMenuRef as React.RefObject<HTMLDivElement>}
+                                onStartRename={(file) => {
+                                    setRenamingIno(file.id);
+                                    setEditName(file.name);
+                                }}
+                                onMove={(files) => {
+                                    setItemsToMove(files);
+                                    setMoveToModalOpen(true);
+                                }}
+                                onShare={() => handleShare(selectedFiles[0])}
+                                isMobile={isMobile}
+                                mobileOpen={mobileInfoOpen}
+                                onCloseMobile={() => setMobileInfoOpen(false)}
+                            />
+                        </React.Suspense>
+                    )}
+                </AnimatePresence >
+
+                <React.Suspense fallback={null}>
+                    {aiIndexModalOpen && (
+                        <AiIndexModal
+                            isOpen={aiIndexModalOpen}
+                            onClose={() => {
+                                setAiIndexModalOpen(false);
+                                setAiIndexModalReport(null);
+                                setAiIndexModalError(null);
+                                setAiIndexModalLoading(false);
+                                setAiIndexModalFileUuid(null);
+                            }}
+                            fileName={selectedFiles.length === 1 ? selectedFiles[0].name : null}
+                            filePath={null}
+                            report={aiIndexModalReport}
+                            loading={aiIndexModalLoading}
+                            error={aiIndexModalError}
+                        />
+                    )}
+                </React.Suspense>
+
+                {isMobile && selectedFiles.length >= 1 && (
+                    <MobileActionToolbar
+                        selectedFiles={selectedFiles}
+                        onRename={(file) => {
+                            setRenamingIno(file.id);
+                            setEditName(file.name);
+                        }}
+                        onDownload={(files) => handleDownload(files)}
+                        onMove={(files) => {
+                            setItemsToMove(files);
+                            setMoveToModalOpen(true);
+                        }}
+                        onDelete={(files) => handleDelete(files)}
+                        onShare={handleShare}
+                        allowSharing={allowSharing}
+                        onInfo={() => setMobileInfoOpen(true)}
+                        onClose={() => setSelectedFiles([])}
+                    />
+                )}
+
+
+                {fullPreviewFile && (() => {
+                    const previewableFiles = sortedFiles.filter(f => f.kind !== 'Directory');
+                    const currentIndex = previewableFiles.findIndex(f => f.id === fullPreviewFile.id);
+                    const hasPrev = currentIndex > 0;
+                    const hasNext = currentIndex !== -1 && currentIndex < previewableFiles.length - 1;
+
+                    const handlePrev = () => {
+                        if (hasPrev) handleDoubleClick(previewableFiles[currentIndex - 1]);
+                    };
+                    const handleNext = () => {
+                        if (hasNext) handleDoubleClick(previewableFiles[currentIndex + 1]);
+                    };
+
+                    return (
+                        <React.Suspense fallback={null}>
+                            <FullPreviewOverlay
+                                file={fullPreviewFile}
+                                onClose={() => {
+                                    setSidebarMediaPlaying(false);
+                                    setMidiHandoff({ tick: 0, isPlaying: false });
+                                    setFullPreviewFile(null);
+                                    setForceEmulatorActive(false);
+                                    mediaHandoffTimeRef.current = 0;
+                                }}
+                                onSave={handleSave}
+                                saveLoading={saveLoading}
+                                previewLoading={previewLoading}
+                                editContent={editContent}
+                                setEditContent={setEditContent}
+                                archiveEntries={archiveEntries}
+                                sidebarMediaPlaying={sidebarMediaPlaying}
+                                setSidebarMediaPlaying={setSidebarMediaPlaying}
+                                sidebarAudioRef={sidebarAudioRef as React.RefObject<HTMLAudioElement>}
+                                sidebarVideoRef={sidebarVideoRef as React.RefObject<HTMLVideoElement>}
+                                forceEmulatorActive={forceEmulatorActive}
+                                setForceEmulatorActive={setForceEmulatorActive}
+                                midiHandoff={midiHandoff}
+                                setMidiHandoff={setMidiHandoff}
+                                richMetadata={richMetadata}
+                                onNext={handleNext}
+                                onPrev={handlePrev}
+                                hasNext={hasNext}
+                                hasPrev={hasPrev}
+                            />
+                        </React.Suspense>
+                    );
+                })()}
+                <AnimatePresence>
+                    {aclDialogOpen && selectedFiles.length === 1 && (
+                        <React.Suspense fallback={null}>
+                            <AclEditor
+                                fileId={selectedFiles[0].id}
+                                initialAcl={selectedFiles[0].acl}
+                                ownerUid={selectedFiles[0].owner_uid}
+                                ownerGid={selectedFiles[0].owner_gid}
+                                isDir={selectedFiles[0].kind === 'Directory'}
+                                isAdmin={user?.uid === 0}
+                                onClose={() => setAclDialogOpen(false)}
+                                onSave={async () => {
+                                    setAclDialogOpen(false);
+                                    await refreshVisibleInode(selectedFiles[0].id);
+                                    setSelectedFiles([]);
+                                }}
+                            />
+                        </React.Suspense>
+                    )}
+                </AnimatePresence>
+
+                {utaformatixModalMounted && (
+                    <React.Suspense fallback={null}>
+                        <UtaformatixModal
+                            isOpen={utaformatixModalOpen}
+                            onClose={() => setUtaformatixModalOpen(false)}
+                            fileUuid={selectedFiles.length === 1 ? (selectedFiles[0].file_uuid || '') : (fullPreviewFile?.file_uuid || '')}
+                            filename={selectedFiles.length === 1 ? selectedFiles[0].name : (fullPreviewFile?.name || '')}
+                        />
+                    </React.Suspense>
+                )}
+                <React.Suspense fallback={null}>
+                    {conversionModalOpen && (
+                        <ConversionModal
+                            isOpen={conversionModalOpen}
+                            onClose={() => setConversionModalOpen(false)}
+                            files={selectedFiles}
+                            richMetadata={selectedFiles.length === 1 ? richMetadata : null}
+                        />
+                    )}
+                    {imageUpscaleModalOpen && (
+                        <ImageUpscaleModal
+                            isOpen={imageUpscaleModalOpen}
+                            onClose={() => setImageUpscaleModalOpen(false)}
+                            file={selectedFiles.length === 1 ? selectedFiles[0] : null}
+                        />
+                    )}
+                </React.Suspense>
+                <React.Suspense fallback={null}>
+                    {deleteConfirmOpen && (
+                        <DeleteConfirmModal
+                            isOpen={deleteConfirmOpen}
+                            onClose={() => setDeleteConfirmOpen(false)}
+                            onConfirm={confirmDelete}
+                            items={itemsToDelete}
+                        />
+                    )}
+                    {!!(opsConflict || uploadConflict) && (
+                        <ConflictModal
+                            isOpen={!!(opsConflict || uploadConflict)}
+                            onClose={() => {
+                                setOpsConflict(null);
+                                setUploadConflict(null);
+                            }}
+                            onResolve={(action) => {
+                                if (opsConflict) opsConflict.onResolve(action === 'overwrite' ? 'overwrite' : 'cancel');
+                                if (uploadConflict) uploadConflict.onResolve(action);
+                            }}
+                            itemName={opsConflict?.name || uploadConflict?.name || ''}
+                        />
+                    )}
+                    {moveToModalOpen && (
+                        <MoveToModal
+                            isOpen={moveToModalOpen}
+                            onClose={() => setMoveToModalOpen(false)}
+                            onMove={(destIno) => handleBatchMove(itemsToMove.map(i => i.id), destIno)}
+                        />
+                    )}
+                    {renamingIno !== null && (
+                        <RenameModal
+                            isOpen={renamingIno !== null}
+                            onClose={() => setRenamingIno(null)}
+                            initialName={editName}
+                            onConfirm={(newName: string) => {
+                                if (renamingIno) handleRename(renamingIno, newName);
+                                setRenamingIno(null);
+                            }}
+                        />
+                    )}
+                    {shareModalOpen && (
+                        <ShareModal
+                            isOpen={shareModalOpen}
+                            onClose={() => setShareModalOpen(false)}
+                            file={shareTarget}
+                        />
+                    )}
+                </React.Suspense>
+            </div >
+        </div >
+    );
+};
+
+export default FileExplorer;

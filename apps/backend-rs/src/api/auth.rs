@@ -1,0 +1,577 @@
+use crate::api::ApiState;
+use axum::extract::FromRef;
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect},
+};
+use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
+use base64::Engine;
+use openidconnect::{
+    core::{CoreAuthenticationFlow, CoreIdToken},
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, LogoutRequest, Nonce,
+    PostLogoutRedirectUrl, ProviderMetadataWithLogout, RedirectUrl, Scope, TokenResponse,
+};
+use reqwest::Client;
+use serde::Deserialize;
+use std::sync::Arc;
+
+const ENV_OIDC_ADMIN_ROLES: &str = "FS_OIDC_ADMIN_ROLES";
+
+fn build_oidc_http_client() -> Result<Client, (StatusCode, String)> {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to initialize OIDC HTTP client: {}", e),
+            )
+        })
+}
+
+// Configuration keys for OIDC (from system_config.db / env fallback)
+const OIDC_ISSUER_URL: &str = "oidc_issuer_url";
+const OIDC_CLIENT_ID: &str = "oidc_client_id";
+const OIDC_CLIENT_SECRET: &str = "oidc_client_secret";
+const OIDC_REDIRECT_URL: &str = "oidc_redirect_url";
+const ENV_OIDC_ISSUER_URL: &str = "FS_OIDC_ISSUER_URL";
+const ENV_OIDC_CLIENT_ID: &str = "FS_OIDC_CLIENT_ID";
+const ENV_OIDC_CLIENT_SECRET: &str = "FS_OIDC_CLIENT_SECRET";
+const ENV_OIDC_REDIRECT_URL: &str = "FS_OIDC_REDIRECT_URL";
+
+pub(crate) const COOKIE_SESSION_NAME: &str = "rag_session";
+const COOKIE_CSRF_NAME: &str = "rag_csrf";
+const COOKIE_NONCE_NAME: &str = "rag_nonce";
+const COOKIE_RETURN_TO_NAME: &str = "rag_return_to";
+const COOKIE_ID_TOKEN_NAME: &str = "rag_id_token";
+
+pub(crate) struct SessionClaims {
+    pub uid: u32,
+    pub oidc_admin: bool,
+}
+
+pub(crate) fn encode_session_value(uid: u32, oidc_admin: bool) -> String {
+    format!("{}:{}", uid, if oidc_admin { "admin" } else { "user" })
+}
+
+pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
+    if let Ok(uid) = value.parse::<u32>() {
+        return Some(SessionClaims {
+            uid,
+            oidc_admin: uid == 0,
+        });
+    }
+
+    let (uid, role) = value.split_once(':')?;
+    let uid = uid.parse::<u32>().ok()?;
+    let oidc_admin = matches!(
+        role.trim().to_ascii_lowercase().as_str(),
+        "admin" | "true" | "1"
+    );
+
+    Some(SessionClaims { uid, oidc_admin })
+}
+
+fn sanitize_return_to(value: Option<&str>) -> String {
+    let Some(value) = value else {
+        return "/".to_string();
+    };
+    let value = value.trim();
+
+    if value.is_empty()
+        || !value.starts_with('/')
+        || value.starts_with("//")
+        || value.starts_with("/\\")
+        || value.starts_with("/api/auth/")
+        || value.contains('\r')
+        || value.contains('\n')
+    {
+        return "/".to_string();
+    }
+
+    value.to_string()
+}
+
+fn build_logout_cookie(name: &'static str) -> Cookie<'static> {
+    Cookie::build((name, ""))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .build()
+}
+
+fn clear_auth_cookies(jar: PrivateCookieJar) -> PrivateCookieJar {
+    jar.remove(build_logout_cookie(COOKIE_SESSION_NAME))
+        .remove(build_logout_cookie(COOKIE_CSRF_NAME))
+        .remove(build_logout_cookie(COOKIE_NONCE_NAME))
+        .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
+        .remove(build_logout_cookie(COOKIE_ID_TOKEN_NAME))
+}
+
+fn build_post_logout_redirect_url(state: &AuthState) -> Option<PostLogoutRedirectUrl> {
+    if let Ok(public_url) = std::env::var("APP_PUBLIC_URL") {
+        let trimmed = public_url.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            let mut public_url = url::Url::parse(trimmed).ok()?;
+            public_url.set_path("/");
+            public_url.set_query(None);
+            public_url.set_fragment(None);
+            return PostLogoutRedirectUrl::new(public_url.to_string()).ok();
+        }
+    }
+
+    let redirect_url = get_oidc_param(
+        state,
+        OIDC_REDIRECT_URL,
+        ENV_OIDC_REDIRECT_URL,
+        "Missing redirect URL",
+    )
+    .ok()?;
+    let mut redirect_url = url::Url::parse(&redirect_url).ok()?;
+    redirect_url.set_path("/");
+    redirect_url.set_query(None);
+    redirect_url.set_fragment(None);
+
+    PostLogoutRedirectUrl::new(redirect_url.to_string()).ok()
+}
+
+async fn build_oidc_logout_redirect(
+    state: &AuthState,
+    id_token_hint: Option<&str>,
+) -> Option<url::Url> {
+    let issuer_url = get_oidc_param(
+        state,
+        OIDC_ISSUER_URL,
+        ENV_OIDC_ISSUER_URL,
+        "Missing issuer URL",
+    )
+    .ok()?;
+    let issuer_url = IssuerUrl::new(issuer_url).ok()?;
+    let client_id = ClientId::new(
+        get_oidc_param(
+            state,
+            OIDC_CLIENT_ID,
+            ENV_OIDC_CLIENT_ID,
+            "Missing client ID",
+        )
+        .ok()?,
+    );
+
+    let oidc_http_client = build_oidc_http_client().ok()?;
+    let provider_metadata =
+        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
+            .await
+            .ok()?;
+    let end_session_endpoint = provider_metadata
+        .additional_metadata()
+        .end_session_endpoint
+        .clone()?;
+
+    let mut logout_request = LogoutRequest::from(end_session_endpoint).set_client_id(client_id);
+    if let Some(id_token) = id_token_hint.and_then(|value| value.parse::<CoreIdToken>().ok()) {
+        logout_request = logout_request.set_id_token_hint(&id_token);
+    }
+    if let Some(post_logout_redirect_uri) = build_post_logout_redirect_url(state) {
+        logout_request = logout_request.set_post_logout_redirect_uri(post_logout_redirect_uri);
+    }
+
+    Some(logout_request.http_get_url())
+}
+
+#[derive(Clone)]
+pub struct AuthState {
+    pub api_state: Arc<ApiState>,
+}
+
+impl FromRef<AuthState> for Key {
+    fn from_ref(state: &AuthState) -> Self {
+        state.api_state.cookie_key.clone()
+    }
+}
+
+fn get_oidc_param(
+    state: &AuthState,
+    db_key: &str,
+    env_key: &str,
+    missing_message: &str,
+) -> Result<String, (StatusCode, String)> {
+    if let Ok(Some(cfg)) = state.api_state.config_store.load() {
+        let from_cfg = match db_key {
+            OIDC_ISSUER_URL => cfg.oidc_issuer_url,
+            OIDC_CLIENT_ID => cfg.oidc_client_id,
+            OIDC_CLIENT_SECRET => cfg.oidc_client_secret,
+            OIDC_REDIRECT_URL => cfg.oidc_redirect_url,
+            _ => None,
+        };
+        if let Some(v) = from_cfg {
+            let trimmed = v.trim().to_string();
+            if !trimmed.is_empty() {
+                return Ok(trimmed);
+            }
+        }
+    }
+    if let Ok(v) = std::env::var(env_key) {
+        let trimmed = v.trim().to_string();
+        if !trimmed.is_empty() {
+            return Ok(trimmed);
+        }
+    }
+    Err((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        missing_message.to_string(),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct LoginQuery {
+    pub return_to: Option<String>,
+}
+
+pub async fn login_handler(
+    State(state): State<AuthState>,
+    jar: PrivateCookieJar,
+    Query(query): Query<LoginQuery>,
+) -> Result<(PrivateCookieJar, Redirect), (StatusCode, String)> {
+    // Check if auth is actually enabled
+    // Discovery and Client setup
+    let issuer_url = get_oidc_param(
+        &state,
+        OIDC_ISSUER_URL,
+        ENV_OIDC_ISSUER_URL,
+        "Missing issuer URL",
+    )?;
+    let issuer_url = IssuerUrl::new(issuer_url)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let client_id = ClientId::new(get_oidc_param(
+        &state,
+        OIDC_CLIENT_ID,
+        ENV_OIDC_CLIENT_ID,
+        "Missing client ID",
+    )?);
+    let client_secret = ClientSecret::new(get_oidc_param(
+        &state,
+        OIDC_CLIENT_SECRET,
+        ENV_OIDC_CLIENT_SECRET,
+        "Missing client secret",
+    )?);
+    let redirect_url = RedirectUrl::new(get_oidc_param(
+        &state,
+        OIDC_REDIRECT_URL,
+        ENV_OIDC_REDIRECT_URL,
+        "Missing redirect URL",
+    )?)
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let oidc_http_client = build_oidc_http_client()?;
+    let provider_metadata =
+        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
+            .await
+            .map_err(|e| {
+                let err = format!("OIDC Discovery failed: {:?}", e);
+                eprintln!("{}", err);
+                (StatusCode::INTERNAL_SERVER_ERROR, err)
+            })?;
+
+    let client = openidconnect::core::CoreClient::from_provider_metadata(
+        provider_metadata,
+        client_id,
+        Some(client_secret),
+    )
+    .set_redirect_uri(redirect_url);
+
+    let (auth_url, csrf_token, nonce): (url::Url, CsrfToken, Nonce) = client
+        .authorize_url(
+            CoreAuthenticationFlow::AuthorizationCode,
+            CsrfToken::new_random,
+            Nonce::new_random,
+        )
+        .add_scope(Scope::new("openid".to_string()))
+        .add_scope(Scope::new("profile".to_string()))
+        .add_scope(Scope::new("email".to_string()))
+        .add_scope(Scope::new("groups".to_string()))
+        .url();
+
+    // Store CSRF token, Nonce, and the post-login destination in cookies.
+    let return_to = sanitize_return_to(query.return_to.as_deref());
+    let updated_jar = jar
+        .add(
+            Cookie::build((COOKIE_CSRF_NAME, csrf_token.secret().to_string()))
+                .path("/")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .build(),
+        )
+        .add(
+            Cookie::build((COOKIE_NONCE_NAME, nonce.secret().to_string()))
+                .path("/")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .build(),
+        )
+        .add(
+            Cookie::build((COOKIE_RETURN_TO_NAME, return_to))
+                .path("/")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .build(),
+        );
+
+    Ok((updated_jar, Redirect::temporary(auth_url.as_str())))
+}
+
+#[derive(Deserialize)]
+pub struct AuthCallbackQuery {
+    pub code: String,
+    pub state: String,
+}
+
+fn parse_env_admin_roles() -> Vec<String> {
+    std::env::var(ENV_OIDC_ADMIN_ROLES)
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn decode_jwt_payload(id_token: &str) -> Option<serde_json::Value> {
+    let mut parts = id_token.split('.');
+    let _header = parts.next()?;
+    let payload = parts.next()?;
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    serde_json::from_slice(&decoded).ok()
+}
+
+fn extract_claim_string_array(payload: &serde_json::Value, key: &str) -> Vec<String> {
+    payload
+        .get(key)
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn has_oidc_admin_role(id_token: &str) -> bool {
+    let expected_roles = parse_env_admin_roles();
+    if expected_roles.is_empty() {
+        return false;
+    }
+
+    let payload = match decode_jwt_payload(id_token) {
+        Some(v) => v,
+        None => return false,
+    };
+
+    let mut user_roles = extract_claim_string_array(&payload, "roles");
+    user_roles.extend(extract_claim_string_array(&payload, "groups"));
+
+    user_roles
+        .into_iter()
+        .any(|role| expected_roles.iter().any(|expected| expected == &role))
+}
+
+pub async fn callback_handler(
+    State(state): State<AuthState>,
+    jar: PrivateCookieJar,
+    Query(query): Query<AuthCallbackQuery>,
+) -> Result<(PrivateCookieJar, Redirect), (StatusCode, String)> {
+    let csrf_cookie = jar
+        .get(COOKIE_CSRF_NAME)
+        .ok_or((StatusCode::BAD_REQUEST, "Missing CSRF cookie".to_string()))?;
+    let nonce_cookie = jar
+        .get(COOKIE_NONCE_NAME)
+        .ok_or((StatusCode::BAD_REQUEST, "Missing Nonce cookie".to_string()))?;
+
+    if query.state != csrf_cookie.value() {
+        return Err((StatusCode::BAD_REQUEST, "CSRF token mismatch".to_string()));
+    }
+
+    // Discovery and Client setup
+    let issuer_url = get_oidc_param(
+        &state,
+        OIDC_ISSUER_URL,
+        ENV_OIDC_ISSUER_URL,
+        "Missing issuer URL",
+    )?;
+    let issuer_url = IssuerUrl::new(issuer_url)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let client_id = ClientId::new(get_oidc_param(
+        &state,
+        OIDC_CLIENT_ID,
+        ENV_OIDC_CLIENT_ID,
+        "Missing client ID",
+    )?);
+    let client_secret = ClientSecret::new(get_oidc_param(
+        &state,
+        OIDC_CLIENT_SECRET,
+        ENV_OIDC_CLIENT_SECRET,
+        "Missing client secret",
+    )?);
+    let redirect_url = RedirectUrl::new(get_oidc_param(
+        &state,
+        OIDC_REDIRECT_URL,
+        ENV_OIDC_REDIRECT_URL,
+        "Missing redirect URL",
+    )?)
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    let oidc_http_client = build_oidc_http_client()?;
+    let provider_metadata =
+        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
+            .await
+            .map_err(|e| {
+                let err = format!("OIDC Discovery failed: {:?}", e);
+                eprintln!("{}", err);
+                (StatusCode::INTERNAL_SERVER_ERROR, err)
+            })?;
+
+    let client = openidconnect::core::CoreClient::from_provider_metadata(
+        provider_metadata,
+        client_id,
+        Some(client_secret),
+    )
+    .set_redirect_uri(redirect_url);
+
+    // Exchange the code with a token
+    let token_request = client
+        .exchange_code(AuthorizationCode::new(query.code))
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("OIDC client error: {}", e),
+            )
+        })?;
+
+    let token_response = token_request
+        .request_async(&oidc_http_client)
+        .await
+        .map_err(|e| {
+            let err = format!("OIDC Token exchange failed: {:?}", e);
+            eprintln!("{}", err);
+            (StatusCode::INTERNAL_SERVER_ERROR, err)
+        })?;
+
+    let id_token = token_response.id_token().ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Server did not return an ID token".to_string(),
+    ))?;
+
+    // Verify the claims
+    let claims = id_token
+        .claims(
+            &client.id_token_verifier(),
+            &Nonce::new(nonce_cookie.value().to_string()),
+        )
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+
+    // Extract user information
+    let username = if let Some(u) = claims.preferred_username() {
+        u.to_string()
+    } else if let Some(n) = claims.name().and_then(|name| name.get(None)) {
+        n.to_string()
+    } else if let Some(e) = claims.email() {
+        e.to_string()
+    } else {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "No suitable username found in ID token".to_string(),
+        ));
+    };
+
+    // Get the corresponding system UID
+    let uid = match users::get_user_by_name(&username) {
+        Some(u) => u.uid(),
+        None => {
+            // User does not exist on the Linux host
+            return Err((
+                StatusCode::FORBIDDEN,
+                format!("User '{}' is not registered on the host system.", username),
+            ));
+        }
+    };
+
+    let oidc_admin = has_oidc_admin_role(id_token.to_string().as_str());
+    if oidc_admin {
+        state.api_state.remember_oidc_admin_uid(uid);
+    }
+
+    println!(
+        "Successful login for user '{}' (UID: {}, oidc_admin: {})",
+        username, uid, oidc_admin
+    );
+
+    // Create a simple session cookie with the UID.
+    // In a real production system with high security requirements, this should be a signed JWT or a random session ID stored in Redis.
+    // For this internal RAG system, a PrivateCookieJar (encrypted and signed) storing the UID directly is sufficient.
+    let return_to = jar
+        .get(COOKIE_RETURN_TO_NAME)
+        .map(|cookie| sanitize_return_to(Some(cookie.value())))
+        .unwrap_or_else(|| "/".to_string());
+
+    let updated_jar = jar
+        .remove(build_logout_cookie(COOKIE_CSRF_NAME))
+        .remove(build_logout_cookie(COOKIE_NONCE_NAME))
+        .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
+        .add(
+            Cookie::build((COOKIE_SESSION_NAME, encode_session_value(uid, oidc_admin)))
+                .path("/")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .build(),
+        )
+        .add(
+            Cookie::build((COOKIE_ID_TOKEN_NAME, id_token.to_string()))
+                .path("/")
+                .http_only(true)
+                .same_site(SameSite::Lax)
+                .build(),
+        );
+
+    Ok((updated_jar, Redirect::temporary(return_to.as_str())))
+}
+
+pub async fn logout_handler(
+    State(state): State<AuthState>,
+    jar: PrivateCookieJar,
+) -> impl IntoResponse {
+    let id_token_hint = jar
+        .get(COOKIE_ID_TOKEN_NAME)
+        .map(|cookie| cookie.value().to_string());
+    let updated_jar = clear_auth_cookies(jar);
+    if let Some(logout_url) = build_oidc_logout_redirect(&state, id_token_hint.as_deref()).await {
+        return (updated_jar, Redirect::temporary(logout_url.as_str()));
+    }
+
+    (updated_jar, Redirect::temporary("/"))
+}
+
+pub async fn frontchannel_logout_handler(jar: PrivateCookieJar) -> impl IntoResponse {
+    (clear_auth_cookies(jar), StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logout_cookie_keeps_root_path_when_marked_for_removal() {
+        let mut cookie = build_logout_cookie(COOKIE_SESSION_NAME);
+        assert_eq!(cookie.path(), Some("/"));
+
+        cookie.make_removal();
+
+        assert_eq!(cookie.path(), Some("/"));
+        assert!(cookie.to_string().contains("Max-Age=0"));
+    }
+}

@@ -1,0 +1,444 @@
+use super::*;
+
+const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
+
+fn model_name_suggests_vision(model_id: &str) -> bool {
+    let lowered = model_id.trim().to_ascii_lowercase();
+    if lowered.is_empty() {
+        return false;
+    }
+    let compact = lowered.replace(['_', '-', '.'], "");
+    [
+        "llava",
+        "bakllava",
+        "moondream",
+        "minicpm-v",
+        "minicpmv",
+        "qwen-vl",
+        "qwenvl",
+        "qwen2-vl",
+        "qwen25vl",
+        "qwen2.5-vl",
+        "gemma3",
+        "vision",
+        "vlm",
+    ]
+    .iter()
+    .any(|hint| lowered.contains(hint) || compact.contains(&hint.replace(['-', '.'], "")))
+}
+
+fn ollama_values_include_vision(values: Option<&Value>) -> bool {
+    match values {
+        Some(Value::Array(items)) => items.iter().any(|value| {
+            value
+                .as_str()
+                .map(|text| text.trim().eq_ignore_ascii_case("vision"))
+                .unwrap_or(false)
+        }),
+        Some(Value::String(text)) => text.trim().eq_ignore_ascii_case("vision"),
+        _ => false,
+    }
+}
+
+pub(super) fn ollama_show_response_supports_images(show_data: &Value) -> bool {
+    let Some(obj) = show_data.as_object() else {
+        return false;
+    };
+
+    if obj
+        .get("projector_info")
+        .and_then(Value::as_object)
+        .map(|projector| !projector.is_empty())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if ollama_values_include_vision(obj.get("capabilities")) {
+        return true;
+    }
+    if let Some(details) = obj.get("details").and_then(Value::as_object) {
+        if details
+            .get("projector_info")
+            .and_then(Value::as_object)
+            .map(|projector| !projector.is_empty())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        if ollama_values_include_vision(details.get("capabilities")) {
+            return true;
+        }
+    }
+    if let Some(model_info) = obj.get("model_info").and_then(Value::as_object) {
+        for (key, value) in model_info {
+            let key_text = key.to_ascii_lowercase();
+            if key_text.contains("projector") || key_text.contains("vision") {
+                return true;
+            }
+            if value
+                .as_str()
+                .map(|text| text.to_ascii_lowercase().contains("vision"))
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn ollama_error_text(body: &str) -> String {
+    if let Ok(payload) = serde_json::from_str::<Value>(body) {
+        if let Some(error) = payload.get("error").and_then(Value::as_str) {
+            return error.trim().to_string();
+        }
+    }
+    body.trim().to_string()
+}
+
+fn ollama_error_indicates_missing_model(body: &str) -> bool {
+    let text = ollama_error_text(body).to_ascii_lowercase();
+    text.contains("model")
+        && (text.contains("not found")
+            || text.contains("does not exist")
+            || text.contains("pull it")
+            || text.contains("try pulling"))
+}
+
+fn ollama_response_indicates_missing_model(status: reqwest::StatusCode, body: &str) -> bool {
+    status == reqwest::StatusCode::NOT_FOUND || ollama_error_indicates_missing_model(body)
+}
+
+pub(super) async fn ollama_show_model(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<Option<Value>, String> {
+    let base_url = base_url.trim().trim_end_matches('/');
+    let model = model.trim();
+    if base_url.is_empty() {
+        return Err("Ollama base URL is empty".to_string());
+    }
+    if model.is_empty() {
+        return Err("Ollama model name is empty".to_string());
+    }
+
+    let response = client
+        .post(ollama_url(base_url, "/api/show"))
+        .json(&json!({
+            "model": model,
+            "verbose": false,
+        }))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        let payload = response
+            .json::<Value>()
+            .await
+            .map_err(|error| error.to_string())?;
+        return Ok(Some(payload));
+    }
+
+    let body = response.text().await.unwrap_or_default();
+    if ollama_response_indicates_missing_model(status, &body) {
+        return Ok(None);
+    }
+    Err(format!(
+        "ollama show failed for {model}: HTTP {status}: {body}"
+    ))
+}
+
+pub(super) async fn ollama_pull_model(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<(), String> {
+    let base_url = base_url.trim().trim_end_matches('/');
+    let model = model.trim();
+    if base_url.is_empty() {
+        return Err("Ollama base URL is empty".to_string());
+    }
+    if model.is_empty() {
+        return Err("Ollama model name is empty".to_string());
+    }
+
+    eprintln!("Ollama model is missing; pulling {model}");
+    let response = client
+        .post(ollama_url(base_url, "/api/pull"))
+        .json(&json!({
+            "model": model,
+            "stream": false,
+        }))
+        .timeout(Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "ollama pull failed for {model}: HTTP {status}: {body}"
+        ));
+    }
+
+    let body = response.text().await.unwrap_or_default();
+    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
+        if let Some(error) = payload.get("error").and_then(Value::as_str) {
+            return Err(format!("ollama pull failed for {model}: {}", error.trim()));
+        }
+    }
+
+    eprintln!("Ollama model is ready: {model}");
+    Ok(())
+}
+
+pub(super) async fn ensure_ollama_model_available(
+    client: &reqwest::Client,
+    base_url: &str,
+    model: &str,
+) -> Result<Value, String> {
+    match ollama_show_model(client, base_url, model).await? {
+        Some(payload) => Ok(payload),
+        None => {
+            ollama_pull_model(client, base_url, model).await?;
+            ollama_show_model(client, base_url, model)
+                .await?
+                .ok_or_else(|| {
+                    format!(
+                        "Ollama model was pulled but is still unavailable: {}",
+                        model.trim()
+                    )
+                })
+        }
+    }
+}
+
+pub(super) async fn resolve_ollama_image_model(state: &ApiState) -> Result<String, String> {
+    let cfg = resolve_state_config(state);
+    let chat_model = cfg.chat_model.trim();
+    let vision_model = cfg.vision_model.trim();
+
+    if !chat_model.is_empty() {
+        let chat_show =
+            ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await?;
+        if ollama_show_response_supports_images(&chat_show) {
+            eprintln!("Ollama image analysis now uses chat model {chat_model}");
+            return Ok(chat_model.to_string());
+        }
+    }
+
+    if !vision_model.is_empty() {
+        let vision_show =
+            ensure_ollama_model_available(&state.ai_client, &cfg.base_url, vision_model).await?;
+        if ollama_show_response_supports_images(&vision_show) {
+            eprintln!("Ollama image analysis fallback model selected: {vision_model}");
+            return Ok(vision_model.to_string());
+        }
+        if model_name_suggests_vision(vision_model) {
+            eprintln!("Ollama vision support could not be confirmed for {vision_model}");
+        }
+    }
+
+    if vision_model.is_empty() && chat_model.is_empty() {
+        Err("Ollama chat model and vision model are both empty".to_string())
+    } else if !vision_model.is_empty() {
+        Err(format!(
+            "ollama model does not support image input: {vision_model}"
+        ))
+    } else {
+        Err(format!(
+            "ollama model does not support image input: {chat_model}"
+        ))
+    }
+}
+
+pub(super) async fn ollama_chat_once(
+    state: &ApiState,
+    messages: Vec<Value>,
+    tools: Option<Vec<Value>>,
+    model: String,
+    stream: bool,
+    content_tx: Option<&mpsc::Sender<Value>>,
+    thinking_tx: Option<&mpsc::Sender<Value>>,
+    thinking_step: Option<usize>,
+) -> Result<AssistantReply, String> {
+    let cfg = resolve_state_config(state);
+    let model = model.trim().to_string();
+    ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+    let mut body = json!({
+        "model": model.clone(),
+        "messages": messages,
+        "stream": stream,
+        "options": {
+            "temperature": 0.2,
+            "num_ctx": cfg.num_ctx
+        }
+    });
+    if let Some(tools) = tools {
+        if let Some(obj) = body.as_object_mut() {
+            obj.insert("tools".to_string(), Value::Array(tools));
+        }
+    }
+    let mut retried_missing_model = false;
+    loop {
+        let response = state
+            .ai_client
+            .post(ollama_url(&cfg.base_url, "/api/chat"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = response.status();
+        if !status.is_success() {
+            let body_text = response.text().await.unwrap_or_default();
+            if !retried_missing_model && ollama_response_indicates_missing_model(status, &body_text)
+            {
+                retried_missing_model = true;
+                ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+                continue;
+            }
+            return Err(format!("ollama chat failed: HTTP {status}: {body_text}"));
+        }
+
+        if !stream {
+            let payload: Value = response.json().await.map_err(|e| e.to_string())?;
+            let message = payload.get("message").and_then(Value::as_object);
+            let content = message
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let thinking = message
+                .and_then(|m| m.get("thinking"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let mut tool_calls = Vec::new();
+            if let Some(calls) = message
+                .and_then(|m| m.get("tool_calls"))
+                .and_then(Value::as_array)
+            {
+                for call in calls {
+                    if let Some(parsed) = parse_tool_call(call) {
+                        tool_calls.push(parsed);
+                    }
+                }
+            }
+            return Ok(AssistantReply {
+                content: content.clone(),
+                content_chunks: if content.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![content]
+                },
+                thinking,
+                tool_calls,
+                raw_chunks: vec![payload],
+            });
+        }
+
+        let mut stream = response.bytes_stream();
+        let mut buffer = String::new();
+        let mut content = String::new();
+        let mut content_chunks = Vec::new();
+        let mut thinking = String::new();
+        let mut tool_calls = Vec::new();
+        let mut raw_chunks = Vec::new();
+        while let Some(item) = stream.next().await {
+            let bytes = item.map_err(|e| e.to_string())?;
+            buffer.push_str(&String::from_utf8_lossy(&bytes));
+            loop {
+                let Some(pos) = buffer.find('\n') else { break };
+                let line = buffer[..pos].trim().to_string();
+                buffer = buffer[pos + 1..].to_string();
+                if line.is_empty() {
+                    continue;
+                }
+                let parsed: Value = match serde_json::from_str(&line) {
+                    Ok(value) => value,
+                    Err(_) => continue,
+                };
+                raw_chunks.push(parsed.clone());
+                if let Some(message) = parsed.get("message").and_then(Value::as_object) {
+                    if let Some(chunk) = message.get("thinking").and_then(Value::as_str) {
+                        if !chunk.is_empty() {
+                            thinking.push_str(chunk);
+                            if let Some(tx) = thinking_tx {
+                                let mut fields =
+                                    vec![("content".to_string(), Value::String(chunk.to_string()))];
+                                if let Some(step) = thinking_step {
+                                    fields.push(("step".to_string(), Value::Number(step.into())));
+                                }
+                                let _ = tx.send(json_event("thinking", fields)).await;
+                            }
+                        }
+                    }
+                    if let Some(chunk) = message.get("content").and_then(Value::as_str) {
+                        if !chunk.is_empty() {
+                            content.push_str(chunk);
+                            content_chunks.push(chunk.to_string());
+                            if let Some(tx) = content_tx {
+                                let _ = tx
+                                    .send(json_event(
+                                        "token",
+                                        [("content", Value::String(chunk.to_string()))],
+                                    ))
+                                    .await;
+                            }
+                        }
+                    }
+                    if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
+                        for call in calls {
+                            if let Some(parsed_call) = parse_tool_call(call) {
+                                tool_calls.push(parsed_call);
+                            }
+                        }
+                    }
+                }
+                if parsed.get("done").and_then(Value::as_bool).unwrap_or(false) {
+                    return Ok(AssistantReply {
+                        content,
+                        content_chunks,
+                        thinking,
+                        tool_calls,
+                        raw_chunks,
+                    });
+                }
+            }
+        }
+        return Ok(AssistantReply {
+            content,
+            content_chunks,
+            thinking,
+            tool_calls,
+            raw_chunks,
+        });
+    }
+}
+
+pub(super) fn parse_tool_call(value: &Value) -> Option<ParsedToolCall> {
+    let obj = value.as_object()?;
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
+    let function = obj.get("function").and_then(Value::as_object)?;
+    let name = function.get("name").and_then(Value::as_str)?.to_string();
+    let arguments = match function.get("arguments") {
+        Some(Value::Object(map)) => Value::Object(map.clone()),
+        Some(Value::String(text)) => {
+            serde_json::from_str::<Value>(text).unwrap_or_else(|_| json!({}))
+        }
+        Some(other) => other.clone(),
+        None => json!({}),
+    };
+    Some(ParsedToolCall {
+        id,
+        name,
+        arguments,
+    })
+}

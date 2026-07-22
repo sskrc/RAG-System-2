@@ -1,0 +1,202 @@
+import { defineConfig, loadEnv, type Plugin } from 'vite'
+import react from '@vitejs/plugin-react'
+import { fileURLToPath, URL } from 'node:url'
+import type { ClientRequest, IncomingMessage } from 'node:http'
+import fs from 'node:fs'
+import { join } from 'node:path'
+
+const DWV_WORKER_FILES = [
+  'jpeg2000.worker.min.js',
+  'jpeg2000.worker.min.js.map',
+  'jpegbaseline.worker.min.js',
+  'jpegbaseline.worker.min.js.map',
+  'jpegloss.worker.min.js',
+  'jpegloss.worker.min.js.map',
+  'labeling.worker.min.js',
+  'labeling.worker.min.js.map',
+  'resampling.worker.min.js',
+  'resampling.worker.min.js.map',
+  'rle.worker.min.js',
+  'rle.worker.min.js.map',
+] as const
+
+const dwvWorkerAssetsPlugin = (): Plugin => {
+  const workerDir = fileURLToPath(new URL('./node_modules/dwv/dist/assets/workers/', import.meta.url))
+
+  return {
+    name: 'dwv-worker-assets',
+    configureServer(server) {
+      server.middlewares.use('/assets/workers', (req, res, next) => {
+        const requestPath = decodeURIComponent((req.url ?? '').split('?')[0].replace(/^\/+/, ''))
+        if (!DWV_WORKER_FILES.includes(requestPath as (typeof DWV_WORKER_FILES)[number])) {
+          next()
+          return
+        }
+
+        const filePath = join(workerDir, requestPath)
+        res.setHeader('Content-Type', requestPath.endsWith('.map') ? 'application/json' : 'text/javascript')
+        fs.createReadStream(filePath)
+          .on('error', () => next())
+          .pipe(res)
+      })
+    },
+    generateBundle() {
+      for (const fileName of DWV_WORKER_FILES) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `assets/workers/${fileName}`,
+          source: fs.readFileSync(join(workerDir, fileName)),
+        })
+      }
+    },
+  }
+}
+
+// https://vite.dev/config/
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const backendUrl = env.INTERNAL_BACKEND_URL || 'http://127.0.0.1:3000'
+  const collaboraUrl = env.INTERNAL_COLLABORA_URL || 'http://127.0.0.1:28080'
+  // Keep Vite's prebundle cache outside the mounted source tree so dev services
+  // can write it safely even when node_modules on the host is read-only.
+  const cacheDir = process.env.VITE_CACHE_DIR || (process.env.XDG_CACHE_HOME ? join(process.env.XDG_CACHE_HOME, 'vite') : undefined)
+
+  return {
+    ...(cacheDir ? { cacheDir } : {}),
+    plugins: [react(), dwvWorkerAssetsPlugin()],
+    define: {
+      'process.env': {},
+      'process.version': '"v20.0.0"',
+      'process.platform': '"browser"',
+    },
+    worker: {
+      format: 'es',
+    },
+    resolve: {
+      alias: {
+        '@alexaltea/capstone-js': '@alexaltea/capstone-js/dist/capstone.min.js',
+        '@cornerstonejs/codec-libjpeg-turbo-8bit/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecLibjpegDecodeWasm.ts', import.meta.url)),
+        '@cornerstonejs/codec-charls/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecCharlsDecodeWasm.ts', import.meta.url)),
+        '@cornerstonejs/codec-openjpeg/decodewasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjpegDecodeWasm.ts', import.meta.url)),
+        '@cornerstonejs/codec-openjph/wasmjs': fileURLToPath(new URL('./src/shims/cornerstoneCodecOpenjphWasm.ts', import.meta.url)),
+        'path': 'path-browserify',
+        'stream': 'stream-browserify',
+        'util': 'util/',
+        'events': 'events',
+        'buffer': 'buffer',
+      },
+    },
+    optimizeDeps: {
+      exclude: [
+        // Cornerstone's DICOM loader creates an ESM worker via import.meta.url.
+        // Vite's dep optimizer rewrites that URL into the deps cache, where the
+        // worker file is not emitted, leaving image loads stuck indefinitely.
+        '@cornerstonejs/dicom-image-loader',
+      ],
+      include: [
+        '@cornerstonejs/codec-libjpeg-turbo-8bit',
+        '@cornerstonejs/codec-charls',
+        '@cornerstonejs/codec-openjpeg',
+        '@cornerstonejs/codec-openjph',
+        'wabt',
+        '@alexaltea/capstone-js',
+        'util',
+        'stream-browserify',
+        'path-browserify',
+        'events',
+        'buffer',
+        'inherits',
+        'gerber-to-svg',
+      ],
+    },
+    server: {
+      proxy: {
+        '/api/fs': {
+          target: backendUrl,
+          changeOrigin: true,
+          ws: true,
+          rewrite: (path) => path.replace(/^\/api\/fs/, '/api/v1/internal')
+        },
+        '/api/auth': {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+        '/pages': {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+        '/api/v1/public': {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+        '/api/setup': {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+        '/dav': {
+          target: backendUrl,
+          changeOrigin: true,
+        },
+        '/browser': {
+          target: collaboraUrl,
+          changeOrigin: true,
+          // @ts-ignore - 'router' is supported by http-proxy but may be missing from Vite types
+          router: () => readProxyTarget(),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
+          }
+        },
+        '/hosting': {
+          target: collaboraUrl,
+          changeOrigin: true,
+          // @ts-ignore
+          router: () => readProxyTarget(),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
+          }
+        },
+        '/cool': {
+          target: collaboraUrl,
+          changeOrigin: true,
+          ws: true,
+          // @ts-ignore
+          router: () => readProxyTarget(),
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
+          }
+        }
+      }
+    }
+  }
+})
+
+function setCollaboraForwardHeaders(proxyReq: ClientRequest, req: IncomingMessage) {
+  if (req.headers.host) {
+    proxyReq.setHeader('X-Forwarded-Host', req.headers.host);
+  }
+  proxyReq.setHeader('X-Forwarded-Proto', getForwardedProto(req));
+}
+
+function getForwardedProto(req: IncomingMessage) {
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  if (typeof forwardedProto === 'string') {
+    const firstProto = forwardedProto.split(',')[0]?.trim();
+    if (firstProto) return firstProto;
+  } else if (Array.isArray(forwardedProto)) {
+    const firstProto = forwardedProto[0]?.split(',')[0]?.trim();
+    if (firstProto) return firstProto;
+  }
+
+  return (req.socket as { encrypted?: boolean }).encrypted ? 'https' : 'http';
+}
+
+function readProxyTarget() {
+  if (process.env.INTERNAL_COLLABORA_URL) {
+    return process.env.INTERNAL_COLLABORA_URL;
+  }
+  try {
+    return fs.readFileSync('.proxy-target', 'utf-8').trim();
+  } catch {
+    return 'http://127.0.0.1:28080';
+  }
+}

@@ -1,0 +1,2625 @@
+use crate::inode::Permission;
+
+use axum::body::Body;
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    response::{
+        sse::{Event, Sse},
+        IntoResponse,
+    },
+    Json,
+};
+use futures::stream::{self, StreamExt};
+use std::convert::Infallible;
+use std::io::Read;
+use std::io::Write;
+use std::sync::Arc;
+use tokio::fs::File;
+
+use super::util::{check_visible, check_writable, extract_uid};
+use crate::common::inode::{Acl, FileKind, Inode};
+use serde::Serialize;
+use tokio_util::io::ReaderStream;
+use zip::write::SimpleFileOptions;
+
+#[derive(serde::Serialize)]
+pub struct ArchiveEntry {
+    pub name: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub last_modified: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct RomDetectionResponse {
+    pub is_mame_rom: bool,
+    pub system: Option<String>,
+    pub confidence: f32,
+    pub reason: String,
+}
+
+#[derive(Serialize)]
+pub struct LinkStatusResponse {
+    pub direct_shared: bool,
+    pub inherited_shared: bool,
+    pub direct_published: bool,
+    pub inherited_published: bool,
+}
+
+#[derive(Serialize)]
+pub struct InodeMetadataResponse {
+    #[serde(flatten)]
+    pub inode: Inode,
+    pub virtual_path: String,
+}
+
+fn ensure_directory_url_uuid(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Arc<Inode> {
+    if !matches!(&inode_arc.as_ref().kind, FileKind::Directory)
+        || inode_arc.id == crate::common::metadata::ROOT_INODE
+        || inode_arc
+            .file_uuid
+            .as_deref()
+            .map(|uuid| !uuid.trim().is_empty())
+            .unwrap_or(false)
+    {
+        return inode_arc.clone();
+    }
+
+    let mut inode = inode_arc.as_ref().clone();
+    inode.file_uuid = Some(uuid::Uuid::new_v4().to_string());
+    let updated = Arc::new(inode);
+
+    match state.metadata.save_inode(updated.clone()) {
+        Ok(()) => updated,
+        Err(e) => {
+            eprintln!(
+                "Failed to persist URL UUID for directory inode {}: {}",
+                inode_arc.id, e
+            );
+            inode_arc.clone()
+        }
+    }
+}
+
+pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Inode {
+    let inode_arc = ensure_directory_url_uuid(state, inode_arc);
+    let mut inode = inode_arc.as_ref().clone();
+    if inode.kind == FileKind::Directory
+        && state.metadata.get_storage_mode_ino(inode.id)
+            == crate::common::inode::StorageMode::Object
+    {
+        inode.size = state.metadata.get_recursive_size(inode.id).unwrap_or(0);
+    }
+    inode
+}
+
+fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMetadataResponse {
+    let inode = inode_for_response(state, inode_arc);
+    let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+        .unwrap_or_else(|_| {
+            if inode.name.is_empty() {
+                "/".to_string()
+            } else {
+                format!("/{}", inode.name)
+            }
+        });
+    InodeMetadataResponse {
+        inode,
+        virtual_path,
+    }
+}
+
+fn utf8_content_type(mime_type: &str) -> String {
+    if mime_type.starts_with("text/")
+        || mime_type == "application/json"
+        || mime_type == "application/xml"
+        || mime_type == "application/javascript"
+    {
+        format!("{mime_type}; charset=utf-8")
+    } else {
+        mime_type.to_string()
+    }
+}
+
+pub fn is_thumbnail_supported_ext(ext: &str) -> bool {
+    crate::common::media_types::is_thumbnail_supported_extension(ext)
+}
+
+fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
+    let raw = std::env::var("FS_THUMBNAIL_FFMPEG_HWACCEL").unwrap_or_else(|_| "auto".to_string());
+    let value = raw.trim();
+    if value.is_empty()
+        || value.eq_ignore_ascii_case("none")
+        || value.eq_ignore_ascii_case("false")
+        || value.eq_ignore_ascii_case("off")
+    {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+fn run_thumbnail_ffmpeg(args: &[&str]) -> Option<std::process::Output> {
+    fn run(args: &[&str], hwaccel: Option<&str>) -> Option<std::process::Output> {
+        let mut command = std::process::Command::new("ffmpeg");
+        command.args(["-hide_banner", "-loglevel", "error", "-threads", "0"]);
+        if let Some(hwaccel) = hwaccel {
+            command.args(["-hwaccel", hwaccel]);
+        }
+        command.args(args).output().ok()
+    }
+
+    if let Some(hwaccel) = configured_thumbnail_ffmpeg_hwaccel() {
+        if let Some(output) = run(args, Some(hwaccel.as_str())) {
+            if output.status.success() && !output.stdout.is_empty() {
+                return Some(output);
+            }
+        }
+    }
+
+    run(args, None)
+}
+
+fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
+    let mut last = None;
+    for program in ["magick", "convert"] {
+        match std::process::Command::new(program).args(args).output() {
+            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
+                return Some(output)
+            }
+            Ok(output) => last = Some(output),
+            Err(_) => {}
+        }
+    }
+    last
+}
+
+pub async fn get_link_status(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let inode = match state.metadata.get_inode(ino) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !check_visible(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Permission denied").into_response();
+    }
+
+    let allow_sharing = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|c| c.allow_sharing)
+        .unwrap_or(true);
+    let allow_publishing = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|c| c.allow_publishing)
+        .unwrap_or(true);
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+
+    let mut chain = Vec::new();
+    let mut cur = Some((*inode).clone());
+    while let Some(node) = cur {
+        chain.push(node.id);
+        if node.parent_id == 0 || node.parent_id == node.id {
+            break;
+        }
+        cur = match state.metadata.get_inode(node.parent_id) {
+            Ok(Some(p)) => Some((*p).clone()),
+            _ => None,
+        };
+    }
+
+    let mut direct_shared = false;
+    let mut inherited_shared = false;
+    if allow_sharing {
+        for ancestor in &chain {
+            let shares = state
+                .metadata
+                .list_shares_for_inode(*ancestor)
+                .unwrap_or_default();
+            let active = shares
+                .iter()
+                .any(|s| s.expires_at.map(|exp| exp > now).unwrap_or(true));
+            if active {
+                if *ancestor == ino {
+                    direct_shared = true;
+                } else {
+                    inherited_shared = true;
+                }
+            }
+        }
+    }
+
+    let mut direct_published = false;
+    let mut inherited_published = false;
+    if allow_publishing {
+        let pages = state.metadata.list_pages().unwrap_or_default();
+        for page in pages {
+            if !chain.contains(&page.inode_id) {
+                continue;
+            }
+            if page.expires_at.map(|exp| exp > now).unwrap_or(true) {
+                if page.inode_id == ino {
+                    direct_published = true;
+                } else {
+                    inherited_published = true;
+                }
+            }
+        }
+    }
+
+    Json(LinkStatusResponse {
+        direct_shared,
+        inherited_shared,
+        direct_published,
+        inherited_published,
+    })
+    .into_response()
+}
+
+fn file_extension_lower(name: &str) -> Option<String> {
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+}
+
+fn emulator_system_for_rom_ext(ext: &str) -> Option<&'static str> {
+    match ext {
+        "nes" => Some("fceumm"),
+        "sfc" | "smc" => Some("snes9x"),
+        "gb" | "gbc" => Some("gambatte"),
+        "gba" => Some("mgba"),
+        "z64" | "n64" => Some("mupen64plus_next"),
+        "gen" | "smd" => Some("genesis_plus_gx"),
+        "sms" | "gg" => Some("smsplus"),
+        "wsc" | "ws" => Some("mednafen_wswan"),
+        "ngp" | "ngpc" => Some("mednafen_ngp"),
+        "pbp" => Some("pcsx_rearmed"),
+        _ => None,
+    }
+}
+
+fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionResponse, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+    let mut file_count: u64 = 0;
+    let mut standard_rom_candidates: Vec<(String, &'static str, u64)> = Vec::new();
+
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+
+        let name = entry.name().to_string();
+        let size = entry.size();
+
+        file_count += 1;
+        if let Some(ext) = file_extension_lower(&name) {
+            if let Some(system) = emulator_system_for_rom_ext(&ext) {
+                standard_rom_candidates.push((name.clone(), system, size));
+            }
+        }
+    }
+
+    if file_count == 0 {
+        return Ok(RomDetectionResponse {
+            is_mame_rom: false,
+            system: None,
+            confidence: 0.0,
+            reason: "ZIP is empty".to_string(),
+        });
+    }
+
+    if standard_rom_candidates.len() == 1 {
+        let (name, system, size) = &standard_rom_candidates[0];
+        return Ok(RomDetectionResponse {
+            is_mame_rom: false,
+            system: Some((*system).to_string()),
+            confidence: if file_count <= 3 { 0.95 } else { 0.80 },
+            reason: format!(
+                "standard ROM inside ZIP: entry={}, files={}, size={}",
+                name, file_count, size
+            ),
+        });
+    }
+
+    if standard_rom_candidates.len() > 1 {
+        return Ok(RomDetectionResponse {
+            is_mame_rom: false,
+            system: None,
+            confidence: 0.0,
+            reason: format!(
+                "ZIP contains multiple ROM candidates; unable to choose one: count={}",
+                standard_rom_candidates.len()
+            ),
+        });
+    }
+
+    Ok(RomDetectionResponse {
+        is_mame_rom: false,
+        system: None,
+        confidence: 0.0,
+        reason: format!(
+            "ZIP contains no single explicit ROM candidate: files={}",
+            file_count
+        ),
+    })
+}
+
+#[cfg(test)]
+mod rom_detection_tests {
+    use super::*;
+
+    fn write_zip(entries: &[(&str, &[u8])]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "rag-rom-detect-{}-{}.zip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let file = std::fs::File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        for (name, bytes) in entries {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn does_not_guess_mame_from_plain_zip_names() {
+        let path = write_zip(&[("pacman.6e", &[1, 2, 3])]);
+        let detection = detect_rom_from_zip_path(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!detection.is_mame_rom, "{}", detection.reason);
+        assert_eq!(detection.system.as_deref(), None);
+    }
+
+    #[test]
+    fn detects_single_standard_rom_inside_zip() {
+        let path = write_zip(&[("game.gba", &[1, 2, 3])]);
+        let detection = detect_rom_from_zip_path(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!detection.is_mame_rom);
+        assert_eq!(detection.system.as_deref(), Some("mgba"));
+    }
+}
+
+#[cfg(test)]
+mod acl_update_tests {
+    use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
+    use crate::common::metadata::{Metadata, MetadataStore, ROOT_INODE};
+    use crate::metadata_store::JsonMetadataStore;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use std::time::SystemTime;
+
+    fn make_inode(
+        id: u64,
+        parent_id: u64,
+        name: &str,
+        kind: FileKind,
+        owner_uid: u32,
+        children: BTreeMap<String, u64>,
+    ) -> Inode {
+        let is_dir = matches!(kind, FileKind::Directory);
+        Inode {
+            id,
+            parent_id,
+            name: name.to_string(),
+            kind,
+            owner_uid,
+            owner_gid: owner_uid,
+            mode: if is_dir { 0o755 } else { 0o644 },
+            acl: Acl::default(),
+            file_uuid: None,
+            content_hash: None,
+            size: 0,
+            atime: SystemTime::now(),
+            mtime: SystemTime::now(),
+            ctime: SystemTime::now(),
+            crtime: SystemTime::now(),
+            nlink: if is_dir { 2 } else { 1 },
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            children,
+            visible_users: Default::default(),
+            rich_metadata: None,
+            storage_mode: Some(StorageMode::Object),
+        }
+    }
+
+    #[test]
+    fn recursive_acl_update_propagates_to_descendants() {
+        let metadata_path = std::env::temp_dir().join(format!(
+            "rag-acl-recursive-{}-{}.json",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let mut meta = Metadata::new();
+        meta.files.insert(
+            ROOT_INODE,
+            Arc::new(make_inode(
+                ROOT_INODE,
+                0,
+                ".",
+                FileKind::Directory,
+                0,
+                BTreeMap::from([(String::from("child"), 2)]),
+            )),
+        );
+        meta.files.insert(
+            2,
+            Arc::new(make_inode(
+                2,
+                ROOT_INODE,
+                "child",
+                FileKind::Directory,
+                1000,
+                BTreeMap::from([(String::from("grandchild"), 3)]),
+            )),
+        );
+        meta.files.insert(
+            3,
+            Arc::new(make_inode(
+                3,
+                2,
+                "grandchild",
+                FileKind::File,
+                1000,
+                BTreeMap::new(),
+            )),
+        );
+
+        let store = JsonMetadataStore::new(meta, metadata_path);
+        let mut new_acl = Acl::default();
+        new_acl
+            .entries
+            .insert("1001".to_string(), vec![Permission::Read]);
+
+        let outcome = apply_acl_update(&store, 2, &new_acl, None, None, true).unwrap();
+
+        let child = store.get_inode(2).unwrap().unwrap();
+        let grandchild = store.get_inode(3).unwrap().unwrap();
+        let root = store.get_inode(ROOT_INODE).unwrap().unwrap();
+
+        assert_eq!(child.acl.entries.get("1001"), Some(&vec![Permission::Read]));
+        assert_eq!(
+            grandchild.acl.entries.get("1001"),
+            Some(&vec![Permission::Read])
+        );
+        assert_eq!(root.visible_users.get("1001"), Some(&2u32));
+        assert!(outcome.modified.iter().any(|(ino, _)| *ino == 2));
+        assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
+    }
+}
+
+pub async fn get_metadata(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    match state.metadata.get_inode(ino) {
+        Ok(Some(inode_arc)) => {
+            if check_visible(&state, &inode_arc, uid) {
+                (StatusCode::OK, Json(metadata_response(&state, &inode_arc))).into_response()
+            } else {
+                (StatusCode::NOT_FOUND, "Inode not found").into_response()
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Inode not found").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn list_files(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    match state.metadata.list_inodes(100, 0) {
+        Ok(inodes) => {
+            let filtered: Vec<_> = inodes
+                .into_iter()
+                .filter(|ino_arc| check_visible(&state, ino_arc, uid))
+                .map(|ino_arc| inode_for_response(&state, &ino_arc))
+                .collect();
+            (StatusCode::OK, Json(filtered)).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_file_content(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    get_file_content_impl(headers, uuid, state).await
+}
+
+pub async fn get_file_content_with_filename(
+    headers: axum::http::HeaderMap,
+    Path((uuid, _filename)): Path<(String, String)>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    get_file_content_impl(headers, uuid, state).await
+}
+
+pub async fn get_file_content_impl(
+    headers: axum::http::HeaderMap,
+    uuid: String,
+    state: Arc<super::ApiState>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(inode)) => inode,
+        _ => {
+            return (StatusCode::NOT_FOUND, "File not found").into_response();
+        }
+    };
+
+    if !check_visible(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+
+    let filename = inode.name.clone();
+
+    let mime_type = match filename
+        .split('.')
+        .last()
+        .unwrap_or("")
+        .to_lowercase()
+        .as_str()
+    {
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "ogg" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "dsf" | "dsd" => "application/octet-stream",
+        "mid" | "midi" => "audio/midi",
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "xbm" => "image/x-xbitmap",
+        "xpm" => "image/x-xpixmap",
+        "txt" => "text/plain",
+        "log" => "text/plain",
+        "php" => "text/plain",
+        "json" => "application/json",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "otf" => "font/otf",
+        "ttf" => "font/ttf",
+        "pmx" | "pmd" => "application/x-mmd-model",
+        "vmd" => "application/x-mmd-vmd",
+        "vpd" => "application/x-mmd-vpd",
+        "sb" | "sb2" | "sb3" => "application/x-scratch",
+        "tlh" | "vbs" | "bat" | "vsh" | "cmd" | "ini" | "htaccess" | "ps1" | "config" | "ahk"
+        | "kt" | "user" | "list" | "cfg" => "text/plain",
+        "pbm" => "image/x-portable-bitmap",
+        "pgm" => "image/x-portable-graymap",
+        "ppm" => "image/x-portable-pixmap",
+        "pnm" => "image/x-portable-anymap",
+        "unity" | "prefab" | "anim" | "controller" | "spriteatlas" | "physicMaterial"
+        | "renderTexture" | "mat" | "asset" | "meta" => "text/plain",
+        "mcmeta" => "application/json",
+        "ttc" => "font/collection",
+        "fon" => "font/collection",
+        "cs" | "asm" => "text/plain",
+        "aac" => "audio/aac",
+        "wma" => "audio/x-ms-wma",
+        "mpg" => "video/mpeg",
+        "mts" | "m2ts" => "video/mp2t",
+        "wmv" => "video/x-ms-wmv",
+        "7z" => "application/x-7z-compressed",
+        "tga" => "image/x-tga",
+        "icns" => "image/x-icns",
+        "dds" => "image/vnd-ms.dds",
+        "hdr" => "image/vnd.radiance",
+        "ktx" | "ktx2" => "image/ktx2",
+        "3ds" => "application/x-3ds",
+        "dae" => "model/vnd.collada+xml",
+        "ply" => "model/ply",
+        "stl" => "model/stl",
+        "obj" => "model/obj",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        "3mf" => "model/3mf",
+        "usdz" => "model/vnd.usdz+zip",
+        "x3d" => "model/x3d+xml",
+        "x3dz" => "model/x3d+binary",
+        "x3dv" => "model/x3d+vrml",
+        "onnx" => "application/octet-stream",
+        "tflite" => "application/octet-stream",
+        "pb" => "application/x-protobuf",
+        "pdmodel" => "application/octet-stream",
+        "keras" | "h5" => "application/x-hdf5",
+        "mlmodel" => "application/octet-stream",
+        "mlpackage" => "application/octet-stream",
+        _ => "application/octet-stream",
+    };
+
+    let path = state.storage.get_read_path(&uuid).or_else(|| {
+        state
+            .metadata
+            .get_inode_by_uuid(&uuid)
+            .ok()
+            .flatten()
+            .and_then(|inode| state.metadata.get_local_path(inode.id))
+    });
+
+    if let Some(path) = path {
+        // Get file size for Range support
+        let file_size = match tokio::fs::metadata(&path).await {
+            Ok(m) => m.len(),
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+
+        // Parse Range header
+        let range_header = headers.get("range").and_then(|v| v.to_str().ok());
+        if let Some(range_str) = range_header {
+            // Parse "bytes=START-END" or "bytes=START-"
+            if let Some(range_val) = range_str.strip_prefix("bytes=") {
+                let parts: Vec<&str> = range_val.splitn(2, '-').collect();
+                let start: u64 = parts[0].parse().unwrap_or(0);
+                let end: u64 = if parts.len() > 1 && !parts[1].is_empty() {
+                    parts[1].parse().unwrap_or(file_size - 1)
+                } else {
+                    file_size - 1
+                };
+
+                if start >= file_size {
+                    return axum::response::Response::builder()
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header("Content-Range", format!("bytes */{}", file_size))
+                        .body(Body::empty())
+                        .unwrap()
+                        .into_response();
+                }
+
+                let end = end.min(file_size - 1);
+                let content_length = end - start + 1;
+
+                match File::open(&path).await {
+                    Ok(mut file) => {
+                        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+                        if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
+                            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+                                .into_response();
+                        }
+                        let limited = file.take(content_length);
+                        let stream = ReaderStream::new(limited);
+                        let content_type = utf8_content_type(mime_type);
+                        return axum::response::Response::builder()
+                            .status(StatusCode::PARTIAL_CONTENT)
+                            .header(
+                                "Content-Range",
+                                format!("bytes {}-{}/{}", start, end, file_size),
+                            )
+                            .header("Content-Length", content_length.to_string())
+                            .header("Accept-Ranges", "bytes")
+                            .header("Content-Type", content_type)
+                            .body(Body::from_stream(stream))
+                            .unwrap()
+                            .into_response();
+                    }
+                    Err(e) => {
+                        return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
+                    }
+                }
+            }
+        }
+
+        // No Range header: serve full file with Accept-Ranges
+        match File::open(&path).await {
+            Ok(file) => {
+                let stream = ReaderStream::new(file);
+                let content_type = utf8_content_type(mime_type);
+                axum::response::Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Length", file_size.to_string())
+                    .header("Accept-Ranges", "bytes")
+                    .header("Content-Type", content_type)
+                    .body(Body::from_stream(stream))
+                    .unwrap()
+                    .into_response()
+            }
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        }
+    } else {
+        (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response()
+    }
+}
+
+pub async fn list_archive_contents(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    // 1. Get inode by UUID to check permission
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    if !check_visible(&state, &inode, uid) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
+    // 2. Open physical file
+    let path = match state
+        .storage
+        .get_read_path(&uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+    {
+        Some(p) => p,
+        None => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let filename = inode.name.to_lowercase();
+
+    // 3. Read entries based on extension
+    let res = tokio::task::spawn_blocking(move || -> Result<Vec<ArchiveEntry>, String> {
+        let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
+        let mut entries = Vec::new();
+
+        if filename.ends_with(".zip") || filename.ends_with(".osz") {
+            let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+            for i in 0..archive.len() {
+                let file = archive.by_index(i).map_err(|e| e.to_string())?;
+                entries.push(ArchiveEntry {
+                    name: file.name().to_string(),
+                    size: file.size(),
+                    is_dir: file.is_dir(),
+                    last_modified: file.last_modified().map(|d| d.to_string()),
+                });
+            }
+        } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
+            let tar = flate2::read::GzDecoder::new(file);
+            let mut archive = tar::Archive::new(tar);
+            for entry in archive.entries().map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let path = entry.path().map_err(|e| e.to_string())?;
+                entries.push(ArchiveEntry {
+                    name: path.to_string_lossy().to_string(),
+                    size: entry.size(),
+                    is_dir: entry.header().entry_type().is_dir(),
+                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                });
+            }
+        } else if filename.ends_with(".tar") {
+            let mut archive = tar::Archive::new(file);
+            for entry in archive.entries().map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let path = entry.path().map_err(|e| e.to_string())?;
+                entries.push(ArchiveEntry {
+                    name: path.to_string_lossy().to_string(),
+                    size: entry.size(),
+                    is_dir: entry.header().entry_type().is_dir(),
+                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                });
+            }
+        } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
+            let mut reader = std::io::BufReader::new(file);
+            // delharc::LhaError is generic, use std::io::Error as the generic argument
+            while let Some(header) = delharc::LhaHeader::read(&mut reader)
+                .map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())?
+            {
+                entries.push(ArchiveEntry {
+                    name: header.parse_pathname_to_str(),
+                    size: header.original_size,
+                    is_dir: header.is_directory(),
+                    last_modified: Some(header.last_modified.to_string()),
+                });
+            }
+        } else if filename.ends_with(".rar") {
+            // unrar::Archive::new expects a reference
+            let archive = unrar::Archive::new(&path)
+                .open_for_listing()
+                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+            for entry in archive {
+                let entry = entry.map_err(|e: unrar::error::UnrarError| e.to_string())?;
+                entries.push(ArchiveEntry {
+                    // entry.filename is a PathBuf, convert to String
+                    name: entry.filename.to_string_lossy().into_owned(),
+                    size: entry.unpacked_size as u64,
+                    is_dir: entry.is_directory(),
+                    last_modified: None,
+                });
+            }
+        } else if filename.ends_with(".7z") {
+            let reader = sevenz_rust::SevenZReader::open(&path, sevenz_rust::Password::empty())
+                .map_err(|e| e.to_string())?;
+            let archive = reader.archive();
+            for entry in &archive.files {
+                entries.push(ArchiveEntry {
+                    name: entry.name().to_string(),
+                    size: entry.size(),
+                    is_dir: entry.is_directory(),
+                    last_modified: None,
+                });
+            }
+        } else if filename.ends_with(".tar.bz2")
+            || filename.ends_with(".tbz2")
+            || filename.ends_with(".bz2")
+        {
+            let bz = bzip2::read::BzDecoder::new(file);
+            let mut archive = tar::Archive::new(bz);
+            for entry in archive.entries().map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                let path = entry.path().map_err(|e| e.to_string())?;
+                entries.push(ArchiveEntry {
+                    name: path.to_string_lossy().to_string(),
+                    size: entry.size(),
+                    is_dir: entry.header().entry_type().is_dir(),
+                    last_modified: entry.header().mtime().ok().map(|t| t.to_string()),
+                });
+            }
+        } else if filename.ends_with(".cab") {
+            let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
+            for folder in cabinet.folder_entries() {
+                for file in folder.file_entries() {
+                    entries.push(ArchiveEntry {
+                        name: file.name().to_string(),
+                        size: file.uncompressed_size() as u64,
+                        is_dir: false,
+                        last_modified: None,
+                    });
+                }
+            }
+        } else {
+            return Err("Unsupported archive format".to_string());
+        }
+
+        Ok(entries)
+    })
+    .await;
+
+    match res {
+        Ok(Ok(entries)) => (StatusCode::OK, Json(entries)).into_response(),
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn detect_rom_type(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    if !check_visible(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+
+    let filename = inode.name.to_ascii_lowercase();
+    if !filename.ends_with(".zip") {
+        return (
+            StatusCode::OK,
+            Json(RomDetectionResponse {
+                is_mame_rom: false,
+                system: None,
+                confidence: 0.0,
+                reason: "Only .zip detection is supported".to_string(),
+            }),
+        )
+            .into_response();
+    }
+
+    let path = match state
+        .storage
+        .get_read_path(&uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+    {
+        Some(p) => p,
+        None => {
+            return (StatusCode::NOT_FOUND, "File not found in any storage pool").into_response()
+        }
+    };
+
+    let result = tokio::task::spawn_blocking(move || detect_rom_from_zip_path(&path)).await;
+    match result {
+        Ok(Ok(detection)) => (StatusCode::OK, Json(detection)).into_response(),
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_children(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    match state.metadata.get_inode(ino) {
+        Ok(Some(inode)) => {
+            if !check_visible(&state, &inode, uid) {
+                return (StatusCode::NOT_FOUND, "Directory not found").into_response();
+            }
+
+            match state.metadata.get_children_metadata(ino) {
+                Ok(children_arcs) => {
+                    let children: Vec<_> = children_arcs
+                        .into_iter()
+                        .filter(|child| check_visible(&state, child, uid))
+                        .map(|child_arc| inode_for_response(&state, &child_arc))
+                        .collect();
+                    (StatusCode::OK, Json(children)).into_response()
+                }
+                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Directory not found").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_children_stream(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    match state.metadata.get_inode(ino) {
+        Ok(Some(inode)) => {
+            if !check_visible(&state, &inode, uid) {
+                return (StatusCode::NOT_FOUND, "Directory not found").into_response();
+            }
+
+            match state.metadata.get_children_metadata(ino) {
+                Ok(children_arcs) => {
+                    let stream = stream::iter(children_arcs)
+                        .filter_map(move |child_arc| {
+                            let state_inner = state.clone();
+                            async move {
+                                if check_visible(&state_inner, &child_arc, uid) {
+                                    let child = inode_for_response(&state_inner, &child_arc);
+                                    Some(Ok::<Event, Infallible>(
+                                        Event::default().json_data(child).unwrap(),
+                                    ))
+                                } else {
+                                    None
+                                }
+                            }
+                        })
+                        .chain(stream::once(async {
+                            Ok::<Event, Infallible>(Event::default().event("end").data("done"))
+                        }));
+                    Sse::new(stream).into_response()
+                }
+                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Directory not found").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_metadata_by_uuid(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(inode_arc)) => {
+            if check_visible(&state, &inode_arc, uid) {
+                (StatusCode::OK, Json(metadata_response(&state, &inode_arc))).into_response()
+            } else {
+                (StatusCode::NOT_FOUND, "Inode not found").into_response()
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Inode not found").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct UpdateFileRequest {
+    pub content: String,
+}
+
+pub async fn update_file_content(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<UpdateFileRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    // Look up inode to check permissions
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    if !check_writable(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    }
+
+    let updated_inode = match state
+        .metadata
+        .replace_file_contents(inode.id, payload.content.as_bytes())
+    {
+        Ok(updated) => updated,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to replace file contents: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let _ = state
+        .editor_collab
+        .sync_from_disk(&state, &uuid, "save")
+        .await;
+
+    // Broadcast Event
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::FileModified {
+            ino: updated_inode.id,
+            parent_ino: updated_inode.parent_id,
+        });
+
+    if state.auto_index && state.ai_processing_enabled {
+        let index_state = state.clone();
+        let index_uuid = uuid.clone();
+        let index_filename = updated_inode.name.clone();
+        let index_ino = updated_inode.id;
+        tokio::spawn(async move {
+            let full_path = crate::util::get_full_path(index_state.metadata.as_ref(), index_ino)
+                .unwrap_or_else(|_| index_filename.clone());
+            let task = crate::task_queue::Task {
+                id: uuid::Uuid::new_v4().to_string(),
+                task_type: "rag_index".to_string(),
+                payload: serde_json::json!({
+                    "uuid": index_uuid,
+                    "filename": index_filename,
+                    "path": full_path
+                }),
+            };
+            if let Err(e) = index_state.task_queue.enqueue(&task).await {
+                crate::api::util::log_api_error(
+                    index_ino,
+                    None,
+                    Some(&full_path),
+                    &format!("AI_index: Failed to enqueue rag_index task: {}", e),
+                );
+            }
+        });
+    }
+
+    (StatusCode::OK, "File updated successfully").into_response()
+}
+pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> Option<Vec<u8>> {
+    let read_path_buf = read_path.to_path_buf();
+    let ext_string = ext.to_string();
+
+    tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+        use image::ImageFormat;
+        use image::{Rgba, RgbaImage};
+
+        let make_3d_placeholder = || -> Option<Vec<u8>> {
+            let size = 256u32;
+            let mut img = RgbaImage::new(size, size);
+
+            // Background gradient
+            for y in 0..size {
+                for x in 0..size {
+                    let t = y as f32 / (size - 1) as f32;
+                    let r = (16.0 + 24.0 * t) as u8;
+                    let g = (20.0 + 36.0 * t) as u8;
+                    let b = (34.0 + 72.0 * t) as u8;
+                    img.put_pixel(x, y, Rgba([r, g, b, 255]));
+                }
+            }
+
+            // Draw a simple "cube-like" wireframe icon
+            let line =
+                |img: &mut RgbaImage, mut x0: i32, mut y0: i32, x1: i32, y1: i32, c: Rgba<u8>| {
+                    let dx = (x1 - x0).abs();
+                    let sx = if x0 < x1 { 1 } else { -1 };
+                    let dy = -(y1 - y0).abs();
+                    let sy = if y0 < y1 { 1 } else { -1 };
+                    let mut err = dx + dy;
+                    loop {
+                        if x0 >= 0 && y0 >= 0 && (x0 as u32) < size && (y0 as u32) < size {
+                            img.put_pixel(x0 as u32, y0 as u32, c);
+                        }
+                        if x0 == x1 && y0 == y1 {
+                            break;
+                        }
+                        let e2 = 2 * err;
+                        if e2 >= dy {
+                            err += dy;
+                            x0 += sx;
+                        }
+                        if e2 <= dx {
+                            err += dx;
+                            y0 += sy;
+                        }
+                    }
+                };
+
+            let c1 = Rgba([156, 163, 175, 255]);
+            let c2 = Rgba([99, 102, 241, 255]);
+            let (x, y, w, h) = (72i32, 84i32, 88i32, 72i32);
+            let ox = 24i32;
+            let oy = -20i32;
+
+            // front
+            line(&mut img, x, y, x + w, y, c1);
+            line(&mut img, x + w, y, x + w, y + h, c1);
+            line(&mut img, x + w, y + h, x, y + h, c1);
+            line(&mut img, x, y + h, x, y, c1);
+            // back
+            line(&mut img, x + ox, y + oy, x + w + ox, y + oy, c2);
+            line(&mut img, x + w + ox, y + oy, x + w + ox, y + h + oy, c2);
+            line(&mut img, x + w + ox, y + h + oy, x + ox, y + h + oy, c2);
+            line(&mut img, x + ox, y + h + oy, x + ox, y + oy, c2);
+            // connectors
+            line(&mut img, x, y, x + ox, y + oy, c2);
+            line(&mut img, x + w, y, x + w + ox, y + oy, c2);
+            line(&mut img, x + w, y + h, x + w + ox, y + h + oy, c2);
+            line(&mut img, x, y + h, x + ox, y + h + oy, c2);
+
+            let mut buf = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut buf, ImageFormat::Png)
+                .ok()?;
+            Some(buf.into_inner())
+        };
+
+        let is_video = crate::common::media_types::is_thumbnail_video_extension(&ext_string);
+        let is_audio = crate::common::media_types::is_thumbnail_audio_extension(&ext_string);
+        let is_3d = crate::common::media_types::is_thumbnail_3d_extension(&ext_string);
+        let needs_imagemagick =
+            crate::common::media_types::is_imagemagick_thumbnail_extension(&ext_string);
+        let needs_ffmpeg_image_fallback =
+            matches!(ext_string.as_str(), "apng" | "avif" | "heic" | "heif");
+        let needs_first_frame = matches!(
+            ext_string.as_str(),
+            "apng"
+                | "arw"
+                | "avif"
+                | "cr2"
+                | "cr3"
+                | "dng"
+                | "eps"
+                | "heic"
+                | "heif"
+                | "j2c"
+                | "j2k"
+                | "jp2"
+                | "jpc"
+                | "jxl"
+                | "nef"
+                | "orf"
+                | "psb"
+                | "psd"
+                | "raf"
+                | "rw2"
+        );
+        let is_xbm = ext_string == "xbm";
+        let is_xpm = ext_string == "xpm";
+        let is_xcf = ext_string == "xcf";
+        let is_svg = ext_string == "svg";
+        let is_icns = ext_string == "icns";
+
+        let raw_data = if is_video {
+            let read_path_str = read_path_buf.to_str()?;
+            // Extract frame using ffmpeg
+            let output = run_thumbnail_ffmpeg(&[
+                "-ss",
+                "1", // Seek to 1 second
+                "-i",
+                read_path_str,
+                "-vframes",
+                "1",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ])?;
+
+            if !output.status.success() || output.stdout.is_empty() {
+                // FALLBACK: Try to extract cover art (for audio-only containers)
+                run_thumbnail_ffmpeg(&[
+                    "-i",
+                    read_path_str,
+                    "-an",
+                    "-vframes",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ])
+                .filter(|o| o.status.success() && !o.stdout.is_empty())
+                .map(|o| o.stdout)?
+            } else {
+                output.stdout
+            }
+        } else if is_audio {
+            let read_path_str = read_path_buf.to_str()?;
+            // Extract cover art using ffmpeg
+            let output = run_thumbnail_ffmpeg(&[
+                "-i",
+                read_path_str,
+                "-an",
+                "-vframes",
+                "1",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ])?;
+
+            if !output.status.success() || output.stdout.is_empty() {
+                return None; // No cover art
+            }
+            output.stdout
+        } else if is_icns {
+            // Use icns crate to extract the largest icon
+            let file = std::fs::File::open(&read_path_buf).ok()?;
+            let icon_family = icns::IconFamily::read(file).ok()?;
+            // Try to get the highest resolution icon
+            for icon_type in [
+                icns::IconType::RGBA32_512x512,
+                icns::IconType::RGBA32_256x256,
+                icns::IconType::RGB24_128x128,
+                icns::IconType::RGB24_48x48,
+                icns::IconType::RGB24_32x32,
+                icns::IconType::RGB24_16x16,
+            ] {
+                if let Ok(image) = icon_family.get_icon_with_type(icon_type) {
+                    let mut buf = Vec::new();
+                    if image.write_png(&mut buf).is_ok() {
+                        return Some(buf); // Already PNG, image::load_from_memory will handle it
+                    }
+                }
+            }
+            return None;
+        } else if needs_imagemagick {
+            // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
+            let mut args = vec![];
+            if is_svg {
+                args.push("-background".to_string());
+                args.push("none".to_string());
+                args.push(read_path_buf.to_str()?.to_string());
+            } else if is_xbm {
+                // XBM is 1-bit; flatten to white background for predictable thumbnails.
+                args.push(read_path_buf.to_str()?.to_string());
+                args.push("-background".to_string());
+                args.push("white".to_string());
+                args.push("-alpha".to_string());
+                args.push("remove".to_string());
+            } else if is_xcf || is_xpm {
+                // For XCF/XPM, flatten to ensure alpha/layers are merged deterministically.
+                args.push(read_path_buf.to_str()?.to_string());
+                args.push("-flatten".to_string());
+            } else if needs_first_frame {
+                args.push(format!("{}[0]", read_path_buf.to_str()?));
+            } else {
+                args.push(read_path_buf.to_str()?.to_string());
+            }
+            args.push("-auto-orient".to_string());
+            args.push("-thumbnail".to_string());
+            args.push("512x512>".to_string());
+            args.push("png:-".to_string());
+
+            let output = run_thumbnail_imagemagick(&args);
+            if let Some(output) =
+                output.filter(|output| output.status.success() && !output.stdout.is_empty())
+            {
+                output.stdout
+            } else if needs_ffmpeg_image_fallback {
+                let read_path_str = read_path_buf.to_str()?;
+                let fallback = run_thumbnail_ffmpeg(&[
+                    "-y",
+                    "-i",
+                    read_path_str,
+                    "-map",
+                    "0:v:0",
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ])?;
+
+                if !fallback.status.success() || fallback.stdout.is_empty() {
+                    println!("DEBUG: ImageMagick conversion failed for {}", ext_string);
+                    return None;
+                }
+                fallback.stdout
+            } else {
+                println!("DEBUG: ImageMagick conversion failed for {}", ext_string);
+                return None;
+            }
+        } else if is_3d {
+            // 3D formats do not have a generic decoder here; provide a deterministic placeholder.
+            return make_3d_placeholder();
+        } else {
+            // Read image normally
+            std::fs::read(&read_path_buf).ok()?
+        };
+
+        let img = image::load_from_memory(&raw_data).ok()?;
+        let thumb = img.thumbnail(256, 256);
+        crate::common::thumbnail::encode_thumbnail_webp_lossy(&thumb)
+    })
+    .await
+    .unwrap_or(None)
+}
+
+pub async fn get_file_thumbnail(
+    State(state): State<Arc<super::ApiState>>,
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    println!(
+        "DEBUG: Thumbnail requested for uuid: {}, uid: {}",
+        uuid, uid
+    );
+
+    // 1. Get inode by UUID to check permission
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        _ => {
+            println!("DEBUG: Inode not found for uuid: {}", uuid);
+            return StatusCode::NOT_FOUND.into_response();
+        }
+    };
+
+    if !check_visible(&state, &inode, uid) {
+        println!("DEBUG: Permission denied for thumbnail: {}", uuid);
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    // Skip thumbnails for physical storage (numeric UUIDs)
+    if uuid.chars().all(|c| c.is_ascii_digit()) {
+        return StatusCode::NOT_IMPLEMENTED.into_response();
+    }
+
+    // 2. Try to find an existing thumbnail mirror
+    let storage = &state.storage;
+    let thumb_paths = storage.get_thumbnail_paths(&uuid);
+
+    for path in &thumb_paths {
+        if path.exists() {
+            println!("DEBUG: serving cached thumbnail for uuid: {}", uuid);
+            if let Ok(file) = File::open(path).await {
+                let stream = ReaderStream::new(file);
+                return axum::response::Response::builder()
+                    .header("Content-Type", "image/webp")
+                    .body(Body::from_stream(stream))
+                    .unwrap()
+                    .into_response();
+            }
+        }
+    }
+
+    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    if !is_thumbnail_supported_ext(&ext) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    if let Some(read_path) = storage.get_read_path(&uuid) {
+        if let Some(thumb_data) = generate_thumbnail_data(&read_path, &ext).await {
+            for path in &thumb_paths {
+                if let Some(parent) = path.parent() {
+                    let _ = tokio::fs::create_dir_all(parent).await;
+                }
+                let _ = tokio::fs::write(path, &thumb_data).await;
+            }
+            return axum::response::Response::builder()
+                .header("Content-Type", "image/webp")
+                .header("Cache-Control", "private, max-age=86400")
+                .body(Body::from(thumb_data))
+                .unwrap()
+                .into_response();
+        }
+    }
+
+    println!("DEBUG: cached thumbnail not ready for uuid: {}", uuid);
+    axum::response::Response::builder()
+        .status(StatusCode::NOT_FOUND)
+        .header("Cache-Control", "no-store")
+        .body(Body::empty())
+        .unwrap()
+        .into_response()
+}
+
+pub(crate) fn gather_files_recursive(
+    state: &super::ApiState,
+    ino: u64,
+    current_path: String,
+    uid: u32,
+    collected: &mut Vec<(String, String)>,
+) {
+    if let Ok(Some(inode)) = state.metadata.get_inode(ino) {
+        if !check_visible(state, &inode, uid) {
+            return;
+        }
+
+        match inode.kind {
+            crate::common::inode::FileKind::Directory => {
+                for (name, &child_ino) in &inode.children {
+                    let path = if current_path.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{}/{}", current_path, name)
+                    };
+                    gather_files_recursive(state, child_ino, path, uid, collected);
+                }
+            }
+            crate::common::inode::FileKind::File => {
+                if let Some(uuid) = &inode.file_uuid {
+                    collected.push((current_path, uuid.clone()));
+                }
+            }
+            _ => {} // Skip symlinks etc for now in ZIP
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct DownloadBatchRequest {
+    pub ids: Vec<u64>,
+}
+
+pub async fn download_batch(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<DownloadBatchRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let mut files_to_zip = Vec::new();
+
+    for id in payload.ids {
+        if let Ok(Some(inode)) = state.metadata.get_inode(id) {
+            if !check_visible(&state, &inode, uid) {
+                continue;
+            }
+            match inode.kind {
+                crate::common::inode::FileKind::Directory => {
+                    gather_files_recursive(&state, id, inode.name.clone(), uid, &mut files_to_zip);
+                }
+                crate::common::inode::FileKind::File => {
+                    if let Some(uuid) = &inode.file_uuid {
+                        files_to_zip.push((inode.name.clone(), uuid.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if files_to_zip.is_empty() {
+        return (StatusCode::NOT_FOUND, "No accessible files found").into_response();
+    }
+
+    // Generate ZIP in a blocking task
+    let state_clone = state.clone();
+    let zip_res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let mut buf = Vec::new();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .unix_permissions(0o644);
+
+        for (path, uuid) in files_to_zip {
+            if let Some(physical_path) = state_clone.storage.get_read_path(&uuid) {
+                if let Ok(content) = std::fs::read(physical_path) {
+                    zip.start_file(path, options).map_err(|e| e.to_string())?;
+                    zip.write_all(&content).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        zip.finish().map_err(|e| e.to_string())?;
+        Ok(buf)
+    })
+    .await;
+
+    match zip_res {
+        Ok(Ok(zip_data)) => axum::response::Response::builder()
+            .header("Content-Type", "application/zip")
+            .header(
+                "Content-Disposition",
+                "attachment; filename=\"download.zip\"",
+            )
+            .body(Body::from(zip_data))
+            .unwrap()
+            .into_response(),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to generate ZIP archive",
+        )
+            .into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct CreateDirectoryRequest {
+    pub parent_id: u64,
+    pub name: String,
+    pub overwrite: Option<bool>,
+}
+
+pub async fn create_directory(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<CreateDirectoryRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let user_default_gid = users::get_user_by_uid(uid)
+        .map(|u| u.primary_group_id())
+        .unwrap_or(uid);
+
+    // 1. Check parent permission
+    let parent_arc = match state.metadata.get_inode(payload.parent_id) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Parent directory not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let mut parent = (*parent_arc).clone();
+
+    if parent.kind != FileKind::Directory {
+        return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
+    }
+
+    if !check_writable(&state, &parent, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    }
+
+    if parent.children.contains_key(&payload.name) {
+        if payload.overwrite.unwrap_or(false) {
+            let existing_ino = parent.children.get(&payload.name).unwrap();
+            let _ = delete_recursive(&state, *existing_ino).await;
+            parent.children.remove(&payload.name);
+            let now = std::time::SystemTime::now();
+            parent.mtime = now;
+            parent.ctime = now;
+            let _ = state.metadata.save_inode(Arc::new(parent.clone()));
+        } else {
+            return (StatusCode::CONFLICT, "Directory already exists").into_response();
+        }
+    }
+
+    // Inherit ACL if parent says so
+    let mut acl = crate::common::inode::Acl::default();
+    if parent.acl.inherit {
+        acl.entries = parent.acl.entries.clone();
+        acl.inherit = true;
+        acl.inherit_owner = parent.acl.inherit_owner;
+    }
+
+    // Match FUSE behavior: inherit parent GID when SGID bit is set on parent dir.
+    let inherit_parent_gid = (parent.mode & 0o2000) != 0;
+    let (owner_uid, owner_gid) = if parent.acl.inherit_owner {
+        (parent.owner_uid, parent.owner_gid)
+    } else {
+        let owner_gid = if inherit_parent_gid {
+            parent.owner_gid
+        } else {
+            user_default_gid
+        };
+        (uid, owner_gid)
+    };
+    let mode = if inherit_parent_gid { 0o2755 } else { 0o755 };
+
+    let new_inode_arc = match state.metadata.create_directory(
+        payload.parent_id,
+        &payload.name,
+        owner_uid,
+        owner_gid,
+        mode,
+        acl,
+    ) {
+        Ok(inode) => inode,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to create directory: {}", e),
+            )
+                .into_response()
+        }
+    };
+
+    // 5. Propagate Visibility
+    let direct_users = crate::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
+    if !direct_users.is_empty() {
+        crate::def::VirtualFS::update_visibility_recursive(
+            state.metadata.as_ref(),
+            payload.parent_id,
+            direct_users,
+            std::collections::HashSet::new(),
+        );
+    }
+
+    // 5. Broadcast Event
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::DirectoryCreated {
+            ino: new_inode_arc.id,
+            parent_ino: payload.parent_id,
+            name: payload.name.clone(),
+        });
+
+    let response_inode = inode_for_response(&state, &new_inode_arc);
+
+    // Log Audit
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: std::time::SystemTime::now(),
+        uid,
+        gid: owner_gid,
+        action: "Mkdir".to_string(),
+        path: payload.name,
+        status: 0,
+        detail: Some(format!("Created directory, ino={}", new_inode_arc.id)),
+    });
+
+    (StatusCode::CREATED, Json(response_inode)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+pub struct UpdateAclRequest {
+    pub entries: std::collections::HashMap<String, Vec<Permission>>,
+    pub inherit: bool,
+    pub inherit_owner: Option<bool>,
+    pub recursive: Option<bool>,
+    pub owner_uid: Option<u32>,
+    pub owner_gid: Option<u32>,
+}
+
+#[derive(serde::Deserialize)]
+pub struct RenameFileRequest {
+    pub new_name: String,
+}
+
+#[derive(serde::Deserialize)]
+pub struct BatchMoveRequest {
+    pub inos: Vec<u64>,
+    pub destination_parent_ino: u64,
+}
+
+#[derive(serde::Deserialize)]
+pub struct BatchCopyRequest {
+    pub inos: Vec<u64>,
+    pub destination_parent_ino: u64,
+}
+
+#[derive(Serialize)]
+pub struct BatchCopyResponse {
+    pub copied_count: usize,
+    pub copied: Vec<Inode>,
+    pub skipped: Vec<u64>,
+}
+
+#[derive(Default)]
+struct AclUpdateOutcome {
+    modified: Vec<(u64, u64)>,
+    visibility: Vec<(u64, u64)>,
+}
+
+fn apply_acl_update(
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    root_ino: u64,
+    acl: &Acl,
+    owner_uid: Option<u32>,
+    owner_gid: Option<u32>,
+    recursive: bool,
+) -> Result<AclUpdateOutcome, String> {
+    let mut outcome = AclUpdateOutcome::default();
+    let mut stack = vec![root_ino];
+    let mut visited = std::collections::HashSet::new();
+
+    while let Some(current_ino) = stack.pop() {
+        if !visited.insert(current_ino) {
+            continue;
+        }
+
+        let inode_arc = metadata
+            .get_inode(current_ino)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Inode {} not found", current_ino))?;
+        let mut inode = (*inode_arc).clone();
+
+        let old_direct_users = crate::def::VirtualFS::get_direct_visible_users(&inode);
+
+        inode.acl = acl.clone();
+        if let Some(new_uid) = owner_uid {
+            inode.owner_uid = new_uid;
+        }
+        if let Some(new_gid) = owner_gid {
+            inode.owner_gid = new_gid;
+        }
+        inode.ctime = std::time::SystemTime::now();
+
+        let new_direct_users = crate::def::VirtualFS::get_direct_visible_users(&inode);
+        let parent_ino = inode.parent_id;
+
+        metadata
+            .save_inode(Arc::new(inode.clone()))
+            .map_err(|e| e.to_string())?;
+        outcome.modified.push((inode.id, parent_ino));
+
+        if parent_ino != 0 {
+            let added_users = new_direct_users
+                .difference(&old_direct_users)
+                .cloned()
+                .collect::<std::collections::HashSet<_>>();
+            let removed_users = old_direct_users
+                .difference(&new_direct_users)
+                .cloned()
+                .collect::<std::collections::HashSet<_>>();
+            outcome
+                .visibility
+                .extend(crate::def::VirtualFS::update_visibility_recursive(
+                    metadata,
+                    parent_ino,
+                    added_users,
+                    removed_users,
+                ));
+        }
+
+        if recursive && inode.kind == FileKind::Directory {
+            let children = metadata
+                .get_children_metadata(inode.id)
+                .map_err(|e| e.to_string())?;
+            for child in children {
+                stack.push(child.id);
+            }
+        }
+    }
+
+    Ok(outcome)
+}
+
+pub async fn update_acl(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Path(ino): Path<u64>,
+    Json(payload): Json<UpdateAclRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode_arc = match state.metadata.get_inode(ino) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let inode = (*inode_arc).clone();
+
+    // Check permission: Admin OR Owner OR ACL_admin
+    let is_admin = state.is_admin_uid(uid);
+    let has_acl_admin = inode.check_acl(
+        uid,
+        crate::common::inode::Permission::Admin,
+        &state.admin_uids,
+    );
+
+    if !is_admin && inode.owner_uid != uid && !has_acl_admin {
+        return (StatusCode::FORBIDDEN, "Permission denied").into_response();
+    }
+
+    // Restriction: Owner changes (UID/GID) are ONLY allowed for system admins
+    if (payload.owner_uid.is_some() && payload.owner_uid != Some(inode.owner_uid))
+        || (payload.owner_gid.is_some() && payload.owner_gid != Some(inode.owner_gid))
+    {
+        if !is_admin {
+            return (
+                StatusCode::FORBIDDEN,
+                "Only system administrators can change ownership",
+            )
+                .into_response();
+        }
+    }
+
+    // Resolve usernames to UIDs
+    let mut resolved_entries = std::collections::HashMap::new();
+    for (key, perms) in payload.entries {
+        if key == "*" {
+            resolved_entries.insert(key, perms);
+        } else {
+            // Try parse as UID
+            let uid_str = if key.parse::<u32>().is_ok() {
+                key
+            } else {
+                // Try resolve username
+                match users::get_user_by_name(&key) {
+                    Some(u) => u.uid().to_string(),
+                    None => {
+                        return (StatusCode::BAD_REQUEST, format!("User '{}' not found", key))
+                            .into_response()
+                    }
+                }
+            };
+            resolved_entries.insert(uid_str, perms);
+        }
+    }
+
+    let recursive = payload.recursive.unwrap_or(false) && inode.kind == FileKind::Directory;
+    let new_acl = crate::common::inode::Acl {
+        entries: resolved_entries,
+        inherit: payload.inherit,
+        inherit_owner: payload.inherit_owner.unwrap_or(inode.acl.inherit_owner),
+    };
+
+    let outcome = match apply_acl_update(
+        state.metadata.as_ref(),
+        inode.id,
+        &new_acl,
+        payload.owner_uid,
+        payload.owner_gid,
+        recursive,
+    ) {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to update ACL: {}", e),
+            )
+                .into_response();
+        }
+    };
+
+    let mut sent_events = std::collections::HashSet::new();
+    for (a_ino, a_parent_ino) in outcome.modified.into_iter().chain(outcome.visibility) {
+        if sent_events.insert((a_ino, a_parent_ino)) {
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::AclUpdated {
+                    ino: a_ino,
+                    parent_ino: a_parent_ino,
+                });
+        }
+    }
+
+    (StatusCode::OK, "ACL updated").into_response()
+}
+
+pub async fn delete_file(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let gid = 1000;
+
+    // 1. Get Inode to check permissions
+    let inode_arc = match state.metadata.get_inode(ino) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Inode not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let inode = (*inode_arc).clone();
+
+    // Check permissions
+    if inode.parent_id != 0 {
+        match state.metadata.get_inode(inode.parent_id) {
+            Ok(Some(parent)) => {
+                if !check_writable(&state, &parent, uid) {
+                    return (
+                        StatusCode::FORBIDDEN,
+                        "Write access denied on parent directory",
+                    )
+                        .into_response();
+                }
+            }
+            _ => {
+                // Parent not found? Proceed if admin/owner
+                if !state.is_admin_uid(uid) && inode.owner_uid != uid {
+                    return (StatusCode::FORBIDDEN, "Access denied").into_response();
+                }
+            }
+        }
+    } else {
+        if ino == crate::common::metadata::ROOT_INODE {
+            return (StatusCode::BAD_REQUEST, "Cannot delete root directory").into_response();
+        }
+    }
+
+    // 2. Perform Recursive Delete
+    if let Err(e) = delete_recursive(&state, ino).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to delete: {}", e),
+        )
+            .into_response();
+    }
+
+    // 3. Update Parent
+    if inode.parent_id != 0 {
+        if let Ok(Some(parent_arc)) = state.metadata.get_inode(inode.parent_id) {
+            let mut parent = (*parent_arc).clone();
+            parent.children.remove(&inode.name);
+            parent.mtime = std::time::SystemTime::now();
+            parent.ctime = std::time::SystemTime::now();
+            let _ = state.metadata.save_inode(Arc::new(parent));
+        }
+    }
+
+    // 4. Broadcast Event
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::FileDeleted {
+            ino,
+            parent_ino: inode.parent_id,
+            name: inode.name.clone(),
+        });
+
+    // Log Audit
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: std::time::SystemTime::now(),
+        uid,
+        gid,
+        action: "Delete".to_string(),
+        path: inode.name,
+        status: 0,
+        detail: Some(format!("Deleted item, ino={}", ino)),
+    });
+
+    (StatusCode::OK, "Deleted").into_response()
+}
+
+// Helper for recursive deletion using Box::pin for async recursion
+pub fn delete_recursive<'a>(
+    state: &'a Arc<super::ApiState>,
+    ino: u64,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'a>> {
+    Box::pin(async move {
+        // Get inode again inside recursion
+        let inode = state
+            .metadata
+            .get_inode(ino)
+            .map_err(|e| e.to_string())?
+            .ok_or("Inode not found")?;
+
+        match inode.kind {
+            crate::common::inode::FileKind::Directory => {
+                let children: Vec<u64> = inode.children.values().cloned().collect();
+                for child_ino in children {
+                    delete_recursive(state, child_ino).await?;
+                }
+            }
+            crate::common::inode::FileKind::File => {
+                if let Some(uuid) = &inode.file_uuid {
+                    // Notify task queue about deletion
+                    let task = crate::task_queue::Task {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        task_type: "rag_delete".to_string(),
+                        payload: serde_json::json!({
+                            "uuid": uuid
+                        }),
+                    };
+                    if let Err(e) = state.task_queue.enqueue(&task).await {
+                        crate::api::util::log_api_error(
+                            ino,
+                            Some(&uuid),
+                            None,
+                            &format!(
+                                "AI_index: Failed to queue deletion task for {}: {}",
+                                uuid, e
+                            ),
+                        );
+                    } else {
+                        crate::util::log_event(
+                            state.metadata.as_ref(),
+                            "AI_index",
+                            "DELETE",
+                            "INFO",
+                            ino,
+                            Some(&uuid),
+                            None,
+                            &format!("Queued RAG deletion task for {}", uuid),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let _ = state.metadata.delete_pages_for_inode(ino);
+        state
+            .metadata
+            .remove_inode_data(ino)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })
+}
+
+fn copy_name_candidate(name: &str, copy_index: usize) -> String {
+    let suffix = if copy_index == 1 {
+        " copy".to_string()
+    } else {
+        format!(" copy {}", copy_index)
+    };
+
+    let path = std::path::Path::new(name);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let extension = path.extension().and_then(|s| s.to_str());
+
+    match extension {
+        Some(ext) if !ext.is_empty() && stem != name => format!("{stem}{suffix}.{ext}"),
+        _ => format!("{name}{suffix}"),
+    }
+}
+
+fn unique_child_name(parent: &Inode, desired_name: &str) -> String {
+    if !parent.children.contains_key(desired_name) {
+        return desired_name.to_string();
+    }
+
+    for copy_index in 1..10_000 {
+        let candidate = copy_name_candidate(desired_name, copy_index);
+        if !parent.children.contains_key(&candidate) {
+            return candidate;
+        }
+    }
+
+    format!("{} copy {}", desired_name, uuid::Uuid::new_v4())
+}
+
+fn is_descendant_or_same(
+    state: &Arc<super::ApiState>,
+    ancestor_ino: u64,
+    child_ino: u64,
+) -> Result<bool, String> {
+    let mut cursor = child_ino;
+    let mut seen = std::collections::HashSet::new();
+
+    while cursor != 0 && seen.insert(cursor) {
+        if cursor == ancestor_ino {
+            return Ok(true);
+        }
+
+        let Some(inode) = state
+            .metadata
+            .get_inode(cursor)
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(false);
+        };
+        cursor = inode.parent_id;
+    }
+
+    Ok(false)
+}
+
+fn inherited_child_metadata(parent: &Inode, source: &Inode, uid: u32) -> (u32, u32, u32, Acl) {
+    let user_default_gid = users::get_user_by_uid(uid)
+        .map(|u| u.primary_group_id())
+        .unwrap_or(uid);
+
+    let mut acl = Acl::default();
+    if parent.acl.inherit {
+        acl.entries = parent.acl.entries.clone();
+        acl.inherit = true;
+        acl.inherit_owner = parent.acl.inherit_owner;
+    }
+
+    let inherit_parent_gid = (parent.mode & 0o2000) != 0;
+    let (owner_uid, owner_gid) = if parent.acl.inherit_owner {
+        (parent.owner_uid, parent.owner_gid)
+    } else {
+        let owner_gid = if inherit_parent_gid {
+            parent.owner_gid
+        } else {
+            user_default_gid
+        };
+        (uid, owner_gid)
+    };
+    let mode = if source.kind == FileKind::Directory && inherit_parent_gid {
+        source.mode | 0o2000
+    } else {
+        source.mode
+    };
+
+    (owner_uid, owner_gid, mode, acl)
+}
+
+fn source_file_path(state: &Arc<super::ApiState>, inode: &Inode) -> Option<std::path::PathBuf> {
+    inode
+        .file_uuid
+        .as_deref()
+        .and_then(|uuid| state.storage.get_read_path(uuid))
+        .or_else(|| state.metadata.get_local_path(inode.id))
+}
+
+fn copy_inode_recursive(
+    state: &Arc<super::ApiState>,
+    source_ino: u64,
+    dest_parent_ino: u64,
+    uid: u32,
+) -> Result<Option<Inode>, String> {
+    if source_ino == crate::common::metadata::ROOT_INODE {
+        return Ok(None);
+    }
+
+    let source_arc = state
+        .metadata
+        .get_inode(source_ino)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Source inode not found".to_string())?;
+
+    if !check_visible(state, &source_arc, uid) {
+        return Ok(None);
+    }
+
+    let dest_parent_arc = state
+        .metadata
+        .get_inode(dest_parent_ino)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Destination directory not found".to_string())?;
+    let dest_parent = (*dest_parent_arc).clone();
+
+    if dest_parent.kind != FileKind::Directory {
+        return Err("Destination is not a directory".to_string());
+    }
+
+    if !check_writable(state, &dest_parent, uid) {
+        return Err("Destination forbidden".to_string());
+    }
+
+    let source = (*source_arc).clone();
+    if source.kind == FileKind::Directory
+        && is_descendant_or_same(state, source.id, dest_parent_ino)?
+    {
+        return Ok(None);
+    }
+
+    let copied_name = unique_child_name(&dest_parent, &source.name);
+    let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
+
+    match source.kind {
+        FileKind::File => {
+            let source_path = match source_file_path(state, &source) {
+                Some(path) => path,
+                None => return Ok(None),
+            };
+
+            let copied_arc = state
+                .metadata
+                .import_file(
+                    dest_parent_ino,
+                    &copied_name,
+                    &source_path,
+                    owner_uid,
+                    owner_gid,
+                    mode,
+                    acl,
+                    source.rich_metadata.clone(),
+                )
+                .map_err(|e| e.to_string())?;
+
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::FileCreated {
+                    ino: copied_arc.id,
+                    parent_ino: dest_parent_ino,
+                    name: copied_name,
+                });
+
+            Ok(Some(inode_for_response(state, &copied_arc)))
+        }
+        FileKind::Directory => {
+            let copied_dir_arc = state
+                .metadata
+                .create_directory(
+                    dest_parent_ino,
+                    &copied_name,
+                    owner_uid,
+                    owner_gid,
+                    mode,
+                    acl,
+                )
+                .map_err(|e| e.to_string())?;
+
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::DirectoryCreated {
+                    ino: copied_dir_arc.id,
+                    parent_ino: dest_parent_ino,
+                    name: copied_name,
+                });
+
+            let children: Vec<u64> = source.children.values().copied().collect();
+            for child_ino in children {
+                let _ = copy_inode_recursive(state, child_ino, copied_dir_arc.id, uid)?;
+            }
+
+            let refreshed = state
+                .metadata
+                .get_inode(copied_dir_arc.id)
+                .map_err(|e| e.to_string())?
+                .unwrap_or(copied_dir_arc);
+            Ok(Some(inode_for_response(state, &refreshed)))
+        }
+        _ => Ok(None),
+    }
+}
+
+pub async fn rename_file(
+    headers: axum::http::HeaderMap,
+    Path(ino): Path<u64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<RenameFileRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode_arc = match state.metadata.get_inode(ino) {
+        Ok(Some(i)) => i,
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+
+    // Permission Check
+    if !check_writable(&state, &inode_arc, uid) {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+
+    let parent_ino = inode_arc.parent_id;
+    let new_name = payload.new_name;
+
+    // Check if target name already exists in parent
+    if let Ok(Some(parent_arc)) = state.metadata.get_inode(parent_ino) {
+        if parent_arc.children.contains_key(&new_name) {
+            return (StatusCode::CONFLICT, "Target name already exists").into_response();
+        }
+    }
+
+    // Update parent
+    if let Ok(Some(parent_arc)) = state.metadata.get_inode(parent_ino) {
+        let mut parent = (*parent_arc).clone();
+        let now = std::time::SystemTime::now();
+        parent.children.remove(&inode_arc.name);
+        parent.children.insert(new_name.clone(), ino);
+        parent.mtime = now;
+        parent.ctime = now;
+        let _ = state.metadata.save_inode(Arc::new(parent));
+    }
+
+    // Update inode
+    let mut updated_inode = (*inode_arc).clone();
+    let old_name = updated_inode.name.clone();
+    updated_inode.name = new_name.clone();
+    updated_inode.ctime = std::time::SystemTime::now();
+    let _ = state.metadata.save_inode(Arc::new(updated_inode));
+
+    // Broadcast Event
+    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
+        ino,
+        old_parent_ino: parent_ino,
+        new_parent_ino: parent_ino,
+        old_name: old_name.clone(),
+        new_name: new_name.clone(),
+    });
+
+    // Log Audit
+    let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+        id: None,
+        timestamp: std::time::SystemTime::now(),
+        uid,
+        gid: 1000,
+        action: "Rename".to_string(),
+        path: new_name,
+        status: 0,
+        detail: Some(format!("Renamed from {}", old_name)),
+    });
+
+    StatusCode::OK.into_response()
+}
+
+pub async fn batch_move_files(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<BatchMoveRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let dest_parent_ino = payload.destination_parent_ino;
+
+    let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
+        Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
+        _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+    };
+    let mut dest_parent = (*dest_parent_arc).clone();
+
+    // Check dest parent writable
+    if !check_writable(&state, &dest_parent, uid) {
+        return (StatusCode::FORBIDDEN, "Destination forbidden").into_response();
+    }
+
+    let mut moved_count = 0;
+    for &ino in &payload.inos {
+        if let Ok(Some(inode_arc)) = state.metadata.get_inode(ino) {
+            if !check_writable(&state, &inode_arc, uid) {
+                continue;
+            }
+            let mut inode = (*inode_arc).clone();
+            let old_parent_ino = inode.parent_id;
+            let name = inode.name.clone();
+
+            if old_parent_ino == dest_parent_ino {
+                continue;
+            }
+
+            // Check if name conflict at destination
+            if dest_parent.children.contains_key(&name) {
+                continue;
+            }
+
+            // Move logic
+            // 1. Remove from old parent
+            if let Ok(Some(old_parent_arc)) = state.metadata.get_inode(old_parent_ino) {
+                let mut old_parent = (*old_parent_arc).clone();
+                let now = std::time::SystemTime::now();
+                old_parent.children.remove(&name);
+                old_parent.mtime = now;
+                old_parent.ctime = now;
+                let _ = state.metadata.save_inode(Arc::new(old_parent));
+            }
+
+            // 2. Update inode
+            inode.parent_id = dest_parent_ino;
+            inode.ctime = std::time::SystemTime::now();
+            let _ = state.metadata.save_inode(Arc::new(inode));
+
+            // 3. Add to new parent
+            dest_parent.children.insert(name.clone(), ino);
+
+            // Broadcast Event
+            let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
+                ino,
+                old_parent_ino,
+                new_parent_ino: dest_parent_ino,
+                old_name: name.clone(),
+                new_name: name,
+            });
+
+            moved_count += 1;
+        }
+    }
+
+    if moved_count > 0 {
+        let now = std::time::SystemTime::now();
+        dest_parent.mtime = now;
+        dest_parent.ctime = now;
+        let _ = state.metadata.save_inode(Arc::new(dest_parent));
+
+        // Log Audit
+        let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+            id: None,
+            timestamp: std::time::SystemTime::now(),
+            uid,
+            gid: 1000,
+            action: "Batch Move".to_string(),
+            path: format!("{} items moved to parent {}", moved_count, dest_parent_ino),
+            status: 0,
+            detail: Some(format!("Moved INOs: {:?}", payload.inos)),
+        });
+    }
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "moved_count": moved_count })),
+    )
+        .into_response()
+}
+
+pub async fn batch_copy_files(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<BatchCopyRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let dest_parent_ino = payload.destination_parent_ino;
+
+    let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
+        Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
+        _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
+    };
+
+    if !check_writable(&state, &dest_parent_arc, uid) {
+        return (StatusCode::FORBIDDEN, "Destination forbidden").into_response();
+    }
+
+    let mut copied = Vec::new();
+    let mut skipped = Vec::new();
+
+    for ino in payload.inos.iter().copied() {
+        match copy_inode_recursive(&state, ino, dest_parent_ino, uid) {
+            Ok(Some(inode)) => copied.push(inode),
+            Ok(None) => skipped.push(ino),
+            Err(e) => {
+                crate::api::util::log_api_error(
+                    ino,
+                    None,
+                    None,
+                    &format!("Batch copy skipped inode {}: {}", ino, e),
+                );
+                skipped.push(ino);
+            }
+        }
+    }
+
+    if !copied.is_empty() {
+        let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
+            id: None,
+            timestamp: std::time::SystemTime::now(),
+            uid,
+            gid: 1000,
+            action: "Batch Copy".to_string(),
+            path: format!(
+                "{} items copied to parent {}",
+                copied.len(),
+                dest_parent_ino
+            ),
+            status: 0,
+            detail: Some(format!("Requested INOs: {:?}", payload.inos)),
+        });
+    }
+
+    (
+        StatusCode::OK,
+        Json(BatchCopyResponse {
+            copied_count: copied.len(),
+            copied,
+            skipped,
+        }),
+    )
+        .into_response()
+}
+pub async fn get_archive_file_content(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let target_path = match params.get("path") {
+        Some(p) => p.clone(),
+        None => return (StatusCode::BAD_REQUEST, "Missing path parameter").into_response(),
+    };
+
+    // 1. Get inode to check permission
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    if !check_visible(&state, &inode, uid) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+
+    // 2. Open physical file
+    let physical_path = match state.storage.get_read_path(&uuid) {
+        Some(p) => p,
+        None => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let filename = inode.name.to_lowercase();
+
+    // 3. Extract content
+    let target_path_for_mime = target_path.clone();
+    let res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let file = std::fs::File::open(&physical_path).map_err(|e| e.to_string())?;
+
+        if filename.ends_with(".zip") || filename.ends_with(".osz") {
+            let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+            let mut entry = match archive.by_name(&target_path) {
+                Ok(e) => e,
+                Err(zip::result::ZipError::FileNotFound) => {
+                    return Err(format!("FILE_NOT_FOUND: {}", target_path))
+                }
+                Err(e) => return Err(e.to_string()),
+            };
+            let mut buf = Vec::new();
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e: std::io::Error| e.to_string())?;
+            Ok(buf)
+        } else if filename.ends_with(".7z") {
+            let mut buf = Vec::new();
+            let mut reader =
+                sevenz_rust::SevenZReader::open(&physical_path, sevenz_rust::Password::empty())
+                    .map_err(|e| e.to_string())?;
+            reader
+                .for_each_entries(|entry, reader| {
+                    if entry.name() == target_path {
+                        reader
+                            .read_to_end(&mut buf)
+                            .map_err(sevenz_rust::Error::from)?;
+                        Ok(false) // Found it, stop
+                    } else {
+                        Ok(true)
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            Ok(buf)
+        } else {
+            Err("Archive extraction not supported for this format".to_string())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(Ok(data)) => {
+            let mime = mime_guess::from_path(target_path_for_mime).first_or_octet_stream();
+            axum::response::Response::builder()
+                .header("Content-Type", mime.to_string())
+                .body(Body::from(data))
+                .unwrap()
+                .into_response()
+        }
+        Ok(Err(e)) => {
+            if e.starts_with("FILE_NOT_FOUND:") {
+                (StatusCode::NOT_FOUND, e).into_response()
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
+            }
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}

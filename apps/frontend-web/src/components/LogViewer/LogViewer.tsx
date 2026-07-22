@@ -1,0 +1,271 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import axios from 'axios';
+import { RefreshCw, Clock, User, Menu } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { useIsMobile } from '../../hooks/useIsMobile';
+
+interface AuditEntry {
+    id: number;
+    timestamp: string | number;
+    uid: number;
+    gid: number;
+    action: string;
+    path: string;
+    status: number;
+    detail: string | null;
+}
+
+const KNOWN_ACTIONS = new Set(['UPLOAD', 'LOOKUP', 'DELETE', 'START', 'ERROR', 'STOP']);
+
+const parseServiceAction = (log: AuditEntry): { service: string; action: string } => {
+    const serviceInDetail = log.detail?.match(/(?:^|;\s*)service=([^;]+)/)?.[1]?.trim();
+    const actionUpper = (log.action || '').toUpperCase().trim();
+    if (serviceInDetail) {
+        return {
+            service: serviceInDetail,
+            action: KNOWN_ACTIONS.has(actionUpper) ? actionUpper : actionUpper || 'LOOKUP',
+        };
+    }
+
+    return {
+        service: 'FS',
+        action: KNOWN_ACTIONS.has(actionUpper) ? actionUpper : actionUpper || 'LOOKUP',
+    };
+};
+
+const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
+    const { t } = useTranslation();
+    const [logs, setLogs] = useState<AuditEntry[]>([]);
+    const [loading, setLoading] = useState(true);
+    const lastIdRef = useRef<number | null>(null);
+
+    const isMobile = useIsMobile();
+
+    const fetchLogs = async (isInitial = false) => {
+        if (!isInitial && loading) return;
+        setLoading(true);
+        try {
+            const sinceId = lastIdRef.current;
+            const url = sinceId
+                ? `/api/fs/logs?limit=100&since_id=${sinceId}`
+                : '/api/fs/logs?limit=50';
+
+            const resp = await axios.get<AuditEntry[]>(url);
+            const newLogs = resp.data;
+
+            if (newLogs.length > 0) {
+                // Determine the highest ID among new logs for subsequent fetches
+                const maxId = Math.max(...newLogs.map(l => l.id));
+                if (lastIdRef.current === null || maxId > lastIdRef.current) {
+                    lastIdRef.current = maxId;
+                }
+
+                setLogs(prev => {
+                    if (isInitial) return newLogs.slice(0, 200);
+                    // Prepend new logs and de-duplicate by audit id to avoid unstable rendering
+                    // when many events are inserted in a short time.
+                    const seen = new Set<number>();
+                    const merged: AuditEntry[] = [];
+                    for (const item of [...newLogs, ...prev]) {
+                        if (seen.has(item.id)) continue;
+                        seen.add(item.id);
+                        merged.push(item);
+                        if (merged.length >= 200) break;
+                    }
+                    return merged;
+                });
+            }
+        } catch (err) {
+            console.error('Failed to fetch logs:', err);
+        }
+        setLoading(false);
+    };
+
+    useEffect(() => {
+        let es: EventSource | null = null;
+        let reconnectTimer: number | null = null;
+        let stopped = false;
+
+        const connect = () => {
+            if (stopped) return;
+            const sinceId = lastIdRef.current;
+            const url = sinceId
+                ? `/api/fs/logs/events?since_id=${sinceId}`
+                : '/api/fs/logs/events';
+            es = new EventSource(url, { withCredentials: true });
+
+            es.onmessage = (ev) => {
+                try {
+                    const incoming = JSON.parse(ev.data) as AuditEntry[];
+                    if (!Array.isArray(incoming) || incoming.length === 0) return;
+
+                    const maxId = Math.max(...incoming.map(l => l.id));
+                    if (lastIdRef.current === null || maxId > lastIdRef.current) {
+                        lastIdRef.current = maxId;
+                    }
+
+                    setLogs(prev => {
+                        const seen = new Set<number>();
+                        const merged: AuditEntry[] = [];
+                        for (const item of [...incoming, ...prev]) {
+                            if (seen.has(item.id)) continue;
+                            seen.add(item.id);
+                            merged.push(item);
+                            if (merged.length >= 200) break;
+                        }
+                        return merged;
+                    });
+                } catch (err) {
+                    console.error('Failed to parse log SSE payload:', err);
+                }
+            };
+
+            es.onerror = () => {
+                es?.close();
+                es = null;
+                if (!stopped) {
+                    reconnectTimer = window.setTimeout(connect, 1500);
+                }
+            };
+        };
+
+        fetchLogs(true).finally(connect);
+
+        return () => {
+            stopped = true;
+            if (reconnectTimer !== null) {
+                window.clearTimeout(reconnectTimer);
+            }
+            es?.close();
+        };
+    }, []);
+
+    const formatTime = (ts: any) => {
+        // Handle { secs_since_epoch: n, nanos_since_epoch: n } or primitive number
+        let d: Date;
+        if (typeof ts === 'object' && ts !== null && 'secs_since_epoch' in ts) {
+            d = new Date(ts.secs_since_epoch * 1000);
+        } else if (typeof ts === 'number') {
+            d = new Date(ts * 1000);
+        } else {
+            d = new Date(ts);
+        }
+        return d.toLocaleString();
+    };
+
+    return (
+        <div className="animate-fade ui-stack-fill" style={{ gap: '16px' }}>
+            <header className="ui-toolbar">
+                <div className="ui-toolbar-group">
+                    {onMenuClick && (
+                        <button
+                            onClick={onMenuClick}
+                            className="mobile-only-flex glass ui-btn-icon"
+                            style={{ border: 'none', color: 'var(--text-primary)' }}
+                        >
+                            <Menu size={20} />
+                        </button>
+                    )}
+                    <div>
+                        <h2 style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600 }}>{t('logs.title')}</h2>
+                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{t('logs.subtitle')}</p>
+                    </div>
+                </div>
+                <button
+                    onClick={() => fetchLogs(false)}
+                    className="ui-btn ui-btn-sm"
+                >
+                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                    <span>{t('logs.refresh')}</span>
+                </button>
+            </header>
+
+            <div className="glass ui-list-panel">
+                <div className="ui-list-header" style={{
+                    display: 'grid',
+                    gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
+                    padding: '16px 24px',
+                    borderBottom: '1px solid var(--border-color)',
+                }}>
+                    <div>{t('logs.columns.time')}</div>
+                    <div>{t('logs.columns.uid')}</div>
+                    <div>{t('logs.columns.service')}</div>
+                    <div>{t('logs.columns.action')}</div>
+                    <div>{t('logs.columns.path')}</div>
+                    <div style={{ textAlign: 'right' }}>{t('logs.columns.status')}</div>
+                </div>
+
+                <div className="ui-list-scroll" style={{ padding: '8px' }}>
+                    {logs.map((log, i) => {
+                        const parsed = parseServiceAction(log);
+                        const action = parsed.action;
+                        const service = parsed.service;
+                        const actionBg =
+                            action === 'ERROR' ? 'rgba(248, 113, 113, 0.16)' :
+                                action === 'DELETE' ? 'rgba(251, 191, 36, 0.16)' :
+                                    action === 'STOP' ? 'rgba(74, 222, 128, 0.16)' :
+                                        'rgba(96, 165, 250, 0.16)';
+                        const actionColor =
+                            action === 'ERROR' ? '#f87171' :
+                                action === 'DELETE' ? '#fbbf24' :
+                                    action === 'STOP' ? '#4ade80' :
+                                        '#60a5fa';
+                        return (
+                            <motion.div
+                                key={log.id ?? `${String(log.timestamp)}-${log.uid}-${log.path}-${i}`}
+                                initial={{ opacity: 0, x: -10 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                className="ui-list-row"
+                                style={{
+                                    display: 'grid',
+                                    gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
+                                    padding: '12px 16px',
+                                    background: 'rgba(255, 255, 255, 0)',
+                                }}
+                                whileHover={{ background: 'rgba(255,255,255,0.02)' }}
+                            >
+                                <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <Clock size={12} />
+                                    {formatTime(log.timestamp)}
+                                </div>
+                                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <User size={12} />
+                                    {log.uid}
+                                </div>
+                                <div style={{ color: 'var(--text-secondary)', fontSize: '12px', fontWeight: 600 }}>
+                                    {service}
+                                </div>
+                                <div>
+                                    <span style={{
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        background: actionBg,
+                                        color: actionColor
+                                    }}>
+                                        {action}
+                                    </span>
+                                </div>
+                                <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>
+                                    {log.path}
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                    <span style={{
+                                        fontSize: '11px',
+                                        color: log.status === 0 ? '#4ade80' : '#f87171'
+                                    }}>
+                                        ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}
+                                    </span>
+                                </div>
+                            </motion.div>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default LogViewer;

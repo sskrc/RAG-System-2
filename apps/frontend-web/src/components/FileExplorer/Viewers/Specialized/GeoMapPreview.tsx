@@ -1,0 +1,1427 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
+import { useTranslation } from 'react-i18next';
+import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
+import ViewModeTabs from '../Common/ViewModeTabs';
+
+interface GeoMapPreviewProps {
+    fileUuid?: string;
+    filename: string;
+    shareToken?: string;
+    shareSubPath?: string;
+    compact?: boolean;
+    initialData?: string | ArrayBuffer;
+}
+
+type GeoSourceKind = 'gpx' | 'kml';
+type GeoFeatureKind = 'track' | 'route' | 'line' | 'polygon' | 'point' | 'waypoint';
+
+interface GeoPoint {
+    lat: number;
+    lon: number;
+    alt?: number | null;
+    name?: string | null;
+    time?: string | null;
+}
+
+interface GeoFeature {
+    id: string;
+    kind: GeoFeatureKind;
+    name?: string | null;
+    points: GeoPoint[];
+    closed?: boolean;
+}
+
+interface GeoBounds {
+    minLat: number;
+    maxLat: number;
+    minLon: number;
+    maxLon: number;
+}
+
+interface GeoDocument {
+    kind: GeoSourceKind;
+    rawText: string;
+    features: GeoFeature[];
+    bounds: GeoBounds | null;
+    center: GeoPoint | null;
+    pointCount: number;
+    distanceMeters: number;
+}
+
+interface ViewState {
+    centerLat: number;
+    centerLon: number;
+    zoom: number;
+}
+
+const TILE_SIZE = 256;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 19;
+const MAP_IGNORED_SELECTOR = 'button, a, input, textarea, select, [role="button"]';
+const FEATURE_COLORS = ['#60a5fa', '#34d399', '#f59e0b', '#f472b6', '#a78bfa', '#22d3ee'];
+const START_COLOR = '#22c55e';
+const END_COLOR = '#ef4444';
+const WAYPOINT_COLOR = '#f472b6';
+
+const decodeUtf8 = (buffer: ArrayBuffer) => new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');
+
+const normalizeSourceText = (text: string) => text.replace(/^\uFEFF/, '');
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+const parseNumber = (value: string | null | undefined): number | null => {
+    if (value == null) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+};
+
+const isElement = (node: unknown): node is Element => node instanceof Element;
+
+const directChildren = (element: Element) => Array.from(element.children);
+
+const firstDirectChild = (element: Element, names: string[]) =>
+    directChildren(element).find(child => names.includes(child.localName));
+
+const firstDirectText = (element: Element, names: string[]) => firstDirectChild(element, names)?.textContent?.trim() || null;
+
+const elementsOfType = (root: Document | Element, name: string) => {
+    const items = 'getElementsByTagNameNS' in root
+        ? Array.from(root.getElementsByTagNameNS('*', name))
+        : [];
+    return items.filter(isElement);
+};
+
+const parseXml = (rawText: string) => {
+    const doc = new DOMParser().parseFromString(rawText, 'application/xml');
+    const parserError = doc.getElementsByTagName('parsererror')[0];
+    if (parserError) {
+        throw new Error(parserError.textContent?.trim() || 'Invalid XML document');
+    }
+    return doc;
+};
+
+const parseGeoPoint = (element: Element): GeoPoint | null => {
+    const lat = parseNumber(element.getAttribute('lat'));
+    const lon = parseNumber(element.getAttribute('lon'));
+    if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return null;
+
+    const alt = parseNumber(firstDirectText(element, ['ele', 'alt', 'altitude']));
+    const name = firstDirectText(element, ['name']);
+    const time = firstDirectText(element, ['time']);
+
+    return { lat, lon, alt, name, time };
+};
+
+const parseKmlCoordinateList = (text: string | null | undefined): GeoPoint[] => {
+    if (!text) return [];
+    return text
+        .trim()
+        .split(/\s+/)
+        .map((tuple) => {
+            const parts = tuple.split(',').map(part => part.trim()).filter(Boolean);
+            if (parts.length < 2) return null;
+            const lon = Number(parts[0]);
+            const lat = Number(parts[1]);
+            const alt = parts[2] != null ? Number(parts[2]) : null;
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+            return { lat, lon, alt: Number.isFinite(alt ?? NaN) ? alt : null } as GeoPoint;
+        })
+        .filter((point): point is GeoPoint => point != null);
+};
+
+const parseKmlTrackCoord = (text: string | null | undefined): GeoPoint | null => {
+    if (!text) return null;
+    const parts = text.trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return null;
+    const lon = Number(parts[0]);
+    const lat = Number(parts[1]);
+    const alt = parts[2] != null ? Number(parts[2]) : null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return { lat, lon, alt: Number.isFinite(alt ?? NaN) ? alt : null };
+};
+
+const pointsEqual = (a: GeoPoint, b: GeoPoint) =>
+    Math.abs(a.lat - b.lat) < 1e-9 && Math.abs(a.lon - b.lon) < 1e-9;
+
+const closeRing = (points: GeoPoint[]) => {
+    if (points.length < 3) return points;
+    const first = points[0];
+    const last = points[points.length - 1];
+    return pointsEqual(first, last) ? points : [...points, first];
+};
+
+const haversineMeters = (a: GeoPoint, b: GeoPoint) => {
+    const radius = 6_371_000;
+    const toRad = (value: number) => (value * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lon - a.lon);
+    const lat1 = toRad(a.lat);
+    const lat2 = toRad(b.lat);
+
+    const h =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1) * Math.cos(lat2) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+
+const featureDistanceMeters = (feature: GeoFeature) => {
+    if (feature.points.length < 2) return 0;
+    const path = feature.kind === 'polygon' ? closeRing(feature.points) : feature.points;
+    let total = 0;
+    for (let i = 1; i < path.length; i += 1) {
+        total += haversineMeters(path[i - 1], path[i]);
+    }
+    return total;
+};
+
+const computeBounds = (points: GeoPoint[]): GeoBounds | null => {
+    if (points.length === 0) return null;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+
+    for (const point of points) {
+        minLat = Math.min(minLat, point.lat);
+        maxLat = Math.max(maxLat, point.lat);
+        minLon = Math.min(minLon, point.lon);
+        maxLon = Math.max(maxLon, point.lon);
+    }
+
+    return { minLat, maxLat, minLon, maxLon };
+};
+
+const finalizeDocument = (kind: GeoSourceKind, rawText: string, features: GeoFeature[]): GeoDocument => {
+    const allPoints = features.flatMap(feature => feature.points);
+    const bounds = computeBounds(allPoints);
+    const center = bounds
+        ? {
+            lat: (bounds.minLat + bounds.maxLat) / 2,
+            lon: (bounds.minLon + bounds.maxLon) / 2,
+        }
+        : null;
+
+    return {
+        kind,
+        rawText,
+        features,
+        bounds,
+        center,
+        pointCount: allPoints.length,
+        distanceMeters: features.reduce((sum, feature) => sum + featureDistanceMeters(feature), 0),
+    };
+};
+
+const parseGpxDocument = (doc: Document, rawText: string): GeoDocument => {
+    const features: GeoFeature[] = [];
+
+    const waypoints = elementsOfType(doc, 'wpt');
+    waypoints.forEach((wpt, index) => {
+        const point = parseGeoPoint(wpt);
+        if (!point) return;
+        features.push({
+            id: `wpt-${index}`,
+            kind: 'waypoint',
+            name: point.name || `Waypoint ${index + 1}`,
+            points: [point],
+        });
+    });
+
+    const tracks = elementsOfType(doc, 'trk');
+    tracks.forEach((track, trackIndex) => {
+        const trackName = firstDirectText(track, ['name']) || `Track ${trackIndex + 1}`;
+        const segments = directChildren(track).filter(child => child.localName === 'trkseg');
+
+        if (segments.length === 0) {
+            const points = directChildren(track)
+                .filter(child => child.localName === 'trkpt')
+                .map(parseGeoPoint)
+                .filter((point): point is GeoPoint => point != null);
+            if (points.length > 0) {
+                features.push({
+                    id: `trk-${trackIndex}-0`,
+                    kind: 'track',
+                    name: trackName,
+                    points,
+                });
+            }
+            return;
+        }
+
+        segments.forEach((segment, segmentIndex) => {
+            const points = directChildren(segment)
+                .filter(child => child.localName === 'trkpt')
+                .map(parseGeoPoint)
+                .filter((point): point is GeoPoint => point != null);
+            if (points.length === 0) return;
+            features.push({
+                id: `trk-${trackIndex}-${segmentIndex}`,
+                kind: 'track',
+                name: segments.length > 1 ? `${trackName} ${segmentIndex + 1}` : trackName,
+                points,
+            });
+        });
+    });
+
+    const routes = elementsOfType(doc, 'rte');
+    routes.forEach((route, routeIndex) => {
+        const routeName = firstDirectText(route, ['name']) || `Route ${routeIndex + 1}`;
+        const points = directChildren(route)
+            .filter(child => child.localName === 'rtept')
+            .map(parseGeoPoint)
+            .filter((point): point is GeoPoint => point != null);
+        if (points.length === 0) return;
+        features.push({
+            id: `rte-${routeIndex}`,
+            kind: 'route',
+            name: routeName,
+            points,
+        });
+    });
+
+    return finalizeDocument('gpx', rawText, features);
+};
+
+const parseKmlGeometry = (geometry: Element, baseName: string, idPrefix: string): GeoFeature[] => {
+    switch (geometry.localName) {
+        case 'Point': {
+            const points = parseKmlCoordinateList(firstDirectText(geometry, ['coordinates']) || geometry.textContent || '');
+            if (points.length === 0) return [];
+            return [{
+                id: `${idPrefix}-point`,
+                kind: 'point',
+                name: baseName,
+                points: [points[0]],
+            }];
+        }
+        case 'LineString': {
+            const points = parseKmlCoordinateList(firstDirectText(geometry, ['coordinates']) || geometry.textContent || '');
+            if (points.length === 0) return [];
+            return [{
+                id: `${idPrefix}-line`,
+                kind: 'line',
+                name: baseName,
+                points,
+            }];
+        }
+        case 'LinearRing': {
+            const points = parseKmlCoordinateList(firstDirectText(geometry, ['coordinates']) || geometry.textContent || '');
+            if (points.length === 0) return [];
+            return [{
+                id: `${idPrefix}-ring`,
+                kind: 'polygon',
+                name: baseName,
+                points: closeRing(points),
+                closed: true,
+            }];
+        }
+        case 'Polygon': {
+            const outerBoundary = directChildren(geometry).find(child => child.localName === 'outerBoundaryIs');
+            const outerRing = outerBoundary
+                ? directChildren(outerBoundary).find(child => child.localName === 'LinearRing')
+                : null;
+            const ring = outerRing || directChildren(geometry).find(child => child.localName === 'LinearRing');
+            const points = ring ? parseKmlCoordinateList(firstDirectText(ring, ['coordinates']) || ring.textContent || '') : [];
+            if (points.length === 0) return [];
+            return [{
+                id: `${idPrefix}-polygon`,
+                kind: 'polygon',
+                name: baseName,
+                points: closeRing(points),
+                closed: true,
+            }];
+        }
+        case 'Track': {
+            const coordNodes = directChildren(geometry).filter(child => child.localName === 'coord');
+            const whenNodes = directChildren(geometry).filter(child => child.localName === 'when');
+            const points = coordNodes
+                .map((coordNode, index) => {
+                    const point = parseKmlTrackCoord(coordNode.textContent);
+                    if (!point) return null;
+                    point.time = whenNodes[index]?.textContent?.trim() || null;
+                    return point;
+                })
+                .filter((point): point is GeoPoint => point != null);
+            if (points.length === 0) return [];
+            return [{
+                id: `${idPrefix}-track`,
+                kind: 'track',
+                name: baseName,
+                points,
+            }];
+        }
+        case 'MultiGeometry': {
+            const nested: GeoFeature[] = [];
+            directChildren(geometry).forEach((child, index) => {
+                nested.push(...parseKmlGeometry(child, baseName, `${idPrefix}-${index}`));
+            });
+            return nested;
+        }
+        default:
+            return [];
+    }
+};
+
+const parseKmlDocument = (doc: Document, rawText: string): GeoDocument => {
+    const features: GeoFeature[] = [];
+    const placemarks = elementsOfType(doc, 'Placemark');
+
+    placemarks.forEach((placemark, index) => {
+        const placemarkName = firstDirectText(placemark, ['name']) || `Placemark ${index + 1}`;
+        const geometries = directChildren(placemark).filter(child =>
+            ['Point', 'LineString', 'LinearRing', 'Polygon', 'MultiGeometry', 'Track'].includes(child.localName)
+        );
+
+        if (geometries.length === 0) {
+            const point = parseKmlCoordinateList(firstDirectText(placemark, ['coordinates']) || placemark.textContent || '');
+            if (point.length > 0) {
+                features.push({
+                    id: `placemark-${index}-point`,
+                    kind: 'point',
+                    name: placemarkName,
+                    points: [point[0]],
+                });
+            }
+            return;
+        }
+
+        geometries.forEach((geometry, geometryIndex) => {
+            features.push(...parseKmlGeometry(geometry, placemarkName, `placemark-${index}-${geometryIndex}`));
+        });
+    });
+
+    return finalizeDocument('kml', rawText, features);
+};
+
+const detectKind = (filename: string, doc: Document): GeoSourceKind => {
+    const root = doc.documentElement?.localName?.toLowerCase() || '';
+    if (root === 'gpx' || root.endsWith(':gpx')) return 'gpx';
+    if (root === 'kml' || root.endsWith(':kml')) return 'kml';
+    return filename.toLowerCase().endsWith('.gpx') ? 'gpx' : 'kml';
+};
+
+const parseGeoDocument = (filename: string, rawText: string): GeoDocument => {
+    if (!rawText.trim()) {
+        const kind: GeoSourceKind = filename.toLowerCase().endsWith('.gpx') ? 'gpx' : 'kml';
+        return finalizeDocument(kind, rawText, []);
+    }
+
+    const doc = parseXml(rawText);
+    const primaryKind = detectKind(filename, doc);
+    const primary = primaryKind === 'gpx'
+        ? parseGpxDocument(doc, rawText)
+        : parseKmlDocument(doc, rawText);
+
+    if (primary.features.length > 0) {
+        return primary;
+    }
+
+    const fallback = primaryKind === 'gpx'
+        ? parseKmlDocument(doc, rawText)
+        : parseGpxDocument(doc, rawText);
+
+    return fallback.features.length > 0 ? fallback : primary;
+};
+
+const extractKmzText = async (buffer: ArrayBuffer) => {
+    const zip = await JSZip.loadAsync(buffer);
+    const entries = Object.values(zip.files).filter(file => !file.dir && !file.name.toLowerCase().startsWith('__macosx/'));
+    const preferred = entries.find(file => file.name.toLowerCase().endsWith('.kml')) ||
+        entries.find(file => file.name.toLowerCase().endsWith('.gpx')) ||
+        entries.find(file => file.name.toLowerCase().endsWith('.xml'));
+
+    if (!preferred) {
+        throw new Error('No KML or GPX payload was found inside the KMZ archive.');
+    }
+
+    return preferred.async('text');
+};
+
+const formatDistance = (meters: number) => {
+    if (!Number.isFinite(meters) || meters <= 0) return null;
+    if (meters >= 10_000) return `${(meters / 1000).toFixed(0)} km`;
+    if (meters >= 1_000) return `${(meters / 1000).toFixed(1)} km`;
+    return `${Math.round(meters)} m`;
+};
+
+const formatCount = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`;
+
+const project = (lat: number, lon: number, zoom: number) => {
+    const scale = TILE_SIZE * (2 ** zoom);
+    const sinLat = Math.sin((lat * Math.PI) / 180);
+    return {
+        x: ((lon + 180) / 360) * scale,
+        y: (0.5 - (Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI))) * scale,
+    };
+};
+
+const unproject = (x: number, y: number, zoom: number) => {
+    const scale = TILE_SIZE * (2 ** zoom);
+    const lon = (x / scale) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * y) / scale;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat, lon };
+};
+
+const getFitView = (bounds: GeoBounds, width: number, height: number, padding = 40): ViewState => {
+    const safeWidth = Math.max(1, width - (padding * 2));
+    const safeHeight = Math.max(1, height - (padding * 2));
+
+    for (let zoom = MAX_ZOOM; zoom >= MIN_ZOOM; zoom -= 1) {
+        const northWest = project(bounds.maxLat, bounds.minLon, zoom);
+        const southEast = project(bounds.minLat, bounds.maxLon, zoom);
+        const spanX = Math.abs(southEast.x - northWest.x);
+        const spanY = Math.abs(southEast.y - northWest.y);
+        if (spanX <= safeWidth && spanY <= safeHeight) {
+            const centerPx = {
+                x: (northWest.x + southEast.x) / 2,
+                y: (northWest.y + southEast.y) / 2,
+            };
+            const center = unproject(centerPx.x, centerPx.y, zoom);
+            return { centerLat: center.lat, centerLon: center.lon, zoom };
+        }
+    }
+
+    const centerPx = {
+        x: (project(bounds.maxLat, bounds.minLon, MIN_ZOOM).x + project(bounds.minLat, bounds.maxLon, MIN_ZOOM).x) / 2,
+        y: (project(bounds.maxLat, bounds.minLon, MIN_ZOOM).y + project(bounds.minLat, bounds.maxLon, MIN_ZOOM).y) / 2,
+    };
+    const center = unproject(centerPx.x, centerPx.y, MIN_ZOOM);
+    return { centerLat: center.lat, centerLon: center.lon, zoom: MIN_ZOOM };
+};
+
+const buildOpenStreetMapPageUrl = (lat: number, lon: number, zoom: number) =>
+    `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
+
+const resolveSourceUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) {
+        let url = `/api/v1/public/shares/${shareToken}/content`;
+        const uuid = fileUuid?.trim();
+        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
+        return url;
+    }
+
+    if (!fileUuid) {
+        throw new Error('Missing file identifier');
+    }
+
+    return `/api/fs/files/${fileUuid}`;
+};
+
+const getFeatureLabel = (feature: GeoFeature, index: number) => feature.name || `${feature.kind} ${index + 1}`;
+
+const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
+    fileUuid,
+    filename,
+    shareToken,
+    compact = false,
+    initialData,
+}) => {
+    const { t } = useTranslation();
+    const [loading, setLoading] = useState(true);
+    const [fetchError, setFetchError] = useState<string | null>(null);
+    const [parseError, setParseError] = useState<string | null>(null);
+    const [rawText, setRawText] = useState<string | null>(null);
+    const [documentData, setDocumentData] = useState<GeoDocument | null>(null);
+    const [viewMode, setViewMode] = useState<'map' | 'raw'>('map');
+    const [view, setView] = useState<ViewState | null>(null);
+    const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+    const [viewportNode, setViewportNode] = useState<HTMLDivElement | null>(null);
+    const viewportRef = useRef<HTMLDivElement>(null);
+    const manualViewRef = useRef(false);
+    const autoFitKeyRef = useRef<string | null>(null);
+    const dragRef = useRef<{
+        pointerId: number;
+        startX: number;
+        startY: number;
+        startView: ViewState;
+    } | null>(null);
+
+    const normalizeInitialData = useMemo(() => {
+        if (typeof initialData === 'string') {
+            const text = normalizeSourceText(initialData);
+            return text.trim() ? text : null;
+        }
+        if (initialData instanceof ArrayBuffer) {
+            return initialData.byteLength > 0 ? initialData : null;
+        }
+        return null;
+    }, [initialData]);
+
+    const sourceLabel = useMemo(() => {
+        const lower = filename.toLowerCase();
+        if (lower.endsWith('.kmz')) return 'KMZ';
+        if (lower.endsWith('.gpx')) return 'GPX';
+        if (lower.endsWith('.kml')) return 'KML';
+        const ext = filename.split('.').pop()?.trim();
+        return ext ? ext.toUpperCase() : 'MAP';
+    }, [filename]);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const load = async () => {
+            setLoading(true);
+            setFetchError(null);
+            setParseError(null);
+            setRawText(null);
+            setDocumentData(null);
+            setView(null);
+            autoFitKeyRef.current = null;
+            manualViewRef.current = false;
+            setViewMode('map');
+
+            try {
+                const lower = filename.toLowerCase();
+                const wantsZipExtraction = lower.endsWith('.kmz');
+                let sourceText: string;
+
+                if (typeof normalizeInitialData === 'string') {
+                    sourceText = normalizeInitialData;
+                } else if (normalizeInitialData instanceof ArrayBuffer) {
+                    sourceText = wantsZipExtraction
+                        ? await extractKmzText(normalizeInitialData)
+                        : decodeUtf8(normalizeInitialData);
+                } else {
+                    const response = await fetch(resolveSourceUrl(fileUuid, shareToken));
+                    if (!response.ok) {
+                        throw new Error(`Failed to load map data: ${response.status}`);
+                    }
+                    if (wantsZipExtraction) {
+                        sourceText = await extractKmzText(await response.arrayBuffer());
+                    } else {
+                        sourceText = normalizeSourceText(await response.text());
+                    }
+                }
+
+                if (cancelled) return;
+                setRawText(sourceText);
+
+                const parsed = parseGeoDocument(filename, sourceText);
+                if (cancelled) return;
+                setDocumentData(parsed);
+            } catch (error) {
+                if (cancelled) return;
+                const message = error instanceof Error ? error.message : String(error);
+                if (message.includes('XML') || message.includes('parse')) {
+                    setParseError(message);
+                } else {
+                    setFetchError(message);
+                }
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        };
+
+        load();
+        return () => {
+            cancelled = true;
+        };
+    }, [fileUuid, filename, normalizeInitialData, shareToken]);
+
+    const setMapViewportRef = useCallback((node: HTMLDivElement | null) => {
+        viewportRef.current = node;
+        setViewportNode(node);
+    }, []);
+
+    useEffect(() => {
+        if (!viewportNode) return;
+
+        const updateSize = () => {
+            setContainerSize({
+                width: viewportNode.clientWidth,
+                height: viewportNode.clientHeight,
+            });
+        };
+
+        updateSize();
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => {
+                updateSize();
+            });
+            observer.observe(viewportNode);
+            return () => observer.disconnect();
+        }
+
+        window.addEventListener('resize', updateSize);
+        return () => window.removeEventListener('resize', updateSize);
+    }, [viewportNode]);
+
+    const effectiveView = useMemo(() => {
+        if (view) return view;
+        const width = containerSize.width || viewportNode?.clientWidth || 0;
+        const height = containerSize.height || viewportNode?.clientHeight || 0;
+        if (documentData?.bounds && width > 0 && height > 0) {
+            return getFitView(documentData.bounds, width, height, compact ? 24 : 40);
+        }
+        return { centerLat: 0, centerLon: 0, zoom: 2 };
+    }, [compact, containerSize.height, containerSize.width, documentData?.bounds, view, viewportNode]);
+
+    useEffect(() => {
+        if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
+        if (manualViewRef.current && view) return;
+
+        const padding = compact ? 24 : 40;
+        const fitKey = [
+            documentData.bounds.minLat,
+            documentData.bounds.maxLat,
+            documentData.bounds.minLon,
+            documentData.bounds.maxLon,
+            containerSize.width,
+            containerSize.height,
+            padding,
+        ].join('|');
+
+        if (autoFitKeyRef.current === fitKey) return;
+        autoFitKeyRef.current = fitKey;
+        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, padding));
+    }, [compact, containerSize.height, containerSize.width, documentData?.bounds, view]);
+
+    const pathFeatures = useMemo(() => documentData?.features.filter(feature => feature.points.length > 1) ?? [], [documentData?.features]);
+    const primaryPath = pathFeatures[0] || null;
+    const mapLink = documentData?.center
+        ? buildOpenStreetMapPageUrl(effectiveView.centerLat, effectiveView.centerLon, effectiveView.zoom)
+        : null;
+
+    const zoomBy = (delta: number, anchor?: { clientX: number; clientY: number }) => {
+        if (!documentData?.bounds && !view) return;
+        manualViewRef.current = true;
+        setView(prev => {
+            const current = prev || effectiveView;
+            const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current.zoom + delta));
+            if (nextZoom === current.zoom) return current;
+
+            if (!anchor || !viewportNode) {
+                return { ...current, zoom: nextZoom };
+            }
+
+            const rect = viewportNode.getBoundingClientRect();
+            const width = Math.max(1, rect.width);
+            const height = Math.max(1, rect.height);
+            const anchorScreen = {
+                x: anchor.clientX - rect.left,
+                y: anchor.clientY - rect.top,
+            };
+
+            const centerPx = project(current.centerLat, current.centerLon, current.zoom);
+            const topLeft = {
+                x: centerPx.x - (width / 2),
+                y: centerPx.y - (height / 2),
+            };
+            const anchorGeo = unproject(topLeft.x + anchorScreen.x, topLeft.y + anchorScreen.y, current.zoom);
+            const anchorPxNext = project(anchorGeo.lat, anchorGeo.lon, nextZoom);
+            const nextCenterPx = {
+                x: anchorPxNext.x - anchorScreen.x + (width / 2),
+                y: anchorPxNext.y - anchorScreen.y + (height / 2),
+            };
+            const nextCenter = unproject(nextCenterPx.x, nextCenterPx.y, nextZoom);
+            return {
+                centerLat: nextCenter.lat,
+                centerLon: nextCenter.lon,
+                zoom: nextZoom,
+            };
+        });
+    };
+
+    const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+        if (!documentData?.bounds || viewMode !== 'map') return;
+        event.preventDefault();
+        const wheelDelta = Math.max(-0.6, Math.min(0.6, -event.deltaY / 360));
+        const normalizedDelta = Math.abs(wheelDelta) < 0.08
+            ? (wheelDelta < 0 ? -0.08 : 0.08)
+            : wheelDelta;
+        zoomBy(normalizedDelta, { clientX: event.clientX, clientY: event.clientY });
+    };
+
+    const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+        if (!documentData?.bounds || viewMode !== 'map') return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest(MAP_IGNORED_SELECTOR)) return;
+        event.preventDefault();
+        zoomBy(1, { clientX: event.clientX, clientY: event.clientY });
+    };
+
+    const stopMapControlPointer = (event: React.PointerEvent<HTMLElement>) => {
+        event.stopPropagation();
+    };
+
+    const fitToData = () => {
+        if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
+        manualViewRef.current = false;
+        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, compact ? 24 : 40));
+    };
+
+    const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0 || !documentData?.bounds || viewMode !== 'map') return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest(MAP_IGNORED_SELECTOR)) return;
+
+        manualViewRef.current = true;
+        dragRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            startView: effectiveView,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    };
+
+    const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+        const drag = dragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+
+        const startCenterPx = project(drag.startView.centerLat, drag.startView.centerLon, drag.startView.zoom);
+        const nextCenterPx = {
+            x: startCenterPx.x - (event.clientX - drag.startX),
+            y: startCenterPx.y - (event.clientY - drag.startY),
+        };
+        const nextCenter = unproject(nextCenterPx.x, nextCenterPx.y, drag.startView.zoom);
+        setView({
+            centerLat: nextCenter.lat,
+            centerLon: nextCenter.lon,
+            zoom: drag.startView.zoom,
+        });
+    };
+
+    const clearDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (dragRef.current?.pointerId === event.pointerId) {
+            dragRef.current = null;
+        }
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+    };
+
+    const headerChips = (
+        <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+        }}>
+            <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 10px',
+                borderRadius: '999px',
+                background: 'rgba(96,165,250,0.16)',
+                color: '#dbeafe',
+                fontSize: '12px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+            }}>
+                <Map size={13} />
+                {sourceLabel}
+            </span>
+            <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 10px',
+                borderRadius: '999px',
+                background: 'rgba(255,255,255,0.08)',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+            }}>
+                <Route size={13} />
+                {formatCount(documentData?.features.length || 0, t('preview.geoMap.feature', 'feature'), t('preview.geoMap.features', 'features'))}
+            </span>
+            <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 10px',
+                borderRadius: '999px',
+                background: 'rgba(255,255,255,0.08)',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                fontWeight: 600,
+            }}>
+                <MapPin size={13} />
+                {formatCount(documentData?.pointCount || 0, t('preview.geoMap.point', 'point'), t('preview.geoMap.points', 'points'))}
+            </span>
+            {documentData && formatDistance(documentData.distanceMeters) && (
+                <span style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 10px',
+                    borderRadius: '999px',
+                    background: 'rgba(34,197,94,0.14)',
+                    color: '#bbf7d0',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                }}>
+                    <Route size={13} />
+                    {formatDistance(documentData.distanceMeters)}
+                </span>
+            )}
+        </div>
+    );
+
+    const renderLoading = () => (
+        <div style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--text-muted)',
+            minHeight: compact ? '220px' : '320px',
+            background: 'linear-gradient(180deg, rgba(8,15,28,0.85), rgba(4,8,18,0.95))',
+        }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <Loader2 size={compact ? 20 : 28} className="animate-spin" />
+                <span style={{ fontSize: compact ? '13px' : '14px' }}>
+                    {t('preview.geoMap.loading', 'Loading map preview...')}
+                </span>
+            </div>
+        </div>
+    );
+
+    const renderError = (title: string, details?: string | null) => (
+        <div style={{
+            width: '100%',
+            height: '100%',
+            minHeight: compact ? '220px' : '320px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            textAlign: 'center',
+            color: '#fecaca',
+            background: 'linear-gradient(180deg, rgba(23,10,10,0.9), rgba(10,8,14,0.95))',
+        }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', maxWidth: '480px' }}>
+                <AlertCircle size={compact ? 26 : 36} />
+                <strong style={{ fontSize: compact ? '14px' : '16px' }}>{title}</strong>
+                {details && (
+                    <span style={{ fontSize: '12px', color: 'rgba(254,202,202,0.8)', lineHeight: 1.5 }}>
+                        {details}
+                    </span>
+                )}
+            </div>
+        </div>
+    );
+
+    const renderNoData = () => (
+        <div style={{
+            width: '100%',
+            height: '100%',
+            minHeight: compact ? '220px' : '320px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+            textAlign: 'center',
+            color: 'var(--text-muted)',
+            background: 'linear-gradient(180deg, rgba(8,15,28,0.85), rgba(4,8,18,0.95))',
+        }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', maxWidth: '420px' }}>
+                <Route size={compact ? 24 : 34} />
+                <strong style={{ fontSize: compact ? '14px' : '16px' }}>
+                    {t('preview.geoMap.noCoordinates', 'No coordinates found in this file.')}
+                </strong>
+                {rawText && !compact && (
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                        {t('preview.geoMap.noDataHint', 'The raw source is still available in the Raw tab.')}
+                    </span>
+                )}
+            </div>
+        </div>
+    );
+
+    const renderMap = () => {
+        if (fetchError) {
+            return renderError(
+                t('preview.geoMap.fetchFailed', 'Failed to load map data.'),
+                fetchError
+            );
+        }
+
+        if (parseError) {
+            return renderError(
+                t('preview.geoMap.parseFailed', 'Could not parse this map file.'),
+                parseError
+            );
+        }
+
+        if (!documentData || documentData.features.length === 0 || !documentData.bounds) {
+            return renderNoData();
+        }
+
+        const width = Math.max(1, containerSize.width || viewportNode?.clientWidth || 0);
+        const height = Math.max(1, containerSize.height || viewportNode?.clientHeight || 0);
+        const viewZoom = effectiveView.zoom;
+        const tileZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(viewZoom)));
+        const zoomScale = 2 ** (viewZoom - tileZoom);
+        const centerPx = project(effectiveView.centerLat, effectiveView.centerLon, tileZoom);
+        const topLeft = {
+            x: centerPx.x - (width / (2 * zoomScale)),
+            y: centerPx.y - (height / (2 * zoomScale)),
+        };
+        const tileStartX = Math.floor(topLeft.x / TILE_SIZE);
+        const tileEndX = Math.floor((topLeft.x + (width / zoomScale)) / TILE_SIZE);
+        const tileStartY = Math.floor(topLeft.y / TILE_SIZE);
+        const tileEndY = Math.floor((topLeft.y + (height / zoomScale)) / TILE_SIZE);
+        const tileCount = 2 ** tileZoom;
+        const displayTileSize = TILE_SIZE * zoomScale;
+        const tiles: Array<{ x: number; y: number; key: string; src: string; left: number; top: number }> = [];
+
+        for (let tileX = tileStartX; tileX <= tileEndX; tileX += 1) {
+            const wrappedX = ((tileX % tileCount) + tileCount) % tileCount;
+            for (let tileY = tileStartY; tileY <= tileEndY; tileY += 1) {
+                if (tileY < 0 || tileY >= tileCount) continue;
+                tiles.push({
+                    x: tileX,
+                    y: tileY,
+                    key: `${tileZoom}:${tileX}:${tileY}`,
+                    src: `https://tile.openstreetmap.org/${tileZoom}/${wrappedX}/${tileY}.png`,
+                    left: ((tileX * TILE_SIZE) - topLeft.x) * zoomScale,
+                    top: ((tileY * TILE_SIZE) - topLeft.y) * zoomScale,
+                });
+            }
+        }
+
+        const pointToScreen = (point: GeoPoint) => {
+            const projected = project(point.lat, point.lon, tileZoom);
+            return {
+                x: (projected.x - topLeft.x) * zoomScale,
+                y: (projected.y - topLeft.y) * zoomScale,
+            };
+        };
+
+        const primaryStart = primaryPath?.points[0] || null;
+        const primaryEnd = primaryPath ? primaryPath.points[primaryPath.points.length - 1] : null;
+
+        return (
+            <div
+                ref={setMapViewportRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={clearDrag}
+                onPointerCancel={clearDrag}
+                onWheel={handleWheel}
+                onDoubleClick={handleDoubleClick}
+                style={{
+                    position: 'relative',
+                    width: '100%',
+                    height: '100%',
+                    minHeight: compact ? '240px' : '320px',
+                    overflow: 'hidden',
+                    borderRadius: compact ? '16px' : '0 0 18px 18px',
+                    background: 'linear-gradient(180deg, #09111f, #050914 60%, #03060d)',
+                    touchAction: 'none',
+                    cursor: dragRef.current ? 'grabbing' : 'grab',
+                }}
+            >
+                <div style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'radial-gradient(circle at 20% 20%, rgba(59,130,246,0.18), transparent 35%), radial-gradient(circle at 80% 20%, rgba(34,197,94,0.12), transparent 32%), linear-gradient(180deg, rgba(7,12,22,0.82), rgba(2,5,12,0.95))',
+                }} />
+
+                {tiles.map((tile) => (
+                    <img
+                        key={tile.key}
+                        src={tile.src}
+                        alt=""
+                        loading="lazy"
+                        style={{
+                            position: 'absolute',
+                            left: `${tile.left}px`,
+                            top: `${tile.top}px`,
+                            width: `${displayTileSize}px`,
+                            height: `${displayTileSize}px`,
+                            objectFit: 'cover',
+                            userSelect: 'none',
+                            pointerEvents: 'none',
+                            opacity: 0.98,
+                            transition: 'left 90ms linear, top 90ms linear, width 90ms linear, height 90ms linear',
+                        }}
+                    />
+                ))}
+
+                <svg
+                    width={width}
+                    height={height}
+                    viewBox={`0 0 ${Math.max(width, 1)} ${Math.max(height, 1)}`}
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        pointerEvents: 'none',
+                    }}
+                >
+                    {documentData.features.map((feature, index) => {
+                        const points = feature.kind === 'polygon' ? closeRing(feature.points) : feature.points;
+                        if (points.length === 0) return null;
+                        const screenPoints = points.map(pointToScreen);
+                        const color = FEATURE_COLORS[index % FEATURE_COLORS.length];
+
+                        if (feature.kind === 'polygon') {
+                            return (
+                                <polygon
+                                    key={feature.id}
+                                    points={screenPoints.map(point => `${point.x},${point.y}`).join(' ')}
+                                    fill={color}
+                                    fillOpacity={0.16}
+                                    stroke={color}
+                                    strokeOpacity={0.85}
+                                    strokeWidth={2}
+                                    strokeLinejoin="round"
+                                />
+                            );
+                        }
+
+                        return (
+                            <polyline
+                                key={feature.id}
+                                points={screenPoints.map(point => `${point.x},${point.y}`).join(' ')}
+                                fill="none"
+                                stroke={color}
+                                strokeWidth={feature.kind === 'line' ? 2 : 3}
+                                strokeLinejoin="round"
+                                strokeLinecap="round"
+                                strokeOpacity={0.92}
+                            />
+                        );
+                    })}
+                </svg>
+
+                {documentData.features.map((feature, index) => {
+                    if (feature.points.length !== 1) return null;
+                    const screen = pointToScreen(feature.points[0]);
+                    const label = getFeatureLabel(feature, index);
+                    const color = feature.kind === 'waypoint' ? WAYPOINT_COLOR : FEATURE_COLORS[index % FEATURE_COLORS.length];
+                    return (
+                        <div
+                            key={feature.id}
+                            title={label}
+                            style={{
+                                position: 'absolute',
+                                left: `${screen.x}px`,
+                                top: `${screen.y}px`,
+                                transform: 'translate(-50%, -100%)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: '4px',
+                                pointerEvents: 'none',
+                                transition: 'left 90ms linear, top 90ms linear',
+                            }}
+                        >
+                            <div style={{
+                                width: '14px',
+                                height: '14px',
+                                borderRadius: '999px',
+                                border: '2px solid rgba(255,255,255,0.9)',
+                                background: color,
+                                boxShadow: '0 0 0 6px rgba(0,0,0,0.12), 0 6px 14px rgba(0,0,0,0.25)',
+                            }} />
+                        </div>
+                    );
+                })}
+
+                {primaryStart && (
+                    <div
+                        title={t('preview.geoMap.start', 'Start')}
+                        style={{
+                            position: 'absolute',
+                            left: `${pointToScreen(primaryStart).x}px`,
+                            top: `${pointToScreen(primaryStart).y}px`,
+                            transform: 'translate(-50%, -100%)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '5px',
+                            pointerEvents: 'none',
+                            transition: 'left 90ms linear, top 90ms linear',
+                        }}
+                    >
+                        <div style={{
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '999px',
+                            background: START_COLOR,
+                            border: '2px solid rgba(255,255,255,0.9)',
+                            boxShadow: '0 0 0 6px rgba(34,197,94,0.14), 0 6px 16px rgba(0,0,0,0.3)',
+                        }} />
+                        <span style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            padding: '3px 6px',
+                            borderRadius: '999px',
+                            background: 'rgba(2,6,23,0.85)',
+                            color: 'white',
+                            border: '1px solid rgba(255,255,255,0.1)',
+                        }}>
+                            S
+                        </span>
+                    </div>
+                )}
+
+                {primaryEnd && (!primaryStart || !pointsEqual(primaryStart, primaryEnd)) && (
+                    <div
+                        title={t('preview.geoMap.end', 'End')}
+                        style={{
+                            position: 'absolute',
+                            left: `${pointToScreen(primaryEnd).x}px`,
+                            top: `${pointToScreen(primaryEnd).y}px`,
+                            transform: 'translate(-50%, -100%)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '5px',
+                            pointerEvents: 'none',
+                            transition: 'left 90ms linear, top 90ms linear',
+                        }}
+                    >
+                        <div style={{
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '999px',
+                            background: END_COLOR,
+                            border: '2px solid rgba(255,255,255,0.9)',
+                            boxShadow: '0 0 0 6px rgba(239,68,68,0.14), 0 6px 16px rgba(0,0,0,0.3)',
+                        }} />
+                        <span style={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            padding: '3px 6px',
+                            borderRadius: '999px',
+                            background: 'rgba(2,6,23,0.85)',
+                            color: 'white',
+                            border: '1px solid rgba(255,255,255,0.1)',
+                        }}>
+                            E
+                        </span>
+                    </div>
+                )}
+
+                <div style={{
+                    position: 'absolute',
+                    top: '12px',
+                    right: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-end',
+                    gap: '8px',
+                    pointerEvents: 'none',
+                }}>
+                    <div className="geo-map-controls" style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        pointerEvents: 'auto',
+                        position: 'relative',
+                        zIndex: 4,
+                    }}>
+                        <button
+                            type="button"
+                            className="ui-secondary-action"
+                            onPointerDown={stopMapControlPointer}
+                            onClick={fitToData}
+                            disabled={!documentData?.bounds}
+                            title={t('preview.geoMap.fit', 'Fit to data')}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                        >
+                            <Crosshair size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            className="ui-secondary-action"
+                            onPointerDown={stopMapControlPointer}
+                            onClick={() => zoomBy(-1)}
+                            disabled={!documentData?.bounds}
+                            title={t('preview.geoMap.zoomOut', 'Zoom out')}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                        >
+                            <Minus size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            className="ui-secondary-action"
+                            onPointerDown={stopMapControlPointer}
+                            onClick={() => zoomBy(1)}
+                            disabled={!documentData?.bounds}
+                            title={t('preview.geoMap.zoomIn', 'Zoom in')}
+                            style={{ width: compact ? '34px' : '38px', height: compact ? '34px' : '38px', padding: 0 }}
+                        >
+                            <Plus size={16} />
+                        </button>
+                        {mapLink && (
+                            <a
+                                href={mapLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="ui-secondary-action"
+                                onPointerDown={stopMapControlPointer}
+                                title={t('preview.geoMap.openMap', 'Open in OpenStreetMap')}
+                                style={{
+                                    width: compact ? '34px' : '38px',
+                                    height: compact ? '34px' : '38px',
+                                    padding: 0,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    textDecoration: 'none',
+                                }}
+                            >
+                                <ExternalLink size={15} />
+                            </a>
+                        )}
+                    </div>
+                </div>
+
+                <div style={{
+                    position: 'absolute',
+                    left: '12px',
+                    bottom: '12px',
+                    pointerEvents: 'none',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                }}>
+                    <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 10px',
+                        borderRadius: '999px',
+                        background: 'rgba(2,6,23,0.78)',
+                        color: 'rgba(255,255,255,0.82)',
+                        fontSize: '11px',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                        backdropFilter: 'blur(8px)',
+                    }}>
+                        {t('preview.geoMap.attribution', 'Map data © OpenStreetMap contributors')}
+                    </div>
+                </div>
+
+                {compact && documentData.features.length > 1 && (
+                    <div style={{
+                        position: 'absolute',
+                        right: '12px',
+                        bottom: '12px',
+                        pointerEvents: 'none',
+                    }}>
+                        <div style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 10px',
+                            borderRadius: '999px',
+                            background: 'rgba(2,6,23,0.78)',
+                            color: 'rgba(255,255,255,0.82)',
+                            fontSize: '11px',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            backdropFilter: 'blur(8px)',
+                        }}>
+                            {formatCount(documentData.features.length, t('preview.geoMap.segment', 'segment'), t('preview.geoMap.segments', 'segments'))}
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const renderRaw = () => {
+        if (!rawText) {
+            return renderNoData();
+        }
+
+        return (
+            <div style={{
+                width: '100%',
+                height: '100%',
+                minHeight: compact ? '240px' : '320px',
+                overflow: 'auto',
+                background: 'rgba(2,6,23,0.9)',
+                borderRadius: compact ? '16px' : '0 0 18px 18px',
+                border: '1px solid rgba(255,255,255,0.08)',
+            }} className="scrollbar-hidden">
+                <pre style={{
+                    margin: 0,
+                    padding: compact ? '14px 14px calc(14px + env(safe-area-inset-bottom))' : '18px 18px calc(18px + env(safe-area-inset-bottom))',
+                    color: 'rgba(226,232,240,0.92)',
+                    fontSize: compact ? '11px' : '12px',
+                    lineHeight: 1.6,
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                }}>
+                    {rawText}
+                </pre>
+            </div>
+        );
+    };
+
+    if (loading) {
+        return renderLoading();
+    }
+
+    if (fetchError) {
+        return renderError(
+            t('preview.geoMap.fetchFailed', 'Failed to load map data.'),
+            fetchError
+        );
+    }
+
+    const body = compact || viewMode === 'map' ? renderMap() : renderRaw();
+
+    return (
+        <div style={{
+            width: '100%',
+            height: '100%',
+            minHeight: compact ? '240px' : '320px',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            background: 'linear-gradient(180deg, rgba(5,10,20,0.98), rgba(2,6,14,0.98))',
+            borderRadius: compact ? '18px' : '0 0 18px 18px',
+        }}>
+            <div style={{
+                padding: compact ? '12px 12px 10px' : '14px 16px 12px',
+                borderBottom: '1px solid rgba(255,255,255,0.08)',
+                background: 'rgba(0,0,0,0.18)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+            }}>
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                }}>
+                    {headerChips}
+                    {!compact && documentData && (
+                        <ViewModeTabs
+                            active={viewMode}
+                            onChange={setViewMode}
+                            items={[
+                                { key: 'map', label: <><Map size={14} />{t('preview.geoMap.map', 'Map')}</> },
+                                { key: 'raw', label: <><FileText size={14} />{t('preview.geoMap.raw', 'Raw')}</> },
+                            ]}
+                        />
+                    )}
+                </div>
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0 }}>
+                {body}
+            </div>
+        </div>
+    );
+};
+
+export default GeoMapPreview;

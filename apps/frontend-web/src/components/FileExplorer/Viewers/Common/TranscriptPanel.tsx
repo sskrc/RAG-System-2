@@ -1,0 +1,680 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, FileText, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
+
+type TranscriptChunk = {
+    text: string;
+    start: number;
+    end: number;
+};
+
+type TranscriptSegment = {
+    id: string;
+    text: string;
+    start: number;
+    end: number;
+    chunks: TranscriptChunk[];
+};
+
+interface TranscriptPanelProps {
+    open: boolean;
+    fileUuid: string;
+    filename: string;
+    currentTime: number;
+    onSeek?: (seconds: number) => void;
+    shareToken?: string;
+    compact?: boolean;
+    variant?: 'audio' | 'video';
+    placement?: 'bottom' | 'right';
+    onClose?: () => void;
+    style?: React.CSSProperties;
+}
+
+const formatTime = (seconds: number) => {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const total = Math.floor(seconds);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hours > 0) {
+        return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${minutes}:${secs.toString().padStart(2, '0')}`;
+};
+
+const asText = (value: unknown): string => {
+    if (value == null) return '';
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    return '';
+};
+
+const asNumber = (value: unknown): number | null => {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+};
+
+const buildTranscriptUrl = (fileUuid: string, shareToken?: string) => {
+    const encodedUuid = encodeURIComponent(fileUuid);
+    if (shareToken) {
+        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/transcript?uuid=${encodedUuid}`;
+    }
+    return `/api/fs/ai/transcript/${encodedUuid}`;
+};
+
+const buildSummaryUrl = (fileUuid: string, shareToken?: string) => {
+    const encodedUuid = encodeURIComponent(fileUuid);
+    if (shareToken) {
+        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/summary?uuid=${encodedUuid}&mode=full`;
+    }
+    return `/api/fs/ai/summary/${encodedUuid}?mode=full`;
+};
+
+const normalizeChunk = (chunk: unknown): TranscriptChunk | null => {
+    if (!chunk || typeof chunk !== 'object') return null;
+    const record = chunk as Record<string, unknown>;
+    const text = asText(record.text);
+    if (!text) return null;
+
+    let start = asNumber(record.start);
+    let end = asNumber(record.end);
+    const timestamp = record.timestamp;
+    if ((start == null || end == null) && Array.isArray(timestamp) && timestamp.length >= 2) {
+        start = asNumber(timestamp[0]);
+        end = asNumber(timestamp[1]);
+    }
+
+    if (start == null || end == null) return null;
+    if (end < start) {
+        const tmp = start;
+        start = end;
+        end = tmp;
+    }
+
+    return {
+        text,
+        start,
+        end,
+    };
+};
+
+const extractTranscriptChunks = (unit: AiIndexUnit): TranscriptChunk[] => {
+    const fields = [unit.custom_fields, unit.payload].filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object');
+    for (const fieldSet of fields) {
+        const raw = fieldSet.transcription_chunks;
+        if (!Array.isArray(raw)) continue;
+        const chunks = raw
+            .map((item) => normalizeChunk(item))
+            .filter((item): item is TranscriptChunk => Boolean(item));
+        if (chunks.length > 0) return chunks;
+    }
+    return [];
+};
+
+const isTranscriptUnit = (unit: AiIndexUnit | null | undefined) => {
+    const unitType = unit?.unit_type?.trim().toLowerCase() || '';
+    return unitType === 'media_transcript' || unitType === 'transcript';
+};
+
+const loadTranscriptReport = async (fileUuid: string, shareToken?: string) => {
+    const urls = [
+        buildTranscriptUrl(fileUuid, shareToken),
+        buildSummaryUrl(fileUuid, shareToken),
+    ];
+    let lastStatus: number | null = null;
+
+    for (const url of urls) {
+        try {
+            const response = await fetch(url, {
+                credentials: 'include',
+            });
+            if (!response.ok) {
+                lastStatus = response.status;
+                continue;
+            }
+
+            const report = (await response.json()) as AiIndexReport;
+            const transcriptUnits = (report?.units || []).filter(isTranscriptUnit);
+            if (transcriptUnits.length === 0) {
+                lastStatus = response.status;
+                continue;
+            }
+
+            return transcriptUnits;
+        } catch {
+            lastStatus = lastStatus ?? 502;
+        }
+    }
+
+    throw new Error(`HTTP ${lastStatus ?? 502}`);
+};
+
+const sentenceEndPattern = /[。！？!?]$/;
+const softBreakGapSeconds = 0.35;
+const hardBreakGapSeconds = 1.0;
+const minSegmentChars = 18;
+const maxSegmentChars = 160;
+const maxSegmentSeconds = 11;
+
+const normalizeTranscriptText = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+const normalizeTranscriptLength = (text: string) => text.replace(/\s+/g, '').length;
+
+const isElementVisibleWithinContainer = (
+    element: HTMLElement | null,
+    container: HTMLElement | null,
+): boolean => {
+    if (!element || !container) return false;
+    const elementRect = element.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    if (containerRect.height <= 0) return false;
+    return elementRect.bottom > containerRect.top && elementRect.top < containerRect.bottom;
+};
+
+const transcriptFollowTargetRatio = 1 / 3;
+const transcriptEdgeSegmentWindow = 2;
+const transcriptScrollTolerancePx = 8;
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+const isTranscriptEdgeSegment = (index: number, total: number) => {
+    if (total <= transcriptEdgeSegmentWindow * 2) return true;
+    return index < transcriptEdgeSegmentWindow || index >= total - transcriptEdgeSegmentWindow;
+};
+
+const scrollTranscriptSegmentToUpperThird = (container: HTMLElement, element: HTMLElement) => {
+    const containerRect = container.getBoundingClientRect();
+    const elementRect = element.getBoundingClientRect();
+    const targetOffset = containerRect.height * transcriptFollowTargetRatio;
+    const currentOffset = elementRect.top - containerRect.top;
+    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const nextScrollTop = clamp(container.scrollTop + currentOffset - targetOffset, 0, maxScrollTop);
+
+    if (Math.abs(nextScrollTop - container.scrollTop) <= transcriptScrollTolerancePx) return;
+    container.scrollTo({ top: nextScrollTop, behavior: 'auto' });
+};
+
+const splitTranscriptSentences = (text: string): string[] => {
+    const cleaned = text.replace(/\r\n/g, '\n').trim();
+    if (!cleaned) return [];
+
+    const segments: string[] = [];
+    let current = '';
+    const pushCurrent = () => {
+        const trimmed = current.trim();
+        if (trimmed) segments.push(trimmed);
+        current = '';
+    };
+
+    for (let index = 0; index < cleaned.length; index += 1) {
+        const char = cleaned[index];
+        current += char;
+        if (char === '\n' || char === '。' || char === '！' || char === '？' || char === '!' || char === '?') {
+            pushCurrent();
+        }
+    }
+
+    pushCurrent();
+    return segments;
+};
+
+const sentenceLengthHints = (text: string): number[] => splitTranscriptSentences(text)
+    .map((sentence) => normalizeTranscriptLength(sentence))
+    .filter((length) => length > 0);
+
+const groupTranscriptChunks = (chunks: TranscriptChunk[], transcriptText = ''): TranscriptSegment[] => {
+    const segments: TranscriptSegment[] = [];
+    let current: TranscriptChunk[] = [];
+    const lengthHints = sentenceLengthHints(transcriptText);
+    let hintIndex = 0;
+    let currentHintLength = lengthHints[hintIndex] ?? 0;
+
+    const flush = () => {
+        if (current.length === 0) return;
+        const text = normalizeTranscriptText(current
+            .map((chunk) => chunk.text)
+            .join('')
+        );
+        if (!text) {
+            current = [];
+            return;
+        }
+        segments.push({
+            id: `${segments.length}-${current[0]?.start ?? 0}`,
+            text,
+            start: current[0].start,
+            end: current[current.length - 1].end,
+            chunks: current,
+        });
+        current = [];
+        if (hintIndex < lengthHints.length - 1) {
+            hintIndex += 1;
+            currentHintLength = lengthHints[hintIndex] ?? 0;
+        }
+    };
+
+    for (let index = 0; index < chunks.length; index += 1) {
+        const chunk = chunks[index];
+        current.push(chunk);
+
+        const next = chunks[index + 1];
+        const currentText = normalizeTranscriptText(current
+            .map((item) => item.text)
+            .join('')
+        );
+        const currentEndsSentence = sentenceEndPattern.test(currentText);
+        const gapToNext = next ? Math.max(0, next.start - chunk.end) : 0;
+        const currentDuration = current[current.length - 1].end - current[0].start;
+        const currentNormalizedLength = normalizeTranscriptLength(currentText);
+        const targetReached = currentHintLength > 0 && currentNormalizedLength >= Math.max(12, Math.round(currentHintLength * 0.9));
+        const hasEnoughContent = currentText.length >= minSegmentChars || currentDuration >= 1.0;
+        const shouldBreak = !next
+            || gapToNext >= hardBreakGapSeconds
+            || (targetReached && (currentEndsSentence || gapToNext >= softBreakGapSeconds || currentDuration >= 1.2))
+            || (currentEndsSentence && hasEnoughContent && gapToNext >= softBreakGapSeconds)
+            || currentText.length >= maxSegmentChars
+            || currentDuration >= maxSegmentSeconds;
+
+        if (shouldBreak) {
+            flush();
+        }
+    }
+
+    flush();
+    return segments;
+};
+
+const transcriptPanelBaseStyle = (
+    variant: 'audio' | 'video' = 'audio',
+    compact = false,
+    placement: 'bottom' | 'right' = 'bottom',
+): React.CSSProperties => {
+    if (placement === 'right') {
+        return {
+            padding: compact ? '10px 12px 12px' : '12px 14px 14px',
+            borderLeft: '1px solid rgba(255,255,255,0.08)',
+            background: variant === 'video' ? 'rgba(6, 8, 14, 0.88)' : 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
+            backdropFilter: 'blur(12px)',
+            boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            color: 'var(--text-primary)',
+            minHeight: 0,
+            height: '100%',
+            borderTopLeftRadius: '18px',
+            borderBottomLeftRadius: '18px',
+            borderTopRightRadius: 0,
+            borderBottomRightRadius: 0,
+            overflow: 'hidden',
+        };
+    }
+
+    if (variant === 'video') {
+        return {
+            marginTop: '12px',
+            padding: '12px 12px 14px',
+            borderRadius: '16px',
+            border: '1px solid rgba(255,255,255,0.08)',
+            background: 'rgba(6, 8, 14, 0.82)',
+            backdropFilter: 'blur(12px)',
+            boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            color: 'var(--text-primary)',
+            minHeight: 0,
+        };
+    }
+
+    return {
+        padding: compact ? '10px 12px 12px' : '12px 16px 16px',
+        borderTop: '1px solid rgba(255,255,255,0.06)',
+        background: 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        color: 'var(--text-primary)',
+        minHeight: 0,
+    };
+};
+
+const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
+    open,
+    fileUuid,
+    filename,
+    currentTime,
+    onSeek,
+    shareToken,
+    compact = false,
+    variant = 'audio',
+    placement = 'bottom',
+    onClose,
+    style,
+}) => {
+    const { t } = useTranslation();
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+    const [sourceLabel, setSourceLabel] = useState<string>('');
+    const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
+    const activeSegmentRef = useRef<HTMLButtonElement | null>(null);
+    const previousActiveIndexRef = useRef<number>(-1);
+    const loadedKeyRef = useRef<string>('');
+
+    const cacheKey = useMemo(() => `${shareToken || 'private'}:${fileUuid}`, [fileUuid, shareToken]);
+
+    useEffect(() => {
+        loadedKeyRef.current = '';
+        previousActiveIndexRef.current = -1;
+        setLoading(false);
+        setError(null);
+        setSegments([]);
+        setSourceLabel('');
+    }, [cacheKey]);
+
+    useEffect(() => {
+        if (!open) {
+            previousActiveIndexRef.current = -1;
+        }
+    }, [open]);
+
+    useEffect(() => {
+        if (!open || !fileUuid) return;
+        if (loadedKeyRef.current === cacheKey) return;
+
+        let cancelled = false;
+        setLoading(true);
+        setError(null);
+
+        (async () => {
+            try {
+                const transcriptUnits = await loadTranscriptReport(fileUuid, shareToken);
+                const primaryUnit = transcriptUnits[0] || null;
+                const allChunks = transcriptUnits.flatMap((unit) => extractTranscriptChunks(unit));
+                const orderedChunks = [...allChunks].sort((a, b) => a.start - b.start || a.end - b.end);
+                const nextSegments = groupTranscriptChunks(orderedChunks, asText(primaryUnit?.source_text));
+                const customFields = primaryUnit?.custom_fields && typeof primaryUnit.custom_fields === 'object'
+                    ? primaryUnit.custom_fields
+                    : {};
+                const model = asText(customFields.transcription_model);
+                const language = asText(customFields.transcription_language);
+                const chunkCount = asNumber(customFields.transcription_chunk_count);
+                const chunkLabel = chunkCount != null
+                    ? t('preview.transcriptChunkCount', '{{count}} chunks', { count: chunkCount })
+                    : '';
+                const headerBits = [
+                    model,
+                    language,
+                    chunkLabel,
+                ].filter(Boolean);
+
+                if (!cancelled) {
+                    setSegments(nextSegments);
+                    setSourceLabel(headerBits.join(' · '));
+                    loadedKeyRef.current = cacheKey;
+                }
+            } catch (fetchError) {
+                if (!cancelled) {
+                    setError(t('preview.transcriptUnavailable', 'Transcript is unavailable for this file.'));
+                }
+                console.error('Failed to load transcript:', fetchError);
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [cacheKey, fileUuid, open, shareToken, t]);
+
+    useEffect(() => {
+        if (!open || segments.length === 0) return;
+        const activeElement = activeSegmentRef.current;
+        const scrollContainer = transcriptScrollRef.current;
+        if (!activeElement || !scrollContainer) return;
+
+        const activeIndex = segments.findIndex((segment) => currentTime >= segment.start && currentTime < segment.end);
+        const resolvedIndex = activeIndex >= 0
+            ? activeIndex
+            : (currentTime >= segments[segments.length - 1].end ? segments.length - 1 : 0);
+        if (resolvedIndex < 0) return;
+        if (previousActiveIndexRef.current === resolvedIndex) return;
+        previousActiveIndexRef.current = resolvedIndex;
+
+        const isVisible = isElementVisibleWithinContainer(activeElement, scrollContainer);
+        if (!isVisible) return;
+
+        if (isTranscriptEdgeSegment(resolvedIndex, segments.length)) {
+            if (Math.abs(activeElement.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top) > transcriptScrollTolerancePx) {
+                activeElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+            return;
+        }
+
+        scrollTranscriptSegmentToUpperThird(scrollContainer, activeElement);
+    }, [currentTime, open, segments]);
+
+    const activeIndex = useMemo(() => {
+        if (segments.length === 0) return -1;
+        const hitIndex = segments.findIndex((segment) => currentTime >= segment.start && currentTime < segment.end);
+        if (hitIndex >= 0) return hitIndex;
+        return currentTime >= segments[segments.length - 1].end ? segments.length - 1 : 0;
+    }, [currentTime, segments]);
+
+    if (!open) return null;
+
+    const panelStyle = transcriptPanelBaseStyle(variant, compact, placement);
+
+    return (
+        <div style={{ ...panelStyle, ...style }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '12px',
+            }}>
+                <div style={{ minWidth: 0 }}>
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        color: 'var(--text-primary)',
+                        fontSize: '13px',
+                        fontWeight: 700,
+                    }}>
+                        <FileText size={14} />
+                        <span>{t('preview.transcript', 'Transcript')}</span>
+                    </div>
+                    <div style={{
+                        color: 'var(--text-muted)',
+                        fontSize: '11px',
+                        marginTop: '3px',
+                        lineHeight: 1.5,
+                        wordBreak: 'break-word',
+                    }}>
+                        {sourceLabel || filename}
+                    </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <div style={{
+                        padding: '4px 8px',
+                        borderRadius: '999px',
+                        background: 'rgba(255,255,255,0.05)',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                        color: 'var(--text-muted)',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                    }}>
+                        {t('preview.transcriptLineCount', '{{count}} lines', { count: segments.length })}
+                    </div>
+                    {onClose && (
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            aria-label={t('common.close', 'Close')}
+                            title={t('common.close', 'Close')}
+                            style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '999px',
+                                border: '1px solid rgba(255,255,255,0.12)',
+                                background: 'rgba(255,255,255,0.04)',
+                                color: 'var(--text-muted)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                                flexShrink: 0,
+                            }}
+                        >
+                            <X size={14} />
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            <div style={{
+                color: 'var(--text-muted)',
+                fontSize: '11px',
+                lineHeight: 1.5,
+            }}>
+                {t('preview.transcriptSeekHint', 'Click a line to jump playback.')}
+            </div>
+
+            <div style={{
+                flex: 1,
+                minHeight: 0,
+                maxHeight: placement === 'right' ? 'none' : (variant === 'video' ? '40vh' : (compact ? '160px' : '220px')),
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+                paddingRight: '2px',
+            }} ref={transcriptScrollRef}>
+                {loading && (
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        minHeight: '88px',
+                        color: 'var(--text-muted)',
+                        gap: '8px',
+                    }}>
+                        <Loader2 size={15} className="animate-spin" />
+                        <span>{t('preview.transcriptLoading', 'Loading transcript...')}</span>
+                    </div>
+                )}
+
+                {!loading && error && (
+                    <div style={{
+                        minHeight: '88px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: '12px',
+                        lineHeight: 1.6,
+                        padding: '12px',
+                        borderRadius: '12px',
+                        background: 'rgba(255,255,255,0.03)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                    }}>
+                        {error}
+                    </div>
+                )}
+
+                {!loading && !error && segments.length === 0 && (
+                    <div style={{
+                        minHeight: '88px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: '12px',
+                        lineHeight: 1.6,
+                        padding: '12px',
+                        borderRadius: '12px',
+                        background: 'rgba(255,255,255,0.03)',
+                        border: '1px solid rgba(255,255,255,0.06)',
+                    }}>
+                        {t('preview.transcriptEmpty', 'No transcript available.')}
+                    </div>
+                )}
+
+                {!loading && !error && segments.map((segment, index) => {
+                    const isActive = index === activeIndex;
+                    return (
+                        <button
+                            key={segment.id}
+                            ref={isActive ? activeSegmentRef : undefined}
+                            type="button"
+                            onClick={() => {
+                                if (!onSeek) return;
+                                onSeek(Math.max(0, segment.start));
+                            }}
+                            disabled={!onSeek}
+                            style={{
+                                appearance: 'none',
+                                border: '1px solid',
+                                borderColor: isActive ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.08)',
+                                background: isActive ? 'rgba(99,102,241,0.16)' : 'rgba(255,255,255,0.03)',
+                                color: 'inherit',
+                                borderRadius: '14px',
+                                padding: '10px 12px',
+                                textAlign: 'left',
+                                cursor: onSeek ? 'pointer' : 'default',
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: '12px',
+                                minWidth: 0,
+                                transition: 'background 0.18s ease, border-color 0.18s ease, transform 0.18s ease',
+                            }}
+                            title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
+                        >
+                            <div style={{
+                                minWidth: '54px',
+                                padding: '4px 8px',
+                                borderRadius: '999px',
+                                background: isActive ? 'rgba(99,102,241,0.24)' : 'rgba(255,255,255,0.05)',
+                                border: '1px solid rgba(255,255,255,0.08)',
+                                color: isActive ? '#c7d2fe' : 'var(--text-muted)',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                textAlign: 'center',
+                                flexShrink: 0,
+                            }}>
+                                {formatTime(segment.start)}
+                            </div>
+                            <div style={{
+                                minWidth: 0,
+                                color: 'var(--text-primary)',
+                                fontSize: '12px',
+                                lineHeight: 1.7,
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                opacity: isActive ? 1 : 0.92,
+                            }}>
+                                {segment.text}
+                            </div>
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+};
+
+export default TranscriptPanel;

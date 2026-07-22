@@ -1,0 +1,629 @@
+pub mod backend;
+pub mod google_drive_backend;
+pub mod local_fs_backend;
+pub mod object_storage_backend;
+pub mod routing_metadata_store;
+
+use crate::common::config::StoragePool;
+use std::collections::HashMap;
+use std::ffi::CString;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PerformanceStats {
+    pub latency_us: u128,
+    pub seq_read_mbps: f64,
+    pub seq_write_mbps: f64,
+    pub rand_read_iops: f64,
+}
+
+#[derive(Debug, Clone)]
+struct CachedStats {
+    total: u64,
+    free: u64,
+    avail: u64,
+    timestamp: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct Storage {
+    pools: Arc<std::sync::RwLock<Vec<StoragePool>>>,
+    stats_cache: Arc<Mutex<HashMap<String, CachedStats>>>,
+    perf_stats: Arc<Mutex<HashMap<String, PerformanceStats>>>,
+    fuse_perf: Arc<Mutex<Option<PerformanceStats>>>,
+    ttl: Duration,
+}
+
+impl Storage {
+    pub fn empty() -> Self {
+        Self {
+            pools: Arc::new(std::sync::RwLock::new(Vec::new())),
+            stats_cache: Arc::new(Mutex::new(HashMap::new())),
+            perf_stats: Arc::new(Mutex::new(HashMap::new())),
+            fuse_perf: Arc::new(Mutex::new(None)),
+            ttl: Duration::from_secs(5),
+        }
+    }
+
+    pub fn new_with_pools(pools: Vec<StoragePool>) -> Self {
+        // Ensure directories exist
+        for p in &pools {
+            if let Err(e) = std::fs::create_dir_all(&p.path) {
+                eprintln!("Failed to create storage dir {}: {}", p.path, e);
+            }
+        }
+
+        let storage = Self {
+            pools: Arc::new(std::sync::RwLock::new(pools)),
+            stats_cache: Arc::new(Mutex::new(HashMap::new())),
+            perf_stats: Arc::new(Mutex::new(HashMap::new())),
+            fuse_perf: Arc::new(Mutex::new(None)),
+            ttl: Duration::from_secs(5),
+        };
+
+        // Run benchmark in background
+        let storage_clone = storage.clone();
+        std::thread::spawn(move || {
+            let mut s = storage_clone;
+            s.run_full_benchmarks();
+        });
+
+        storage
+    }
+
+    pub fn get_pools(&self) -> Vec<StoragePool> {
+        self.pools.read().unwrap().clone()
+    }
+
+    /// Helper: Group pools by their group name.
+    fn get_groups<'a>(&self, pools: &'a [StoragePool]) -> HashMap<String, Vec<&'a StoragePool>> {
+        let mut groups: HashMap<String, Vec<&StoragePool>> = HashMap::new();
+        for p in pools.iter() {
+            groups.entry(p.group.clone()).or_default().push(p);
+        }
+        groups
+    }
+
+    /// Helper: Construct path for a UUID in a given pool.
+    fn path_in_pool(pool_path: &str, uuid: &str) -> PathBuf {
+        PathBuf::from(pool_path).join(uuid)
+    }
+
+    /// Allocates paths for a new UUID based on load balancing strategy.
+    /// Returns all paths in the selected group (Mirroring).
+    pub fn allocate_write_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        let groups = self.get_groups(&pools);
+
+        // Calculate capacity for each group
+        // Capacity = Min(Free Space of any drive in group)
+        let mut group_capacities: Vec<(String, u64)> = Vec::new();
+
+        for (group_name, pools) in &groups {
+            let mut min_free = u64::MAX;
+            for p in pools {
+                let free = self.disk_free(&p.path);
+                if free < min_free {
+                    min_free = free;
+                }
+            }
+            group_capacities.push((group_name.clone(), min_free));
+        }
+
+        // Sort by capacity DESC (Use largest available space)
+        group_capacities.sort_by(|a, b| b.1.cmp(&a.1));
+
+        if let Some((best_group, _)) = group_capacities.first() {
+            // Return all paths in the best group (Mirroring)
+            if let Some(target_pools) = groups.get(best_group) {
+                return target_pools
+                    .iter()
+                    .map(|p| Self::path_in_pool(&p.path, uuid))
+                    .collect();
+            }
+        }
+
+        // Fallback: Use first pool if logic fails (should not happen if pools exist)
+        if let Some(first) = pools.first() {
+            vec![Self::path_in_pool(&first.path, uuid)]
+        } else {
+            vec![]
+        }
+    }
+
+    /// Finds the first valid path for reading.
+    pub fn get_read_path(&self, uuid: &str) -> Option<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        for p in pools.iter() {
+            let path = Self::path_in_pool(&p.path, uuid);
+            if path.exists() {
+                return Some(path);
+            }
+        }
+        None
+    }
+
+    /// Returns ALL existing paths for a UUID (across all pools).
+    /// Used for updates (write to all mirrors) and deletions.
+    pub fn get_existing_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        let mut paths = Vec::new();
+        for p in pools.iter() {
+            let path = Self::path_in_pool(&p.path, uuid);
+            if path.exists() {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
+    /// Returns ALL healthy pool paths that contain the given UUID.
+    fn get_pools_with_uuid(&self, uuid: &str) -> Vec<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        pools
+            .iter()
+            .filter(|p| Self::path_in_pool(&p.path, uuid).exists())
+            .map(|p| PathBuf::from(&p.path))
+            .collect()
+    }
+
+    /// Returns possible thumbnail locations (mirrored across all pools containing the file).
+    pub fn get_thumbnail_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.get_pools_with_uuid(uuid)
+            .into_iter()
+            .map(|pool| pool.join("thumbnails").join(format!("{}.webp", uuid)))
+            .collect()
+    }
+
+    /// Returns possible photo preview locations (mirrored across all pools containing the file).
+    pub fn get_photo_preview_paths(&self, uuid: &str, extension: &str) -> Vec<PathBuf> {
+        let extension = extension.trim_start_matches('.');
+        self.get_pools_with_uuid(uuid)
+            .into_iter()
+            .map(|pool| {
+                pool.join("photo-previews")
+                    .join(format!("{}.{}", uuid, extension))
+            })
+            .collect()
+    }
+
+    /// Returns possible photo preview locations across all pools.
+    /// Useful for cleanup after the original mirror has already been removed.
+    pub fn get_all_photo_preview_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        let mut paths = Vec::new();
+        for p in pools.iter() {
+            let pool = PathBuf::from(&p.path);
+            for extension in ["webp", "webm", "mp4"] {
+                paths.push(
+                    pool.join("photo-previews")
+                        .join(format!("{}.{}", uuid, extension)),
+                );
+            }
+        }
+        paths
+    }
+
+    /// Returns possible face thumbnail locations for a photo asset.
+    pub fn get_photo_face_thumbnail_paths(&self, uuid: &str, face_id: i64) -> Vec<PathBuf> {
+        self.get_pools_with_uuid(uuid)
+            .into_iter()
+            .map(|pool| {
+                pool.join("photo-face-thumbnails")
+                    .join(uuid)
+                    .join(format!("{}.webp", face_id))
+            })
+            .collect()
+    }
+
+    /// Returns all paths that SHOULD have the file based on where it currently exists.
+    /// This keeps rebuilds within groups that already contain the file.
+    pub fn get_mirrors_for_uuid(&self, uuid: &str) -> Vec<PathBuf> {
+        let pools = self.pools.read().unwrap();
+        let mut groups_to_rebuild = std::collections::HashSet::new();
+        for p in pools.iter() {
+            let path = Self::path_in_pool(&p.path, uuid);
+            if path.exists() {
+                groups_to_rebuild.insert(p.group.clone());
+            }
+        }
+
+        let mut targets = Vec::new();
+        for p in pools.iter() {
+            if groups_to_rebuild.contains(&p.group) {
+                targets.push(Self::path_in_pool(&p.path, uuid));
+            }
+        }
+        targets
+    }
+
+    /// Compatibility Wrapper: Returns a single path (first found or allocated).
+    /// DEPRECATED: Only use for single-file assumptions (e.g. tests).
+    /// Warning: This might return a path that doesn't exist yet!
+    pub fn path(&self, uuid: &str) -> PathBuf {
+        if let Some(p) = self.get_read_path(uuid) {
+            return p;
+        }
+        // If not found, return first possible location (allocation logic omitted here for simplicity)
+        // Default to first pool
+        let pools = self.pools.read().unwrap();
+        if let Some(first) = pools.first() {
+            Self::path_in_pool(&first.path, uuid)
+        } else {
+            PathBuf::from(uuid) // Should not happen
+        }
+    }
+
+    /// Deletes all physical mirrors and thumbnails for a given UUID.
+    pub fn delete_physical_file(&self, uuid: &str) {
+        let thumb_paths = self.get_thumbnail_paths(uuid);
+        let preview_paths = self.get_all_photo_preview_paths(uuid);
+        let paths = self.get_existing_paths(uuid);
+        for p in paths {
+            let _ = std::fs::remove_file(p);
+        }
+        // Also delete thumbnails
+        for tp in thumb_paths {
+            let _ = std::fs::remove_file(tp);
+        }
+        for pp in preview_paths {
+            let _ = std::fs::remove_file(pp);
+        }
+    }
+
+    /// Returns detailed stats for each pool (path, group, total, available, latency).
+    pub fn get_pool_stats(&self) -> Vec<serde_json::Value> {
+        let pools = self.pools.read().unwrap();
+        let perf_stats = self.perf_stats.lock().unwrap();
+
+        pools
+            .iter()
+            .map(|p| {
+                let stats = self.get_cached_stats(&p.path);
+                let perf = perf_stats.get(&p.path).cloned();
+                serde_json::json!({
+                    "path": p.path,
+                    "group": p.group,
+                    "total_bytes": stats.total,
+                    "available_bytes": stats.avail,
+                    "used_bytes": stats.total.saturating_sub(stats.avail),
+                    "performance": perf,
+                })
+            })
+            .collect()
+    }
+
+    /// Returns the FUSE system performance stats.
+    pub fn get_fuse_performance(&self) -> Option<PerformanceStats> {
+        self.fuse_perf.lock().unwrap().clone()
+    }
+
+    fn get_cached_stats(&self, path: &str) -> CachedStats {
+        let mut cache = self.stats_cache.lock().unwrap();
+        if let Some(cached) = cache.get(path) {
+            if cached.timestamp.elapsed() < self.ttl {
+                return cached.clone();
+            }
+        }
+
+        // Cache miss or expired
+        let path_c = match CString::new(path) {
+            Ok(c) => c,
+            Err(_) => {
+                return CachedStats {
+                    total: 0,
+                    free: 0,
+                    avail: 0,
+                    timestamp: Instant::now(),
+                }
+            }
+        };
+
+        let mut stats_vfs: libc::statvfs = unsafe { std::mem::zeroed() };
+        let cached = if unsafe { libc::statvfs(path_c.as_ptr(), &mut stats_vfs) } == 0 {
+            CachedStats {
+                total: (stats_vfs.f_blocks as u64).saturating_mul(stats_vfs.f_frsize as u64),
+                free: (stats_vfs.f_bfree as u64).saturating_mul(stats_vfs.f_frsize as u64),
+                avail: (stats_vfs.f_bavail as u64).saturating_mul(stats_vfs.f_frsize as u64),
+                timestamp: Instant::now(),
+            }
+        } else {
+            CachedStats {
+                total: 0,
+                free: 0,
+                avail: 0,
+                timestamp: Instant::now(),
+            }
+        };
+
+        cache.insert(path.to_string(), cached.clone());
+        cached
+    }
+
+    // Helper: Get free space in bytes
+    pub fn disk_free(&self, path: &str) -> u64 {
+        self.get_cached_stats(path).avail
+    }
+
+    /// Aggregate stats for statfs
+    /// Returns (total_blocks, free_blocks, available_blocks, block_size)
+    pub fn get_total_stats(&self) -> (u64, u64, u64, u64) {
+        let mut total_blocks = 0;
+        let mut total_free = 0;
+        let mut total_avail = 0;
+        let mut block_size = 4096; // Default
+
+        let pools = self.pools.read().unwrap();
+        for p in pools.iter() {
+            let stats = self.get_cached_stats(&p.path);
+
+            // Re-calculate blocks roughly based on 4KB fragments
+            // This is used by FUSE statfs to report overall capacity
+            total_blocks += stats.total / 4096;
+            total_free += stats.free / 4096;
+            total_avail += stats.avail / 4096;
+            block_size = 4096;
+        }
+        (total_blocks, total_free, total_avail, block_size)
+    }
+
+    /// Benchmark storage pools and sort them by read latency (fastest first).
+    /// This optimization ensures that subsequent reads hit the fastest drive.
+    fn run_full_benchmarks(&mut self) {
+        println!("Running full storage benchmarks for performance analysis...");
+        use rand::RngCore;
+
+        let pools_snapshot = self.pools.read().unwrap().clone();
+        let mut temporary_stats: HashMap<String, PerformanceStats> = HashMap::new();
+
+        for pool in pools_snapshot.iter() {
+            let test_file = PathBuf::from(&pool.path).join(".benchmark_full");
+            let chunk_size = 1024 * 1024; // 1MB
+            let num_chunks = 512; // 512MB total
+            let mut data = vec![0u8; chunk_size];
+            // Use random data to bypass deduplication
+            rand::thread_rng().fill_bytes(&mut data);
+
+            // 1. Sequential Write
+            let start_write = Instant::now();
+            let mut file = match std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .open(&test_file)
+            {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("Benchmark write open failed for {}: {}", pool.path, e);
+                    continue;
+                }
+            };
+
+            for _ in 0..num_chunks {
+                if let Err(e) = file.write_all(&data) {
+                    eprintln!("Benchmark write failed for {}: {}", pool.path, e);
+                    break;
+                }
+            }
+            let _ = file.sync_all();
+            let write_duration = start_write.elapsed();
+            let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
+
+            // Flush page cache so the read benchmark hits actual disk
+            // Without this, Linux serves reads from RAM (inflated ~10x)
+            {
+                use std::os::unix::io::AsRawFd;
+                let fd = file.as_raw_fd();
+                let file_len = (num_chunks as i64) * (chunk_size as i64);
+                unsafe {
+                    libc::posix_fadvise(fd, 0, file_len, libc::POSIX_FADV_DONTNEED);
+                }
+            }
+            drop(file); // Close write handle
+
+            // 2. Sequential Read
+            let start_read = Instant::now();
+            let mut file = match std::fs::File::open(&test_file) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("Benchmark read open failed for {}: {}", pool.path, e);
+                    continue;
+                }
+            };
+            let mut buffer = vec![0u8; chunk_size];
+            for _ in 0..num_chunks {
+                if let Err(e) = file.read_exact(&mut buffer) {
+                    eprintln!("Benchmark read failed for {}: {}", pool.path, e);
+                    break;
+                }
+            }
+            let read_duration = start_read.elapsed();
+            let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
+
+            // 3. Random Read (IOPS)
+            // Perform 1000 random 4KB reads
+            let num_rand_reads = 1000;
+            let rand_buffer_size = 4096;
+            let mut rand_buffer = vec![0u8; rand_buffer_size];
+            let file_size = num_chunks as u64 * chunk_size as u64;
+            let start_rand = Instant::now();
+            for _ in 0..num_rand_reads {
+                let offset = rand::random::<u64>() % (file_size - rand_buffer_size as u64);
+                let _ = file.seek(SeekFrom::Start(offset));
+                let _ = file.read_exact(&mut rand_buffer);
+            }
+            let rand_duration = start_rand.elapsed();
+            let rand_read_iops = (num_rand_reads as f64) / rand_duration.as_secs_f64();
+
+            // 4. Latency (already measured roughly, but let's do a dedicated small read)
+            let start_lat = Instant::now();
+            let _ = file.seek(SeekFrom::Start(0));
+            let _ = file.read_exact(&mut rand_buffer);
+            let latency_us = start_lat.elapsed().as_micros();
+
+            let stats = PerformanceStats {
+                latency_us,
+                seq_read_mbps,
+                seq_write_mbps,
+                rand_read_iops,
+            };
+
+            println!(
+                "Pool {}: Latency {}us, SeqR {:.2} MiB/s, SeqW {:.2} MiB/s, RandR {:.2} IOPS",
+                pool.path, latency_us, seq_read_mbps, seq_write_mbps, rand_read_iops
+            );
+
+            temporary_stats.insert(pool.path.clone(), stats);
+
+            // Cleanup
+            drop(file);
+            let _ = std::fs::remove_file(&test_file);
+        }
+
+        // Store performance stats
+        {
+            let mut perf_lock = self.perf_stats.lock().unwrap();
+            *perf_lock = temporary_stats.clone();
+        }
+
+        // Sort pools based on read mbps DESC (primary) and latency ASC (secondary)
+        let mut latencies: Vec<(usize, f64, u128)> = Vec::new();
+        for (i, pool) in pools_snapshot.iter().enumerate() {
+            if let Some(s) = temporary_stats.get(&pool.path) {
+                latencies.push((i, s.seq_read_mbps, s.latency_us));
+            } else {
+                latencies.push((i, 0.0, u128::MAX));
+            }
+        }
+
+        latencies.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.2.cmp(&b.2))
+        });
+
+        let mut sorted_pools = Vec::new();
+        for (index, _, _) in latencies {
+            sorted_pools.push(pools_snapshot[index].clone());
+        }
+
+        {
+            let mut pools_lock = self.pools.write().unwrap();
+            *pools_lock = sorted_pools;
+        }
+        println!("Storage pools sorted by performance profile.");
+    }
+
+    /// Benchmarks the FUSE system by performing I/O on the mount point.
+    /// This measures the overhead of the FUSE layer itself.
+    pub fn benchmark_fuse_mount(&self, mount_point: &str) {
+        use rand::RngCore;
+        let random_id = uuid::Uuid::new_v4().to_string();
+        let filename = format!(".noscan_benchmark_{}", random_id);
+        let test_file = PathBuf::from(mount_point).join(&filename);
+
+        println!("Running FUSE system benchmark at {}...", mount_point);
+
+        let chunk_size = 1024 * 1024; // 1MB
+        let num_chunks = 128; // 128MB total (fast enough for startup)
+        let mut data = vec![0u8; chunk_size];
+        rand::thread_rng().fill_bytes(&mut data);
+
+        // 1. Sequential Write
+        let start_write = Instant::now();
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .open(&test_file)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("FUSE benchmark write open failed: {}", e);
+                return;
+            }
+        };
+
+        for _ in 0..num_chunks {
+            if let Err(e) = file.write_all(&data) {
+                eprintln!("FUSE benchmark write failed: {}", e);
+                break;
+            }
+        }
+        let _ = file.sync_all();
+        let write_duration = start_write.elapsed();
+        let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
+
+        // Flush page cache so read benchmark measures FUSE overhead, not RAM speed
+        {
+            use std::os::unix::io::AsRawFd;
+            let fd = file.as_raw_fd();
+            let file_len = (num_chunks as i64) * (chunk_size as i64);
+            unsafe {
+                libc::posix_fadvise(fd, 0, file_len, libc::POSIX_FADV_DONTNEED);
+            }
+        }
+        drop(file); // Close write handle
+
+        // 2. Sequential Read
+        let start_read = Instant::now();
+        let mut file = match std::fs::File::open(&test_file) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("FUSE benchmark read open failed: {}", e);
+                return;
+            }
+        };
+        let mut buffer = vec![0u8; chunk_size];
+        for _ in 0..num_chunks {
+            if let Err(e) = file.read_exact(&mut buffer) {
+                eprintln!("FUSE benchmark read failed: {}", e);
+                break;
+            }
+        }
+        let read_duration = start_read.elapsed();
+        let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
+
+        // 3. Random Read (IOPS)
+        let num_rand_reads = 500; // Fewer for FUSE
+        let rand_buffer_size = 4096;
+        let mut rand_buffer = vec![0u8; rand_buffer_size];
+        let file_size = num_chunks as u64 * chunk_size as u64;
+        let start_rand = Instant::now();
+        for _ in 0..num_rand_reads {
+            let offset = rand::random::<u64>() % (file_size - rand_buffer_size as u64);
+            let _ = file.seek(SeekFrom::Start(offset));
+            let _ = file.read_exact(&mut rand_buffer);
+        }
+        let rand_duration = start_rand.elapsed();
+        let rand_read_iops = (num_rand_reads as f64) / rand_duration.as_secs_f64();
+
+        // 4. Latency
+        let start_lat = Instant::now();
+        let _ = file.seek(SeekFrom::Start(0));
+        let _ = file.read_exact(&mut rand_buffer);
+        let latency_us = start_lat.elapsed().as_micros();
+
+        let stats = PerformanceStats {
+            latency_us,
+            seq_read_mbps,
+            seq_write_mbps,
+            rand_read_iops,
+        };
+
+        println!(
+            "FUSE Performance: Latency {}us, SeqR {:.2} MiB/s, SeqW {:.2} MiB/s, RandR {:.2} IOPS",
+            latency_us, seq_read_mbps, seq_write_mbps, rand_read_iops
+        );
+
+        {
+            let mut fuse_lock = self.fuse_perf.lock().unwrap();
+            *fuse_lock = Some(stats);
+        }
+
+        // Cleanup
+        drop(file);
+        let _ = std::fs::remove_file(&test_file);
+    }
+}

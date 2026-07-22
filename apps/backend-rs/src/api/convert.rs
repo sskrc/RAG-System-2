@@ -1,0 +1,276 @@
+use crate::api::ApiState;
+use crate::common::config::Config;
+use crate::common::inode::FileKind;
+use crate::common::media_types::{
+    conversion_extensions_map, conversion_formats_map, conversion_media_type_for_extension,
+    conversion_target_allowed, extension_lower, normalize_conversion_target_format,
+};
+use crate::common::metadata::ROOT_INODE;
+use axum::{
+    extract::{Json, Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+};
+use serde_json::json;
+use std::sync::Arc;
+
+use super::util::{check_visible, check_writable, extract_uid};
+
+fn media_conversion_enabled(state: &ApiState) -> bool {
+    state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.media_conversion_enabled)
+        .or_else(|| {
+            Config::load_from_env()
+                .ok()
+                .and_then(|cfg| cfg.media_conversion_enabled)
+        })
+        .unwrap_or(true)
+}
+
+#[derive(serde::Deserialize)]
+pub struct ConvertRequest {
+    pub source: String,
+    pub target_format: String,
+    pub save_to_storage: Option<bool>,
+    pub options: Option<std::collections::HashMap<String, String>>,
+}
+
+pub async fn convert_media(
+    State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<ConvertRequest>,
+) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let save_to_storage = payload.save_to_storage.unwrap_or(true);
+
+    // Resolve source to physical path and get parent info
+    let (source_path, parent_ino, source_filename) = if payload.source.starts_with("uuid:") {
+        let uuid = &payload.source[5..];
+        let inode = match state.metadata.get_inode_by_uuid(uuid) {
+            Ok(Some(i)) => i,
+            _ => return (StatusCode::NOT_FOUND, "Source file not found").into_response(),
+        };
+
+        if !check_visible(&state, &inode, uid) {
+            return (StatusCode::FORBIDDEN, "Read access denied").into_response();
+        }
+
+        let path = match state
+            .storage
+            .get_read_path(uuid)
+            .or_else(|| state.metadata.get_local_path(inode.id))
+        {
+            Some(p) => p.to_string_lossy().into_owned(),
+            None => return (StatusCode::NOT_FOUND, "Physical file not found").into_response(),
+        };
+
+        (path, inode.parent_id, inode.name.clone())
+    } else {
+        if !state.is_admin_uid(uid) {
+            return (
+                StatusCode::FORBIDDEN,
+                "Direct path usage restricted to admins",
+            )
+                .into_response();
+        }
+        let p = std::path::Path::new(&payload.source);
+        let name = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        (payload.source, ROOT_INODE, name)
+    };
+
+    let source_ext = match extension_lower(&source_filename) {
+        Some(ext) => ext,
+        None => {
+            return (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Source file has no extension",
+            )
+                .into_response()
+        }
+    };
+    let source_media_type = match conversion_media_type_for_extension(&source_ext) {
+        Some(media_type) => media_type,
+        None => {
+            return (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                format!("Unsupported conversion input extension: {source_ext}"),
+            )
+                .into_response()
+        }
+    };
+    let target_format = match normalize_conversion_target_format(&payload.target_format) {
+        Some(format) => format,
+        None => return (StatusCode::BAD_REQUEST, "Unsupported target format").into_response(),
+    };
+    if !conversion_target_allowed(source_media_type, &target_format) {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Target format {target_format} is not supported for {source_media_type} inputs"
+            ),
+        )
+            .into_response();
+    }
+
+    // Generate output filename
+    let source_stem = std::path::Path::new(&source_filename)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let output_filename = format!("{}.{}", source_stem, target_format);
+
+    if save_to_storage {
+        let parent = match state.metadata.get_inode(parent_ino) {
+            Ok(Some(parent)) => parent,
+            Ok(None) => {
+                return (StatusCode::NOT_FOUND, "Output directory not found").into_response();
+            }
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+
+        if parent.kind != FileKind::Directory {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Output destination is not a directory",
+            )
+                .into_response();
+        }
+
+        if !check_writable(&state, &parent, uid) {
+            return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+        }
+    }
+
+    let job_id = state.conversion_manager.start_job(
+        source_path,
+        target_format,
+        payload.options,
+        output_filename,
+        parent_ino,
+        uid,
+        save_to_storage,
+    );
+
+    Json(json!({ "job_id": job_id })).into_response()
+}
+
+pub async fn get_activity(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    Json(json!(state.conversion_manager.get_activity())).into_response()
+}
+
+pub async fn get_job_status(
+    State(state): State<Arc<ApiState>>,
+    Path(job_id): Path<String>,
+) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    match state.conversion_manager.get_job(&job_id) {
+        Some(job) => Json(json!(job)).into_response(),
+        None => (StatusCode::NOT_FOUND, "Job not found").into_response(),
+    }
+}
+
+pub async fn cancel_job(
+    State(state): State<Arc<ApiState>>,
+    Path(job_id): Path<String>,
+) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    state.conversion_manager.cancel_job(&job_id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+#[derive(serde::Serialize)]
+pub struct Capabilities {
+    pub extensions: std::collections::HashMap<String, String>, // ext -> type (audio/video/image)
+    pub formats: std::collections::HashMap<String, Vec<String>>, // type -> target formats
+}
+
+pub async fn get_capabilities(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    let extensions = conversion_extensions_map();
+    let formats = conversion_formats_map()
+        .into_iter()
+        .map(|(media_type, formats)| {
+            (
+                media_type,
+                formats.into_iter().map(str::to_string).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+
+    Json(Capabilities {
+        extensions,
+        formats,
+    })
+    .into_response()
+}
+
+pub async fn download_job_result(
+    State(state): State<Arc<ApiState>>,
+    Path(job_id): Path<String>,
+) -> impl IntoResponse {
+    if !media_conversion_enabled(&state) {
+        return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
+    }
+
+    let job = match state.conversion_manager.get_job(&job_id) {
+        Some(j) => j,
+        None => return (StatusCode::NOT_FOUND, "Job not found").into_response(),
+    };
+
+    if job.status != crate::ffmpeg_worker::JobStatus::Completed {
+        return (StatusCode::BAD_REQUEST, "Job not completed").into_response();
+    }
+
+    // Check if file exists at target (temp path)
+    if !std::path::Path::new(&job.target).exists() {
+        return (StatusCode::NOT_FOUND, "Result file expired or deleted").into_response();
+    }
+
+    let file = match tokio::fs::File::open(&job.target).await {
+        Ok(f) => f,
+        Err(_) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to open file").into_response();
+        }
+    };
+
+    let stream = tokio_util::io::ReaderStream::new(file);
+    let body = axum::body::Body::from_stream(stream);
+
+    let filename = job
+        .output_filename
+        .unwrap_or_else(|| "download.bin".to_string());
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_DISPOSITION,
+        axum::http::HeaderValue::from_str(&format!("attachment; filename=\"{}\"", filename))
+            .unwrap(),
+    );
+
+    (headers, body).into_response()
+}

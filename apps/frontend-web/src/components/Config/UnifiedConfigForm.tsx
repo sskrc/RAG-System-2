@@ -1,0 +1,1102 @@
+import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  Save,
+  AlertCircle,
+  Cpu,
+  HardDrive,
+  Shield,
+  Server,
+  Globe,
+  Key,
+  Link,
+  Lock,
+  Database,
+  Folder,
+  Cloud,
+  Plus,
+  Trash2,
+  Settings,
+  ChevronDown,
+  ExternalLink,
+} from 'lucide-react';
+import type { UnifiedConfig } from '../../types/config';
+import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
+import { useIsMobile } from '../../hooks/useIsMobile';
+import { applyBrandingFavicon } from '../../utils/favicon';
+
+const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false }: any) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const dropdownRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const selectedOption = options.find((o: any) => o.value === value) || options[0];
+  const isDropdownOpen = !disabled && isOpen;
+
+  return (
+    <div
+      ref={dropdownRef}
+      style={{
+        position: 'relative',
+        width: '100%',
+        opacity: disabled ? 0.55 : 1,
+        pointerEvents: disabled ? 'none' : 'auto',
+      }}
+    >
+      <div
+        className="glass-input"
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          width: '100%',
+          padding: '0 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          minHeight: '42px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          {Icon && <Icon size={18} style={{ opacity: 0.7 }} />}
+          <span style={{ fontWeight: 600, color: 'white', fontSize: '14px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedOption.label}</span>
+        </div>
+        <div style={{ opacity: 0.5, transform: isDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', display: 'flex' }}>
+          <ChevronDown size={18} />
+        </div>
+      </div>
+
+      {isDropdownOpen && (
+        <div
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            marginTop: '8px',
+            background: 'rgba(30, 30, 35, 0.95)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            borderRadius: '12px',
+            overflow: 'hidden',
+            zIndex: 100,
+            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
+          }}
+        >
+          {options.map((option: any) => (
+            <div
+              key={option.value}
+              onClick={() => {
+                if (!option.disabled) {
+                  onChange(option.value);
+                  setIsOpen(false);
+                }
+              }}
+              style={{
+                padding: '12px 16px',
+                cursor: option.disabled ? 'not-allowed' : 'pointer',
+                background: value === option.value ? 'rgba(96, 165, 250, 0.15)' : 'transparent',
+                color: option.disabled ? 'rgba(255, 255, 255, 0.3)' : value === option.value ? '#60a5fa' : 'white',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                fontSize: '14px',
+              }}
+            >
+              {option.icon && <option.icon size={16} style={{ opacity: option.disabled ? 0.5 : 0.8 }} />}
+              <span style={{ fontWeight: value === option.value ? 600 : 500 }}>{option.label}</span>
+              {option.disabled && <Lock size={12} style={{ marginLeft: 'auto', opacity: 0.5 }} />}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ToggleRow: React.FC<{
+  name: keyof UnifiedConfig;
+  checked: boolean;
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  label: React.ReactNode;
+  description?: React.ReactNode;
+  disabled?: boolean;
+  compact?: boolean;
+  indent?: number;
+}> = ({ name, checked, onChange, label, description, disabled = false, compact = false, indent = 0 }) => {
+  return (
+    <label
+      style={{
+        display: 'flex',
+        alignItems: description ? 'flex-start' : 'center',
+        gap: '14px',
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.55 : 1,
+        paddingLeft: indent,
+      }}
+    >
+      <div className="switch" style={{ marginTop: description ? '2px' : 0 }}>
+        <input type="checkbox" name={name} checked={checked} onChange={onChange} disabled={disabled} />
+        <span className="slider round"></span>
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: compact ? '13px' : '14px', fontWeight: 500, lineHeight: 1.4 }}>{label}</div>
+        {description && (
+          <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            {description}
+          </div>
+        )}
+      </div>
+    </label>
+  );
+};
+
+interface UnifiedConfigFormProps {
+  mode: 'bootstrap' | 'runtime';
+  config: UnifiedConfig;
+  setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
+  saving: boolean;
+  error?: string | null;
+  onSubmit: (e: React.FormEvent) => void;
+  submitLabel: string;
+  beforeBackendsSection?: React.ReactNode;
+}
+
+const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, onSubmit, submitLabel, beforeBackendsSection }) => {
+  const { t, i18n } = useTranslation();
+  const isMobile = useIsMobile();
+  const formPadding = isMobile ? '16px' : '24px';
+  const compactGrid = (desktopColumns: string) => (isMobile ? '1fr' : desktopColumns);
+  const backendTypeGrid = isMobile ? 'repeat(2, minmax(0, 1fr))' : 'auto auto auto auto';
+  const ai = (key: string, fallback: string) => t(`settings.ai.${key}`, fallback);
+  const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
+  const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
+  const [googleOAuthStatus, setGoogleOAuthStatus] = useState<Record<number, string>>({});
+  const [faviconUploading, setFaviconUploading] = useState(false);
+  const devicePolicyOptions = [
+    { value: 'cpu', label: ai('deviceOptions.cpu', 'CPU') },
+    { value: 'auto', label: ai('deviceOptions.auto', 'Auto') },
+    { value: 'cuda', label: ai('deviceOptions.cuda', 'CUDA') },
+    { value: 'xpu', label: ai('deviceOptions.xpu', 'XPU') },
+    { value: 'mps', label: ai('deviceOptions.mps', 'MPS') },
+  ];
+
+  useEffect(() => {
+    const handleGoogleOAuthMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (!data || data.type !== 'rag:gdrive-oauth') return;
+
+      const index = googleOAuthPendingIndexRef.current;
+      if (index === null) return;
+
+      if (data.ok && data.refresh_token) {
+        setConfig((prev) => {
+          const next = [...prev.backends];
+          if (!next[index]) return prev;
+          next[index] = {
+            ...next[index],
+            google_refresh_token: data.refresh_token,
+          };
+          return { ...prev, backends: next };
+        });
+        setGoogleOAuthStatus((prev) => ({
+          ...prev,
+          [index]: 'Google Drive authorization completed',
+        }));
+      } else {
+        setGoogleOAuthStatus((prev) => ({
+          ...prev,
+          [index]: data.error || 'Google Drive authorization failed',
+        }));
+      }
+
+      googleOAuthPendingIndexRef.current = null;
+      setGoogleOAuthBusyIndex(null);
+    };
+
+    window.addEventListener('message', handleGoogleOAuthMessage);
+    return () => window.removeEventListener('message', handleGoogleOAuthMessage);
+  }, [setConfig]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value, type, checked } = e.target;
+    setConfig((prev) => ({
+      ...prev,
+      [name]:
+        type === 'checkbox'
+          ? checked
+          : type === 'number'
+            ? (value === '' ? (prev as any)[name] : Number(value))
+            : value,
+    }));
+  };
+
+  const handleFaviconChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || faviconUploading) return;
+
+    setFaviconUploading(true);
+
+    try {
+      const { updated_at_ms } = await uploadFavicon(file, mode);
+      applyBrandingFavicon({ cacheBuster: updated_at_ms });
+    } catch (err: any) {
+      console.error('Failed to upload favicon:', err);
+    } finally {
+      setFaviconUploading(false);
+    }
+  };
+
+  const addBackend = () => {
+    setConfig((prev) => ({ ...prev, backends: [...prev.backends, { name: t('setup.backend.newName'), backend_type: 'fs', path: '/mnt/data' }] }));
+  };
+
+  const removeBackend = (index: number) => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      next.splice(index, 1);
+      return { ...prev, backends: next };
+    });
+  };
+
+  const handleBackendChange = (index: number, field: string, value: any) => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      (next[index] as any)[field] = value;
+      return { ...prev, backends: next };
+    });
+  };
+
+  const handleBackendTypeChange = (index: number, backendType: 'object' | 'fs' | 'gdrive') => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      next[index] = {
+        ...next[index],
+        backend_type: backendType,
+        ...(backendType === 'object'
+          ? { db_connection: next[index].db_connection || 'metadata.db', storage_pools: next[index].storage_pools?.length ? next[index].storage_pools : [{ path: '', group: 'g1' }] }
+          : {}),
+        ...(backendType === 'fs'
+          ? { path: next[index].path || '/mnt/data' }
+          : {}),
+        ...(backendType === 'gdrive'
+          ? { google_root_folder_id: next[index].google_root_folder_id || 'root' }
+          : {}),
+      };
+      return { ...prev, backends: next };
+    });
+  };
+
+  const addPoolToBackend = (backendIndex: number) => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      const pools = next[backendIndex].storage_pools || [];
+      next[backendIndex].storage_pools = [...pools, { path: '', group: 'g1' }];
+      return { ...prev, backends: next };
+    });
+  };
+
+  const removePoolFromBackend = (backendIndex: number, poolIndex: number) => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      const pools = [...(next[backendIndex].storage_pools || [])];
+      pools.splice(poolIndex, 1);
+      next[backendIndex].storage_pools = pools;
+      return { ...prev, backends: next };
+    });
+  };
+
+  const handleBackendPoolChange = (backendIndex: number, poolIndex: number, field: 'path' | 'group', value: string) => {
+    setConfig((prev) => {
+      const next = [...prev.backends];
+      const pools = [...(next[backendIndex].storage_pools || [])];
+      pools[poolIndex][field] = value;
+      next[backendIndex].storage_pools = pools;
+      return { ...prev, backends: next };
+    });
+  };
+
+  const authorizeGoogleDrive = async (index: number) => {
+    const backend = config.backends[index];
+    if (!backend.google_client_id?.trim() || !backend.google_client_secret?.trim()) {
+      setGoogleOAuthStatus((prev) => ({
+        ...prev,
+        [index]: String(t('setup.backend.oauthRequired')),
+      }));
+      return;
+    }
+
+    setGoogleOAuthBusyIndex(index);
+    setGoogleOAuthStatus((prev) => ({
+      ...prev,
+      [index]: String(t('setup.backend.oauthOpening')),
+    }));
+
+    try {
+      const redirectUri = `${window.location.origin}/api/google-drive/oauth/callback`;
+      const { auth_url } = await startGoogleDriveOAuth({
+        client_id: backend.google_client_id,
+        client_secret: backend.google_client_secret,
+        backend_name: backend.name || 'Google Drive',
+        redirect_uri: redirectUri,
+      });
+
+      googleOAuthPendingIndexRef.current = index;
+      const popup = window.open(
+        auth_url,
+        'rag-google-drive-oauth',
+        'width=560,height=760,menubar=no,toolbar=no,location=yes,status=no'
+      );
+      if (!popup) {
+        googleOAuthPendingIndexRef.current = null;
+        setGoogleOAuthBusyIndex(null);
+        setGoogleOAuthStatus((prev) => ({
+          ...prev,
+          [index]: String(t('setup.backend.oauthPopupBlocked')),
+        }));
+      }
+    } catch (e: any) {
+      googleOAuthPendingIndexRef.current = null;
+      setGoogleOAuthBusyIndex(null);
+      setGoogleOAuthStatus((prev) => ({
+        ...prev,
+        [index]: e?.response?.data?.error || e?.message || String(t('setup.backend.oauthStartFailed')),
+      }));
+    }
+  };
+
+  const normalizeMountPathInput = (value: string): string => {
+    return value
+      .trim()
+      .replace(/^\/+/, '')
+      .replace(/\/{2,}/g, '/');
+  };
+
+  const disableAiChildren = !config.ai_processing_enabled;
+  const disablePhotoChildren = !config.photo_explorer_enabled;
+
+  return (
+    <form onSubmit={onSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
+      {error && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+          <AlertCircle size={20} />
+          {error}
+        </div>
+      )}
+
+      <div>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+          <Globe size={22} /> {t('setup.sections.language')}
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: '20px' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.instanceName', 'Instance Name')}</label>
+            <input type="text" name="instance_name" value={config.instance_name} onChange={handleChange} className="glass-input" placeholder="RAG-System" />
+          </div>
+          <div>
+            <label
+              aria-hidden="true"
+              style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', visibility: 'hidden' }}
+            >
+              {t('setup.fields.favicon', 'Favicon')}
+            </label>
+            <input
+              ref={faviconInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/x-icon,.ico"
+              onChange={handleFaviconChange}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => faviconInputRef.current?.click()}
+              disabled={faviconUploading}
+              className="glass-input"
+              style={{
+                width: '100%',
+                height: '42px',
+                padding: '0 16px',
+                cursor: faviconUploading ? 'wait' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '14px',
+                lineHeight: '1',
+                fontWeight: 600,
+                color: 'white',
+                opacity: faviconUploading ? 0.7 : 1,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {t('setup.fields.faviconButton', 'ファビコンを設定')}
+            </button>
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.systemLang')}</label>
+            <CustomDropdown
+              icon={Globe}
+              value={config.default_language}
+              onChange={(val: string) => {
+                i18n.changeLanguage(val);
+                setConfig((prev) => ({ ...prev, default_language: val }));
+              }}
+              options={[
+                { value: 'ja', label: t('setup.languageOptions.ja') },
+                { value: 'en', label: t('setup.languageOptions.en') },
+              ]}
+            />
+          </div>
+        </div>
+      </div>
+
+      {mode === 'bootstrap' && (
+        <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+            <HardDrive size={22} /> {t('setup.sections.infra')}
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(240px, 1fr))'), gap: '20px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
+              <input type="text" name="mount_point" value={config.mount_point} onChange={handleChange} placeholder="/mnt/fuse" className="glass-input" required />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {beforeBackendsSection}
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', marginBottom: '24px', gap: isMobile ? '12px' : '0' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa', margin: 0 }}>
+            <Database size={22} /> {t('setup.sections.backends', 'Storage Backends (Virtual Root)')}
+          </h3>
+          <button type="button" onClick={addBackend} className="ui-action-button" style={{ padding: '8px 16px', background: 'rgba(96, 165, 250, 0.15)', border: 'none', borderRadius: '10px', color: '#60a5fa', cursor: 'pointer', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
+            <Plus size={16} /> {t('setup.fields.addBackend', 'Add Backend')}
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
+          {config.backends.map((backend, index) => (
+            <div key={index} className="glass" style={{ padding: formPadding, borderRadius: '16px', border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.02)' }}>
+              <div style={{
+                display: 'flex',
+                flexDirection: isMobile ? 'column' : 'row',
+                justifyContent: 'space-between',
+                alignItems: isMobile ? 'stretch' : 'flex-start',
+                marginBottom: isMobile ? '20px' : '24px',
+                gap: '16px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', width: isMobile ? '100%' : 'auto' }}>
+                  <div style={{ padding: '10px', borderRadius: '12px', background: backend.backend_type === 'fs' ? 'rgba(52, 211, 153, 0.15)' : backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.15)' : 'rgba(96, 165, 250, 0.15)', color: backend.backend_type === 'fs' ? '#34d399' : backend.backend_type === 'gdrive' ? '#c084fc' : '#60a5fa', flexShrink: 0 }}>
+                    {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                      {t('setup.backend.mountPath')}
+                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+                      <span style={{ color: '#60a5fa', fontWeight: 700, fontSize: '16px' }}>/</span>
+                      <input
+                        type="text"
+                        value={backend.name === 'Default' ? '' : backend.name}
+                        onChange={(e) => handleBackendChange(index, 'name', normalizeMountPathInput(e.target.value))}
+                        placeholder={config.backends.length === 1 ? t('setup.backend.rootPlaceholder') : t('setup.backend.namePlaceholder')}
+                        className="glass-input"
+                        style={{ width: isMobile ? 'auto' : '260px', flex: isMobile ? '1 1 auto' : '0 0 260px', minWidth: 0 }}
+                      />
+                    </div>
+                    <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                      {backend.name && backend.name !== 'Default' ? t('setup.backend.mountedAt', { name: backend.name }) : t('setup.backend.mountedAtRoot')}
+                    </div>
+                  </div>
+                </div>
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: backendTypeGrid,
+                  gap: '8px',
+                  alignItems: 'center',
+                  width: isMobile ? '100%' : 'auto'
+                }}>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'object' ? 'rgba(96, 165, 250, 0.2)' : 'transparent', color: backend.backend_type === 'object' ? '#60a5fa' : 'rgba(255,255,255,0.4)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeObject')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'fs' ? 'rgba(52, 211, 153, 0.2)' : 'transparent', color: backend.backend_type === 'fs' ? '#34d399' : 'rgba(255,255,255,0.4)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeFileSystem')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.2)' : 'transparent', color: backend.backend_type === 'gdrive' ? '#c084fc' : 'rgba(255,255,255,0.4)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
+                  <button type="button" onClick={() => removeBackend(index)} style={{ padding: '10px', background: 'rgba(239, 68, 68, 0.1)', border: 'none', borderRadius: '10px', color: '#f87171', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={18} /></button>
+                </div>
+              </div>
+
+              {backend.backend_type === 'fs' ? (
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                    <Settings size={14} style={{ color: '#34d399', opacity: 0.7 }} />
+                    <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>{t('setup.fields.backendPath', 'Storage Directory Path (Local File System)')}</label>
+                  </div>
+                  <input type="text" value={backend.path || ''} onChange={(e) => handleBackendChange(index, 'path', e.target.value)} className="glass-input" placeholder="/home/user/my_docs" />
+                </div>
+              ) : backend.backend_type === 'gdrive' ? (
+                <div style={{ padding: formPadding, borderRadius: '16px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.03)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '16px' }}><Cloud size={16} style={{ color: '#c084fc' }} /> {t('setup.backend.googleOAuth')}</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.clientId')}</label>
+                      <input type="text" value={backend.google_client_id || ''} onChange={(e) => handleBackendChange(index, 'google_client_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientId')} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.clientSecret')}</label>
+                      <input type="password" value={backend.google_client_secret || ''} onChange={(e) => handleBackendChange(index, 'google_client_secret', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.googleOAuthClientSecret')} />
+                    </div>
+                    <div>
+                      <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '6px' }}>
+                        <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)' }}>{t('setup.backend.refreshToken')}</label>
+                        <button
+                          type="button"
+                          onClick={() => authorizeGoogleDrive(index)}
+                          disabled={googleOAuthBusyIndex === index}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 10px',
+                            border: 'none',
+                            borderRadius: '8px',
+                            background: 'rgba(168, 85, 247, 0.18)',
+                            color: '#c084fc',
+                            cursor: googleOAuthBusyIndex === index ? 'wait' : 'pointer',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            opacity: googleOAuthBusyIndex === index ? 0.7 : 1,
+                            width: isMobile ? '100%' : 'auto',
+                          }}
+                        >
+                          <ExternalLink size={13} />
+                          {googleOAuthBusyIndex === index ? String(t('setup.backend.authorizingGoogleDrive')) : String(t('setup.backend.authorizeGoogleDrive'))}
+                        </button>
+                      </div>
+                      <input type="password" value={backend.google_refresh_token || ''} onChange={(e) => handleBackendChange(index, 'google_refresh_token', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.oauthRefreshToken')} />
+                      {googleOAuthStatus[index] && (
+                        <div style={{ marginTop: '6px', fontSize: '11px', color: backend.google_refresh_token ? '#34d399' : 'var(--text-muted)' }}>
+                          {googleOAuthStatus[index]}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.rootFolderId')}</label>
+                      <input type="text" value={backend.google_root_folder_id || 'root'} onChange={(e) => handleBackendChange(index, 'google_root_folder_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.rootOrFolderId')} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.sharedDriveId')}</label>
+                      <input type="text" value={backend.google_shared_drive_id || ''} onChange={(e) => handleBackendChange(index, 'google_shared_drive_id', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.optional')} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.cacheDirectory')}</label>
+                      <input type="text" value={backend.google_cache_dir || ''} onChange={(e) => handleBackendChange(index, 'google_cache_dir', e.target.value)} className="glass-input" placeholder="/var/cache/rag-system/gdrive" />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ padding: formPadding, borderRadius: '16px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.03)' }}>
+                  <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', marginBottom: '20px', gap: isMobile ? '12px' : '0' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}><Server size={16} style={{ color: '#60a5fa' }} /> {t('setup.sections.storage', 'Physical Storage Pools (RAID)')}</label>
+                    <button type="button" onClick={() => addPoolToBackend(index)} style={{ padding: '8px 16px', background: 'rgba(96, 165, 250, 0.1)', border: 'none', borderRadius: '10px', color: '#60a5fa', cursor: 'pointer', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', width: isMobile ? '100%' : 'auto' }}>
+                      <Plus size={14} /> {t('setup.fields.addStorage', 'Add Pool')}
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {(backend.storage_pools || []).map((pool, pIndex) => (
+                      <div key={pIndex} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '10px', alignItems: isMobile ? 'stretch' : 'center', background: 'rgba(255,255,255,0.03)', padding: isMobile ? '10px' : '4px 10px', borderRadius: '12px' }}>
+                        <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" style={{ flex: 1, minWidth: 0, height: '38px', background: 'transparent', border: 'none', outline: 'none', color: 'white', fontSize: '13px', width: '100%' }} />
+                        <input type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" style={{ width: isMobile ? '100%' : '100px', height: '38px', background: 'transparent', border: 'none', outline: 'none', textAlign: 'center', color: '#60a5fa', fontWeight: 700, fontSize: '13px' }} />
+                        <button type="button" onClick={() => removePoolFromBackend(index, pIndex)} style={{ padding: '8px', background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', alignSelf: isMobile ? 'flex-end' : 'auto' }}><Trash2 size={16} /></button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+          <Shield size={22} /> {ai('sectionTitle', 'AI Settings')}
+        </h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div
+            className="glass"
+            style={{
+              padding: formPadding,
+              borderRadius: '20px',
+              border: '1px solid rgba(52, 211, 153, 0.18)',
+              background: 'linear-gradient(180deg, rgba(52, 211, 153, 0.06), rgba(255, 255, 255, 0.02))',
+            }}
+          >
+            <ToggleRow
+              name="ai_processing_enabled"
+              checked={config.ai_processing_enabled}
+              onChange={handleChange}
+              label={ai('processingEnabled', 'RAG AI Processing')}
+              description={ai(
+                'processingDescription',
+                'Enable the AI worker and unlock the nested image/OCR and Ollama settings.'
+              )}
+            />
+
+            <div
+              style={{
+                marginTop: '18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+              }}
+            >
+              <div
+                style={{
+                  padding: isMobile ? '16px' : '18px',
+                  borderRadius: '16px',
+                  background: 'rgba(0, 0, 0, 0.18)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
+                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(52, 211, 153, 0.16)', color: '#34d399', flexShrink: 0 }}>
+                    <Server size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('ollamaRuntimeTitle', 'Ollama Runtime')}</div>
+                    <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai('ollamaRuntimeDescription', 'Configure the Ollama base URL and model names used by chat, caption, and embedding.')}
+                    </div>
+                  </div>
+                </div>
+                <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
+                  <div style={{ padding: '16px', borderRadius: '14px', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(3, minmax(0, 1fr))'), gap: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaBaseUrl', 'Ollama Base URL')}</label>
+                        <input
+                          type="text"
+                          name="ollama_base_url"
+                          value={config.ollama_base_url}
+                          onChange={handleChange}
+                          className="glass-input"
+                          placeholder="http://127.0.0.1:11434"
+                          disabled={disableAiChildren}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaChatModel', 'Ollama Chat Model')}</label>
+                        <input
+                          type="text"
+                          name="ollama_chat_model"
+                          value={config.ollama_chat_model}
+                          onChange={handleChange}
+                          className="glass-input"
+                          placeholder="llama3.2:3b"
+                          disabled={disableAiChildren}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaVisionModel', 'Ollama Vision Model')}</label>
+                        <input
+                          type="text"
+                          name="ollama_vision_model"
+                          value={config.ollama_vision_model}
+                          onChange={handleChange}
+                          className="glass-input"
+                          placeholder="llava:7b"
+                          disabled={disableAiChildren}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ marginTop: '16px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                  {ai(
+                    'ollamaRuntimeNote',
+                    'Ollama is fixed for chat, caption, and embedding. Only the base URL and model names below are configurable.'
+                  )}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: isMobile ? '16px' : '18px',
+                  borderRadius: '16px',
+                  background: 'rgba(0, 0, 0, 0.18)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
+                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(96, 165, 250, 0.16)', color: '#60a5fa', flexShrink: 0 }}>
+                    <Cpu size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('imageOcrGroupTitle', 'Image / OCR')}</div>
+                    <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai('imageOcrDescription', 'Analyze images during indexing and extract OCR text when available.')}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', ...(disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}) }}>
+                  <ToggleRow
+                    name="image_ai_processing_enabled"
+                    checked={config.image_ai_processing_enabled}
+                    onChange={handleChange}
+                    label={ai('imageAnalysisEnabled', 'Image/OCR Analysis')}
+                    description={ai('imageAnalysisEnabledDesc', 'Enable vision-based analysis for image files.')}
+                    disabled={!config.ai_processing_enabled}
+                    compact
+                  />
+                  <ToggleRow
+                    name="yomitoku_ocr_enabled"
+                    checked={config.yomitoku_ocr_enabled}
+                    onChange={handleChange}
+                    label={ai('yomitokuOcrEnabled', 'Yomitoku OCR Engine')}
+                    description={ai('yomitokuOcrEnabledDesc', 'Use Yomitoku to extract text from images.')}
+                    disabled={disableAiChildren}
+                    compact
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: isMobile ? '16px' : '18px',
+                  borderRadius: '16px',
+                  background: 'rgba(0, 0, 0, 0.18)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
+                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(251, 191, 36, 0.16)', color: '#fbbf24', flexShrink: 0 }}>
+                    <Settings size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
+                      {ai('mediaToolsGroupTitle', 'Media Tools')}
+                    </div>
+                    <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai(
+                        'mediaToolsDescription',
+                        'Control whether the UI exposes media conversion and image upscaling actions.'
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <ToggleRow
+                    name="media_conversion_enabled"
+                    checked={config.media_conversion_enabled}
+                    onChange={handleChange}
+                    label={ai('mediaConversionEnabled', 'Media Conversion')}
+                    description={ai(
+                      'mediaConversionEnabledDesc',
+                      'Show the media conversion menu item and enable the conversion endpoints.'
+                    )}
+                    compact
+                  />
+                  <ToggleRow
+                    name="image_upscale_enabled"
+                    checked={config.image_upscale_enabled}
+                    onChange={handleChange}
+                    label={ai('imageUpscaleEnabled', 'Image Upscaling')}
+                    description={ai(
+                      'imageUpscaleEnabledDesc',
+                      'Show the image upscaling menu item and enable the high-resolution tools.'
+                    )}
+                    compact
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: isMobile ? '16px' : '18px',
+                  borderRadius: '16px',
+                  background: 'rgba(0, 0, 0, 0.18)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
+                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(168, 85, 247, 0.16)', color: '#c084fc', flexShrink: 0 }}>
+                    <Shield size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
+                      {ai('indexingGroupTitle', 'RAG Indexing Controls')}
+                    </div>
+                    <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai('indexingGroupDescription', 'Control the indexing cadence and image sizing used by the AI worker.')}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-muted)' }}>{ai('devicePolicy', 'Index Device Policy')}</label>
+                    <CustomDropdown
+                      icon={Shield}
+                      value={config.ai_index_device_policy}
+                      onChange={(val: string) => setConfig((prev) => ({ ...prev, ai_index_device_policy: val }))}
+                      options={devicePolicyOptions}
+                      disabled={disableAiChildren}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('idleGraceSeconds', 'Idle Grace Seconds')}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      name="ai_index_idle_grace_seconds"
+                      value={config.ai_index_idle_grace_seconds}
+                      onChange={handleChange}
+                      className="glass-input"
+                      required
+                      disabled={disableAiChildren}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('maxImagePixels', 'Max Image Pixels')}</label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      name="ai_index_max_image_pixels"
+                      value={config.ai_index_max_image_pixels}
+                      onChange={handleChange}
+                      className="glass-input"
+                      required
+                      disabled={disableAiChildren}
+                    />
+                  </div>
+                  <ToggleRow
+                    name="ai_index_require_idle"
+                    checked={config.ai_index_require_idle}
+                    onChange={handleChange}
+                    label={ai('requireIdleBeforeIndexing', 'Require Idle Before Indexing')}
+                    disabled={disableAiChildren}
+                    compact
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: config.ai_processing_enabled ? 1 : 0.55 }}>
+                    <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>{ai('indexingDeviceNoteTitle', 'Indexing Device Note')}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai('indexingDeviceNote', 'The AI worker will prefer the configured device policy, then fall back to CPU when needed.')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="glass"
+            style={{
+              padding: formPadding,
+              borderRadius: '20px',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              background: 'rgba(255, 255, 255, 0.02)',
+            }}
+          >
+            <ToggleRow
+              name="photo_explorer_enabled"
+              checked={config.photo_explorer_enabled}
+              onChange={handleChange}
+              label={ai('photoExplorerEnabled', 'Photo Explorer')}
+              description={ai(
+                'photoExplorerDescription',
+                'Controls face grouping, duplicate detection, lightweight previews, and video face analysis. RAG image/OCR indexing uses the Image / OCR settings above.'
+              )}
+            />
+            <div
+              style={{
+                marginTop: '16px',
+                display: 'grid',
+                gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(220px, 1fr))'),
+                gap: '12px',
+                paddingLeft: isMobile ? 0 : '28px',
+                ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
+              }}
+            >
+              <ToggleRow
+                name="photo_face_detection_enabled"
+                checked={config.photo_face_detection_enabled}
+                onChange={handleChange}
+                label={ai('photoFaceDetectionEnabled', 'Face Detection')}
+                disabled={disablePhotoChildren}
+                compact
+              />
+              <ToggleRow
+                name="photo_derivative_generation_enabled"
+                checked={config.photo_derivative_generation_enabled}
+                onChange={handleChange}
+                label={ai('photoDerivativeGenerationEnabled', 'Generate lightweight previews')}
+                disabled={disablePhotoChildren}
+                compact
+              />
+              <ToggleRow
+                name="photo_similarity_detection_enabled"
+                checked={config.photo_similarity_detection_enabled}
+                onChange={handleChange}
+                label={ai('photoSimilarityDetectionEnabled', 'Similarity Detection')}
+                disabled={disablePhotoChildren}
+                compact
+              />
+              <ToggleRow
+                name="photo_video_analysis_enabled"
+                checked={config.photo_video_analysis_enabled}
+                onChange={handleChange}
+                label={ai('photoVideoAnalysisEnabled', 'Video Analysis')}
+                disabled={disablePhotoChildren}
+                compact
+              />
+            </div>
+            <div
+              style={{
+                marginTop: '16px',
+                padding: isMobile ? '16px' : '18px',
+                borderRadius: '16px',
+                background: 'rgba(0, 0, 0, 0.16)',
+                border: '1px solid rgba(255, 255, 255, 0.06)',
+                ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
+                <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(96, 165, 250, 0.16)', color: '#93c5fd', flexShrink: 0 }}>
+                  <Settings size={16} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
+                    {ai('photoPreviewTuningTitle', 'Preview Tuning')}
+                  </div>
+                  <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    {ai('photoPreviewTuningDescription', 'Adjust the size and quality used when lightweight previews are generated.')}
+                  </div>
+                </div>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: compactGrid('repeat(3, minmax(0, 1fr))'),
+                  gap: '12px',
+                }}
+              >
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                    {ai('photoPreviewMaxEdge', 'Image preview max edge (px)')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    name="photo_preview_max_edge"
+                    value={config.photo_preview_max_edge}
+                    onChange={handleChange}
+                    className="glass-input"
+                    disabled={disablePhotoChildren}
+                  />
+                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    {ai('photoPreviewMaxEdgeDesc', '0 disables resizing.')}
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                    {ai('photoPreviewWebpQuality', 'Image WebP quality')}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    name="photo_preview_webp_quality"
+                    value={config.photo_preview_webp_quality}
+                    onChange={handleChange}
+                    className="glass-input"
+                    disabled={disablePhotoChildren}
+                  />
+                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    {ai('photoPreviewWebpQualityDesc', 'Higher values keep more detail and use more space.')}
+                  </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                    {ai('photoPreviewVideoQuality', 'Video WebM quality / CRF')}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    name="photo_preview_video_crf"
+                    value={config.photo_preview_video_crf}
+                    onChange={handleChange}
+                    className="glass-input"
+                    disabled={disablePhotoChildren}
+                  />
+                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                    {ai('photoPreviewVideoQualityDesc', 'Higher values are lower quality and smaller files.')}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+          <Server size={22} /> {t('setup.sections.external')}
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(300px, 1fr))'), gap: isMobile ? '16px' : '25px' }}>
+          <div><label style={{ display: 'block', fontSize: '12px', marginBottom: '6px' }}>{t('setup.fields.redisUrl')}</label><input type="text" name="redis_url" value={config.redis_url} onChange={handleChange} className="glass-input" /></div>
+          {mode === 'bootstrap' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="dedup_secure_verify" checked={config.dedup_secure_verify} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.dedup')}</div></label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auto_index" checked={config.auto_index} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.autoIndex')}</div></label>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+          <Shield size={22} /> {t('setup.sections.security')}
+        </h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '500px' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_sharing', 'Allow Sharing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
+        </div>
+
+        {config.auth_enabled && (
+          <div style={{ marginTop: '24px', padding: formPadding, borderRadius: '12px', background: 'rgba(96, 165, 250, 0.05)', border: '1px solid rgba(96, 165, 250, 0.2)', display: 'grid', gridTemplateColumns: compactGrid('1fr 1fr'), gap: isMobile ? '16px' : '24px' }}>
+            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Link size={16} style={{ color: '#60a5fa' }} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
+            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Key size={16} style={{ color: '#60a5fa' }} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
+            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Lock size={16} style={{ color: '#60a5fa' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" /></div>
+            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Globe size={16} style={{ color: '#60a5fa' }} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginTop: '10px', display: 'flex', justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
+        <button type="submit" disabled={saving} className="ui-primary-action" style={{ padding: mode === 'bootstrap' ? '18px 80px' : '12px 28px', borderRadius: '18px', fontWeight: 700, fontSize: mode === 'bootstrap' ? '20px' : '16px', width: isMobile && mode !== 'bootstrap' ? '100%' : 'auto' }}>
+          <Save size={mode === 'bootstrap' ? 26 : 18} />
+          {submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+};
+
+export default UnifiedConfigForm;

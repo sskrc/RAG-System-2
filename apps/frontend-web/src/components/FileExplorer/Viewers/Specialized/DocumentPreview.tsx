@@ -1,0 +1,96 @@
+import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+interface DocumentPreviewProps {
+    fileUuid: string;
+    filename: string;
+    onDirtyStateChange?: (dirty: boolean) => void;
+    readOnly?: boolean;
+    shareToken?: string;
+}
+
+
+const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, onDirtyStateChange, readOnly, shareToken }) => {
+    const { t, i18n } = useTranslation();
+    const [iframeUrl, setIframeUrl] = useState<string>('');
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const buildIframeUrl = async () => {
+            const collaboraUrl = window.location.origin;
+            const wopiIdentifier = shareToken ? `share_${shareToken}` : fileUuid;
+            const wopiSrc = `${window.location.origin}/api/wopi/files/${wopiIdentifier}`;
+            const lang = i18n.language || 'en';
+            let accessToken = shareToken || '';
+
+            if (!shareToken) {
+                const response = await fetch(`/api/fs/wopi/token/${encodeURIComponent(fileUuid)}`, {
+                    credentials: 'include',
+                });
+                if (!response.ok) {
+                    throw new Error(`Failed to issue WOPI token: ${response.status}`);
+                }
+                const data = await response.json();
+                accessToken = data.access_token;
+            }
+
+            let url = `${collaboraUrl}/browser/dist/cool.html?WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(accessToken)}&lang=${encodeURIComponent(lang)}`;
+            if (readOnly || shareToken) {
+                url += '&permission=readonly';
+            }
+
+            if (!cancelled) {
+                setIframeUrl(url);
+            }
+        };
+
+        buildIframeUrl().catch((err) => {
+            console.error('Failed to initialize office preview:', err);
+            if (!cancelled) setIframeUrl('');
+        });
+
+        // Collabora Online postMessage API
+        const handleMessage = (e: MessageEvent) => {
+            // Collabora might send messages from different origins depending on setup
+            // For now we trust messages that look like Collabora events
+            try {
+                const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+
+                if (data.MessageId === 'App_HasChanges') {
+                    onDirtyStateChange?.(data.Values.HasChanges);
+                } else if (data.MessageId === 'Doc_StatusChanged') {
+                    // Doc state changed, could be used for dirty state as well
+                }
+            } catch {
+                // Not a JSON message or not from Collabora
+            }
+        };
+
+        window.addEventListener('message', handleMessage);
+        return () => {
+            cancelled = true;
+            window.removeEventListener('message', handleMessage);
+        };
+    }, [fileUuid, shareToken, readOnly, i18n.language]);
+
+    if (!iframeUrl) return <div style={{ padding: '20px', textAlign: 'center' }}>{t('preview.specialized.officeInitializing')}</div>;
+
+    return (
+        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#f3f4f6' }}>
+            <iframe
+                src={iframeUrl}
+                style={{
+                    width: '100%',
+                    height: '100%',
+                    border: 'none',
+                    background: '#fff'
+                }}
+                title={filename}
+                allow="autoplay; camera; microphone; display-capture"
+            />
+        </div>
+    );
+};
+
+export default DocumentPreview;

@@ -1,0 +1,786 @@
+use super::*;
+
+pub(super) async fn apply_text_edit(
+    state: &Arc<ApiState>,
+    uid: u32,
+    target: &str,
+    content: String,
+    overwrite: bool,
+) -> Result<Value, String> {
+    let inode = resolve_inode_by_path(state, target, uid).await?;
+    if inode.kind == FileKind::Directory {
+        return Err("target is a directory".to_string());
+    }
+    if !check_writable(state, &inode, uid) {
+        return Err("write access denied".to_string());
+    }
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return Err("file_uuid is missing".to_string());
+    };
+    let updated = if overwrite {
+        state
+            .metadata
+            .replace_file_contents(inode.id, content.as_bytes())
+            .map_err(|e| e.to_string())?
+    } else {
+        state
+            .metadata
+            .replace_file_contents(inode.id, content.as_bytes())
+            .map_err(|e| e.to_string())?
+    };
+    let _ = state
+        .editor_collab
+        .sync_from_disk(state, uuid, "save")
+        .await;
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::FileModified {
+            ino: updated.id,
+            parent_ino: updated.parent_id,
+        });
+    Ok(json!({
+        "status": "executed",
+        "target": {"path": target},
+        "uuid": uuid,
+        "ino": updated.id,
+    }))
+}
+
+pub(super) async fn execute_move_file(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+) -> Result<Value, String> {
+    let target = field_str_any(args, &["target", "path", "file"])
+        .ok_or_else(|| "target is required".to_string())?;
+    let inode_arc = resolve_inode_by_path(state, target, uid).await?;
+    if inode_arc.id == ROOT_INODE {
+        return Err("cannot move root".to_string());
+    }
+    if !check_writable(state, &inode_arc, uid) {
+        return Err("forbidden".to_string());
+    }
+    let dest_text = field_str_any(args, &["destination", "destination_dir", "to"]).unwrap_or("");
+    let new_name = field_str_any(args, &["new_name", "rename_to"]).unwrap_or("");
+    let inode = (*inode_arc).clone();
+    let (dest_parent_ino, final_name) = if !dest_text.is_empty() {
+        let dest_inode = resolve_inode_by_path(state, dest_text, uid).await;
+        if let Ok(dest_inode) = dest_inode {
+            if dest_inode.kind == FileKind::Directory {
+                (
+                    dest_inode.id,
+                    if new_name.is_empty() {
+                        inode.name.clone()
+                    } else {
+                        new_name.to_string()
+                    },
+                )
+            } else {
+                let (parent_path, name) = virtual_parent_and_name(dest_text);
+                let parent_inode = resolve_inode_by_path(state, &parent_path, uid).await?;
+                (
+                    parent_inode.id,
+                    if new_name.is_empty() {
+                        name
+                    } else {
+                        new_name.to_string()
+                    },
+                )
+            }
+        } else {
+            let (parent_path, name) = virtual_parent_and_name(dest_text);
+            let parent_inode = resolve_inode_by_path(state, &parent_path, uid).await?;
+            (
+                parent_inode.id,
+                if new_name.is_empty() {
+                    name
+                } else {
+                    new_name.to_string()
+                },
+            )
+        }
+    } else {
+        let parent = state
+            .metadata
+            .get_inode(inode.parent_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "parent not found".to_string())?;
+        (parent.id, new_name.to_string())
+    };
+    let dest_parent_arc = state
+        .metadata
+        .get_inode(dest_parent_ino)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "destination parent not found".to_string())?;
+    if dest_parent_arc.kind != FileKind::Directory {
+        return Err("destination is not a directory".to_string());
+    }
+    if !check_writable(state, &dest_parent_arc, uid) {
+        return Err("destination forbidden".to_string());
+    }
+    let mut dest_parent = (*dest_parent_arc).clone();
+    if dest_parent.children.contains_key(&final_name) {
+        return Err("destination name already exists".to_string());
+    }
+    let mut old_parent = state
+        .metadata
+        .get_inode(inode.parent_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "old parent not found".to_string())?
+        .as_ref()
+        .clone();
+    old_parent.children.remove(&inode.name);
+    old_parent.mtime = std::time::SystemTime::now();
+    old_parent.ctime = std::time::SystemTime::now();
+    state
+        .metadata
+        .save_inode(Arc::new(old_parent))
+        .map_err(|e| e.to_string())?;
+
+    let mut moved = inode.clone();
+    moved.parent_id = dest_parent_ino;
+    moved.name = final_name.clone();
+    moved.ctime = std::time::SystemTime::now();
+    state
+        .metadata
+        .save_inode(Arc::new(moved.clone()))
+        .map_err(|e| e.to_string())?;
+
+    dest_parent.children.insert(final_name.clone(), moved.id);
+    dest_parent.mtime = std::time::SystemTime::now();
+    dest_parent.ctime = std::time::SystemTime::now();
+    state
+        .metadata
+        .save_inode(Arc::new(dest_parent))
+        .map_err(|e| e.to_string())?;
+    let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
+        ino: moved.id,
+        old_parent_ino: inode.parent_id,
+        new_parent_ino: dest_parent_ino,
+        old_name: inode.name.clone(),
+        new_name: final_name.clone(),
+    });
+    Ok(json!({
+        "status": "executed",
+        "action": "move_file",
+        "target": {"path": target},
+        "destination": {"parent_ino": dest_parent_ino, "name": final_name},
+    }))
+}
+
+pub(super) async fn execute_delete_file(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+) -> Result<Value, String> {
+    let target = field_str_any(args, &["target", "path", "file"])
+        .ok_or_else(|| "target is required".to_string())?;
+    let inode_arc = resolve_inode_by_path(state, target, uid).await?;
+    if inode_arc.id == ROOT_INODE {
+        return Err("cannot delete root".to_string());
+    }
+    if !check_writable(state, &inode_arc, uid) {
+        return Err("forbidden".to_string());
+    }
+    delete_recursive(state, inode_arc.id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let inode = inode_arc.as_ref().clone();
+    if let Ok(Some(parent_arc)) = state.metadata.get_inode(inode.parent_id) {
+        let mut parent = (*parent_arc).clone();
+        parent.children.remove(&inode.name);
+        parent.mtime = std::time::SystemTime::now();
+        parent.ctime = std::time::SystemTime::now();
+        let _ = state.metadata.save_inode(Arc::new(parent));
+    }
+    let _ = state
+        .event_tx
+        .send(crate::common::event::FsEvent::FileDeleted {
+            ino: inode.id,
+            parent_ino: inode.parent_id,
+            name: inode.name.clone(),
+        });
+    Ok(json!({
+        "status": "executed",
+        "action": "delete_file",
+        "target": {"path": target},
+    }))
+}
+
+pub(super) async fn execute_ffmpeg_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let target_format = field_str(args, "target_format")
+        .or_else(|| field_str(args, "format"))
+        .ok_or_else(|| "target_format is required".to_string())?;
+    let sources = {
+        let mut out = parse_source_values(args.get("source"));
+        out.extend(parse_source_values(args.get("sources")));
+        out.extend(parse_source_values(args.get("files")));
+        out.sort();
+        out.dedup();
+        out
+    };
+    if sources.is_empty() {
+        return Err("source is required".to_string());
+    }
+    for source in &sources {
+        if !source.starts_with('/') {
+            return Err(
+                "ffmpeg source は / から始まるストレージ絶対 path で指定してください".to_string(),
+            );
+        }
+    }
+    let target_format = normalize_ffmpeg_target_format(target_format)?;
+    let ffmpeg_options = ffmpeg_options_from_args(args);
+    let mut jobs = Vec::new();
+    for source in sources {
+        let inode = resolve_inode_by_path(state, &source, uid).await?;
+        if inode.kind == FileKind::Directory {
+            return Err(
+                "ffmpeg source はファイル path を指定してください。ディレクトリは変換できません"
+                    .to_string(),
+            );
+        }
+        let Some(uuid) = inode.file_uuid.as_deref() else {
+            return Err("source file_uuid is missing".to_string());
+        };
+        let source_path = state
+            .storage
+            .get_read_path(uuid)
+            .or_else(|| state.metadata.get_local_path(inode.id))
+            .ok_or_else(|| "Physical file not found".to_string())?;
+        let source_ext = crate::common::media_types::extension_lower(&inode.name)
+            .ok_or_else(|| "Source file has no extension".to_string())?;
+        let source_media_type =
+            crate::common::media_types::conversion_media_type_for_extension(&source_ext)
+                .ok_or_else(|| format!("Unsupported conversion input extension: {source_ext}"))?;
+        if !crate::common::media_types::conversion_target_allowed(source_media_type, &target_format)
+        {
+            return Err(format!(
+                "Target format {target_format} is not supported for {source_media_type} inputs"
+            ));
+        }
+        let output_filename = format!(
+            "{}_{}.{}",
+            FsPath::new(&inode.name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("converted"),
+            Uuid::new_v4().simple(),
+            target_format
+        );
+        let job_id = state.conversion_manager.start_job(
+            source_path.to_string_lossy().into_owned(),
+            target_format.to_string(),
+            ffmpeg_options.clone(),
+            output_filename.clone(),
+            inode.parent_id,
+            uid,
+            true,
+        );
+        jobs.push(json!({
+            "job_id": job_id,
+            "source": source,
+            "source_uuid": uuid,
+            "target_format": target_format,
+            "options": ffmpeg_options.clone().unwrap_or_default(),
+            "save_to_storage": true,
+        }));
+    }
+    Ok(json!({
+        "status": "executed",
+        "action": "ffmpeg_convert",
+        "jobs": jobs,
+    }))
+}
+
+async fn resolve_ytdlp_destination(
+    state: &Arc<ApiState>,
+    uid: u32,
+    parent_path: &str,
+    output_path: &str,
+    overwrite: bool,
+) -> Result<(Arc<Inode>, Option<String>, String), String> {
+    let normalized_parent = normalize_virtual_path(parent_path);
+    let raw_output = normalize_whitespace(output_path).replace('\\', "/");
+    let mut dest_path = if normalized_parent.is_empty() {
+        "/".to_string()
+    } else {
+        normalized_parent
+    };
+    let mut output_filename = None;
+
+    if !raw_output.trim().is_empty() {
+        if raw_output.starts_with('/') {
+            let normalized_output = normalize_virtual_path(&raw_output);
+            match resolve_inode_by_path(state, &normalized_output, uid).await {
+                Ok(inode) if inode.kind == FileKind::Directory => {
+                    dest_path = normalized_output;
+                }
+                Ok(inode) => {
+                    if !overwrite {
+                        return Err(
+                            "出力先ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
+                                .to_string(),
+                        );
+                    }
+                    let (parent, _name) = virtual_parent_and_name(&normalized_output);
+                    dest_path = parent;
+                    output_filename = Some(safe_ytdlp_output_filename(&inode.name)?);
+                }
+                Err(error) => {
+                    if error.contains("permission denied") {
+                        return Err(error);
+                    }
+                    let (parent, name) = virtual_parent_and_name(&normalized_output);
+                    dest_path = parent;
+                    output_filename = Some(safe_ytdlp_output_filename(&name)?);
+                }
+            }
+        } else {
+            output_filename = Some(safe_ytdlp_output_filename(&raw_output)?);
+        }
+    }
+
+    let dest_dir = resolve_inode_by_path(state, &dest_path, uid).await?;
+    if dest_dir.kind != FileKind::Directory {
+        return Err("保存先はディレクトリである必要があります".to_string());
+    }
+    if !check_writable(state, &dest_dir, uid) {
+        return Err("write access denied".to_string());
+    }
+    Ok((dest_dir, output_filename, dest_path))
+}
+
+fn safe_ytdlp_output_filename(name: &str) -> Result<String, String> {
+    let cleaned = name.trim().replace('\\', "/");
+    let filename = cleaned.rsplit('/').next().unwrap_or("").trim().to_string();
+    if filename.is_empty() || matches!(filename.as_str(), "." | "..") || filename.contains('\0') {
+        return Err("有効な出力ファイル名を指定してください".to_string());
+    }
+    Ok(filename)
+}
+
+fn ytdlp_max_file_mb() -> usize {
+    std::env::var("AI_YTDLP_MAX_FILE_MB")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(2048)
+}
+
+pub(super) async fn execute_yt_dlp_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let target_format = field_str_any(args, &["target_format", "audio_format"]).unwrap_or("");
+    let output_path = field_str_any(args, &["path", "output_path"]).unwrap_or("");
+    let parent_path = field_str(args, "parent_path").unwrap_or("/");
+    let overwrite = as_bool(args.get("overwrite")).unwrap_or(false);
+    let search_source = field_str_any(args, &["search_source", "source"]);
+    let urls = {
+        let mut out = parse_string_list(args.get("urls"));
+        if let Some(url) = field_str(args, "url") {
+            out.push(url.to_string());
+        }
+        if out.is_empty() {
+            if let Some(query_text) = field_str(args, "query") {
+                if let Some(url) = extract_http_url(query_text) {
+                    out.push(url);
+                }
+            }
+        }
+        out
+    };
+    let queries = {
+        let mut out = parse_string_list(args.get("queries"));
+        if let Some(query) = field_str(args, "query") {
+            if !extract_http_url(query)
+                .as_deref()
+                .is_some_and(|url| url == query)
+            {
+                out.push(query.to_string());
+            }
+        }
+        out
+    };
+    let format_mode = field_str_any(args, &["format", "media_format"])
+        .unwrap_or("best")
+        .to_string();
+    let mut uploaded = Vec::new();
+    let mut output_root = std::env::temp_dir().join("rag_ytdlp");
+    output_root.push(Uuid::new_v4().simple().to_string());
+    fs::create_dir_all(&output_root)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let has_direct_urls = !urls.is_empty();
+    let mut targets = urls;
+    let search_target_limit = as_usize(args.get("limit"), 1).clamp(1, 20);
+    if targets.is_empty() && !queries.is_empty() {
+        for query in queries {
+            targets.push(build_ytdlp_search_source(
+                search_source,
+                &query,
+                search_target_limit,
+            )?);
+        }
+    }
+    if targets.is_empty() {
+        return Err("url or query is required".to_string());
+    }
+    let target_label = targets.first().cloned().unwrap_or_default();
+    let (dest_dir, output_filename_override, save_path) =
+        resolve_ytdlp_destination(state, uid, parent_path, output_path, overwrite).await?;
+    for target in targets {
+        if is_http_url_like(&target) {
+            validate_public_http_url(&target).await?;
+        }
+        let mut ytdlp_args = vec![
+            "--no-playlist".to_string(),
+            "--no-progress".to_string(),
+            "--no-warnings".to_string(),
+            "--trim-filenames".to_string(),
+            "180".to_string(),
+            "--max-filesize".to_string(),
+            format!("{}M", ytdlp_max_file_mb()),
+            "--output".to_string(),
+            output_root
+                .join("%(title).180B.%(ext)s")
+                .to_string_lossy()
+                .to_string(),
+        ];
+        if !has_direct_urls {
+            ytdlp_args.extend([
+                "--playlist-end".to_string(),
+                search_target_limit.to_string(),
+            ]);
+        }
+        let target_format_l = target_format.to_ascii_lowercase();
+        let audio_requested = matches!(
+            format_mode.to_ascii_lowercase().as_str(),
+            "audio" | "bestaudio" | "mp3" | "m4a" | "wav" | "flac" | "opus"
+        ) || matches!(
+            target_format_l.as_str(),
+            "mp3" | "m4a" | "wav" | "flac" | "opus"
+        );
+        if audio_requested {
+            let audio_format = if matches!(
+                target_format_l.as_str(),
+                "mp3" | "m4a" | "wav" | "flac" | "opus" | "best"
+            ) {
+                target_format_l.as_str()
+            } else {
+                "mp3"
+            };
+            ytdlp_args.extend([
+                "-f".to_string(),
+                "bestaudio/best".to_string(),
+                "--extract-audio".to_string(),
+                "--audio-format".to_string(),
+                audio_format.to_string(),
+            ]);
+        } else {
+            ytdlp_args.extend(["-f".to_string(), "bestvideo*+bestaudio/best".to_string()]);
+            if matches!(target_format_l.as_str(), "mp4" | "webm" | "mkv") {
+                ytdlp_args.extend(["--merge-output-format".to_string(), target_format_l.clone()]);
+            }
+        }
+        ytdlp_args.push(target.clone());
+        let output = run_ytdlp_command(&ytdlp_args).await?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        }
+    }
+    let mut downloaded_files = Vec::new();
+    for entry in std::fs::read_dir(&output_root).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let filename = entry.file_name().to_string_lossy().to_string();
+        if filename.ends_with(".part")
+            || filename.ends_with(".ytdl")
+            || filename.ends_with(".temp")
+            || filename.ends_with(".info.json")
+        {
+            continue;
+        }
+        let size = path.metadata().map_err(|e| e.to_string())?.len();
+        if size == 0 {
+            continue;
+        }
+        downloaded_files.push(path);
+    }
+    downloaded_files.sort_by_key(|path| {
+        std::cmp::Reverse(path.metadata().map(|metadata| metadata.len()).unwrap_or(0))
+    });
+    if downloaded_files.is_empty() {
+        return Err("ダウンロード済みファイルを見つけられませんでした".to_string());
+    }
+
+    for path in downloaded_files.iter() {
+        let filename = if downloaded_files.len() == 1 {
+            output_filename_override.clone().unwrap_or_else(|| {
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string()
+            })
+        } else {
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string()
+        };
+        if !overwrite && dest_dir.children.contains_key(&filename) {
+            return Err(format!(
+                "保存先に同名ファイルが既に存在します: {}/{}",
+                save_path.trim_end_matches('/'),
+                filename
+            ));
+        }
+        let acl = inherited_acl(dest_dir.as_ref());
+        let owner_gid = if dest_dir.acl.inherit_owner {
+            dest_dir.owner_gid
+        } else {
+            get_user_default_gid(uid)
+        };
+        let imported = state
+            .metadata
+            .import_file(
+                dest_dir.id,
+                &filename,
+                path,
+                uid,
+                owner_gid,
+                0o644,
+                acl,
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
+            .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
+        uploaded.push(json!({
+            "path": path_str,
+            "filename": filename,
+            "uuid": imported.file_uuid.clone().unwrap_or_default(),
+            "kind": format!("{:?}", imported.kind),
+            "size": imported.size,
+            "is_dir": false,
+        }));
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::FileCreated {
+                ino: imported.id,
+                parent_ino: dest_dir.id,
+                name: imported.name.clone(),
+            });
+    }
+    let mut lines = vec![
+        "yt-dlp ダウンロードを完了しました。".to_string(),
+        format!("URL/検索: {target_label}"),
+        format!("保存ファイル数: {}", uploaded.len()),
+    ];
+    for item in &uploaded {
+        let path = item
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or("(unknown)");
+        let size = item.get("size").and_then(Value::as_u64).unwrap_or(0);
+        lines.push(format!("- {path} (size={size})"));
+    }
+    let sources = uploaded
+        .iter()
+        .map(|item| {
+            let path = item.get("path").and_then(Value::as_str).unwrap_or("");
+            let filename = item.get("filename").and_then(Value::as_str).unwrap_or(path);
+            let uuid = item.get("uuid").and_then(Value::as_str).unwrap_or("");
+            build_file_source(
+                path,
+                filename,
+                Some(uuid),
+                "yt_dlp_download",
+                item.get("size").and_then(Value::as_u64),
+            )
+        })
+        .collect::<Vec<_>>();
+    let operation_result = json!({
+        "status": "executed",
+        "action": "download",
+        "uploaded_count": uploaded.len(),
+        "uploaded": uploaded,
+    });
+    Ok(json!({
+        "context": trim_text(&lines.join("\n"), 5000),
+        "sources": sources,
+        "uploaded": operation_result.get("uploaded").cloned().unwrap_or_else(|| json!([])),
+        "uploaded_count": operation_result.get("uploaded_count").cloned().unwrap_or(Value::Null),
+        "operation_result": operation_result,
+        "meta": {
+            "operation": "download",
+            "pending_operation": Value::Null,
+            "operation_result": operation_result,
+        },
+    }))
+}
+
+pub(super) async fn execute_mcp_operation(operation: &Value) -> Result<Value, String> {
+    mcp_host().execute_operation(operation.clone()).await
+}
+
+pub(super) async fn execute_edit_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    let kind = field_str(operation, "kind").unwrap_or("");
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let expected_sha256 = field_str(operation, "expected_sha256").unwrap_or("");
+    let expected_absent = as_bool(operation.get("expected_absent")).unwrap_or(false);
+    match kind {
+        "edit_file_replace" => {
+            let target = field_str_any(args, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind == FileKind::Directory {
+                return Err("target is a directory".to_string());
+            }
+            let content = read_edit_text_for_inode(state, inode.as_ref())?;
+            assert_expected_hash(&content, expected_sha256)?;
+            let (new_content, replacement_count) = prepare_edit_replace_text(&content, args)?;
+            apply_text_edit(state, uid, target, new_content, true).await?;
+            Ok(json!({
+                "status": "executed",
+                "action": "edit_file_replace",
+                "target": {"path": target},
+                "replacement_count": replacement_count,
+            }))
+        }
+        "edit_file_lines" => {
+            let target = field_str_any(args, &["target", "path", "file"])
+                .ok_or_else(|| "target is required".to_string())?;
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            let content = read_edit_text_for_inode(state, inode.as_ref())?;
+            assert_expected_hash(&content, expected_sha256)?;
+            let (new_content, start_line, end_line) = prepare_edit_lines_text(&content, args)?;
+            apply_text_edit(state, uid, target, new_content, true).await?;
+            Ok(json!({
+                "status": "executed",
+                "action": "edit_file_lines",
+                "target": {"path": target},
+                "start_line": start_line,
+                "end_line": end_line,
+            }))
+        }
+        "write_file" => {
+            let target = field_str_any(args, &["target", "path", "file"])
+                .or_else(|| field_str_any(args, &["filename", "name"]))
+                .ok_or_else(|| "target is required".to_string())?;
+            let content = field_str_any(args, &["content", "new_content", "text"]).unwrap_or("");
+            let overwrite = as_bool(args.get("overwrite")).unwrap_or(true);
+            let normalized = normalize_virtual_path(target);
+            let existing = match resolve_inode_by_path(state, &normalized, uid).await {
+                Ok(inode) => Some(inode),
+                Err(error) => {
+                    if error.contains("permission denied") {
+                        return Err(error);
+                    }
+                    None
+                }
+            };
+            if let Some(existing) = existing {
+                if expected_absent {
+                    return Err(
+                        "確認待ちの間に作成予定パスへファイルが作成されました。上書きしてよい場合は再度 write_file を作成してください。"
+                            .to_string(),
+                    );
+                }
+                if existing.kind == FileKind::Directory {
+                    return Err("target is a directory".to_string());
+                }
+                if !overwrite {
+                    return Err(
+                        "対象ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
+                            .to_string(),
+                    );
+                }
+                let old_text = read_edit_text_for_inode(state, existing.as_ref())?;
+                assert_expected_hash(&old_text, expected_sha256)?;
+                apply_text_edit(state, uid, &normalized, content.to_string(), overwrite).await?;
+            } else {
+                let (parent_path, name) = virtual_parent_and_name(&normalized);
+                let parent = resolve_inode_by_path(state, &parent_path, uid).await?;
+                if parent.kind != FileKind::Directory {
+                    return Err("parent is not a directory".to_string());
+                }
+                if !check_writable(state, &parent, uid) {
+                    return Err("write access denied".to_string());
+                }
+                let tmp =
+                    std::env::temp_dir().join(format!("ai-chat-write-{}.txt", Uuid::new_v4()));
+                fs::write(&tmp, content).await.map_err(|e| e.to_string())?;
+                let acl = inherited_acl(parent.as_ref());
+                let owner_gid = if parent.acl.inherit_owner {
+                    parent.owner_gid
+                } else {
+                    get_user_default_gid(uid)
+                };
+                let inode = state
+                    .metadata
+                    .import_file(parent.id, &name, &tmp, uid, owner_gid, 0o644, acl, None)
+                    .map_err(|e| e.to_string())?;
+                let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                    .unwrap_or_else(|_| normalized.clone());
+                let _ = state
+                    .event_tx
+                    .send(crate::common::event::FsEvent::FileCreated {
+                        ino: inode.id,
+                        parent_ino: parent.id,
+                        name: inode.name.clone(),
+                    });
+                return Ok(json!({
+                    "status": "executed",
+                    "action": "write_file",
+                    "target": {"path": path},
+                    "created": true,
+                }));
+            }
+            Ok(json!({
+                "status": "executed",
+                "action": "write_file",
+                "target": {"path": normalized},
+                "created": false,
+            }))
+        }
+        "move_file" => execute_move_file(state, uid, args).await,
+        "delete_file" => execute_delete_file(state, uid, args).await,
+        _ => Err(format!("unsupported edit operation kind: {kind}")),
+    }
+}
+
+pub(super) async fn execute_pending_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
+    match kind {
+        "edit_file_replace" | "edit_file_lines" | "write_file" | "move_file" | "delete_file" => {
+            execute_edit_operation(state, uid, operation).await
+        }
+        "ffmpeg_convert" => execute_ffmpeg_operation(state, uid, operation).await,
+        "yt_dlp_download" | "yt_dlp_download_search" => {
+            execute_yt_dlp_operation(state, uid, operation).await
+        }
+        "mcp_call" => execute_mcp_operation(operation).await,
+        _ => Err(format!("unsupported operation kind: {kind}")),
+    }
+}

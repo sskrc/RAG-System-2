@@ -1,0 +1,26 @@
+use_default_settings: true
+
+search:
+  formats:
+    - html
+    - json
+
+doi_resolvers:
+  oadoi.org: "https://oadoi.org/"
+  doi.org: "https://doi.org/"
+  sci-hub.se: "https://sci-hub.se/"
+  sci-hub.st: "https://sci-hub.st/"
+  sci-hub.ru: "https://sci-hub.ru/"
+
+default_doi_resolver: "oadoi.org"
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  base_url: "http://127.0.0.1:8080/"
+  limiter: false
+  public_instance: false
+  secret_key: "Cg3ivy7DVR0vxtX46DnUZlefp2qrr5dSdTbLoxTK7QaiW0SW"
+
+valkey:
+  url: "valkey://valkey:6379/0"

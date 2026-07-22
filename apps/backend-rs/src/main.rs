@@ -1,0 +1,745 @@
+use fs::common::config::Config;
+use fs::common::dedup::DedupStatsStore;
+use fs::config_store::ConfigStore;
+use fs::metadata_store_sqlite::SqliteMetadataStore;
+use fs::storage::Storage;
+use fs::VirtualFS;
+use fuser::MountOption;
+use std::fs as std_fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConfigSource {
+    Db,
+    Env,
+    Fallback,
+}
+
+fn is_config_complete(config: &Config) -> bool {
+    if config.mount_point.trim().is_empty() {
+        return false;
+    }
+    if config
+        .redis_url
+        .as_ref()
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true)
+    {
+        return false;
+    }
+    if config.api_port.is_none() {
+        return false;
+    }
+    if config.auth_enabled.unwrap_or(false) {
+        let oidc_ok = config
+            .oidc_issuer_url
+            .as_ref()
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+            && config
+                .oidc_client_id
+                .as_ref()
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+            && config
+                .oidc_client_secret
+                .as_ref()
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false);
+        if !oidc_ok {
+            return false;
+        }
+    }
+    let backends = match &config.backends {
+        Some(v) if !v.is_empty() => v,
+        _ => return false,
+    };
+    for backend in backends {
+        match backend.backend_type.as_str() {
+            "fs" => {
+                if backend
+                    .path
+                    .as_ref()
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
+                {
+                    return false;
+                }
+            }
+            "object" => {
+                let has_db = backend
+                    .db_connection
+                    .as_ref()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+                let has_pools = backend
+                    .storage_pools
+                    .as_ref()
+                    .map(|v| !v.is_empty())
+                    .unwrap_or(false);
+                if !has_db || !has_pools {
+                    return false;
+                }
+            }
+            "gdrive" => {
+                let has_client_id = backend
+                    .google_client_id
+                    .as_ref()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+                let has_client_secret = backend
+                    .google_client_secret
+                    .as_ref()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+                let has_refresh_token = backend
+                    .google_refresh_token
+                    .as_ref()
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false);
+                if !has_client_id || !has_client_secret || !has_refresh_token {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn root_mount_count(backends: &[fs::common::config::BackendConfig]) -> usize {
+    backends
+        .iter()
+        .filter(|b| b.name.trim().trim_matches('/').is_empty())
+        .count()
+}
+
+fn env_var_non_empty(name: &str) -> bool {
+    std::env::var(name)
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+}
+
+fn env_var_json_non_empty_array(name: &str) -> bool {
+    let Ok(raw) = std::env::var(name) else {
+        return false;
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    serde_json::from_str::<Vec<serde_json::Value>>(trimmed)
+        .map(|v| !v.is_empty())
+        .unwrap_or(false)
+}
+
+fn auxiliary_metadata_db_path(config_db_path: &Path) -> PathBuf {
+    config_db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("runtime_metadata.db")
+}
+
+fn is_env_config_explicitly_complete() -> bool {
+    let common_required = env_var_non_empty("FS_MOUNT_POINT")
+        && env_var_non_empty("FS_REDIS_URL")
+        && env_var_non_empty("FS_API_PORT");
+    if !common_required {
+        return false;
+    }
+
+    env_var_json_non_empty_array("FS_BACKENDS") || env_var_non_empty("RAG_DATA_DIR")
+}
+
+fn main() {
+    use tracing_subscriber::fmt::format::FmtSpan;
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_span_events(FmtSpan::CLOSE)
+        .init();
+
+    // 1. Initialize System Config Store (localized SQLite)
+    let config_db_path = std::env::var("FS_SYSTEM_CONFIG_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::env::var("RAG_DATA_DIR")
+                .ok()
+                .map(|v| v.trim().trim_end_matches('/').to_string())
+                .filter(|v| !v.is_empty())
+                .map(|data_dir| {
+                    PathBuf::from(data_dir)
+                        .join("system")
+                        .join("system_config.db")
+                })
+                .unwrap_or_else(|| {
+                    std::env::current_dir()
+                        .unwrap_or_else(|_| PathBuf::from("."))
+                        .join("system_config.db")
+                })
+        });
+    if let Some(parent) = config_db_path.parent() {
+        if let Err(e) = std_fs::create_dir_all(parent) {
+            eprintln!(
+                "Error: failed to create system config DB directory {:?}: {}",
+                parent, e
+            );
+            std::process::exit(1);
+        }
+    }
+    let branding_dir = config_db_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("branding");
+    let config_store = Arc::new(
+        ConfigStore::new(config_db_path.clone()).expect("Failed to initialize system config store"),
+    );
+
+    // 2. Load config from explicit env first, then DB, then safe fallback
+    let env_config_complete = is_env_config_explicitly_complete();
+    let (mut config, config_source) = if env_config_complete {
+        match Config::load_from_env() {
+            Ok(cfg) => (cfg, ConfigSource::Env),
+            Err(e) => {
+                println!("Error loading config from environment: {}", e);
+                (Config::default(), ConfigSource::Env)
+            }
+        }
+    } else if let Some(cfg) = config_store.load().unwrap_or(None) {
+        (cfg, ConfigSource::Db)
+    } else {
+        match Config::load_from_env() {
+            Ok(cfg) => (cfg, ConfigSource::Env),
+            Err(e) => {
+                println!("Error loading config from environment: {}", e);
+                (Config::default(), ConfigSource::Fallback)
+            }
+        }
+    };
+
+    let mountpoint_arg = std::env::args().nth(1);
+    let mut mountpoint = mountpoint_arg.or_else(|| {
+        if !config.mount_point.is_empty() {
+            Some(config.mount_point.clone())
+        } else {
+            None
+        }
+    });
+
+    let strict_env_incomplete = config_source != ConfigSource::Db && !env_config_complete;
+    let setup_required =
+        mountpoint.is_none() || !is_config_complete(&config) || strict_env_incomplete;
+    if setup_required {
+        println!("Configuration is incomplete. Starting First-Time Setup UI...");
+
+        // Start the temporary web server
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ui_config = rt.block_on(async { fs::setup::start_setup_server(branding_dir).await });
+
+        if let Some(payload) = ui_config {
+            println!("Setup finished. Applying configuration and booting...");
+            // let _setup_performed = true;
+
+            // Enforce absolute paths for mount point
+            if !payload.mount_point.starts_with('/') {
+                println!("Error: Mount point must be an absolute path.");
+                std::process::exit(1);
+            }
+
+            config.mount_point = payload.mount_point.clone();
+            config.dedup_secure_verify = Some(payload.dedup_secure_verify);
+            config.redis_url = Some(payload.redis_url);
+            config.auto_index = Some(payload.auto_index);
+            config.default_language = Some(payload.default_language);
+            config.instance_name = if payload.instance_name.trim().is_empty() {
+                Some("RAG-System".to_string())
+            } else {
+                Some(payload.instance_name)
+            };
+
+            config.auth_enabled = Some(payload.auth_enabled);
+            config.allow_sharing = Some(payload.allow_sharing);
+            config.allow_publishing = Some(payload.allow_publishing);
+            config.photo_explorer_enabled = Some(payload.photo_explorer_enabled);
+            config.photo_face_detection_enabled = Some(payload.photo_face_detection_enabled);
+            config.photo_derivative_generation_enabled =
+                Some(payload.photo_derivative_generation_enabled);
+            config.photo_similarity_detection_enabled =
+                Some(payload.photo_similarity_detection_enabled);
+            config.photo_video_analysis_enabled = Some(payload.photo_video_analysis_enabled);
+            config.media_conversion_enabled = Some(payload.media_conversion_enabled);
+            config.image_upscale_enabled = Some(payload.image_upscale_enabled);
+            config.photo_preview_max_edge = Some(payload.photo_preview_max_edge);
+            config.photo_preview_webp_quality = Some(payload.photo_preview_webp_quality);
+            config.photo_preview_video_crf = Some(payload.photo_preview_video_crf);
+            config.api_port = Some(payload.api_port);
+
+            // OIDC Settings
+            config.oidc_issuer_url = if payload.oidc_issuer_url.is_empty() {
+                None
+            } else {
+                Some(payload.oidc_issuer_url)
+            };
+            config.oidc_client_id = if payload.oidc_client_id.is_empty() {
+                None
+            } else {
+                Some(payload.oidc_client_id)
+            };
+            config.oidc_client_secret = if payload.oidc_client_secret.is_empty() {
+                None
+            } else {
+                Some(payload.oidc_client_secret)
+            };
+            config.oidc_redirect_url = if payload.oidc_redirect_url.is_empty() {
+                None
+            } else {
+                Some(payload.oidc_redirect_url)
+            };
+
+            // AI Settings
+            config.ai_processing_enabled = Some(payload.ai_processing_enabled);
+            config.image_ai_processing_enabled = Some(payload.image_ai_processing_enabled);
+            config.yomitoku_ocr_enabled = Some(payload.yomitoku_ocr_enabled);
+            config.ai_chat_provider = Some(payload.ai_chat_provider);
+            config.ai_caption_provider = Some(payload.ai_caption_provider);
+            config.ai_embedding_provider = Some(payload.ai_embedding_provider);
+            config.ai_embedding_model = Some(payload.ai_embedding_model);
+            config.ai_embedding_device = Some(payload.ai_embedding_device);
+            config.ai_index_device_policy = Some(payload.ai_index_device_policy);
+            config.ai_index_require_idle = Some(payload.ai_index_require_idle);
+            config.ai_index_idle_grace_seconds = Some(payload.ai_index_idle_grace_seconds);
+            config.ai_index_max_image_pixels = Some(payload.ai_index_max_image_pixels);
+            config.ai_transformers_model_id = Some(payload.ai_transformers_model_id);
+            config.ollama_base_url = Some(payload.ollama_base_url);
+            config.ollama_chat_model = Some(payload.ollama_chat_model);
+            config.ollama_vision_model = Some(payload.ollama_vision_model);
+
+            // Backends
+            if !payload.backends.is_empty() {
+                if let Ok(backends) = serde_json::from_str::<Vec<fs::common::config::BackendConfig>>(
+                    &payload.backends,
+                ) {
+                    if root_mount_count(&backends) > 1 {
+                        println!("Error: Only one backend can be mounted at /");
+                        std::process::exit(1);
+                    }
+                    config.backends = Some(backends);
+                }
+            }
+
+            mountpoint = Some(payload.mount_point);
+        } else {
+            println!("Setup failed or aborted.");
+            std::process::exit(1);
+        }
+    }
+
+    let mountpoint = mountpoint.unwrap();
+
+    // Ensure mount point exists
+    if let Err(e) = std_fs::create_dir_all(&mountpoint) {
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => {
+                eprintln!(
+                    "Error: Permission denied when creating mount point: {}",
+                    mountpoint
+                );
+                eprintln!(
+                    "Please create it manually: sudo mkdir -p {} && sudo chown $(whoami) {}",
+                    mountpoint, mountpoint
+                );
+            }
+            _ => {
+                eprintln!(
+                    "Error: Failed to create or verify mount point directory {}: {}",
+                    mountpoint, e
+                );
+            }
+        }
+    }
+
+    if !std::path::Path::new(&mountpoint).exists() {
+        eprintln!(
+            "Fatal: Mount point does not exist and could not be created: {}",
+            mountpoint
+        );
+        std::process::exit(1);
+    }
+
+    // Persist configuration to DB for next boot
+    if let Err(e) = config_store.save(&config) {
+        println!("Warning: Failed to persist system configuration: {}", e);
+    }
+
+    let db_type = "sqlite".to_string();
+
+    let mut db_paths = Vec::new();
+    if let Some(backend_configs) = config.backends.as_ref() {
+        for bc in backend_configs {
+            if bc.backend_type != "object" {
+                continue;
+            }
+            let db_conn_raw = bc
+                .db_connection
+                .clone()
+                .unwrap_or_else(|| "metadata.db".to_string());
+            if let Some(pools) = &bc.storage_pools {
+                for pool in pools {
+                    db_paths.push(PathBuf::from(&pool.path).join(&db_conn_raw));
+                }
+            }
+        }
+    }
+
+    // Ensure parents exist for all object metadata DB paths
+    for path in &db_paths {
+        if let Some(parent) = path.parent() {
+            std_fs::create_dir_all(parent).unwrap();
+        }
+    }
+
+    if db_paths.is_empty() {
+        println!("No object metadata DB configured; skipping object DB redundancy sync.");
+    } else {
+        // DB Redundancy Sync:
+        // Find a valid source (existing DB)
+        let source_db = db_paths.iter().find(|p| p.exists());
+
+        if let Some(source) = source_db {
+            for target in &db_paths {
+                if !target.exists() {
+                    println!("Syncing DB from {:?} to {:?}", source, target);
+                    if let Err(e) = std_fs::copy(source, target) {
+                        eprintln!("Failed to sync DB from {:?} to {:?}: {}", source, target, e);
+                    }
+                    // Sync WAL and SHM if exists
+                    let mut wal = source.clone();
+                    wal.set_extension("db-wal");
+                    if wal.exists() {
+                        let mut target_wal = target.clone();
+                        target_wal.set_extension("db-wal");
+                        let _ = std_fs::copy(wal, target_wal);
+                    }
+                    let mut shm = source.clone();
+                    shm.set_extension("db-shm");
+                    if shm.exists() {
+                        let mut target_shm = target.clone();
+                        target_shm.set_extension("db-shm");
+                        let _ = std_fs::copy(shm, target_shm);
+                    }
+                }
+            }
+        } else {
+            // No DB exists, this might be a fresh install.
+            // We let the initialization logic proceed (it will create new DBs).
+            println!("No existing DB found suitable for sync. Treating as fresh install.");
+        }
+    }
+
+    // Initialize Backends
+    let mut backend_list = Vec::new();
+    let mut storage_opt = None;
+    if let Some(backend_configs) = config.backends.as_ref() {
+        for (i, bc) in backend_configs.iter().enumerate() {
+            println!(
+                "Initializing backend #{} ({}): {}",
+                i, bc.backend_type, bc.name
+            );
+            match bc.backend_type.as_str() {
+                "object" => {
+                    let db_conn_raw = bc
+                        .db_connection
+                        .clone()
+                        .unwrap_or_else(|| "metadata.db".to_string());
+
+                    let pools = match &bc.storage_pools {
+                        Some(pools) if !pools.is_empty() => pools.clone(),
+                        _ => {
+                            eprintln!("Error: object backend '{}' requires storage_pools", bc.name);
+                            std::process::exit(1);
+                        }
+                    };
+                    let storage = Storage::new_with_pools(pools);
+
+                    // Resolve DB path: if relative, put it in the first storage pool
+                    let db_path = if PathBuf::from(&db_conn_raw).is_absolute() {
+                        PathBuf::from(db_conn_raw)
+                    } else {
+                        let base = if let Some(pools) = &bc.storage_pools {
+                            if !pools.is_empty() {
+                                PathBuf::from(&pools[0].path)
+                            } else {
+                                PathBuf::from(".")
+                            }
+                        } else {
+                            PathBuf::from(".")
+                        };
+                        base.join(db_conn_raw)
+                    };
+
+                    println!("  Using metadata DB: {:?}", db_path);
+                    let metadata = Arc::new(SqliteMetadataStore::new(db_path).unwrap());
+
+                    if storage_opt.is_none() {
+                        storage_opt = Some(storage.clone());
+                    }
+
+                    let backend = Arc::new(fs::object_storage_backend::ObjectStorageBackend::new(
+                        metadata, storage,
+                    ));
+                    backend_list.push((
+                        bc.name.clone(),
+                        backend as Arc<dyn fs::backend::StorageBackend>,
+                    ));
+                }
+                "fs" => {
+                    let path = bc.path.clone().expect("FS backend requires 'path'");
+                    let backend = Arc::new(fs::local_fs_backend::LocalFSBackend::new(
+                        PathBuf::from(path),
+                    ));
+                    backend_list.push((
+                        bc.name.clone(),
+                        backend as Arc<dyn fs::backend::StorageBackend>,
+                    ));
+                }
+                "gdrive" => {
+                    let backend =
+                        match fs::google_drive_backend::GoogleDriveBackend::from_config(bc) {
+                            Ok(backend) => Arc::new(backend),
+                            Err(e) => {
+                                eprintln!(
+                                    "Error initializing Google Drive backend '{}': {}",
+                                    bc.name, e
+                                );
+                                std::process::exit(1);
+                            }
+                        };
+                    backend_list.push((
+                        bc.name.clone(),
+                        backend as Arc<dyn fs::backend::StorageBackend>,
+                    ));
+                }
+                _ => {
+                    eprintln!("Unsupported backend type: {}", bc.backend_type);
+                }
+            }
+        }
+    } else {
+        eprintln!("Error: FS_BACKENDS must define at least one backend.");
+        std::process::exit(1);
+    }
+
+    if backend_list.is_empty() {
+        eprintln!("Error: FS_BACKENDS must contain at least one supported backend.");
+        std::process::exit(1);
+    }
+
+    let storage = storage_opt.unwrap_or_else(|| {
+        println!(
+            "No object backend configured; object-storage-only API features will be unavailable."
+        );
+        Storage::empty()
+    });
+
+    let routing_store = Arc::new(fs::routing_metadata_store::RoutingMetadataStore::new(
+        backend_list,
+    ));
+    let metadata_store = routing_store.clone();
+
+    // Check ROOT Inode (Virtual Root always exists in RoutingMetadataStore, but we might need to initialize backends)
+    // Actually, RoutingMetadataStore::get_inode(1) is hardcoded.
+
+    let runtime_metadata_db = db_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| auxiliary_metadata_db_path(&config_db_path));
+    if let Some(parent) = runtime_metadata_db.parent() {
+        if let Err(e) = std_fs::create_dir_all(parent) {
+            eprintln!(
+                "Error: failed to create runtime metadata DB directory {:?}: {}",
+                parent, e
+            );
+            std::process::exit(1);
+        }
+    }
+
+    // Initialize Dedup Stats Stores (Simplified for now)
+    let dedup_stats_store: Arc<dyn DedupStatsStore + Send + Sync> = Arc::new(
+        fs::dedup_stats_sqlite::SqliteDedupStatsStore::new(runtime_metadata_db.clone()).unwrap(),
+    );
+    let photo_store = Arc::new(
+        fs::photo_store::PhotoStore::new(runtime_metadata_db.clone())
+            .expect("Failed to initialize photo metadata store"),
+    );
+    let media_metadata_store = Arc::new(
+        fs::media_metadata::MediaMetadataStore::new(runtime_metadata_db.clone())
+            .expect("Failed to initialize shared media metadata store"),
+    );
+
+    // Admin privileges are now derived from OIDC role claims in auth callback.
+    // Static FS_ADMIN_USERS / admin_uids are intentionally disabled.
+    let admin_uids_vec = Vec::new();
+    let admin_uids: std::collections::HashSet<u32> = admin_uids_vec.iter().cloned().collect();
+
+    let dedup_secure_verify = config.dedup_secure_verify.unwrap_or(true);
+
+    // Initialize TaskQueue (Redis)
+    let redis_url = config
+        .redis_url
+        .clone()
+        .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
+    let task_queue =
+        Arc::new(fs::task_queue::TaskQueue::new(&redis_url).expect("Failed to connect to Redis"));
+
+    // Initialize Event Bus
+    let (event_tx, _) = tokio::sync::broadcast::channel(1024);
+
+    // Conversion Manager
+    let conversion_manager = Arc::new(fs::ffmpeg_worker::ConversionManager::new(
+        metadata_store.clone(),
+        Some(task_queue.clone()),
+        config.auto_index.unwrap_or(false),
+        config.ai_processing_enabled.unwrap_or(false),
+        event_tx.clone(),
+        2,
+    ));
+    let image_upscale_manager = Arc::new(fs::image_upscale_worker::ImageUpscaleManager::new(
+        metadata_store.clone(),
+        task_queue.clone(),
+        config.auto_index.unwrap_or(false),
+        config.ai_processing_enabled.unwrap_or(false),
+        event_tx.clone(),
+    ));
+
+    // Start Core API Server in a background thread
+    let api_metadata = metadata_store.clone();
+    let api_config_store = config_store.clone();
+    let api_storage = storage.clone();
+    let api_media_metadata_store = media_metadata_store.clone();
+    let api_photo_store = photo_store.clone();
+    let api_task_queue = task_queue.clone();
+    let api_admin_uids = admin_uids.clone();
+    let api_db_type = db_type.clone();
+    let api_mount_point = mountpoint.clone();
+    let api_conversion_manager = conversion_manager.clone();
+    let api_image_upscale_manager = image_upscale_manager.clone();
+    let api_event_tx = event_tx.clone();
+    let api_photo_event_metadata = metadata_store.clone();
+    let api_photo_event_storage = storage.clone();
+    let api_photo_event_media_metadata_store = media_metadata_store.clone();
+    let api_photo_event_config_store = config_store.clone();
+    let api_photo_event_store = photo_store.clone();
+    let api_photo_event_task_queue = task_queue.clone();
+    let api_photo_event_rx = event_tx.subscribe();
+    let api_photo_event_tx = event_tx.clone();
+    let api_media_event_metadata = metadata_store.clone();
+    let api_media_event_storage = storage.clone();
+    let api_media_event_store = media_metadata_store.clone();
+    let api_media_event_rx = event_tx.subscribe();
+    let api_photo_preview_metadata = metadata_store.clone();
+    let api_photo_preview_config_store = config_store.clone();
+    let api_photo_preview_store = photo_store.clone();
+    let api_photo_preview_storage = storage.clone();
+    let api_photo_preview_event_tx = event_tx.clone();
+    let api_photo_preview_rx = event_tx.subscribe();
+    let api_photo_index_config_store = config_store.clone();
+    let api_photo_index_store = photo_store.clone();
+    let api_photo_index_storage = storage.clone();
+    let api_photo_index_task_queue = task_queue.clone();
+    let api_photo_index_event_tx = event_tx.clone();
+    let api_thumbnail_metadata = metadata_store.clone();
+    let api_thumbnail_storage = storage.clone();
+    let api_thumbnail_rx = event_tx.subscribe();
+
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            api_conversion_manager.spawn_background_tasks();
+            api_image_upscale_manager.spawn_background_tasks();
+            tokio::spawn(
+                fs::media_metadata_event_worker::start_media_metadata_event_worker(
+                    api_media_event_metadata,
+                    api_media_event_storage,
+                    api_media_event_store,
+                    api_media_event_rx,
+                ),
+            );
+            tokio::spawn(fs::photo_event_worker::start_photo_event_worker(
+                api_photo_event_metadata,
+                api_photo_event_storage,
+                api_photo_event_media_metadata_store,
+                api_photo_event_config_store,
+                api_photo_event_store,
+                api_photo_event_task_queue,
+                api_photo_event_rx,
+                api_photo_event_tx,
+            ));
+            tokio::spawn(fs::photo_index_worker::start_photo_index_worker(
+                api_photo_index_task_queue,
+                api_photo_index_config_store,
+                api_photo_index_store,
+                api_photo_index_storage,
+                api_conversion_manager.clone(),
+                api_photo_index_event_tx,
+            ));
+            tokio::spawn(fs::photo_preview_worker::start_photo_preview_worker(
+                api_photo_preview_metadata,
+                api_photo_preview_config_store,
+                api_photo_preview_store,
+                api_photo_preview_storage,
+                api_photo_preview_event_tx,
+                api_photo_preview_rx,
+            ));
+            tokio::spawn(fs::thumbnail_worker::start_thumbnail_worker(
+                api_thumbnail_metadata,
+                api_thumbnail_storage,
+                api_thumbnail_rx,
+            ));
+            if let Err(e) = fs::api::start_api_server(
+                config.api_port.unwrap_or(3000),
+                api_metadata,
+                api_config_store,
+                api_storage,
+                api_media_metadata_store,
+                api_photo_store,
+                api_task_queue,
+                api_admin_uids,
+                api_db_type,
+                api_mount_point,
+                config.auto_index.unwrap_or(false),
+                config.ai_processing_enabled.unwrap_or(false),
+                api_conversion_manager,
+                api_image_upscale_manager,
+                api_event_tx,
+            )
+            .await
+            {
+                eprintln!("API Server error: {}", e);
+            }
+        });
+    });
+
+    let auto_index = config.auto_index.unwrap_or(false);
+    let fs = VirtualFS::new(
+        routing_store,
+        runtime_metadata_db,
+        admin_uids_vec,
+        dedup_stats_store,
+        dedup_secure_verify,
+        Some(task_queue),
+        auto_index,
+        event_tx,
+    );
+
+    println!("Mounting filesystem at: {}", mountpoint);
+    fuser::mount2(
+        fs,
+        mountpoint,
+        &[
+            MountOption::FSName("virtualfs".into()),
+            MountOption::AllowOther,
+            MountOption::DefaultPermissions,
+        ],
+    )
+    .unwrap();
+}

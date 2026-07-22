@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RAG-System">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f172a" />
+      <stop offset="1" stop-color="#111827" />
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.95" />
+      <stop offset="0.65" stop-color="#14b8a6" stop-opacity="0.9" />
+      <stop offset="1" stop-color="#0f172a" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="188" fill="url(#glow)" />
+  <circle cx="248" cy="248" r="154" fill="#14b8a6" />
+  <circle cx="248" cy="248" r="104" fill="#0f172a" />
+  <circle cx="354" cy="152" r="40" fill="#a855f7" />
+  <circle cx="354" cy="152" r="16" fill="#f8fafc" />
+</svg>
