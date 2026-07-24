@@ -25,6 +25,50 @@ die() {
   exit 1
 }
 
+now_ns() {
+  date +%s%N
+}
+
+format_duration_ns() {
+  local ns="${1:-0}"
+  local total_ms=$(( (ns + 500000) / 1000000 ))
+  local hours=$(( total_ms / 3600000 ))
+  local minutes=$(( (total_ms / 60000) % 60 ))
+  local seconds=$(( (total_ms / 1000) % 60 ))
+  local millis=$(( total_ms % 1000 ))
+
+  if (( hours > 0 )); then
+    printf '%dh %02dm %02d.%03ds' "$hours" "$minutes" "$seconds" "$millis"
+  elif (( minutes > 0 )); then
+    printf '%dm %02d.%03ds' "$minutes" "$seconds" "$millis"
+  else
+    printf '%d.%03ds' "$seconds" "$millis"
+  fi
+}
+
+run_timed_step() {
+  local label="$1"
+  shift
+  local started_ns ended_ns elapsed_ns rc
+
+  started_ns="$(now_ns)"
+  if "$@"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  ended_ns="$(now_ns)"
+  elapsed_ns=$((ended_ns - started_ns))
+
+  if (( rc == 0 )); then
+    log "$label completed in $(format_duration_ns "$elapsed_ns")"
+  else
+    log "$label failed after $(format_duration_ns "$elapsed_ns") (rc=$rc)"
+  fi
+
+  return "$rc"
+}
+
 rand_b64() {
   local bytes="${1:-36}"
   if command -v openssl >/dev/null 2>&1; then
@@ -313,6 +357,7 @@ ensure_config() {
       dev_auth="${DEV_AUTHENTIK_PUBLIC_URL:-http://${dev_bind}:${dev_auth_port}}"
       upsert_env "$CONFIG_FILE" LXD_CONTAINER_NAME "$dev_container"
       upsert_env "$CONFIG_FILE" PUBLIC_BIND_ADDRESS "$dev_bind"
+      upsert_env "$CONFIG_FILE" CONTAINER_TIMEZONE "Asia/Tokyo"
       upsert_env "$CONFIG_FILE" APP_SERVICE_PORT "$dev_app_port"
       upsert_env "$CONFIG_FILE" AUTHENTIK_SERVICE_PORT "$dev_auth_port"
       upsert_env "$CONFIG_FILE" APP_PUBLIC_URL "$dev_app"
@@ -500,6 +545,7 @@ PY
   if [[ -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding" ]]; then
     : "${AI_EMBEDDING_NATIVE_BIN:=$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding}"
   fi
+  : "${AI_EMBEDDING_NATIVE_BIN:=}"
   : "${LLAMA_CPP_LIBRARY_PATH:=$RAG_NATIVE_BINARY_ROOT/llama.cpp/b10087/cuda13.2}"
   if [[ -f "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf" ]]; then
     : "${AI_EMBEDDING_NATIVE_MODEL:=$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf}"
@@ -709,8 +755,16 @@ push_payload() {
   install_script="$tmpdir/rag-container-install.sh"
 
   log "Packing repository without host directory mounts"
+  # Skip local scratch, test, and build artifacts that are not needed inside LXD.
   tar -C "$SCRIPT_DIR" \
-    --exclude='.git' \
+    --exclude='*/.git' \
+    --exclude='*/.code' \
+    --exclude='*/.agent' \
+    --exclude='*/test' \
+    --exclude='native-stack/work' \
+    --exclude='*/native-stack/work' \
+    --exclude='native-stack/build' \
+    --exclude='*/native-stack/build' \
     --exclude='.pnpm-store' \
     --exclude='node_modules' \
     --exclude='target' \
@@ -730,6 +784,7 @@ AUTHENTIK_SERVICE_PORT=${AUTHENTIK_SERVICE_PORT@Q}
 DEV_MODE=${DEV_MODE@Q}
 DEV_FRONTEND_PORT=${DEV_FRONTEND_PORT@Q}
 RAG_CONTAINER_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
+CONTAINER_TIMEZONE=${CONTAINER_TIMEZONE@Q}
 INSTALL_BACKEND=${INSTALL_BACKEND@Q}
 INSTALL_FRONTEND=${INSTALL_FRONTEND@Q}
 INSTALL_AI_WORKER=${INSTALL_AI_WORKER@Q}
@@ -817,6 +872,7 @@ AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK=${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK@Q}
 AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS=${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS@Q}
 AI_IMAGE_UPSCALE_MAX_WORKERS=${AI_IMAGE_UPSCALE_MAX_WORKERS@Q}
 LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
+AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
 LLAMA_CPP_LIBRARY_PATH=${LLAMA_CPP_LIBRARY_PATH@Q}
 AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
 AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
@@ -896,6 +952,50 @@ die() {
   exit 1
 }
 
+now_ns() {
+  date +%s%N
+}
+
+format_duration_ns() {
+  local ns="${1:-0}"
+  local total_ms=$(( (ns + 500000) / 1000000 ))
+  local hours=$(( total_ms / 3600000 ))
+  local minutes=$(( (total_ms / 60000) % 60 ))
+  local seconds=$(( (total_ms / 1000) % 60 ))
+  local millis=$(( total_ms % 1000 ))
+
+  if (( hours > 0 )); then
+    printf '%dh %02dm %02d.%03ds' "$hours" "$minutes" "$seconds" "$millis"
+  elif (( minutes > 0 )); then
+    printf '%dm %02d.%03ds' "$minutes" "$seconds" "$millis"
+  else
+    printf '%d.%03ds' "$seconds" "$millis"
+  fi
+}
+
+run_timed_step() {
+  local label="$1"
+  shift
+  local started_ns ended_ns elapsed_ns rc
+
+  started_ns="$(now_ns)"
+  if "$@"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  ended_ns="$(now_ns)"
+  elapsed_ns=$((ended_ns - started_ns))
+
+  if (( rc == 0 )); then
+    log "$label completed in $(format_duration_ns "$elapsed_ns")"
+  else
+    log "$label failed after $(format_duration_ns "$elapsed_ns") (rc=$rc)"
+  fi
+
+  return "$rc"
+}
+
   export DEBIAN_FRONTEND=noninteractive
   set -a
   source /root/rag-install.env
@@ -904,6 +1004,7 @@ die() {
   : "${INSTALL_NVIDIA_CUDA_TOOLKIT:=false}"
   : "${AI_PHOTO_INDEX_QUEUE:=tasks:photo_index}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
+  : "${CONTAINER_TIMEZONE:=UTC}"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
 
 url_host() {
@@ -947,12 +1048,25 @@ install_base_packages() {
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg yt-dlp exiftool imagemagick poppler-utils libreoffice unoconv \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux \
-    libgl1 libglib2.0-0 libvulkan1 libvulkan-dev glslc spirv-headers libgomp1
+    libgl1 libglib2.0-0 libvulkan1 libvulkan-dev glslc spirv-headers libgomp1 tzdata
 }
 
 install_nvidia_cuda_toolkit() {
   log "Using bundled CUDA runtime from prebuilt llama.cpp/whisper.cpp binaries; no apt install needed"
   return 0
+}
+
+configure_timezone() {
+  local timezone="${CONTAINER_TIMEZONE:-UTC}"
+  local zoneinfo="/usr/share/zoneinfo/$timezone"
+
+  if [[ ! -e "$zoneinfo" ]]; then
+    die "Unknown CONTAINER_TIMEZONE '$timezone'; expected a valid zoneinfo path under /usr/share/zoneinfo"
+  fi
+
+  ln -snf "$zoneinfo" /etc/localtime
+  printf '%s\n' "$timezone" >/etc/timezone
+  export TZ="$timezone"
 }
 
 install_docker() {
@@ -2294,19 +2408,22 @@ run_async_job() {
 
     async_job_exit() {
       local rc="$?"
-      local ended state
+      local ended_ns elapsed_ns ended state
+      ended_ns="$(now_ns)"
+      elapsed_ns=$((ended_ns - ASYNC_JOB_STARTED_NS))
       ended="$(date +'%Y-%m-%dT%H:%M:%S%z')"
       if (( rc == 0 )); then
         state="completed"
       else
         state="failed"
       fi
-      printf '\n[%s] job %s %s (rc=%s)\n' "$ended" "$ASYNC_JOB_NAME" "$state" "$rc"
-      printf '%s\n' "$rc" >"$ASYNC_STATUS_FILE"
-      printf '%s %s rc=%s log=%s\n' "$ended" "$ASYNC_JOB_NAME" "$rc" "$ASYNC_LOG_FILE" >>"$ASYNC_LOG_DIR/status.log"
+      printf '\n[%s] job %s %s in %s (rc=%s)\n' "$ended" "$ASYNC_JOB_NAME" "$state" "$(format_duration_ns "$elapsed_ns")" "$rc"
+      printf '%s\t%s\t%s\t%s\n' "$rc" "$ASYNC_JOB_STARTED_NS" "$ended_ns" "$elapsed_ns" >"$ASYNC_STATUS_FILE"
+      printf '%s %s rc=%s duration=%s log=%s\n' "$ended" "$ASYNC_JOB_NAME" "$rc" "$(format_duration_ns "$elapsed_ns")" "$ASYNC_LOG_FILE" >>"$ASYNC_LOG_DIR/status.log"
     }
     trap async_job_exit EXIT
 
+    ASYNC_JOB_STARTED_NS="$(now_ns)"
     printf '[%s] job %s started\n' "$(date +'%Y-%m-%dT%H:%M:%S%z')" "$ASYNC_JOB_NAME"
     "$@"
   ) >"$logfile" 2>&1 &
@@ -2434,18 +2551,34 @@ abort_async_jobs() {
 }
 
 wait_async_jobs() {
-  local index name pid logfile rc failed
+  local index name pid logfile statusfile rc failed elapsed_ns
   failed=0
   for index in "${!ASYNC_JOB_PIDS[@]}"; do
     name="${ASYNC_JOB_NAMES[$index]}"
     pid="${ASYNC_JOB_PIDS[$index]}"
     logfile="$(async_job_log "$name")"
+    statusfile="$ASYNC_LOG_DIR/${name}.status"
+    elapsed_ns=""
     if wait "$pid"; then
-      log "$name job completed"
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job completed in $(format_duration_ns "$elapsed_ns")"
+      else
+        log "$name job completed"
+      fi
     else
       rc="$?"
       failed=1
-      log "$name job failed with exit code $rc. Last 80 log lines:"
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job failed after $(format_duration_ns "$elapsed_ns") with exit code $rc. Last 80 log lines:"
+      else
+        log "$name job failed with exit code $rc. Last 80 log lines:"
+      fi
       tail -n 80 "$logfile" >&2 || true
       abort_async_jobs
       break
@@ -2768,19 +2901,23 @@ quiet_container_units() {
 }
 
 main() {
-  install_base_packages
-  install_nvidia_cuda_toolkit
-  install_docker
-  unpack_repo
-  prepare_data_dirs
-  write_support_compose
-  run_parallel_setup_phase
-  write_backend_env
-  write_ai_env
-  write_caddyfile
-  write_systemd_services
-  quiet_container_units
-  log "Container setup complete"
+  local setup_started_ns
+  setup_started_ns="$(now_ns)"
+
+  run_timed_step "Installing base packages" install_base_packages
+  run_timed_step "Configuring timezone" configure_timezone
+  run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
+  run_timed_step "Installing Docker" install_docker
+  run_timed_step "Unpacking repository" unpack_repo
+  run_timed_step "Preparing persistent data directories" prepare_data_dirs
+  run_timed_step "Writing support services compose" write_support_compose
+  run_timed_step "Running parallel setup phase" run_parallel_setup_phase
+  run_timed_step "Writing backend environment" write_backend_env
+  run_timed_step "Writing AI worker environment" write_ai_env
+  run_timed_step "Writing Caddy configuration" write_caddyfile
+  run_timed_step "Writing systemd services" write_systemd_services
+  run_timed_step "Quieting container units" quiet_container_units
+  log "Container setup complete in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }
 main "$@"
 INSTALL
@@ -2906,12 +3043,32 @@ dev_async_job_log() {
 run_dev_async_job() {
   local name="$1"
   shift
-  local logfile pid
+  local logfile statusfile pid
   logfile="$(dev_async_job_log "$name")"
+  statusfile="$DEV_PARALLEL_LOG_DIR/${name}.status"
   DEV_PARALLEL_JOB_NAMES+=("$name")
 
   (
     set -Eeuo pipefail
+    DEV_JOB_STARTED_NS="$(now_ns)"
+
+    dev_async_job_exit() {
+      local rc="$?"
+      local ended_ns elapsed_ns ended state
+      ended_ns="$(now_ns)"
+      elapsed_ns=$((ended_ns - DEV_JOB_STARTED_NS))
+      ended="$(date +'%Y-%m-%dT%H:%M:%S%z')"
+      if (( rc == 0 )); then
+        state="completed"
+      else
+        state="failed"
+      fi
+      printf '\n[%s] job %s %s in %s (rc=%s)\n' "$ended" "$name" "$state" "$(format_duration_ns "$elapsed_ns")" "$rc"
+      printf '%s\t%s\t%s\t%s\n' "$rc" "$DEV_JOB_STARTED_NS" "$ended_ns" "$elapsed_ns" >"$statusfile"
+      printf '%s %s rc=%s duration=%s log=%s\n' "$ended" "$name" "$rc" "$(format_duration_ns "$elapsed_ns")" "$logfile" >>"$DEV_PARALLEL_LOG_DIR/status.log"
+    }
+    trap dev_async_job_exit EXIT
+
     printf '[%s] job %s started\n' "$(date +'%Y-%m-%dT%H:%M:%S%z')" "$name"
     "$@"
   ) >"$logfile" 2>&1 &
@@ -2928,18 +3085,34 @@ abort_dev_async_jobs() {
 }
 
 wait_dev_async_jobs() {
-  local index name pid logfile rc failed
+  local index name pid logfile statusfile rc failed elapsed_ns
   failed=0
   for index in "${!DEV_PARALLEL_JOB_PIDS[@]}"; do
     name="${DEV_PARALLEL_JOB_NAMES[$index]}"
     pid="${DEV_PARALLEL_JOB_PIDS[$index]}"
     logfile="$(dev_async_job_log "$name")"
+    statusfile="$DEV_PARALLEL_LOG_DIR/${name}.status"
+    elapsed_ns=""
     if wait "$pid"; then
-      log "$name job completed"
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job completed in $(format_duration_ns "$elapsed_ns")"
+      else
+        log "$name job completed"
+      fi
     else
       rc="$?"
       failed=1
-      log "$name job failed with exit code $rc. Last 80 log lines:"
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job failed after $(format_duration_ns "$elapsed_ns") with exit code $rc. Last 80 log lines:"
+      else
+        log "$name job failed with exit code $rc. Last 80 log lines:"
+      fi
       tail -n 80 "$logfile" >&2 || true
       abort_dev_async_jobs
       break
@@ -3021,25 +3194,28 @@ EOF
 }
 
 main() {
-  ensure_config
-  require_tools
-  source_config
-  persist_generated_secrets
-  launch_container
-  configure_lxd_data_mount
-  remove_dev_source_mount_if_present
-  configure_lxd_proxies
-  push_payload
-  run_install
-  mount_dev_source
+  local setup_started_ns
+  setup_started_ns="$(now_ns)"
+
+  run_timed_step "Validating setup inputs" ensure_config
+  run_timed_step "Checking required tools" require_tools
+  run_timed_step "Loading configuration" source_config
+  run_timed_step "Persisting generated secrets" persist_generated_secrets
+  run_timed_step "Launching or reusing LXD container" launch_container
+  run_timed_step "Configuring LXD data mount" configure_lxd_data_mount
   if [[ "$DEV_MODE" == "true" ]]; then
-    run_dev_parallel_phase
-  else
-    configure_dev_runtime
-    build_dev_backend
+    run_timed_step "Removing dev source mount" remove_dev_source_mount_if_present
   fi
-  start_dev_services
+  run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies
+  run_timed_step "Packing and pushing installer payload" push_payload
+  run_timed_step "Running container installer" run_install
+  if [[ "$DEV_MODE" == "true" ]]; then
+    run_timed_step "Mounting dev source" mount_dev_source
+    run_timed_step "Running dev parallel setup" run_dev_parallel_phase
+    run_timed_step "Starting dev services" start_dev_services
+  fi
   print_summary
+  log "Setup flow completed in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
