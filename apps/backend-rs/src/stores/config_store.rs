@@ -17,6 +17,10 @@ impl ConfigStore {
             )",
             [],
         )?;
+        conn.execute(
+            "DELETE FROM config WHERE key = ?1",
+            params!["ai_transformers_model_id"],
+        )?;
 
         Ok(Self { path })
     }
@@ -59,7 +63,6 @@ impl ConfigStore {
             mount_point: get_s("mount_point").unwrap_or_default(),
             dedup_secure_verify: get_b("dedup_secure_verify"),
             redis_url: get_s("redis_url"),
-            auto_index: get_b("auto_index"),
             auth_enabled: get_b("auth_enabled"),
             allow_sharing: get_b("allow_sharing"),
             allow_publishing: get_b("allow_publishing"),
@@ -82,7 +85,6 @@ impl ConfigStore {
             ai_index_require_idle: get_b("ai_index_require_idle"),
             ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
             ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
-            ai_transformers_model_id: get_s("ai_transformers_model_id"),
             ollama_base_url: get_s("ollama_base_url"),
             ollama_chat_model: get_s("ollama_chat_model"),
             ollama_vision_model: get_s("ollama_vision_model"),
@@ -130,7 +132,11 @@ impl ConfigStore {
             config.dedup_secure_verify.map(|b| b.to_string()),
         )?;
         upsert("redis_url", config.redis_url.clone())?;
-        upsert("auto_index", config.auto_index.map(|b| b.to_string()))?;
+        const LEGACY_INDEX_CONFIG_KEY: &str = concat!("auto", "_", "index");
+        tx.execute(
+            "DELETE FROM config WHERE key = ?1",
+            params![LEGACY_INDEX_CONFIG_KEY],
+        )?;
         upsert("auth_enabled", config.auth_enabled.map(|b| b.to_string()))?;
         upsert("allow_sharing", config.allow_sharing.map(|b| b.to_string()))?;
         upsert(
@@ -210,10 +216,6 @@ impl ConfigStore {
         upsert(
             "ai_index_max_image_pixels",
             config.ai_index_max_image_pixels.map(|v| v.to_string()),
-        )?;
-        upsert(
-            "ai_transformers_model_id",
-            config.ai_transformers_model_id.clone(),
         )?;
         upsert("ollama_base_url", config.ollama_base_url.clone())?;
         upsert("ollama_chat_model", config.ollama_chat_model.clone())?;

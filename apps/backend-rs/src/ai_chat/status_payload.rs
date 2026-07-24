@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::native_binaries;
 use std::time::{Duration, Instant};
 
 const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
@@ -264,26 +265,6 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
 
 pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
     let config = state.config_store.load().ok().flatten();
-    let embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER")
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            if std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
-                .ok()
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-            {
-                "native".to_string()
-            } else {
-                "ollama".to_string()
-            }
-        });
-    let embedding_provider = if embedding_provider == "ollama" {
-        "ollama".to_string()
-    } else {
-        "native".to_string()
-    };
     let chat_model = config
         .as_ref()
         .map(|cfg| {
@@ -318,14 +299,32 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
-    let native_backend = if embedding_provider == "native" {
-        crate::common::backend_runtime::selected_backend_label_from_env(
-            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-            Some("GGML_BACKEND_STATE_DIR"),
-        )
-        .unwrap_or_else(|| "unknown".to_string())
-    } else {
-        "remote".to_string()
+    let embedding_selection = native_binaries::resolve_llama_embedding_binary();
+    let native_backend = embedding_selection
+        .as_ref()
+        .map(|selection| selection.backend.clone())
+        .or_else(|| {
+            crate::common::backend_runtime::selected_backend_label_from_env(
+                "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+                Some("GGML_BACKEND_STATE_DIR"),
+            )
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+    let embedding_model = {
+        let local_model = native_binaries::llama_model_path();
+        if local_model.exists() {
+            local_model.display().to_string()
+        } else {
+            std::env::var("AI_EMBEDDING_NATIVE_MODEL")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| {
+                    config
+                        .as_ref()
+                        .and_then(|cfg| cfg.ai_embedding_model.clone())
+                })
+                .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
+        }
     };
     let ollama = probe_ollama(state, &base_url).await;
     let qdrant_base_url = std::env::var("QDRANT_URL")
@@ -358,31 +357,14 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "benchmarks": benchmarks,
         "models": {
             "chat": {"provider": "ollama", "model": chat_model},
-            "caption": {"provider": "ollama", "model": vision_model},
-            "embedding": {
-                "provider": embedding_provider.clone(),
-                "device": native_backend.clone(),
-                "model": if embedding_provider == "native" {
-                    if std::path::Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
-                        "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string()
-                    } else {
-                        std::env::var("AI_EMBEDDING_NATIVE_MODEL")
-                            .ok()
-                            .filter(|value| !value.trim().is_empty())
-                            .or_else(|| config.as_ref().and_then(|cfg| cfg.ai_embedding_model.clone()))
-                            .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
-                    }
-                } else {
-                    config.as_ref().and_then(|cfg| cfg.ai_embedding_model.clone()).unwrap_or_else(|| "BAAI/bge-m3".to_string())
-                },
-                "base_url": if embedding_provider == "native" {
-                    std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
-                        .ok()
-                        .filter(|value| !value.trim().is_empty())
-                        .unwrap_or_else(|| "http://127.0.0.1:8091".to_string())
-                } else {
-                    base_url.clone()
-                }
+                "caption": {"provider": "ollama", "model": vision_model},
+                "embedding": {
+                    "provider": "llama.cpp",
+                    "device": native_backend.clone(),
+                    "model": embedding_model,
+                    "binary": embedding_selection
+                        .as_ref()
+                        .map(|selection| selection.display_label()),
             },
             "ocr": {"provider": "disabled", "model": "none"},
             "transcription": {"provider": "disabled", "model": "none"},
@@ -391,14 +373,10 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
         "ollama": ollama,
         "resource_policy": {
-            "runtime": if embedding_provider == "native" { "native" } else { "ollama" },
+            "runtime": "local",
             "backend": native_backend.clone(),
             "preferred_backends": ["cuda-modern", "cuda-legacy", "hip", "vulkan", "cpu"],
-            "note": if embedding_provider == "native" {
-                "Rust backend uses native embeddings for RAG indexing and search while probing Ollama health directly."
-            } else {
-                "Rust backend keeps chat fixed to Ollama and probes Ollama health directly."
-            }
+            "note": "Rust backend uses local llama.cpp embeddings for RAG indexing and search."
         },
     })
 }

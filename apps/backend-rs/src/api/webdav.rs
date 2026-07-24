@@ -1354,7 +1354,7 @@ async fn handle_put(
                     ino: updated.id,
                     parent_ino: updated.parent_id,
                 });
-            queue_auto_index(&state, &updated);
+            queue_rag_index_task(&state, &updated);
             empty_response(StatusCode::NO_CONTENT)
         }
         Err(err) if err.status != StatusCode::NOT_FOUND => err.response(),
@@ -2165,8 +2165,8 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
     }
 }
 
-fn queue_auto_index(state: &Arc<super::ApiState>, inode: &Arc<Inode>) {
-    if !state.auto_index || !state.ai_processing_enabled {
+fn queue_rag_index_task(state: &Arc<super::ApiState>, inode: &Arc<Inode>) {
+    if !state.ai_processing_enabled {
         return;
     }
     let Some(file_uuid) = inode.file_uuid.clone() else {

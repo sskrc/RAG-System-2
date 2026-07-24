@@ -16,17 +16,17 @@ use uuid::Uuid;
 const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
-const DEFAULT_EMBEDDING_NATIVE_BASE_URL: &str = "http://127.0.0.1:8091";
 const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
+const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
+const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
-const LOCAL_WHISPER_CPP_BIN: &str = "/opt/rag-system/native/whisper.cpp/build/bin/whisper-cli";
-const LEGACY_WHISPER_CPP_BIN: &str =
-    "/opt/rag-system/native/whisper.cpp-runtime/build/bin/whisper-cli";
-const LOCAL_WHISPER_CPP_MODEL: &str =
-    "/opt/rag-system/native/whisper.cpp/models/ggml-large-v3-turbo.bin";
 const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
 const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
+const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StartupBenchmarkItem {
@@ -75,10 +75,13 @@ struct OllamaBenchmarkConfig {
 #[derive(Clone)]
 struct EmbeddingBenchmarkConfig {
     enabled: bool,
-    provider: String,
-    base_url: String,
     model: String,
     selection: Option<native_binaries::NativeBinarySelection>,
+    threads: usize,
+    context: usize,
+    batch: usize,
+    ubatch: usize,
+    gpu_layers: usize,
     detail: String,
 }
 
@@ -169,14 +172,14 @@ fn env_usize(name: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-fn prefer_existing_path(value: Option<String>, fallback: &str) -> Option<String> {
+fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<String> {
     if let Some(candidate) = value {
         if Path::new(&candidate).exists() {
             return Some(candidate);
         }
     }
-    if Path::new(fallback).exists() {
-        Some(fallback.to_string())
+    if fallback.exists() {
+        Some(fallback.display().to_string())
     } else {
         None
     }
@@ -213,64 +216,44 @@ fn resolve_ollama_config(config: Option<&Config>) -> OllamaBenchmarkConfig {
 }
 
 fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig {
-    let embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER")
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            if std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
-                .ok()
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-            {
-                "native".to_string()
-            } else {
-                "ollama".to_string()
-            }
-        });
-    let embedding_provider = if embedding_provider == "ollama" {
-        "ollama".to_string()
-    } else {
-        "native".to_string()
-    };
-
-    let model = if embedding_provider == "native" {
-        if Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
-            "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string()
+    let model = {
+        let local_model = native_binaries::llama_model_path();
+        if local_model.exists() {
+            local_model.display().to_string()
         } else {
             env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
                 .or_else(|| config.and_then(|cfg| cfg.ai_embedding_model.clone()))
                 .unwrap_or_else(|| DEFAULT_EMBEDDING_NATIVE_MODEL.to_string())
         }
-    } else {
-        config
-            .and_then(|cfg| cfg.ai_embedding_model.clone())
-            .unwrap_or_else(|| "BAAI/bge-m3".to_string())
     };
 
-    let base_url = if embedding_provider == "native" {
-        env_optional_string("AI_EMBEDDING_NATIVE_BASE_URL")
-            .unwrap_or_else(|| DEFAULT_EMBEDDING_NATIVE_BASE_URL.to_string())
-    } else {
-        resolve_ollama_config(config).base_url
-    };
-    let enabled = model.to_ascii_lowercase().contains("bge-m3");
-    let selection = if embedding_provider == "native" {
-        native_binaries::resolve_llama_binary()
-    } else {
-        None
-    };
+    let selection = native_binaries::resolve_llama_embedding_binary();
+    let enabled = selection.is_some()
+        && config
+            .and_then(|cfg| cfg.ai_processing_enabled)
+            .unwrap_or(true);
     EmbeddingBenchmarkConfig {
         enabled,
-        provider: embedding_provider,
-        base_url,
         model: model.clone(),
         selection,
-        detail: format!(
-            "provider {} · model {}",
-            if enabled { "BGE-M3" } else { "other" },
-            model
+        threads: env_usize(
+            "AI_EMBEDDING_NATIVE_THREADS",
+            DEFAULT_EMBEDDING_NATIVE_THREADS,
         ),
+        context: env_usize(
+            "AI_EMBEDDING_NATIVE_CONTEXT",
+            DEFAULT_EMBEDDING_NATIVE_CONTEXT,
+        ),
+        batch: env_usize("AI_EMBEDDING_NATIVE_BATCH", DEFAULT_EMBEDDING_NATIVE_BATCH),
+        ubatch: env_usize(
+            "AI_EMBEDDING_NATIVE_UBATCH",
+            DEFAULT_EMBEDDING_NATIVE_UBATCH,
+        ),
+        gpu_layers: env_usize(
+            "AI_EMBEDDING_NATIVE_GPU_LAYERS",
+            DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS,
+        ),
+        detail: format!("RAG-AI embedding · model {} · local llama.cpp", model),
     }
 }
 
@@ -328,7 +311,7 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
     let model = prefer_existing_path(
         env_optional_string("WHISPER_CPP_MODEL")
             .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
-        LOCAL_WHISPER_CPP_MODEL,
+        native_binaries::whisper_model_path(),
     );
     let selection = native_binaries::resolve_whisper_binary();
     let bin = selection
@@ -345,10 +328,12 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
             })
         })
         .or_else(|| {
-            if Path::new(LEGACY_WHISPER_CPP_BIN).exists() {
-                Some(LEGACY_WHISPER_CPP_BIN.to_string())
-            } else if Path::new(LOCAL_WHISPER_CPP_BIN).exists() {
-                Some(LOCAL_WHISPER_CPP_BIN.to_string())
+            let legacy_bin = native_binaries::whisper_legacy_binary_path();
+            let local_bin = native_binaries::whisper_local_binary_path();
+            if legacy_bin.exists() {
+                Some(legacy_bin.display().to_string())
+            } else if local_bin.exists() {
+                Some(local_bin.display().to_string())
             } else {
                 None
             }
@@ -402,7 +387,7 @@ fn seed_snapshot(
         error: None,
     });
     items.push(StartupBenchmarkItem {
-        key: "bge_m3".to_string(),
+        key: RAG_EMBEDDING_BENCHMARK_KEY.to_string(),
         enabled: embedding.enabled,
         status: if embedding.enabled {
             "pending".to_string()
@@ -590,46 +575,23 @@ async fn run_ollama_benchmark(
 }
 
 async fn run_embedding_benchmark(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     config: &EmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    let unique_sentence = format!("BGE-M3 startup benchmark sentence {}", Uuid::new_v4());
+    let unique_sentence = format!("RAG-AI startup benchmark sentence {}", Uuid::new_v4());
     let started = Instant::now();
-    if config.provider == "native" {
-        let texts = vec![unique_sentence.clone()];
-        embedding_native::embed_texts(client, &config.base_url, &config.model, &texts).await?;
-    } else {
-        let payload = json!({
-            "model": config.model,
-            "input": unique_sentence,
-            "truncate": true
-        });
-        let response = client
-            .post(ollama_url(&config.base_url, "/api/embed"))
-            .timeout(Duration::from_secs(120))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
-        let body_text = response.text().await.map_err(|error| error.to_string())?;
-        let body = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
-            json!({
-                "raw": body_text,
-            })
-        });
-        if !status.is_success() {
-            return Err(error_text_from_response(status, &body));
-        }
-        let embeddings = body
-            .get("embeddings")
-            .and_then(Value::as_array)
-            .map(|items| items.len())
-            .unwrap_or(0);
-        if embeddings == 0 {
-            return Err("embedding response did not include embeddings".to_string());
-        }
-    }
+    let texts = vec![unique_sentence.clone()];
+    embedding_native::embed_texts(
+        config.selection.as_ref(),
+        &config.model,
+        &texts,
+        config.threads,
+        config.context,
+        config.batch,
+        config.ubatch,
+        config.gpu_layers,
+    )
+    .await?;
     let duration_ms = started.elapsed().as_millis() as u64;
     Ok(result_from_duration(
         duration_ms,
@@ -980,14 +942,14 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             if !benchmark_run_is_current(&state, run_id) {
                 return;
             }
-            set_item_running(&mut snapshot, "bge_m3");
+            set_item_running(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY);
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
             match run_embedding_benchmark(&state.ai_client, &resolved.embedding).await {
                 Ok(result) => {
-                    set_item_success(&mut snapshot, "bge_m3", result);
+                    set_item_success(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY, result);
                 }
                 Err(error) => {
-                    set_item_error(&mut snapshot, "bge_m3", error);
+                    set_item_error(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY, error);
                 }
             }
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);

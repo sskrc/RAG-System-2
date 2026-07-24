@@ -701,7 +701,7 @@ pub(crate) async fn finalize_uploaded_file(
     let index_inode = inode.clone();
     let index_filename = filename.to_string();
     tokio::spawn(async move {
-        maybe_queue_auto_index(&index_state, &index_inode, &index_filename, is_binary).await;
+        maybe_queue_rag_index_task(&index_state, &index_inode, &index_filename, is_binary).await;
     });
 }
 
@@ -727,13 +727,13 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
     }
 }
 
-async fn maybe_queue_auto_index(
+async fn maybe_queue_rag_index_task(
     state: &Arc<super::ApiState>,
     inode: &Arc<Inode>,
     filename: &str,
     _is_binary: bool,
 ) {
-    if !state.auto_index || !state.ai_processing_enabled {
+    if !state.ai_processing_enabled {
         return;
     }
 

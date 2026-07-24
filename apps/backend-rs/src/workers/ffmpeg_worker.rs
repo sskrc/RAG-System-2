@@ -47,7 +47,6 @@ pub struct ConversionManager {
     semaphore: Arc<tokio::sync::Semaphore>,
     metadata: Arc<dyn MetadataStore>,
     task_queue: Option<Arc<TaskQueue>>,
-    auto_index: bool,
     ai_processing_enabled: bool,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 }
@@ -56,7 +55,6 @@ impl ConversionManager {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
         task_queue: Option<Arc<TaskQueue>>,
-        auto_index: bool,
         ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         max_concurrent_jobs: usize,
@@ -67,7 +65,6 @@ impl ConversionManager {
             semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrent_jobs)),
             metadata,
             task_queue,
-            auto_index,
             ai_processing_enabled,
             event_tx,
         };
@@ -176,7 +173,6 @@ impl ConversionManager {
         let job_id_clone = job_id.clone();
         let metadata = self.metadata.clone();
         let task_queue = self.task_queue.clone();
-        let auto_index = self.auto_index;
         let ai_processing_enabled = self.ai_processing_enabled;
         let event_tx = self.event_tx.clone();
 
@@ -221,7 +217,6 @@ impl ConversionManager {
                         owner_uid,
                         &metadata,
                         &task_queue,
-                        auto_index,
                         ai_processing_enabled,
                         event_tx,
                     )
@@ -335,7 +330,6 @@ impl ConversionManager {
         owner_uid: u32,
         metadata: &Arc<dyn MetadataStore>,
         task_queue: &Option<Arc<TaskQueue>>,
-        auto_index: bool,
         ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     ) {
@@ -491,7 +485,7 @@ impl ConversionManager {
         let _ = tokio::fs::remove_file(temp_path).await;
 
         // Enqueue RAG index task for auto-indexing
-        if auto_index && ai_processing_enabled {
+        if ai_processing_enabled {
             if let Some(tq) = task_queue {
                 let is_indexable = std::path::Path::new(&final_filename)
                     .extension()

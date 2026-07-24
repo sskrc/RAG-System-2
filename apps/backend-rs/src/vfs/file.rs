@@ -579,7 +579,7 @@ impl VirtualFS {
                         }
 
                         // AUTO RAG INDEX
-                        if self.auto_index && self.ai_processing_enabled {
+                        if self.ai_processing_enabled {
                             if let Some(tq) = &self.task_queue {
                                 let full_path = crate::util::get_full_path(
                                     self.metadata.as_ref(),

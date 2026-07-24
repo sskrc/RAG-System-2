@@ -810,7 +810,7 @@ pub async fn save_document(
         }
     };
 
-    if state.auto_index && state.ai_processing_enabled {
+    if state.ai_processing_enabled {
         let index_state = state.clone();
         let index_uuid = file_uuid.clone();
         let index_filename = updated_inode.name.clone();

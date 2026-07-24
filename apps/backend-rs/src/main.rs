@@ -249,7 +249,6 @@ fn main() {
             config.mount_point = payload.mount_point.clone();
             config.dedup_secure_verify = Some(payload.dedup_secure_verify);
             config.redis_url = Some(payload.redis_url);
-            config.auto_index = Some(payload.auto_index);
             config.default_language = Some(payload.default_language);
             config.instance_name = if payload.instance_name.trim().is_empty() {
                 Some("RAG-System".to_string())
@@ -309,7 +308,6 @@ fn main() {
             config.ai_index_require_idle = Some(payload.ai_index_require_idle);
             config.ai_index_idle_grace_seconds = Some(payload.ai_index_idle_grace_seconds);
             config.ai_index_max_image_pixels = Some(payload.ai_index_max_image_pixels);
-            config.ai_transformers_model_id = Some(payload.ai_transformers_model_id);
             config.ollama_base_url = Some(payload.ollama_base_url);
             config.ollama_chat_model = Some(payload.ollama_chat_model);
             config.ollama_vision_model = Some(payload.ollama_vision_model);
@@ -598,7 +596,6 @@ fn main() {
     let conversion_manager = Arc::new(fs::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         Some(task_queue.clone()),
-        config.auto_index.unwrap_or(false),
         config.ai_processing_enabled.unwrap_or(false),
         event_tx.clone(),
         2,
@@ -606,7 +603,6 @@ fn main() {
     let image_upscale_manager = Arc::new(fs::image_upscale_worker::ImageUpscaleManager::new(
         metadata_store.clone(),
         task_queue.clone(),
-        config.auto_index.unwrap_or(false),
         config.ai_processing_enabled.unwrap_or(false),
         event_tx.clone(),
     ));
@@ -706,7 +702,6 @@ fn main() {
                 api_admin_uids,
                 api_db_type,
                 api_mount_point,
-                config.auto_index.unwrap_or(false),
                 config.ai_processing_enabled.unwrap_or(false),
                 api_conversion_manager,
                 api_image_upscale_manager,
@@ -719,7 +714,6 @@ fn main() {
         });
     });
 
-    let auto_index = config.auto_index.unwrap_or(false);
     let fs = VirtualFS::new(
         routing_store,
         runtime_metadata_db,
@@ -727,7 +721,7 @@ fn main() {
         dedup_stats_store,
         dedup_secure_verify,
         Some(task_queue),
-        auto_index,
+        config.ai_processing_enabled.unwrap_or(false),
         event_tx,
     );
 

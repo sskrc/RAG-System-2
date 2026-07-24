@@ -49,7 +49,6 @@ export interface UnifiedConfig {
   instance_name: string;
   redis_url: string;
   dedup_secure_verify: boolean;
-  auto_index: boolean;
   oidc_issuer_url: string;
   oidc_client_id: string;
   oidc_client_secret: string;
@@ -106,7 +105,6 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   instance_name: 'RAG-System',
   redis_url: 'redis://127.0.0.1/',
   dedup_secure_verify: true,
-  auto_index: true,
   oidc_issuer_url: '',
   oidc_client_id: '',
   oidc_client_secret: '',

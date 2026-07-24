@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::native_binaries;
 
 #[derive(Debug, Clone)]
 struct RagSearchResult {
@@ -729,67 +730,24 @@ async fn embed_query(state: &Arc<ApiState>, text: &str) -> Result<Vec<f64>, Stri
     } else {
         text
     };
-    if embedding_provider() != "ollama" {
-        let model = embedding_native_model(state);
-        let base_url = embedding_native_base_url();
-        let embeddings = crate::common::embedding_native::embed_texts(
-            &state.ai_client,
-            &base_url,
-            &model,
-            &[input.to_string()],
-        )
-        .await
-        .map_err(|error| format!("native embedding failed: {error}"))?;
-        return embeddings
-            .into_iter()
-            .next()
-            .ok_or_else(|| "native embedding response did not include an embedding".to_string());
-    }
-
-    let cfg = resolve_state_config(state);
-    let model = embedding_model(state);
-    let embed_url = ollama_url(&cfg.base_url, "/api/embed");
-    let embed_response = state
-        .ai_client
-        .post(embed_url)
-        .json(&json!({"model": model, "input": [input]}))
-        .send()
-        .await;
-    if let Ok(response) = embed_response {
-        if response.status().is_success() {
-            let payload: Value = response.json().await.map_err(|e| e.to_string())?;
-            if let Some(vector) = payload
-                .get("embeddings")
-                .and_then(Value::as_array)
-                .and_then(|items| items.first())
-                .and_then(json_array_to_f64_vec)
-            {
-                return Ok(vector);
-            }
-        }
-    }
-
-    let legacy_url = ollama_url(&cfg.base_url, "/api/embeddings");
-    let response = state
-        .ai_client
-        .post(legacy_url)
-        .json(&json!({"model": embedding_model(state), "prompt": input}))
-        .send()
-        .await
-        .map_err(|error| format!("ollama embedding failed: {error}"))?;
-    let status = response.status();
-    let payload: Value = response.json().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        let detail = payload
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("embedding endpoint failed");
-        return Err(format!("ollama embedding failed: HTTP {status}: {detail}"));
-    }
-    payload
-        .get("embedding")
-        .and_then(json_array_to_f64_vec)
-        .ok_or_else(|| "Ollama embedding response did not include an embedding".to_string())
+    let model = embedding_native_model(state);
+    let selection = native_binaries::resolve_llama_embedding_binary();
+    let embeddings = crate::common::embedding_native::embed_texts(
+        selection.as_ref(),
+        &model,
+        &[input.to_string()],
+        env_usize("AI_EMBEDDING_NATIVE_THREADS", 4),
+        env_usize("AI_EMBEDDING_NATIVE_CONTEXT", 8192),
+        env_usize("AI_EMBEDDING_NATIVE_BATCH", 8192),
+        env_usize("AI_EMBEDDING_NATIVE_UBATCH", 8192),
+        env_usize("AI_EMBEDDING_NATIVE_GPU_LAYERS", 999),
+    )
+    .await
+    .map_err(|error| format!("native embedding failed: {error}"))?;
+    embeddings
+        .into_iter()
+        .next()
+        .ok_or_else(|| "native embedding response did not include an embedding".to_string())
 }
 
 async fn qdrant_query_points(
@@ -866,28 +824,10 @@ fn parse_qdrant_points(payload: &Value) -> Result<Vec<Value>, String> {
     Err("Qdrant returned an unexpected search response".to_string())
 }
 
-fn embedding_model(state: &Arc<ApiState>) -> String {
-    std::env::var("OLLAMA_EMBEDDING_MODEL")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            state
-                .config_store
-                .load()
-                .ok()
-                .flatten()
-                .and_then(|cfg| cfg.ai_embedding_model)
-        })
-        .or_else(|| std::env::var("AI_EMBEDDING_MODEL").ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "BAAI/bge-m3".to_string())
-}
-
 fn embedding_native_model(state: &Arc<ApiState>) -> String {
-    if std::path::Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
-        return "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string();
+    let local_model = native_binaries::llama_model_path();
+    if local_model.exists() {
+        return local_model.display().to_string();
     }
 
     std::env::var("AI_EMBEDDING_NATIVE_MODEL")
@@ -906,32 +846,6 @@ fn embedding_native_model(state: &Arc<ApiState>) -> String {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
-}
-
-fn embedding_native_base_url() -> String {
-    std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:8091".to_string())
-}
-
-fn embedding_provider() -> String {
-    std::env::var("AI_EMBEDDING_PROVIDER")
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| {
-            if std::env::var("AI_EMBEDDING_NATIVE_BASE_URL")
-                .ok()
-                .map(|value| !value.trim().is_empty())
-                .unwrap_or(false)
-            {
-                "native".to_string()
-            } else {
-                "ollama".to_string()
-            }
-        })
 }
 
 fn qdrant_url() -> String {
@@ -955,16 +869,6 @@ fn qdrant_api_key() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-}
-
-fn json_array_to_f64_vec(value: &Value) -> Option<Vec<f64>> {
-    let items = value.as_array()?;
-    let vector = items.iter().filter_map(Value::as_f64).collect::<Vec<_>>();
-    if vector.is_empty() {
-        None
-    } else {
-        Some(vector)
-    }
 }
 
 fn resolve_current_projection(

@@ -9,7 +9,6 @@ pub struct Config {
     pub mount_point: String,
     pub dedup_secure_verify: Option<bool>,
     pub redis_url: Option<String>,
-    pub auto_index: Option<bool>,
     pub auth_enabled: Option<bool>,
     pub allow_sharing: Option<bool>,
     pub allow_publishing: Option<bool>,
@@ -32,7 +31,6 @@ pub struct Config {
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
-    pub ai_transformers_model_id: Option<String>,
     pub ollama_base_url: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
@@ -83,9 +81,6 @@ impl Config {
             .and_then(|s| s.parse().ok());
 
         let redis_url = std::env::var("FS_REDIS_URL").ok();
-        let auto_index = std::env::var("FS_AUTO_INDEX")
-            .ok()
-            .and_then(|s| s.parse().ok());
 
         let auth_enabled = std::env::var("FS_AUTH_ENABLED")
             .ok()
@@ -143,7 +138,6 @@ impl Config {
         let ai_index_max_image_pixels = std::env::var("AI_INDEX_MAX_IMAGE_PIXELS")
             .ok()
             .and_then(|s| s.parse().ok());
-        let ai_transformers_model_id = std::env::var("AI_TRANSFORMERS_MODEL_ID").ok();
         let ollama_base_url = std::env::var("OLLAMA_BASE_URL").ok();
         let ollama_chat_model = std::env::var("OLLAMA_CHAT_MODEL").ok();
         let ollama_vision_model = std::env::var("OLLAMA_VISION_MODEL").ok();
@@ -197,7 +191,6 @@ impl Config {
             mount_point,
             dedup_secure_verify,
             redis_url,
-            auto_index,
             auth_enabled,
             allow_sharing,
             allow_publishing,
@@ -220,7 +213,6 @@ impl Config {
             ai_index_require_idle,
             ai_index_idle_grace_seconds,
             ai_index_max_image_pixels,
-            ai_transformers_model_id,
             ollama_base_url,
             ollama_chat_model,
             ollama_vision_model,

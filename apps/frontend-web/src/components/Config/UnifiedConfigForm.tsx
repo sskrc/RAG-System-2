@@ -1063,7 +1063,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           {mode === 'bootstrap' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'center' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="dedup_secure_verify" checked={config.dedup_secure_verify} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.dedup')}</div></label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auto_index" checked={config.auto_index} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.autoIndex')}</div></label>
             </div>
           )}
         </div>

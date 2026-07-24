@@ -566,8 +566,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         switch (key) {
             case 'ollama':
                 return t('dashboard.benchmarks.items.ollama');
-            case 'bge_m3':
-                return t('dashboard.benchmarks.items.bgeM3');
+            case 'rag_embedding':
+                return t('dashboard.benchmarks.items.ragAiEmbedding');
             case 'yomitoku':
                 return t('dashboard.benchmarks.items.yomitoku');
             case 'face_detection':

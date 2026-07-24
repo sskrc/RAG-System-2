@@ -901,7 +901,7 @@
             "error": "Error",
             "items": {
                 "ollama": "Ollama",
-                "bgeM3": "BGE-M3",
+                "ragAiEmbedding": "RAG-AI Embedding",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "Face Detection",
                 "whisper": "Whisper"
@@ -1149,8 +1149,6 @@
                 "xpu": "XPU",
                 "mps": "MPS"
             },
-            "transformersModelId": "Transformers Model ID",
-            "transformersModelHint": "Used when chat or caption provider is set to Transformers.",
             "embeddingModel": "Embedding Model",
             "embeddingDevice": "Embedding Device",
             "ollamaBaseUrl": "Ollama Base URL",
@@ -1162,8 +1160,7 @@
             "maxImagePixels": "Max Image Pixels",
             "requireIdleBeforeIndexing": "Require Idle Before Indexing",
             "indexingDeviceNoteTitle": "Indexing Device Note",
-            "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed.",
-            "runtimeNote": "Chat and caption providers are runtime settings. Ollama fields are used when the provider is set to Ollama, and the transformers model ID is used when the provider is set to Transformers."
+            "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed."
         },
         "retry_connection": "Retry Connection",
         "ai_enabled": "General AI Processing",
@@ -1240,7 +1237,6 @@
             "addStorage": "Add Storage Pool",
             "redisUrl": "Redis Connection URL",
             "dedup": "Secure Deduplication Verification",
-            "autoIndex": "Background Auto-Indexing",
             "adminUsers": "Admin Users/UIDs (comma-separated)",
             "apiPort": "Core API Port",
             "oidc": "Enable External Auth (OIDC / Authentik)",

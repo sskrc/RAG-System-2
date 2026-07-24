@@ -1113,7 +1113,7 @@ pub async fn update_file_content(
             parent_ino: updated_inode.parent_id,
         });
 
-    if state.auto_index && state.ai_processing_enabled {
+    if state.ai_processing_enabled {
         let index_state = state.clone();
         let index_uuid = uuid.clone();
         let index_filename = updated_inode.name.clone();

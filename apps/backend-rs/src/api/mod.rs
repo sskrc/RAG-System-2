@@ -49,7 +49,6 @@ pub struct ApiState {
     pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
     pub db_type: String,
     pub mount_point: String,
-    pub auto_index: bool,
     pub ai_processing_enabled: bool,
     pub conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
     pub image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
@@ -83,7 +82,7 @@ impl ApiState {
 }
 
 fn queue_rag_index_for_renamed_inode(state: Arc<ApiState>, ino: u64) {
-    if !state.auto_index || !state.ai_processing_enabled {
+    if !state.ai_processing_enabled {
         return;
     }
 
@@ -160,7 +159,6 @@ pub async fn start_api_server(
     admin_uids: std::collections::HashSet<u32>,
     db_type: String,
     mount_point: String,
-    auto_index: bool,
     ai_processing_enabled: bool,
     conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
     image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
@@ -208,7 +206,6 @@ pub async fn start_api_server(
         oidc_admin_uids: Arc::new(RwLock::new(std::collections::HashSet::new())),
         db_type,
         mount_point,
-        auto_index,
         ai_processing_enabled,
         conversion_manager,
         image_upscale_manager,

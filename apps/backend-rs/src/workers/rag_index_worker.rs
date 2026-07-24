@@ -26,18 +26,17 @@ const DEFAULT_INTERNAL_API_URL: &str = "http://127.0.0.1:3000/api/v1/internal";
 const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
 const DEFAULT_VECTOR_SIZE: usize = 1024;
-const DEFAULT_EMBEDDING_NATIVE_BASE_URL: &str = "http://127.0.0.1:8091";
 const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
+const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
+const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
+const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
-const LOCAL_WHISPER_CPP_BIN: &str = "/opt/rag-system/native/whisper.cpp/build/bin/whisper-cli";
-const LEGACY_WHISPER_CPP_BIN: &str =
-    "/opt/rag-system/native/whisper.cpp-runtime/build/bin/whisper-cli";
-const LOCAL_WHISPER_CPP_MODEL: &str =
-    "/opt/rag-system/native/whisper.cpp/models/ggml-large-v3-turbo.bin";
 const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
 const INDEX_QUEUE_NAME: &str = "tasks:rag_index";
@@ -248,7 +247,7 @@ struct RuntimeConfig {
     vector_size: usize,
     qdrant_url: String,
     qdrant_api_key: Option<String>,
-    embedding: EmbeddingBackend,
+    embedding: EmbeddingRuntime,
     whisper: WhisperRuntime,
     remote_config_refresh_seconds: u64,
     pdf_to_text_timeout_seconds: u64,
@@ -288,9 +287,14 @@ struct BackendClient {
 }
 
 #[derive(Debug, Clone)]
-enum EmbeddingBackend {
-    Native { base_url: String, model: String },
-    Ollama { base_url: String, model: String },
+struct EmbeddingRuntime {
+    selection: Option<native_binaries::NativeBinarySelection>,
+    model: String,
+    threads: usize,
+    context: usize,
+    batch: usize,
+    ubatch: usize,
+    gpu_layers: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -1633,15 +1637,15 @@ fn normalized_target(filename: Option<&str>, file_uuid: Option<&str>) -> String 
         .to_string()
 }
 
-fn prefer_existing_path(primary: Option<String>, fallback: &str) -> Option<String> {
+fn prefer_existing_path(primary: Option<String>, fallback: PathBuf) -> Option<String> {
     if let Some(primary) = primary {
         if Path::new(&primary).exists() {
             return Some(primary);
         }
     }
 
-    if Path::new(fallback).exists() {
-        Some(fallback.to_string())
+    if fallback.exists() {
+        Some(fallback.display().to_string())
     } else {
         None
     }
@@ -1649,28 +1653,7 @@ fn prefer_existing_path(primary: Option<String>, fallback: &str) -> Option<Strin
 
 impl RuntimeConfig {
     fn from_env() -> Self {
-        let embedding_provider = env_string("AI_EMBEDDING_PROVIDER", "native").to_ascii_lowercase();
-        let embedding = if embedding_provider == "ollama" {
-            EmbeddingBackend::Ollama {
-                base_url: env_string("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-                model: env_string("AI_EMBEDDING_MODEL", "BAAI/bge-m3"),
-            }
-        } else {
-            let env_model = env_string("AI_EMBEDDING_NATIVE_MODEL", DEFAULT_EMBEDDING_NATIVE_MODEL);
-            let model =
-                if Path::new("/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf").exists() {
-                    "/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf".to_string()
-                } else {
-                    env_model
-                };
-            EmbeddingBackend::Native {
-                base_url: env_string(
-                    "AI_EMBEDDING_NATIVE_BASE_URL",
-                    DEFAULT_EMBEDDING_NATIVE_BASE_URL,
-                ),
-                model,
-            }
-        };
+        let embedding = EmbeddingRuntime::from_env();
 
         Self {
             redis_url: env_string("FS_REDIS_URL", "redis://127.0.0.1:6379"),
@@ -1935,34 +1918,59 @@ impl BackendClient {
     }
 }
 
-impl EmbeddingBackend {
-    fn provider_id(&self) -> &'static str {
-        match self {
-            EmbeddingBackend::Native { .. } => "llama.cpp",
-            EmbeddingBackend::Ollama { .. } => "ollama",
+impl EmbeddingRuntime {
+    fn from_env() -> Self {
+        let env_model = env_string("AI_EMBEDDING_NATIVE_MODEL", DEFAULT_EMBEDDING_NATIVE_MODEL);
+        let local_model = native_binaries::llama_model_path();
+        let model = if local_model.exists() {
+            local_model.display().to_string()
+        } else {
+            env_model
+        };
+
+        Self {
+            selection: native_binaries::resolve_llama_embedding_binary(),
+            model,
+            threads: env_usize(
+                "AI_EMBEDDING_NATIVE_THREADS",
+                DEFAULT_EMBEDDING_NATIVE_THREADS,
+            ),
+            context: env_usize(
+                "AI_EMBEDDING_NATIVE_CONTEXT",
+                DEFAULT_EMBEDDING_NATIVE_CONTEXT,
+            ),
+            batch: env_usize("AI_EMBEDDING_NATIVE_BATCH", DEFAULT_EMBEDDING_NATIVE_BATCH),
+            ubatch: env_usize(
+                "AI_EMBEDDING_NATIVE_UBATCH",
+                DEFAULT_EMBEDDING_NATIVE_UBATCH,
+            ),
+            gpu_layers: env_usize(
+                "AI_EMBEDDING_NATIVE_GPU_LAYERS",
+                DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS,
+            ),
         }
+    }
+
+    fn provider_id(&self) -> &'static str {
+        "llama.cpp"
     }
 
     fn model_id(&self) -> &str {
-        match self {
-            EmbeddingBackend::Native { model, .. } => model.as_str(),
-            EmbeddingBackend::Ollama { model, .. } => model.as_str(),
-        }
+        self.model.as_str()
     }
 
-    async fn embed_texts(
-        &self,
-        client: &reqwest::Client,
-        texts: &[String],
-    ) -> Result<Vec<Vec<f64>>, String> {
-        match self {
-            EmbeddingBackend::Native { base_url, model } => {
-                embedding_native::embed_texts(client, base_url, model, texts).await
-            }
-            EmbeddingBackend::Ollama { base_url, model } => {
-                embed_texts_ollama(client, base_url, model, texts).await
-            }
-        }
+    async fn embed_texts(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+        embedding_native::embed_texts(
+            self.selection.as_ref(),
+            &self.model,
+            texts,
+            self.threads,
+            self.context,
+            self.batch,
+            self.ubatch,
+            self.gpu_layers,
+        )
+        .await
     }
 }
 
@@ -2112,7 +2120,7 @@ impl WhisperRuntime {
         let model = prefer_existing_path(
             env_optional_string("WHISPER_CPP_MODEL")
                 .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
-            LOCAL_WHISPER_CPP_MODEL,
+            native_binaries::whisper_model_path(),
         );
         let selection = native_binaries::resolve_whisper_binary();
         let bin = selection
@@ -2129,10 +2137,12 @@ impl WhisperRuntime {
                 })
             })
             .or_else(|| {
-                if Path::new(LEGACY_WHISPER_CPP_BIN).exists() {
-                    Some(LEGACY_WHISPER_CPP_BIN.to_string())
-                } else if Path::new(LOCAL_WHISPER_CPP_BIN).exists() {
-                    Some(LOCAL_WHISPER_CPP_BIN.to_string())
+                let legacy_bin = native_binaries::whisper_legacy_binary_path();
+                let local_bin = native_binaries::whisper_local_binary_path();
+                if legacy_bin.exists() {
+                    Some(legacy_bin.display().to_string())
+                } else if local_bin.exists() {
+                    Some(local_bin.display().to_string())
                 } else {
                     None
                 }
@@ -2976,87 +2986,6 @@ fn which(program: &str) -> Option<String> {
     None
 }
 
-async fn embed_texts_ollama(
-    client: &reqwest::Client,
-    base_url: &str,
-    model: &str,
-    texts: &[String],
-) -> Result<Vec<Vec<f64>>, String> {
-    let clean = texts
-        .iter()
-        .map(|text| {
-            if text.trim().is_empty() {
-                "empty".to_string()
-            } else {
-                text.clone()
-            }
-        })
-        .collect::<Vec<_>>();
-    let base = base_url.trim().trim_end_matches('/').to_string();
-    let payload = json!({
-        "model": model,
-        "input": clean,
-    });
-    let response = client
-        .post(format!("{base}/api/embed"))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    if response.status().is_success() {
-        let payload: Value = response.json().await.map_err(|error| error.to_string())?;
-        if let Some(vectors) = payload.get("embeddings").and_then(Value::as_array) {
-            let mut embeddings = Vec::new();
-            for vector in vectors {
-                if let Some(items) = vector.as_array() {
-                    let parsed = items.iter().filter_map(Value::as_f64).collect::<Vec<f64>>();
-                    if !parsed.is_empty() {
-                        embeddings.push(parsed);
-                    }
-                }
-            }
-            if embeddings.len() == clean.len() {
-                return Ok(embeddings);
-            }
-        }
-    }
-
-    let mut embeddings = Vec::with_capacity(clean.len());
-    for text in clean {
-        let response = client
-            .post(format!("{base}/api/embeddings"))
-            .json(&json!({
-                "model": model,
-                "prompt": text,
-            }))
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
-        let payload: Value = response.json().await.map_err(|error| error.to_string())?;
-        if !status.is_success() {
-            let detail = payload
-                .get("error")
-                .or_else(|| payload.get("status"))
-                .map(Value::to_string)
-                .unwrap_or_default();
-            return Err(format!("ollama embedding failed: HTTP {status}: {detail}"));
-        }
-        let Some(vector) = payload.get("embedding").and_then(Value::as_array) else {
-            return Err("ollama embedding response did not include an embedding".to_string());
-        };
-        let parsed = vector
-            .iter()
-            .filter_map(Value::as_f64)
-            .collect::<Vec<f64>>();
-        if parsed.is_empty() {
-            return Err("ollama embedding response did not include an embedding".to_string());
-        }
-        embeddings.push(parsed);
-    }
-    Ok(embeddings)
-}
-
 async fn log_index_event(
     backend: &BackendClient,
     action: &str,
@@ -3687,11 +3616,7 @@ async fn process_ingestion(
         .iter()
         .map(|unit| unit_embedding_text(unit, &filename, Some(&path)))
         .collect::<Vec<_>>();
-    let embeddings = match config
-        .embedding
-        .embed_texts(embedding_client, &embedding_inputs)
-        .await
-    {
+    let embeddings = match config.embedding.embed_texts(&embedding_inputs).await {
         Ok(embeddings) => embeddings,
         Err(error) => {
             log_index_event(

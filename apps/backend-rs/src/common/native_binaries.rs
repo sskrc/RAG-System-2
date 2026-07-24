@@ -6,11 +6,16 @@ use std::process::Command;
 use std::os::unix::fs::PermissionsExt;
 
 const PREBUILT_ROOT_ENV: &str = "RAG_NATIVE_BINARY_ROOT";
+const STACK_ROOT_ENV: &str = "RAG_NATIVE_STACK_ROOT";
+const SOURCE_ROOT_ENV: &str = "RAG_NATIVE_SOURCE_ROOT";
+const BUILD_ROOT_ENV: &str = "RAG_NATIVE_BUILD_ROOT";
+const WORK_ROOT_ENV: &str = "RAG_NATIVE_WORK_ROOT";
 const RAG_BACKEND_ENV: &str = "RAG_NATIVE_BACKEND";
 const WHISPER_BIN_ENV: &str = "WHISPER_CPP_BIN";
 const WHISPER_BACKEND_ENV: &str = "WHISPER_CPP_BACKEND";
 const LLAMA_BIN_ENV: &str = "LLAMA_CPP_BIN";
 const LLAMA_BACKEND_ENV: &str = "LLAMA_CPP_BACKEND";
+const EMBEDDING_BIN_ENV: &str = "AI_EMBEDDING_NATIVE_BIN";
 
 const WHISPER_CUDA_DIR: &str = "whisper.cpp/cuda13.2";
 const WHISPER_ROCM_GFX110X_DIR: &str = "whisper.cpp-rocm/v1.8.4/rocm-gfx110X";
@@ -29,6 +34,7 @@ const LLAMA_OPENVINO_DIR: &str = "llama.cpp/b10087/openvino";
 pub enum NativeBinaryKind {
     WhisperCli,
     LlamaServer,
+    LlamaEmbedding,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,8 +76,40 @@ fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+pub fn native_stack_root() -> PathBuf {
+    env_path(STACK_ROOT_ENV).unwrap_or_else(|| workspace_root().join("native-stack"))
+}
+
+pub fn native_source_root() -> PathBuf {
+    env_path(SOURCE_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("native"))
+}
+
+pub fn native_build_root() -> PathBuf {
+    env_path(BUILD_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("build"))
+}
+
+pub fn native_work_root() -> PathBuf {
+    env_path(WORK_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("work"))
+}
+
 pub fn default_binary_root() -> PathBuf {
-    env_path(PREBUILT_ROOT_ENV).unwrap_or_else(|| workspace_root().join("prebuilt-binaries"))
+    env_path(PREBUILT_ROOT_ENV).unwrap_or_else(|| native_stack_root().join("prebuilt-binaries"))
+}
+
+pub fn whisper_model_path() -> PathBuf {
+    native_source_root().join("whisper.cpp/models/ggml-large-v3-turbo.bin")
+}
+
+pub fn llama_model_path() -> PathBuf {
+    native_source_root().join("llama.cpp/models/bge-m3-q8_0.gguf")
+}
+
+pub fn whisper_local_binary_path() -> PathBuf {
+    native_source_root().join("whisper.cpp/build/bin/whisper-cli")
+}
+
+pub fn whisper_legacy_binary_path() -> PathBuf {
+    native_source_root().join("whisper.cpp-runtime/build/bin/whisper-cli")
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -200,12 +238,17 @@ fn selection_from_executable(
 }
 
 fn candidate_exists(root: &Path, relative_dir: &str, binary_name: &str) -> Option<PathBuf> {
-    let executable = root.join(relative_dir).join(binary_name);
-    if is_executable_file(&executable) {
-        Some(executable)
-    } else {
-        None
+    let direct = root.join(relative_dir).join(binary_name);
+    if is_executable_file(&direct) {
+        return Some(direct);
     }
+
+    let nested_bin = root.join(relative_dir).join("bin").join(binary_name);
+    if is_executable_file(&nested_bin) {
+        return Some(nested_bin);
+    }
+
+    None
 }
 
 impl NativeBinaryKind {
@@ -213,6 +256,7 @@ impl NativeBinaryKind {
         match self {
             NativeBinaryKind::WhisperCli => "whisper.cpp",
             NativeBinaryKind::LlamaServer => "llama.cpp",
+            NativeBinaryKind::LlamaEmbedding => "llama.cpp",
         }
     }
 
@@ -220,6 +264,7 @@ impl NativeBinaryKind {
         match self {
             NativeBinaryKind::WhisperCli => "whisper-cli",
             NativeBinaryKind::LlamaServer => "llama-server",
+            NativeBinaryKind::LlamaEmbedding => "llama-embedding",
         }
     }
 
@@ -229,8 +274,17 @@ impl NativeBinaryKind {
         if let Some(root) = env_path(match self {
             NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
             NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
+            NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
         }) {
             roots.push(root);
+        }
+
+        if matches!(self, NativeBinaryKind::LlamaEmbedding) {
+            if let Some(root) = env_path(LLAMA_BIN_ENV) {
+                if !roots.iter().any(|existing| existing == &root) {
+                    roots.push(root);
+                }
+            }
         }
 
         let generic_root = default_binary_root();
@@ -245,6 +299,7 @@ impl NativeBinaryKind {
         let primary = match self {
             NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
             NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
+            NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
         };
         env_string(primary)
             .and_then(|value| normalize_backend(&value))
@@ -263,6 +318,7 @@ impl NativeBinaryKind {
             match self {
                 NativeBinaryKind::WhisperCli => push(WHISPER_CPU_DIR),
                 NativeBinaryKind::LlamaServer => push(LLAMA_CPU_DIR),
+                NativeBinaryKind::LlamaEmbedding => push(LLAMA_CPU_DIR),
             }
         }
 
@@ -278,6 +334,10 @@ impl NativeBinaryKind {
                 push(WHISPER_CPU_DIR);
             }
             NativeBinaryKind::LlamaServer => {
+                push(LLAMA_VULKAN_DIR);
+                push(LLAMA_CPU_DIR);
+            }
+            NativeBinaryKind::LlamaEmbedding => {
                 push(LLAMA_VULKAN_DIR);
                 push(LLAMA_CPU_DIR);
             }
@@ -315,6 +375,17 @@ impl NativeBinaryKind {
                 }
                 _ => {}
             },
+            NativeBinaryKind::LlamaEmbedding => match backend {
+                "cuda" => push(LLAMA_CUDA_DIR),
+                "vulkan" => push(LLAMA_VULKAN_DIR),
+                "openvino" => push(LLAMA_OPENVINO_DIR),
+                "cpu" => push(LLAMA_CPU_DIR),
+                "hip" => {
+                    push(LLAMA_VULKAN_DIR);
+                    push(LLAMA_CPU_DIR);
+                }
+                _ => {}
+            },
         }
     }
 
@@ -340,6 +411,15 @@ impl NativeBinaryKind {
                     push(LLAMA_CPU_DIR);
                 }
             }
+            NativeBinaryKind::LlamaEmbedding => {
+                if nvidia_available() {
+                    push(LLAMA_CUDA_DIR);
+                } else if vulkan_available() {
+                    push(LLAMA_VULKAN_DIR);
+                } else {
+                    push(LLAMA_CPU_DIR);
+                }
+            }
         }
     }
 }
@@ -354,12 +434,49 @@ fn resolve_component_binary(
     let search_roots = kind.default_search_roots();
 
     for root in search_roots {
+        let root_binary = root.join(binary_name);
+        if is_executable_file(&root_binary) {
+            let source = if let Some(backend) = explicit_backend.as_deref() {
+                format!(
+                    "env:{}={}",
+                    match kind {
+                        NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
+                        NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
+                        NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
+                    },
+                    backend
+                )
+            } else {
+                "auto".to_string()
+            };
+            return Some(selection_from_executable(kind, &root, root_binary, source));
+        }
+
         if let Some(direct_path) = env_path(match kind {
             NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
             NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
+            NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
         })
-        .and_then(|path| if path.is_file() { Some(path) } else { None })
-        {
+        .and_then(|path| {
+            if path.is_file() {
+                match kind {
+                    NativeBinaryKind::LlamaEmbedding => {
+                        let filename = path
+                            .file_name()
+                            .map(|value| value.to_string_lossy().to_ascii_lowercase())
+                            .unwrap_or_default();
+                        if filename.contains("llama-embedding") {
+                            Some(path)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => Some(path),
+                }
+            } else {
+                None
+            }
+        }) {
             return Some(selection_from_executable(
                 kind,
                 &root,
@@ -369,6 +486,7 @@ fn resolve_component_binary(
                     match kind {
                         NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
                         NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
+                        NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
                     }
                 ),
             ));
@@ -377,8 +495,26 @@ fn resolve_component_binary(
         if let Some(path) = env_path(match kind {
             NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
             NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
+            NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
         }) {
             if path.is_dir() && !path.as_os_str().is_empty() {
+                if let Some(executable) = candidate_exists(&path, "", binary_name) {
+                    let source = if let Some(backend) = explicit_backend.as_deref() {
+                        format!(
+                            "env:{}={}",
+                            match kind {
+                                NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
+                                NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
+                                NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
+                            },
+                            backend
+                        )
+                    } else {
+                        format!("dir:{}", path.display())
+                    };
+                    return Some(selection_from_executable(kind, &path, executable, source));
+                }
+
                 let inner_roots = vec![path.clone(), root.clone()];
                 for inner_root in inner_roots {
                     for relative_dir in &candidate_dirs {
@@ -406,6 +542,7 @@ fn resolve_component_binary(
                         match kind {
                             NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
                             NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
+                            NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
                         },
                         backend
                     )
@@ -435,4 +572,8 @@ pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {
 
 pub fn resolve_llama_binary() -> Option<NativeBinarySelection> {
     resolve_component_binary(NativeBinaryKind::LlamaServer, false)
+}
+
+pub fn resolve_llama_embedding_binary() -> Option<NativeBinarySelection> {
+    resolve_component_binary(NativeBinaryKind::LlamaEmbedding, false)
 }

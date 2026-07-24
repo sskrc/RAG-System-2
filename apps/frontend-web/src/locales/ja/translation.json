@@ -901,7 +901,7 @@
             "error": "エラー",
             "items": {
                 "ollama": "Ollama",
-                "bgeM3": "BGE-M3",
+                "ragAiEmbedding": "RAG-AI埋め込み",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "顔検出",
                 "whisper": "Whisper"
@@ -1149,8 +1149,6 @@
                 "xpu": "XPU",
                 "mps": "MPS"
             },
-            "transformersModelId": "Transformers モデル ID",
-            "transformersModelHint": "チャットまたはキャプションのプロバイダーが Transformers に設定されているときに使用されます。",
             "embeddingModel": "埋め込みモデル",
             "embeddingDevice": "埋め込みデバイス",
             "ollamaBaseUrl": "Ollama ベース URL",
@@ -1162,8 +1160,7 @@
             "maxImagePixels": "最大画像ピクセル数",
             "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
             "indexingDeviceNoteTitle": "インデックス用デバイスの注意",
-            "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。",
-            "runtimeNote": "チャットとキャプションのプロバイダーはランタイム設定です。Ollama の項目はプロバイダーが Ollama のときに使用され、Transformers モデル ID はプロバイダーが Transformers のときに使用されます。"
+            "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。"
         },
         "retry_connection": "再接続",
         "ai_enabled": "全般的なAI処理",
@@ -1240,7 +1237,6 @@
             "addStorage": "ストレージプールを追加",
             "redisUrl": "Redis 接続 URL",
             "dedup": "書き込み時の重複排除検証 (セキュア)",
-            "autoIndex": "バックグラウンド自動インデックス",
             "adminUsers": "管理者ユーザー名/UID (コンマ区切り)",
             "apiPort": "Core API ポート",
             "oidc": "外部認証 (OIDC / Authentik) を有効化",

@@ -69,7 +69,6 @@ pub struct SetupPayload {
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
     pub ai_index_max_image_pixels: u64,
-    pub ai_transformers_model_id: String,
     pub ollama_base_url: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
@@ -83,7 +82,6 @@ pub struct SetupPayload {
     pub instance_name: String,
     pub dedup_secure_verify: bool,
     pub redis_url: String,
-    pub auto_index: bool,
     pub oidc_issuer_url: String,
     pub oidc_client_id: String,
     pub oidc_client_secret: String,
@@ -270,7 +268,6 @@ struct SetupDefaultsResponse {
     ai_index_require_idle: bool,
     ai_index_idle_grace_seconds: u64,
     ai_index_max_image_pixels: u64,
-    ai_transformers_model_id: String,
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
@@ -281,7 +278,6 @@ struct SetupDefaultsResponse {
     instance_name: String,
     dedup_secure_verify: bool,
     redis_url: String,
-    auto_index: bool,
     oidc_issuer_url: String,
     oidc_client_id: String,
     oidc_client_secret: String,
@@ -349,7 +345,6 @@ async fn get_setup_defaults() -> impl IntoResponse {
         ai_index_require_idle: cfg.ai_index_require_idle.unwrap_or(true),
         ai_index_idle_grace_seconds: cfg.ai_index_idle_grace_seconds.unwrap_or(30),
         ai_index_max_image_pixels: cfg.ai_index_max_image_pixels.unwrap_or(1_572_864),
-        ai_transformers_model_id: cfg.ai_transformers_model_id.unwrap_or_default(),
         ollama_base_url: cfg
             .ollama_base_url
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string()),
@@ -376,7 +371,6 @@ async fn get_setup_defaults() -> impl IntoResponse {
         redis_url: cfg
             .redis_url
             .unwrap_or_else(|| "redis://127.0.0.1/".to_string()),
-        auto_index: cfg.auto_index.unwrap_or(true),
         oidc_issuer_url: cfg.oidc_issuer_url.unwrap_or_default(),
         oidc_client_id: cfg.oidc_client_id.unwrap_or_default(),
         oidc_client_secret: cfg.oidc_client_secret.unwrap_or_default(),

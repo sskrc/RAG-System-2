@@ -448,7 +448,6 @@ PY
   fi
   : "${FS_AUTH_ENABLED:=true}"
   : "${FS_NO_AUTH_UID:=1000}"
-  : "${FS_AUTO_INDEX:=true}"
   : "${FS_AI_PROCESSING_ENABLED:=true}"
   : "${FS_IMAGE_AI_PROCESSING_ENABLED:=true}"
   : "${FS_YOMITOKU_OCR_ENABLED:=true}"
@@ -475,10 +474,13 @@ PY
   : "${AI_WORKER_HOST:=127.0.0.1}"
   : "${AI_WORKER_PORT:=8000}"
   : "${AI_WORKER_TORCH_INDEX_URL:=auto}"
-  : "${AI_TRANSFORMERS_MODEL_ID:=}"
-  : "${RAG_NATIVE_BINARY_ROOT:=/opt/rag-system/prebuilt-binaries}"
+  : "${RAG_NATIVE_STACK_ROOT:=/opt/rag-system/native-stack}"
+  : "${RAG_NATIVE_SOURCE_ROOT:=$RAG_NATIVE_STACK_ROOT/native}"
+  : "${RAG_NATIVE_BUILD_ROOT:=$RAG_NATIVE_STACK_ROOT/build}"
+  : "${RAG_NATIVE_WORK_ROOT:=$RAG_NATIVE_STACK_ROOT/work}"
+  : "${RAG_NATIVE_BINARY_ROOT:=$RAG_NATIVE_STACK_ROOT/prebuilt-binaries}"
   : "${WHISPER_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
-  : "${WHISPER_CPP_MODEL:=/opt/rag-system/native/whisper.cpp/models/ggml-large-v3-turbo.bin}"
+  : "${WHISPER_CPP_MODEL:=$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin}"
   : "${WHISPER_CPP_THREADS:=4}"
   : "${WHISPER_CPP_MAX_LEN:=0}"
   : "${WHISPER_CPP_NO_GPU:=false}"
@@ -490,12 +492,17 @@ PY
   : "${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK:=false}"
   : "${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS:=86400}"
   : "${AI_IMAGE_UPSCALE_MAX_WORKERS:=1}"
-  : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
-  : "${AI_EMBEDDING_NATIVE_BIN:=/opt/rag-system/apps/backend-rs/target/release/llama-native-launcher}"
-  : "${AI_EMBEDDING_NATIVE_BASE_URL:=http://127.0.0.1:8091}"
-  : "${AI_EMBEDDING_NATIVE_PORT:=8091}"
-  if [[ -f /opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf ]]; then
-    : "${AI_EMBEDDING_NATIVE_MODEL:=/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf}"
+  if [[ -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-server" || -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-cli" || -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding" ]]; then
+    : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2}"
+  else
+    : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
+  fi
+  if [[ -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding" ]]; then
+    : "${AI_EMBEDDING_NATIVE_BIN:=$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding}"
+  fi
+  : "${LLAMA_CPP_LIBRARY_PATH:=$RAG_NATIVE_BINARY_ROOT/llama.cpp/b10087/cuda13.2}"
+  if [[ -f "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf" ]]; then
+    : "${AI_EMBEDDING_NATIVE_MODEL:=$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf}"
   else
     : "${AI_EMBEDDING_NATIVE_MODEL:=ggml-org/bge-m3-Q8_0-GGUF:Q8_0}"
   fi
@@ -633,13 +640,21 @@ launch_container() {
   lxc config set "$LXD_CONTAINER_NAME" security.syscalls.intercept.setxattr true
   lxc config device add "$LXD_CONTAINER_NAME" fuse unix-char path=/dev/fuse >/dev/null 2>&1 || true
 
-  local gpu_plan_output gpu_device_ids
+  local gpu_plan_output gpu_device_ids gpu_device_id
   gpu_plan_output="$(gpu_attach_plan_from_setting)"
   if [[ -n "$gpu_plan_output" ]]; then
     mapfile -t gpu_device_ids <<<"$gpu_plan_output"
   else
     gpu_device_ids=()
   fi
+
+  INSTALL_NVIDIA_CUDA_TOOLKIT=false
+  for gpu_device_id in "${gpu_device_ids[@]}"; do
+    if [[ "$gpu_device_id" == nvidia.com/gpu=* ]]; then
+      INSTALL_NVIDIA_CUDA_TOOLKIT=true
+      break
+    fi
+  done
 
   if (( ${#gpu_device_ids[@]} == 0 )); then
     lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
@@ -757,7 +772,6 @@ FS_REDIS_URL=${FS_REDIS_URL@Q}
 FS_BACKENDS=${FS_BACKENDS@Q}
 FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
 FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
-FS_AUTO_INDEX=${FS_AUTO_INDEX@Q}
 FS_AI_PROCESSING_ENABLED=${FS_AI_PROCESSING_ENABLED@Q}
 FS_IMAGE_AI_PROCESSING_ENABLED=${FS_IMAGE_AI_PROCESSING_ENABLED@Q}
 FS_YOMITOKU_OCR_ENABLED=${FS_YOMITOKU_OCR_ENABLED@Q}
@@ -784,7 +798,10 @@ RAG_COLLECTION_NAME=${RAG_COLLECTION_NAME@Q}
 AI_WORKER_HOST=${AI_WORKER_HOST@Q}
 AI_WORKER_PORT=${AI_WORKER_PORT@Q}
 AI_WORKER_TORCH_INDEX_URL=${AI_WORKER_TORCH_INDEX_URL@Q}
-AI_TRANSFORMERS_MODEL_ID=${AI_TRANSFORMERS_MODEL_ID@Q}
+RAG_NATIVE_STACK_ROOT=${RAG_NATIVE_STACK_ROOT@Q}
+RAG_NATIVE_SOURCE_ROOT=${RAG_NATIVE_SOURCE_ROOT@Q}
+RAG_NATIVE_BUILD_ROOT=${RAG_NATIVE_BUILD_ROOT@Q}
+RAG_NATIVE_WORK_ROOT=${RAG_NATIVE_WORK_ROOT@Q}
 RAG_NATIVE_BINARY_ROOT=${RAG_NATIVE_BINARY_ROOT@Q}
 WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
 WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
@@ -800,9 +817,7 @@ AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK=${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK@Q}
 AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS=${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS@Q}
 AI_IMAGE_UPSCALE_MAX_WORKERS=${AI_IMAGE_UPSCALE_MAX_WORKERS@Q}
 LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
-AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
-AI_EMBEDDING_NATIVE_BASE_URL=${AI_EMBEDDING_NATIVE_BASE_URL@Q}
-AI_EMBEDDING_NATIVE_PORT=${AI_EMBEDDING_NATIVE_PORT@Q}
+LLAMA_CPP_LIBRARY_PATH=${LLAMA_CPP_LIBRARY_PATH@Q}
 AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
 AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
 AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
@@ -936,7 +951,7 @@ install_base_packages() {
 }
 
 install_nvidia_cuda_toolkit() {
-  log "Skipping nvidia-cuda-toolkit installation; prebuilt binaries are used"
+  log "Using bundled CUDA runtime from prebuilt llama.cpp/whisper.cpp binaries; no apt install needed"
   return 0
 }
 
@@ -1538,7 +1553,6 @@ FS_REDIS_URL=${FS_REDIS_URL@Q}
 FS_BACKENDS=${FS_BACKENDS@Q}
 FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
 FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
-FS_AUTO_INDEX=${FS_AUTO_INDEX@Q}
 FS_AI_PROCESSING_ENABLED=${FS_AI_PROCESSING_ENABLED@Q}
 FS_IMAGE_AI_PROCESSING_ENABLED=${FS_IMAGE_AI_PROCESSING_ENABLED@Q}
 FS_YOMITOKU_OCR_ENABLED=${FS_YOMITOKU_OCR_ENABLED@Q}
@@ -1555,11 +1569,13 @@ PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
 FS_ALLOW_SHARING=${FS_ALLOW_SHARING@Q}
 FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
 FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
+RAG_NATIVE_STACK_ROOT=${RAG_NATIVE_STACK_ROOT@Q}
+RAG_NATIVE_SOURCE_ROOT=${RAG_NATIVE_SOURCE_ROOT@Q}
+RAG_NATIVE_BUILD_ROOT=${RAG_NATIVE_BUILD_ROOT@Q}
+RAG_NATIVE_WORK_ROOT=${RAG_NATIVE_WORK_ROOT@Q}
 RAG_NATIVE_BINARY_ROOT=${RAG_NATIVE_BINARY_ROOT@Q}
 LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
 AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
-AI_EMBEDDING_NATIVE_BASE_URL=${AI_EMBEDDING_NATIVE_BASE_URL@Q}
-AI_EMBEDDING_NATIVE_PORT=${AI_EMBEDDING_NATIVE_PORT@Q}
 AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
 AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
 AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
@@ -1573,7 +1589,6 @@ AI_INDEX_REQUIRE_IDLE=${AI_INDEX_REQUIRE_IDLE@Q}
 AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
 AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
 AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
-AI_TRANSFORMERS_MODEL_ID=${AI_TRANSFORMERS_MODEL_ID@Q}
 WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
 WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
 WHISPER_CPP_THREADS=${WHISPER_CPP_THREADS@Q}
@@ -1630,7 +1645,6 @@ FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
 FS_PHOTO_EXPLORER_ENABLED=${FS_PHOTO_EXPLORER_ENABLED@Q}
 AI_WORKER_HOST=${AI_WORKER_HOST@Q}
 AI_WORKER_PORT=${AI_WORKER_PORT@Q}
-AI_TRANSFORMERS_MODEL_ID=${AI_TRANSFORMERS_MODEL_ID@Q}
 AI_OCR_DEVICE=${AI_OCR_DEVICE@Q}
 AI_CHAT_IMAGE_INPUT_MODE=${AI_CHAT_IMAGE_INPUT_MODE@Q}
 AI_VECTOR_SIZE=${AI_VECTOR_SIZE@Q}
@@ -2627,14 +2641,11 @@ EOF
 write_systemd_services() {
   log "Writing systemd services"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
-  local rag_embedding_after rag_embedding_wants rag_embedding_workdir rag_embedding_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
   rag_ai_after="rag-backend.service docker.service network-online.target"
   rag_ai_wants="network-online.target"
-  rag_embedding_after="network-online.target"
-  rag_embedding_wants="network-online.target"
-  rag_index_after="rag-backend.service rag-embedding.service docker.service network-online.target"
-  rag_index_wants="rag-backend.service rag-embedding.service network-online.target"
+  rag_index_after="rag-backend.service docker.service network-online.target"
+  rag_index_wants="rag-backend.service network-online.target"
   if [[ "$INSTALL_OLLAMA" == "true" ]]; then
     rag_ai_after="ollama.service ${rag_ai_after}"
     rag_ai_wants="ollama.service ${rag_ai_wants}"
@@ -2643,42 +2654,20 @@ write_systemd_services() {
     backend_exec="/var/lib/rag-system/dev/backend-target/release/fs"
     ai_workdir="/var/lib/rag-system/dev/ai-worker-runtime"
     ai_exec="/var/lib/rag-system/dev/ai-worker-venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
-    rag_embedding_workdir="/"
-    rag_embedding_exec="/bin/sh -lc 'model_path=/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf; model_arg=-hf; model_ref=\"\$AI_EMBEDDING_NATIVE_MODEL\"; if [ -e \"\$model_ref\" ]; then model_arg=-m; elif [ -e \"\$model_path\" ]; then model_arg=-m; model_ref=\"\$model_path\"; fi; exec \"\$AI_EMBEDDING_NATIVE_BIN\" \$model_arg \"\$model_ref\" --embedding --pooling cls --embd-normalize 2 --host 127.0.0.1 --port \"\$AI_EMBEDDING_NATIVE_PORT\" -c \"\$AI_EMBEDDING_NATIVE_CONTEXT\" -b \"\$AI_EMBEDDING_NATIVE_BATCH\" -ub \"\$AI_EMBEDDING_NATIVE_UBATCH\" -t \"\$AI_EMBEDDING_NATIVE_THREADS\" -ngl \"\$AI_EMBEDDING_NATIVE_GPU_LAYERS\"'"
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/var/lib/rag-system/dev/backend-target/release/rag_index_worker"
   else
     backend_exec="/opt/rag-system/apps/backend-rs/target/release/fs"
     ai_workdir="/opt/rag-system/apps/ai-worker"
     ai_exec="/opt/rag-system/apps/ai-worker/.venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
-    rag_embedding_workdir="/"
-    rag_embedding_exec="/bin/sh -lc 'model_path=/opt/rag-system/native/llama.cpp/models/bge-m3-q8_0.gguf; model_arg=-hf; model_ref=\"\$AI_EMBEDDING_NATIVE_MODEL\"; if [ -e \"\$model_ref\" ]; then model_arg=-m; elif [ -e \"\$model_path\" ]; then model_arg=-m; model_ref=\"\$model_path\"; fi; exec \"\$AI_EMBEDDING_NATIVE_BIN\" \$model_arg \"\$model_ref\" --embedding --pooling cls --embd-normalize 2 --host 127.0.0.1 --port \"\$AI_EMBEDDING_NATIVE_PORT\" -c \"\$AI_EMBEDDING_NATIVE_CONTEXT\" -b \"\$AI_EMBEDDING_NATIVE_BATCH\" -ub \"\$AI_EMBEDDING_NATIVE_UBATCH\" -t \"\$AI_EMBEDDING_NATIVE_THREADS\" -ngl \"\$AI_EMBEDDING_NATIVE_GPU_LAYERS\"'"
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/opt/rag-system/apps/backend-rs/target/release/rag_index_worker"
   fi
-  cat >/etc/systemd/system/rag-embedding.service <<EOF
-[Unit]
-Description=RAG System Native Embedding Server
-After=${rag_embedding_after}
-Wants=${rag_embedding_wants}
-
-[Service]
-Type=simple
-WorkingDirectory=${rag_embedding_workdir}
-EnvironmentFile=/etc/rag-system/backend.env
-ExecStart=${rag_embedding_exec}
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend
-After=rag-embedding.service docker.service network-online.target sssd.service
-Wants=network-online.target rag-embedding.service
+After=docker.service network-online.target sssd.service
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -2744,7 +2733,7 @@ Environment=CHOKIDAR_USEPOLLING=true
 Environment=INTERNAL_COLLABORA_URL=${APP_PUBLIC_URL%/}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
-ExecStartPre=/bin/sh -lc 'mkdir -p /var/lib/rag-system/dev/frontend-node_modules /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home /var/lib/rag-system/dev/frontend-cache'
+ExecStartPre=/bin/sh -lc 'if [ -L /opt/rag-system/apps/frontend-web/node_modules ] || [ -f /opt/rag-system/apps/frontend-web/node_modules ]; then rm -f /opt/rag-system/apps/frontend-web/node_modules; fi; mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home /var/lib/rag-system/dev/frontend-cache'
 ExecStartPre=/bin/sh -lc 'cd /opt/rag-system/apps/frontend-web && pnpm config set store-dir /var/lib/rag-system/dev/pnpm-store && lock_hash="\$(sha256sum package.json pnpm-lock.yaml .npmrc 2>/dev/null | sha256sum | cut -d" " -f1)" && marker=/var/lib/rag-system/dev/frontend-pnpm-lock.sha256 && if [ ! -x node_modules/.bin/vite ] || [ "\$(cat "\$marker" 2>/dev/null)" != "\$lock_hash" ]; then CI=true pnpm install --frozen-lockfile --prefer-offline && printf "%s\n" "\$lock_hash" >"\$marker"; fi'
 ExecStart=/bin/sh -lc 'exec pnpm dev --host 127.0.0.1 --port ${DEV_FRONTEND_PORT}'
 Restart=always
@@ -2759,8 +2748,6 @@ EOF
 
   systemctl daemon-reload
   if [[ "$INSTALL_BACKEND" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
-    systemctl enable rag-embedding
-    systemctl restart rag-embedding
     systemctl enable rag-backend
     systemctl restart rag-backend
     systemctl enable rag-index-worker
@@ -2818,7 +2805,7 @@ run_install() {
 remove_dev_source_mount_if_present() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-embedding rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
+    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   fi
 }
@@ -2830,7 +2817,7 @@ mount_dev_source() {
   [[ -d "$source_dir/apps" ]] || die "DEV_SOURCE_DIR does not look like this repo: $source_dir"
 
   log "Mounting host source into LXD: $source_dir -> /opt/rag-system"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-embedding rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   if ! lxc config device add "$LXD_CONTAINER_NAME" dev-source disk "source=$source_dir" path=/opt/rag-system shift=true >/dev/null 2>&1; then
     log "idmapped source mount failed; retrying without shift=true"
@@ -2875,14 +2862,14 @@ PY
 if ! command -v pnpm >/dev/null 2>&1 || [[ "$(pnpm --version)" != "$pnpm_version" ]]; then
   npm install -g "pnpm@${pnpm_version}"
 fi
-mkdir -p /var/lib/rag-system/dev/frontend-node_modules /var/lib/rag-system/dev/pnpm-store
-if [[ ! -e /opt/rag-system/apps/frontend-web/node_modules && ! -L /opt/rag-system/apps/frontend-web/node_modules ]]; then
-  ln -s /var/lib/rag-system/dev/frontend-node_modules /opt/rag-system/apps/frontend-web/node_modules
+if [[ -L /opt/rag-system/apps/frontend-web/node_modules || -f /opt/rag-system/apps/frontend-web/node_modules ]]; then
+  rm -f /opt/rag-system/apps/frontend-web/node_modules
 fi
+mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store
 
 docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
 systemctl daemon-reload
-systemctl enable rag-embedding rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null
+systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null
 caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy || systemctl restart caddy
 CONTAINER
@@ -2979,7 +2966,7 @@ run_dev_parallel_phase() {
 start_dev_services() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Starting dev services"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl restart rag-embedding rag-backend rag-index-worker rag-ai-worker rag-frontend-dev
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl restart rag-backend rag-index-worker rag-ai-worker rag-frontend-dev
 }
 
 print_summary() {

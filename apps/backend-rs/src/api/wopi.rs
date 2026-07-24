@@ -325,7 +325,7 @@ pub async fn put_file(
                     parent_ino: updated.parent_id,
                 });
 
-            if state.auto_index && state.ai_processing_enabled {
+            if state.ai_processing_enabled {
                 let index_state = state.clone();
                 let index_uuid = uuid.clone();
                 let index_filename = updated.name.clone();

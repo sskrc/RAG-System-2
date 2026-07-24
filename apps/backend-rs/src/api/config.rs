@@ -64,9 +64,6 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.ai_index_max_image_pixels = cfg
         .ai_index_max_image_pixels
         .unwrap_or(app.ai_index_max_image_pixels);
-    if let Some(value) = cfg.ai_transformers_model_id {
-        app.ai_transformers_model_id = value;
-    }
     if let Some(value) = cfg.ollama_base_url {
         app.ollama_base_url = value;
     }
@@ -211,7 +208,6 @@ pub struct PatchConfig {
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
-    pub ai_transformers_model_id: Option<String>,
     pub ollama_base_url: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
@@ -331,9 +327,6 @@ pub async fn update_config(
     }
     if let Some(val) = payload.ai_index_max_image_pixels {
         cfg.ai_index_max_image_pixels = Some(val);
-    }
-    if let Some(val) = payload.ai_transformers_model_id {
-        cfg.ai_transformers_model_id = Some(val);
     }
     if let Some(val) = payload.ollama_base_url {
         cfg.ollama_base_url = Some(val);

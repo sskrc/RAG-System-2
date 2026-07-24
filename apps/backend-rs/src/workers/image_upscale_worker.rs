@@ -144,7 +144,6 @@ pub struct ImageUpscaleManager {
     semaphore: Arc<Semaphore>,
     metadata: Arc<dyn MetadataStore>,
     task_queue: Arc<TaskQueue>,
-    auto_index: bool,
     ai_processing_enabled: bool,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     config: ImageUpscaleRuntimeConfig,
@@ -402,15 +401,14 @@ fn image_upscale_capabilities() -> ImageUpscaleCapabilities {
     }
 }
 
-async fn queue_auto_index(
+async fn queue_rag_index_task(
     metadata: Arc<dyn MetadataStore>,
     task_queue: Arc<TaskQueue>,
-    auto_index: bool,
     ai_processing_enabled: bool,
     inode: Arc<Inode>,
     filename: String,
 ) {
-    if !auto_index || !ai_processing_enabled {
+    if !ai_processing_enabled {
         return;
     }
 
@@ -494,7 +492,6 @@ impl ImageUpscaleManager {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
         task_queue: Arc<TaskQueue>,
-        auto_index: bool,
         ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     ) -> Self {
@@ -505,7 +502,6 @@ impl ImageUpscaleManager {
             semaphore: Arc::new(Semaphore::new(config.max_concurrent_jobs)),
             metadata,
             task_queue,
-            auto_index,
             ai_processing_enabled,
             event_tx,
             config,
@@ -672,7 +668,6 @@ impl ImageUpscaleManager {
         let semaphore = self.semaphore.clone();
         let metadata = self.metadata.clone();
         let task_queue = self.task_queue.clone();
-        let auto_index = self.auto_index;
         let ai_processing_enabled = self.ai_processing_enabled;
         let event_tx = self.event_tx.clone();
         let config = self.config.clone();
@@ -692,7 +687,6 @@ impl ImageUpscaleManager {
                 task_params,
                 metadata,
                 task_queue,
-                auto_index,
                 ai_processing_enabled,
                 event_tx,
                 config,
@@ -727,7 +721,6 @@ impl ImageUpscaleManager {
         params: ImageUpscaleStartJobParams,
         metadata: Arc<dyn MetadataStore>,
         task_queue: Arc<TaskQueue>,
-        auto_index: bool,
         ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         config: ImageUpscaleRuntimeConfig,
@@ -1182,10 +1175,9 @@ impl ImageUpscaleManager {
                 ),
             );
 
-            queue_auto_index(
+            queue_rag_index_task(
                 metadata.clone(),
                 task_queue.clone(),
-                auto_index,
                 ai_processing_enabled,
                 new_inode.clone(),
                 params.output_filename.clone(),
