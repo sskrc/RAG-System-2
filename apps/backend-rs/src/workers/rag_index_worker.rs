@@ -288,7 +288,7 @@ struct BackendClient {
 
 #[derive(Debug, Clone)]
 struct EmbeddingRuntime {
-    selection: Option<native_binaries::NativeBinarySelection>,
+    selections: Vec<native_binaries::NativeBinarySelection>,
     model: String,
     threads: usize,
     context: usize,
@@ -307,10 +307,24 @@ struct QdrantClient {
 }
 
 #[derive(Debug, Clone)]
-struct WhisperRuntime {
-    enabled: bool,
+struct WhisperCandidate {
     bin: String,
     selection: Option<native_binaries::NativeBinarySelection>,
+}
+
+impl WhisperCandidate {
+    fn display_label(&self) -> String {
+        self.selection
+            .as_ref()
+            .map(|selection| selection.display_label())
+            .unwrap_or_else(|| self.bin.clone())
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WhisperRuntime {
+    enabled: bool,
+    candidates: Vec<WhisperCandidate>,
     model: Option<String>,
     threads: usize,
     max_len: usize,
@@ -1929,7 +1943,7 @@ impl EmbeddingRuntime {
         };
 
         Self {
-            selection: native_binaries::resolve_llama_embedding_binary(),
+            selections: native_binaries::resolve_llama_embedding_candidates(),
             model,
             threads: env_usize(
                 "AI_EMBEDDING_NATIVE_THREADS",
@@ -1961,7 +1975,7 @@ impl EmbeddingRuntime {
 
     async fn embed_texts(&self, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
         embedding_native::embed_texts(
-            self.selection.as_ref(),
+            &self.selections,
             &self.model,
             texts,
             self.threads,
@@ -2122,37 +2136,49 @@ impl WhisperRuntime {
                 .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
             native_binaries::whisper_model_path(),
         );
-        let selection = native_binaries::resolve_whisper_binary();
-        let bin = selection
-            .as_ref()
-            .map(|selected| selected.executable_path.display().to_string())
-            .or_else(|| {
-                env_optional_string("WHISPER_CPP_BIN").and_then(|candidate| {
-                    let path = PathBuf::from(candidate);
-                    if path.is_file() {
-                        Some(path.display().to_string())
-                    } else {
-                        None
-                    }
-                })
+
+        // Fallback chain: probe-verified prebuilt bundles first
+        // (CUDA/HIP -> Vulkan -> CPU), then explicitly configured or locally
+        // built binaries.
+        let mut candidates: Vec<WhisperCandidate> = native_binaries::resolve_whisper_candidates()
+            .into_iter()
+            .map(|selection| WhisperCandidate {
+                bin: selection.executable_path.display().to_string(),
+                selection: Some(selection),
             })
-            .or_else(|| {
-                let legacy_bin = native_binaries::whisper_legacy_binary_path();
-                let local_bin = native_binaries::whisper_local_binary_path();
-                if legacy_bin.exists() {
-                    Some(legacy_bin.display().to_string())
-                } else if local_bin.exists() {
-                    Some(local_bin.display().to_string())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| DEFAULT_WHISPER_CPP_BIN.to_string());
+            .collect();
+        let mut push_bin = |bin: String| {
+            if !candidates.iter().any(|candidate| candidate.bin == bin) {
+                candidates.push(WhisperCandidate {
+                    bin,
+                    selection: None,
+                });
+            }
+        };
+        if let Some(candidate) = env_optional_string("WHISPER_CPP_BIN") {
+            let path = PathBuf::from(&candidate);
+            if path.is_file() {
+                push_bin(path.display().to_string());
+            }
+        }
+        let legacy_bin = native_binaries::whisper_legacy_binary_path();
+        if legacy_bin.exists() {
+            push_bin(legacy_bin.display().to_string());
+        }
+        let local_bin = native_binaries::whisper_local_binary_path();
+        if local_bin.exists() {
+            push_bin(local_bin.display().to_string());
+        }
+        if candidates.is_empty() {
+            candidates.push(WhisperCandidate {
+                bin: DEFAULT_WHISPER_CPP_BIN.to_string(),
+                selection: None,
+            });
+        }
 
         Self {
             enabled: model.is_some(),
-            bin,
-            selection,
+            candidates,
             model,
             threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
             max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
@@ -2164,9 +2190,18 @@ impl WhisperRuntime {
         }
     }
 
-    fn runtime_device(&self) -> String {
+    /// Device the given run actually used. The process output is the most
+    /// reliable signal (ggml prints which backend devices it initialized);
+    /// the state dir works when the binaries were built with the backend
+    /// state patch. A GPU bundle whose run shows no GPU marker fell back to
+    /// CPU inside ggml.
+    fn runtime_device(&self, run_output: &str) -> String {
         if self.no_gpu {
             return "cpu".to_string();
+        }
+
+        if let Some(label) = backend_runtime::backend_label_from_process_output(run_output) {
+            return label;
         }
 
         if let Some(state_dir) = self.backend_state_dir.as_ref() {
@@ -2175,11 +2210,7 @@ impl WhisperRuntime {
             }
         }
 
-        if let Some(selection) = self.selection.as_ref() {
-            return selection.backend.clone();
-        }
-
-        "gpu".to_string()
+        "cpu".to_string()
     }
 
     async fn transcribe_media_file(
@@ -2251,39 +2282,57 @@ impl WhisperRuntime {
             "-t".to_string(),
             self.threads.to_string(),
         ];
-        let mut command = Command::new(&self.bin);
-        command.args(&whisper_args);
-        if let Some(state_dir) = self.backend_state_dir.as_ref() {
-            command.env("GGML_BACKEND_STATE_DIR", state_dir);
-        }
-        if self.no_gpu {
-            command.arg("-ng");
-        }
-        let completed = run_command_with_live_logging(&mut command, "whisper.cpp").await?;
-        let stdout_text = String::from_utf8_lossy(&completed.stdout).to_string();
-        let stderr_text = String::from_utf8_lossy(&completed.stderr).to_string();
-        let binary_label = self
-            .selection
-            .as_ref()
-            .map(|selected| selected.display_label())
-            .unwrap_or_else(|| self.bin.clone());
-        let backend_label = self.runtime_device();
-        persist_whisper_run_log(
-            source_path,
-            &wav_path,
-            &json_prefix,
-            &binary_label,
-            &backend_label,
-            &model,
-            self.threads,
-            self.max_len,
-            &backend_label,
-            &completed.status,
-            &stdout_text,
-            &stderr_text,
-        )
-        .await;
-        if !completed.status.success() {
+
+        // Try each candidate binary in fallback order
+        // (CUDA/HIP -> Vulkan -> CPU); a broken GPU stack must not make
+        // transcription fail while a CPU build is available.
+        let mut errors: Vec<String> = Vec::new();
+        let mut succeeded: Option<(WhisperCandidate, String)> = None;
+        for candidate in &self.candidates {
+            let mut command = Command::new(&candidate.bin);
+            command.args(&whisper_args);
+            if let Some(state_dir) = self.backend_state_dir.as_ref() {
+                command.env("GGML_BACKEND_STATE_DIR", state_dir);
+            }
+            if self.no_gpu {
+                command.arg("-ng");
+            }
+            let completed = match run_command_with_live_logging(&mut command, "whisper.cpp").await {
+                Ok(completed) => completed,
+                Err(error) => {
+                    eprintln!(
+                        "whisper.cpp: {} failed to start: {error}; trying next backend",
+                        candidate.display_label()
+                    );
+                    errors.push(format!("{}: {error}", candidate.display_label()));
+                    continue;
+                }
+            };
+            let stdout_text = String::from_utf8_lossy(&completed.stdout).to_string();
+            let stderr_text = String::from_utf8_lossy(&completed.stderr).to_string();
+            let run_output = format!("{stdout_text}\n{stderr_text}");
+            let backend_label = self.runtime_device(&run_output);
+            persist_whisper_run_log(
+                source_path,
+                &wav_path,
+                &json_prefix,
+                &candidate.display_label(),
+                &backend_label,
+                &model,
+                self.threads,
+                self.max_len,
+                &backend_label,
+                &completed.status,
+                &stdout_text,
+                &stderr_text,
+            )
+            .await;
+
+            if completed.status.success() {
+                succeeded = Some((candidate.clone(), run_output));
+                break;
+            }
+
             let stderr = stderr_text.trim().to_string();
             let stdout = stdout_text.trim().to_string();
             let detail = if !stderr.is_empty() {
@@ -2293,8 +2342,24 @@ impl WhisperRuntime {
             } else {
                 format!("whisper.cpp exited with {}", completed.status)
             };
-            return Err(detail);
+            eprintln!(
+                "whisper.cpp: {} failed: {}; trying next backend",
+                candidate.display_label(),
+                detail.chars().take(300).collect::<String>()
+            );
+            errors.push(format!("{}: {detail}", candidate.display_label()));
         }
+
+        let Some((_used_candidate, run_output)) = succeeded else {
+            return Err(if errors.is_empty() {
+                "whisper.cpp did not run".to_string()
+            } else {
+                format!(
+                    "whisper.cpp failed on every backend: {}",
+                    errors.join(" | ")
+                )
+            });
+        };
 
         let json_path = json_prefix.with_extension("json");
         let raw = fs::read_to_string(&json_path)
@@ -2324,7 +2389,7 @@ impl WhisperRuntime {
             language,
             provider: "whisper.cpp".to_string(),
             model,
-            device: self.runtime_device(),
+            device: self.runtime_device(&run_output),
             chunks,
             warnings: Vec::new(),
         })

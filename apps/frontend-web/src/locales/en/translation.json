@@ -911,7 +911,8 @@
                 "comfortable": "Slightly Fast",
                 "normal": "Normal",
                 "slow": "Slow"
-            }
+            },
+            "device": "Device"
         },
         "published": {
             "title": "Published Pages",

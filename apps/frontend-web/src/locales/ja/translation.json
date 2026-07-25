@@ -911,7 +911,8 @@
                 "comfortable": "やや早い",
                 "normal": "普通",
                 "slow": "遅い"
-            }
+            },
+            "device": "デバイス"
         },
         "published": {
             "title": "Web公開一覧",

@@ -80,7 +80,7 @@ struct OllamaBenchmarkConfig {
 struct EmbeddingBenchmarkConfig {
     enabled: bool,
     model: String,
-    selection: Option<native_binaries::NativeBinarySelection>,
+    selections: Vec<native_binaries::NativeBinarySelection>,
     backend_state_dir: Option<PathBuf>,
     threads: usize,
     context: usize,
@@ -107,10 +107,24 @@ struct FaceBenchmarkConfig {
 }
 
 #[derive(Clone)]
-struct WhisperBenchmarkConfig {
-    enabled: bool,
+struct WhisperBenchmarkCandidate {
     bin: String,
     selection: Option<native_binaries::NativeBinarySelection>,
+}
+
+impl WhisperBenchmarkCandidate {
+    fn display_label(&self) -> String {
+        self.selection
+            .as_ref()
+            .map(|selection| selection.display_label())
+            .unwrap_or_else(|| self.bin.clone())
+    }
+}
+
+#[derive(Clone)]
+struct WhisperBenchmarkConfig {
+    enabled: bool,
+    candidates: Vec<WhisperBenchmarkCandidate>,
     model: Option<String>,
     threads: usize,
     max_len: usize,
@@ -135,6 +149,10 @@ struct BenchmarkResult {
     metric_label: Option<String>,
     metric_value: Option<f64>,
     detail: Option<String>,
+    /// Device the benchmark run actually used, when it could be detected.
+    backend: Option<String>,
+    /// Binary the benchmark run actually used, when it differs from the seed.
+    binary: Option<String>,
 }
 
 fn benchmark_run_is_current(state: &Arc<ApiState>, run_id: u64) -> bool {
@@ -232,20 +250,26 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
         }
     };
 
-    let selection = if native_binaries::llama_embedding_server_url().is_some() {
-        native_binaries::resolve_llama_binary()
-            .or_else(|| native_binaries::resolve_llama_embedding_binary())
+    let via_server = native_binaries::llama_embedding_server_url().is_some();
+    let selections = if via_server {
+        // Embedding is served by llama-server (via llama-native-launcher);
+        // resolve it only to display the binary that backs the server.
+        let mut selections = native_binaries::resolve_llama_candidates();
+        if selections.is_empty() {
+            selections = native_binaries::resolve_llama_embedding_candidates();
+        }
+        selections
     } else {
-        native_binaries::resolve_llama_embedding_binary()
+        native_binaries::resolve_llama_embedding_candidates()
     };
-    let enabled = selection.is_some()
+    let enabled = (via_server || !selections.is_empty())
         && config
             .and_then(|cfg| cfg.ai_processing_enabled)
             .unwrap_or(true);
     EmbeddingBenchmarkConfig {
         enabled,
         model: model.clone(),
-        selection,
+        selections,
         backend_state_dir: {
             let primary = env_optional_string("AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR");
             if primary.is_some() {
@@ -339,36 +363,50 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
             .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
         native_binaries::whisper_model_path(),
     );
-    let selection = native_binaries::resolve_whisper_binary();
-    let bin = selection
-        .as_ref()
-        .map(|selected| selected.executable_path.display().to_string())
-        .or_else(|| {
-            env_optional_string("WHISPER_CPP_BIN").and_then(|candidate| {
-                let path = PathBuf::from(candidate);
-                if path.is_file() {
-                    Some(path.display().to_string())
-                } else {
-                    None
-                }
+
+    // Fallback chain: probe-verified prebuilt bundles first
+    // (CUDA/HIP -> Vulkan -> CPU), then explicitly configured or locally
+    // built binaries.
+    let mut candidates: Vec<WhisperBenchmarkCandidate> =
+        native_binaries::resolve_whisper_candidates()
+            .into_iter()
+            .map(|selection| WhisperBenchmarkCandidate {
+                bin: selection.executable_path.display().to_string(),
+                selection: Some(selection),
             })
-        })
-        .or_else(|| {
-            let legacy_bin = native_binaries::whisper_legacy_binary_path();
-            let local_bin = native_binaries::whisper_local_binary_path();
-            if legacy_bin.exists() {
-                Some(legacy_bin.display().to_string())
-            } else if local_bin.exists() {
-                Some(local_bin.display().to_string())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_else(|| DEFAULT_WHISPER_CPP_BIN.to_string());
+            .collect();
+    let mut push_bin = |bin: String| {
+        if !candidates.iter().any(|candidate| candidate.bin == bin) {
+            candidates.push(WhisperBenchmarkCandidate {
+                bin,
+                selection: None,
+            });
+        }
+    };
+    if let Some(candidate) = env_optional_string("WHISPER_CPP_BIN") {
+        let path = PathBuf::from(&candidate);
+        if path.is_file() {
+            push_bin(path.display().to_string());
+        }
+    }
+    let legacy_bin = native_binaries::whisper_legacy_binary_path();
+    if legacy_bin.exists() {
+        push_bin(legacy_bin.display().to_string());
+    }
+    let local_bin = native_binaries::whisper_local_binary_path();
+    if local_bin.exists() {
+        push_bin(local_bin.display().to_string());
+    }
+    if candidates.is_empty() {
+        candidates.push(WhisperBenchmarkCandidate {
+            bin: DEFAULT_WHISPER_CPP_BIN.to_string(),
+            selection: None,
+        });
+    }
+
     WhisperBenchmarkConfig {
         enabled: model.is_some(),
-        bin,
-        selection,
+        candidates,
         model,
         threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
         max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
@@ -421,8 +459,8 @@ fn seed_snapshot(
             "disabled".to_string()
         },
         binary: embedding
-            .selection
-            .as_ref()
+            .selections
+            .first()
             .map(|selection| selection.display_label()),
         backend: embedding_backend_label(embedding),
         duration_ms: None,
@@ -472,9 +510,9 @@ fn seed_snapshot(
             "disabled".to_string()
         },
         binary: whisper
-            .selection
-            .as_ref()
-            .map(|selection| selection.display_label()),
+            .candidates
+            .first()
+            .map(|candidate| candidate.display_label()),
         backend: whisper_backend_label(whisper),
         duration_ms: None,
         metric_label: None,
@@ -499,8 +537,16 @@ fn backend_label_from_selection_and_state(
 }
 
 fn embedding_backend_label(config: &EmbeddingBenchmarkConfig) -> Option<String> {
+    if native_binaries::llama_embedding_server_url().is_some() {
+        if let Some(record) = backend_runtime::launcher_selection_from_env(
+            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+            Some("GGML_BACKEND_STATE_DIR"),
+        ) {
+            return record.device.or(Some(record.backend));
+        }
+    }
     backend_label_from_selection_and_state(
-        config.selection.as_ref(),
+        config.selections.first(),
         config.backend_state_dir.as_deref(),
     )
 }
@@ -510,7 +556,10 @@ fn whisper_backend_label(config: &WhisperBenchmarkConfig) -> Option<String> {
         Some("cpu".to_string())
     } else {
         backend_label_from_selection_and_state(
-            config.selection.as_ref(),
+            config
+                .candidates
+                .first()
+                .and_then(|candidate| candidate.selection.as_ref()),
             config.backend_state_dir.as_deref(),
         )
     }
@@ -531,6 +580,8 @@ fn result_from_duration(duration_ms: u64, detail: Option<String>) -> BenchmarkRe
         metric_label: None,
         metric_value: None,
         detail,
+        backend: None,
+        binary: None,
     }
 }
 
@@ -545,6 +596,8 @@ fn result_with_metric(
         metric_label: Some(metric_label.to_string()),
         metric_value,
         detail,
+        backend: None,
+        binary: None,
     }
 }
 
@@ -811,7 +864,7 @@ async fn run_embedding_benchmark(
     let texts = vec![unique_sentence.clone()];
     // Warm up the embedding path once so lazy initialization does not affect the measured run.
     embedding_native::embed_texts(
-        config.selection.as_ref(),
+        &config.selections,
         &config.model,
         &texts,
         config.threads,
@@ -822,8 +875,8 @@ async fn run_embedding_benchmark(
     )
     .await?;
     let started = Instant::now();
-    embedding_native::embed_texts(
-        config.selection.as_ref(),
+    let (_, report) = embedding_native::embed_texts_with_report(
+        &config.selections,
         &config.model,
         &texts,
         config.threads,
@@ -834,10 +887,16 @@ async fn run_embedding_benchmark(
     )
     .await?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    Ok(result_from_duration(
+    let mut result = result_from_duration(
         duration_ms,
         Some(format!("unique sentence {} (2nd request)", unique_sentence)),
-    ))
+    );
+    result.backend = report.device.clone().or_else(|| embedding_backend_label(config));
+    result.binary = report
+        .selection
+        .as_ref()
+        .map(|selection| selection.display_label());
+    Ok(result)
 }
 
 async fn run_ocr_benchmark(
@@ -1089,34 +1148,77 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
         });
     }
 
-    // Measure whisper transcription time itself, not the WAV normalization step.
-    let started = Instant::now();
-    let mut command = Command::new(&config.bin);
-    command.args(&whisper_args);
-    if let Some(state_dir) = config.backend_state_dir.as_ref() {
-        command.env("GGML_BACKEND_STATE_DIR", state_dir);
-    }
-    if config.no_gpu {
-        command.arg("-ng");
-    }
-    let output = command
-        .output()
-        .await
-        .map_err(|error| format!("whisper execution failed: {error}"))?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    let _ = fs::remove_dir_all(&workspace).await;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "whisper.cpp did not complete successfully".to_string()
+    // Measure whisper transcription time itself, not the WAV normalization
+    // step. Candidates are tried in fallback order
+    // (CUDA/HIP -> Vulkan -> CPU) so a broken GPU stack does not fail the
+    // benchmark while a CPU build is available.
+    let mut errors: Vec<String> = Vec::new();
+    for candidate in &config.candidates {
+        let mut command = Command::new(&candidate.bin);
+        command.args(&whisper_args);
+        if let Some(state_dir) = config.backend_state_dir.as_ref() {
+            command.env("GGML_BACKEND_STATE_DIR", state_dir);
+        }
+        if config.no_gpu {
+            command.arg("-ng");
+        }
+        let started = Instant::now();
+        let output = match command.output().await {
+            Ok(output) => output,
+            Err(error) => {
+                errors.push(format!(
+                    "{}: whisper execution failed: {error}",
+                    candidate.display_label()
+                ));
+                continue;
+            }
+        };
+        let duration_ms = started.elapsed().as_millis() as u64;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            errors.push(format!(
+                "{}: {}",
+                candidate.display_label(),
+                if stderr.is_empty() {
+                    "whisper.cpp did not complete successfully".to_string()
+                } else {
+                    stderr.chars().take(300).collect::<String>()
+                }
+            ));
+            continue;
+        }
+
+        let run_output = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let _ = fs::remove_dir_all(&workspace).await;
+        let mut result = result_from_duration(
+            duration_ms,
+            Some("benchmarks/transcript.mp3".to_string()),
+        );
+        result.backend = if config.no_gpu {
+            Some("cpu".to_string())
         } else {
-            format!("whisper.cpp failed: {stderr}")
-        });
+            backend_runtime::backend_label_from_process_output(&run_output)
+                .or_else(|| {
+                    config
+                        .backend_state_dir
+                        .as_deref()
+                        .and_then(backend_runtime::selected_backend_label_from_state_dir)
+                })
+                .or(Some("cpu".to_string()))
+        };
+        result.binary = Some(candidate.display_label());
+        return Ok(result);
     }
 
-    Ok(result_from_duration(
-        duration_ms,
-        Some("benchmarks/transcript.mp3".to_string()),
+    let _ = fs::remove_dir_all(&workspace).await;
+    Err(format!(
+        "whisper.cpp failed on every backend: {}",
+        errors.join(" | ")
     ))
 }
 
@@ -1351,6 +1453,14 @@ fn set_item_success(snapshot: &mut StartupBenchmarksSnapshot, key: &str, result:
         item.metric_value = result.metric_value;
         if item.detail.is_none() {
             item.detail = result.detail;
+        }
+        // The run itself is the source of truth for which device/binary was
+        // actually used; the seeded values were only the pre-run selection.
+        if result.backend.is_some() {
+            item.backend = result.backend;
+        }
+        if result.binary.is_some() {
+            item.binary = result.binary;
         }
         item.error = None;
     });

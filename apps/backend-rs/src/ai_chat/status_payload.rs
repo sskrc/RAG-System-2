@@ -305,16 +305,36 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
     } else {
         native_binaries::resolve_llama_embedding_binary()
     };
-    let native_backend = crate::common::backend_runtime::selected_backend_label_from_env(
+    // Preference order: what llama-native-launcher actually started with,
+    // then backend state files recorded by patched ggml builds, then the
+    // probe-verified binary selection.
+    let native_backend = crate::common::backend_runtime::launcher_selection_from_env(
         "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
         Some("GGML_BACKEND_STATE_DIR"),
     )
+    .and_then(|record| record.device.or(Some(record.backend)))
+    .or_else(|| {
+        crate::common::backend_runtime::selected_backend_label_from_env(
+            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+            Some("GGML_BACKEND_STATE_DIR"),
+        )
+    })
     .or_else(|| {
         embedding_selection
             .as_ref()
             .map(|selection| selection.backend.clone())
     })
         .unwrap_or_else(|| "unknown".to_string());
+    let whisper_selection = native_binaries::resolve_whisper_binary();
+    let whisper_backend = crate::common::backend_runtime::selected_backend_label_from_env(
+        "WHISPER_CPP_BACKEND_STATE_DIR",
+        Some("GGML_BACKEND_STATE_DIR"),
+    )
+    .or_else(|| {
+        whisper_selection
+            .as_ref()
+            .map(|selection| selection.backend.clone())
+    });
     let embedding_model = {
         let local_model = native_binaries::llama_model_path();
         if local_model.exists() {
@@ -372,7 +392,14 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
                         .map(|selection| selection.display_label()),
             },
             "ocr": {"provider": "disabled", "model": "none"},
-            "transcription": {"provider": "disabled", "model": "none"},
+            "transcription": {
+                "provider": if whisper_selection.is_some() { "whisper.cpp" } else { "disabled" },
+                "device": whisper_backend,
+                "model": native_binaries::whisper_model_path().display().to_string(),
+                "binary": whisper_selection
+                    .as_ref()
+                    .map(|selection| selection.display_label()),
+            },
         },
         "mcp": mcp_host_status().await,
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},

@@ -731,9 +731,9 @@ async fn embed_query(state: &Arc<ApiState>, text: &str) -> Result<Vec<f64>, Stri
         text
     };
     let model = embedding_native_model(state);
-    let selection = native_binaries::resolve_llama_embedding_binary();
+    let selections = native_binaries::resolve_llama_embedding_candidates();
     let embeddings = crate::common::embedding_native::embed_texts(
-        selection.as_ref(),
+        &selections,
         &model,
         &[input.to_string()],
         env_usize("AI_EMBEDDING_NATIVE_THREADS", 4),

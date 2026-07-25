@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Activity } from 'lucide-react';
+import { Activity, Cpu, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
 
@@ -64,6 +65,11 @@ const getBenchmarkState = (entry?: BenchmarkItem): ServiceState => {
     return entry.enabled === false ? 'not_configured' : 'warning';
 };
 
+const isGpuBackend = (value: string) => {
+    const normalized = value.trim().toLowerCase();
+    return normalized !== '' && normalized !== 'cpu' && normalized !== 'unknown';
+};
+
 const formatBinaryLabel = (value: string) => {
     const normalized = value.split('\\').join('/');
     const marker = 'prebuilt-binaries/';
@@ -80,6 +86,7 @@ const BenchmarkCard: React.FC<{
     completedCount: number;
 }> = ({ items, overallLabel, completedCount }) => {
     const { t } = useTranslation();
+    const isMobile = useIsMobile();
     const benchmarkPerformanceColors = ['#f87171', '#f59e0b', '#84cc16', '#22c55e'] as const;
 
     const describeBenchmarkStatus = (entry?: BenchmarkItem) => {
@@ -173,8 +180,25 @@ const BenchmarkCard: React.FC<{
     };
 
     return (
-        <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+        <div
+            className="glass"
+            style={{
+                padding: isMobile ? '16px' : '24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: isMobile ? '14px' : '16px',
+            }}
+        >
+            <div
+                style={{
+                    display: 'flex',
+                    flexDirection: isMobile ? 'column' : 'row',
+                    alignItems: isMobile ? 'stretch' : 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                }}
+            >
                 <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Activity size={16} />
                     {t('dashboard.benchmarks.title')}
@@ -215,13 +239,21 @@ const BenchmarkCard: React.FC<{
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
                             style={{
-                                padding: '12px 14px',
-                                borderRadius: '12px',
+                                padding: isMobile ? '12px' : '12px 14px',
+                                borderRadius: isMobile ? '14px' : '12px',
                                 background: 'rgba(255,255,255,0.02)',
                                 border: `1px solid ${palette.border}`,
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+                            <div
+                                style={{
+                                    display: 'flex',
+                                    flexDirection: isMobile ? 'column' : 'row',
+                                    alignItems: isMobile ? 'stretch' : 'flex-start',
+                                    justifyContent: 'space-between',
+                                    gap: isMobile ? '10px' : '12px',
+                                }}
+                            >
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                         <span style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.3 }}>
@@ -265,7 +297,16 @@ const BenchmarkCard: React.FC<{
                                         </div>
                                     )}
                                 </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', flexShrink: 0 }}>
+                                <div
+                                    style={{
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: isMobile ? 'flex-start' : 'flex-end',
+                                        gap: '8px',
+                                        flexShrink: 0,
+                                        width: isMobile ? '100%' : 'auto',
+                                    }}
+                                >
                                     <span style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
@@ -287,7 +328,15 @@ const BenchmarkCard: React.FC<{
                                         }} />
                                         {describeBenchmarkStatus(item)}
                                     </span>
-                                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            gap: '6px',
+                                            flexWrap: 'wrap',
+                                            justifyContent: isMobile ? 'flex-start' : 'flex-end',
+                                            width: '100%',
+                                        }}
+                                    >
                                         {item.binary && (
                                             <span
                                                 title={item.binary}
@@ -301,7 +350,7 @@ const BenchmarkCard: React.FC<{
                                                     borderRadius: '999px',
                                                     padding: '4px 8px',
                                                     whiteSpace: 'nowrap',
-                                                    maxWidth: '220px',
+                                                    maxWidth: isMobile ? '100%' : '220px',
                                                     overflow: 'hidden',
                                                     textOverflow: 'ellipsis',
                                                 }}
@@ -310,18 +359,30 @@ const BenchmarkCard: React.FC<{
                                             </span>
                                         )}
                                         {item.backend && (
-                                            <span style={{
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                                letterSpacing: '0.04em',
-                                                color: '#cbd5e1',
-                                                background: 'rgba(255,255,255,0.04)',
-                                                border: '1px solid rgba(255,255,255,0.08)',
-                                                borderRadius: '999px',
-                                                padding: '4px 8px',
-                                                whiteSpace: 'nowrap',
-                                            }}>
-                                                {item.backend}
+                                            <span
+                                                title={`${t('dashboard.benchmarks.device')}: ${item.backend}`}
+                                                style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '4px',
+                                                    fontSize: '10px',
+                                                    fontWeight: 700,
+                                                    letterSpacing: '0.04em',
+                                                    color: isGpuBackend(item.backend) ? '#86efac' : '#cbd5e1',
+                                                    background: isGpuBackend(item.backend)
+                                                        ? 'rgba(74, 222, 128, 0.08)'
+                                                        : 'rgba(255,255,255,0.04)',
+                                                    border: isGpuBackend(item.backend)
+                                                        ? '1px solid rgba(74, 222, 128, 0.24)'
+                                                        : '1px solid rgba(255,255,255,0.08)',
+                                                    borderRadius: '999px',
+                                                    padding: '4px 8px',
+                                                    whiteSpace: 'nowrap',
+                                                    maxWidth: isMobile ? '100%' : undefined,
+                                                }}
+                                            >
+                                                {isGpuBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
+                                                {item.backend.toUpperCase()}
                                             </span>
                                         )}
                                         {typeof item.duration_ms === 'number' && (
@@ -335,6 +396,7 @@ const BenchmarkCard: React.FC<{
                                                 borderRadius: '999px',
                                                 padding: '4px 8px',
                                                 whiteSpace: 'nowrap',
+                                                maxWidth: isMobile ? '100%' : undefined,
                                             }}>
                                                 {formatBenchmarkDuration(item.duration_ms)}
                                             </span>
@@ -350,23 +412,29 @@ const BenchmarkCard: React.FC<{
                                                 borderRadius: '999px',
                                                 padding: '4px 8px',
                                                 whiteSpace: 'nowrap',
+                                                maxWidth: isMobile ? '100%' : undefined,
                                             }}>
                                                 {item.metric_value.toFixed(1)} {item.metric_label}
                                             </span>
                                         )}
                                     </div>
                                     {benchmarkPerformance && (
-                                        <div style={{
-                                            display: 'flex',
-                                            justifyContent: 'flex-end',
-                                            marginTop: '8px',
-                                        }}>
-                                            <div style={{
-                                                display: 'grid',
-                                                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                                gap: '4px',
-                                                width: '160px',
-                                            }}>
+                                        <div
+                                            style={{
+                                                display: 'flex',
+                                                justifyContent: isMobile ? 'flex-start' : 'flex-end',
+                                                marginTop: '8px',
+                                                width: '100%',
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    display: 'grid',
+                                                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                                                    gap: '4px',
+                                                    width: isMobile ? '100%' : '160px',
+                                                }}
+                                            >
                                                 {benchmarkPerformanceColors.map((color, tierIdx) => {
                                                     const active = benchmarkPerformance.score === tierIdx;
                                                     return (

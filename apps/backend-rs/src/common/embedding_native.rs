@@ -1,12 +1,27 @@
+use crate::common::backend_runtime;
 use crate::common::native_binaries::{
     llama_embedding_server_url, llama_runtime_library_path, NativeBinarySelection,
 };
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use tokio::process::Command;
 use uuid::Uuid;
+
+/// How the last successful embedding run was executed, for status reporting.
+#[derive(Debug, Clone)]
+pub struct EmbeddingRunReport {
+    pub via_server: bool,
+    pub selection: Option<NativeBinarySelection>,
+    /// Backend detected from the process output of the run, when available.
+    pub device: Option<String>,
+}
+
+fn last_good_executable() -> &'static Mutex<Option<PathBuf>> {
+    static LAST_GOOD: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+    LAST_GOOD.get_or_init(|| Mutex::new(None))
+}
 
 fn parse_json_embedding_vectors(payload: &Value) -> Result<Vec<Vec<f64>>, String> {
     if let Some(data) = payload.get("data").and_then(Value::as_array) {
@@ -238,6 +253,13 @@ async fn run_llama_embedding_cli(
         command.env("LD_LIBRARY_PATH", ld_library_path);
     }
 
+    if let Some(state_dir) = backend_runtime::state_dir_from_env(
+        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+        Some("GGML_BACKEND_STATE_DIR"),
+    ) {
+        command.env("GGML_BACKEND_STATE_DIR", state_dir);
+    }
+
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     command.output().await.map_err(|error| {
@@ -292,8 +314,11 @@ async fn run_llama_embedding_server(
     Ok(embeddings)
 }
 
-pub async fn embed_texts(
-    selection: Option<&NativeBinarySelection>,
+/// Embed texts, falling back through the candidate binaries
+/// (CUDA/HIP/OpenVINO -> Vulkan -> CPU) when one fails to run. The binary that
+/// last succeeded is tried first on subsequent calls.
+pub async fn embed_texts_with_report(
+    selections: &[NativeBinarySelection],
     model: &str,
     texts: &[String],
     threads: usize,
@@ -301,11 +326,7 @@ pub async fn embed_texts(
     batch: usize,
     ubatch: usize,
     gpu_layers: usize,
-) -> Result<Vec<Vec<f64>>, String> {
-    let Some(selection) = selection else {
-        return Err("no local llama-embedding binary was found".to_string());
-    };
-
+) -> Result<(Vec<Vec<f64>>, EmbeddingRunReport), String> {
     let normalized = texts
         .iter()
         .map(|text| {
@@ -317,39 +338,149 @@ pub async fn embed_texts(
         })
         .collect::<Vec<String>>();
     if normalized.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    if let Some(server_url) = llama_embedding_server_url() {
-        return run_llama_embedding_server(&server_url, &normalized).await;
-    }
-
-    let output = run_llama_embedding_cli(
-        selection,
-        model,
-        &normalized,
-        threads,
-        context,
-        batch,
-        ubatch,
-        gpu_layers,
-    )
-    .await?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        let detail = if stderr.is_empty() { stdout } else { stderr };
-        return Err(format!(
-            "llama-embedding failed: {}{}",
-            output.status,
-            if detail.is_empty() {
-                String::new()
-            } else {
-                format!(": {detail}")
-            }
+        return Ok((
+            Vec::new(),
+            EmbeddingRunReport {
+                via_server: false,
+                selection: None,
+                device: None,
+            },
         ));
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_embedding_stdout(&stdout, normalized.len())
+    if let Some(server_url) = llama_embedding_server_url() {
+        let embeddings = run_llama_embedding_server(&server_url, &normalized).await?;
+        let launcher = backend_runtime::launcher_selection_from_env(
+            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+            Some("GGML_BACKEND_STATE_DIR"),
+        );
+        return Ok((
+            embeddings,
+            EmbeddingRunReport {
+                via_server: true,
+                selection: None,
+                device: launcher.and_then(|record| record.device.or(Some(record.backend))),
+            },
+        ));
+    }
+
+    if selections.is_empty() {
+        return Err("no local llama-embedding binary was found".to_string());
+    }
+
+    let preferred = last_good_executable()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    let mut ordered: Vec<&NativeBinarySelection> = Vec::with_capacity(selections.len());
+    if let Some(preferred) = preferred.as_ref() {
+        ordered.extend(
+            selections
+                .iter()
+                .filter(|selection| &selection.executable_path == preferred),
+        );
+    }
+    ordered.extend(
+        selections
+            .iter()
+            .filter(|selection| Some(&selection.executable_path) != preferred.as_ref()),
+    );
+
+    let mut errors: Vec<String> = Vec::new();
+    for selection in ordered {
+        let output = match run_llama_embedding_cli(
+            selection,
+            model,
+            &normalized,
+            threads,
+            context,
+            batch,
+            ubatch,
+            gpu_layers,
+        )
+        .await
+        {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!(
+                    "embedding-native: {} [{}] failed to start: {error}",
+                    selection.display_label(),
+                    selection.backend
+                );
+                errors.push(format!("{}: {error}", selection.display_label()));
+                continue;
+            }
+        };
+
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        if !output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let stderr_trimmed = stderr.trim().to_string();
+            let detail = if stderr_trimmed.is_empty() {
+                stdout
+            } else {
+                stderr_trimmed
+            };
+            let message = format!(
+                "{} [{}] failed: {}{}",
+                selection.display_label(),
+                selection.backend,
+                output.status,
+                if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", detail.chars().take(500).collect::<String>())
+                }
+            );
+            eprintln!("embedding-native: {message}; trying next backend");
+            errors.push(message);
+            continue;
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        match parse_embedding_stdout(&stdout, normalized.len()) {
+            Ok(embeddings) => {
+                if let Ok(mut guard) = last_good_executable().lock() {
+                    *guard = Some(selection.executable_path.clone());
+                }
+                let device = backend_runtime::backend_label_from_process_output(&stderr)
+                    .or_else(|| Some(selection.backend.clone()));
+                return Ok((
+                    embeddings,
+                    EmbeddingRunReport {
+                        via_server: false,
+                        selection: Some(selection.clone()),
+                        device,
+                    },
+                ));
+            }
+            Err(error) => {
+                let message = format!("{}: {error}", selection.display_label());
+                eprintln!("embedding-native: {message}; trying next backend");
+                errors.push(message);
+            }
+        }
+    }
+
+    Err(format!(
+        "llama-embedding failed on every backend: {}",
+        errors.join(" | ")
+    ))
+}
+
+pub async fn embed_texts(
+    selections: &[NativeBinarySelection],
+    model: &str,
+    texts: &[String],
+    threads: usize,
+    context: usize,
+    batch: usize,
+    ubatch: usize,
+    gpu_layers: usize,
+) -> Result<Vec<Vec<f64>>, String> {
+    embed_texts_with_report(
+        selections, model, texts, threads, context, batch, ubatch, gpu_layers,
+    )
+    .await
+    .map(|(embeddings, _)| embeddings)
 }

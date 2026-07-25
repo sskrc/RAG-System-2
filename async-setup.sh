@@ -436,6 +436,7 @@ source_config() {
   : "${AUTHENTIK_TAG:=2026.5.2}"
   : "${AUTHENTIK_OUTPOST_IMAGE:=ghcr.io/goauthentik/ldap:2026.5.2}"
   : "${AUTHENTIK_POSTGRES_IMAGE:=docker.io/library/postgres:16-alpine}"
+  : "${AUTHENTIK_WAIT_TIMEOUT_SECONDS:=900}"
   : "${APP_REDIS_IMAGE:=docker.io/library/redis:latest}"
   : "${QDRANT_IMAGE:=docker.io/qdrant/qdrant:latest}"
   : "${COLLABORA_IMAGE:=docker.io/collabora/code:latest}"
@@ -599,6 +600,7 @@ PY
   : "${SSSD_DOMAIN:=authentik}"
   : "${SSSD_LDAP_URI:=ldap://127.0.0.1:389}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
+  [[ "$AUTHENTIK_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "AUTHENTIK_WAIT_TIMEOUT_SECONDS must be numeric seconds: $AUTHENTIK_WAIT_TIMEOUT_SECONDS"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
   [[ "$SEARXNG_PORT" =~ ^[0-9]+$ ]] || die "SEARXNG_PORT must be numeric TCP port: $SEARXNG_PORT"
   (( SEARXNG_PORT >= 1 && SEARXNG_PORT <= 65535 )) || die "SEARXNG_PORT must be between 1 and 65535: $SEARXNG_PORT"
@@ -867,6 +869,7 @@ AUTHENTIK_BOOTSTRAP_PASSWORD=${AUTHENTIK_BOOTSTRAP_PASSWORD@Q}
 AUTHENTIK_BOOTSTRAP_TOKEN=${AUTHENTIK_BOOTSTRAP_TOKEN@Q}
 AUTHENTIK_SECRET_KEY=${AUTHENTIK_SECRET_KEY@Q}
 AUTHENTIK_PG_PASS=${AUTHENTIK_PG_PASS@Q}
+AUTHENTIK_WAIT_TIMEOUT_SECONDS=${AUTHENTIK_WAIT_TIMEOUT_SECONDS@Q}
 OIDC_APP_NAME=${OIDC_APP_NAME@Q}
 OIDC_CLIENT_ID=${OIDC_CLIENT_ID@Q}
 OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET@Q}
@@ -1526,7 +1529,7 @@ install_base_packages() {
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg yt-dlp exiftool imagemagick poppler-utils libreoffice unoconv \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux \
-    libgl1 libglib2.0-0 libvulkan1 libvulkan-dev glslc spirv-headers libgomp1 tzdata
+    libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
 install_nvidia_cuda_toolkit() {
@@ -1829,15 +1832,27 @@ def api(method, path, **kwargs):
     return None
 
 def wait_ready():
-    for _ in range(180):
+    wait_timeout_seconds = int(os.environ.get("AUTHENTIK_WAIT_TIMEOUT_SECONDS", "900"))
+    wait_attempts = max(1, (wait_timeout_seconds + 1) // 2)
+    last_status = None
+    last_error = None
+    for _ in range(wait_attempts):
         try:
             response = requests.get(urljoin(base, "core/users/me/"), headers=headers, timeout=5)
+            last_status = response.status_code
             if response.status_code == 200:
                 return
-        except Exception:
-            pass
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
         time.sleep(2)
-    raise SystemExit("Authentik API did not become ready")
+
+    details = []
+    if last_status is not None:
+        details.append(f"last_status={last_status}")
+    if last_error:
+        details.append(f"last_error={last_error}")
+    suffix = f" ({'; '.join(details)})" if details else ""
+    raise SystemExit(f"Authentik API did not become ready within {wait_timeout_seconds}s{suffix}")
 
 def list_all(path, params=None):
     params = dict(params or {})

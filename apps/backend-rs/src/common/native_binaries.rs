@@ -1,6 +1,10 @@
+use crate::common::backend_runtime;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -183,6 +187,43 @@ fn vulkan_available() -> bool {
                 "libvulkan_gfxstream.so",
                 "libvulkan_asahi.so",
             ]))
+}
+
+fn sysfs_class_has_intel_device(class_dir: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(class_dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let vendor_path = entry.path().join("device/vendor");
+        if let Ok(vendor) = std::fs::read_to_string(&vendor_path) {
+            if vendor.trim().eq_ignore_ascii_case("0x8086") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// OpenVINO is only worth selecting when an Intel accelerator (GPU or NPU) is
+/// actually present. Its CPU plugin runs on any x86 machine and reports a
+/// generic `OPENVINO0` device, which would otherwise hijack the CPU tier on
+/// AMD systems.
+fn openvino_accelerator_available() -> bool {
+    let render_nodes_present = std::fs::read_dir("/dev/dri")
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("renderD")
+            })
+        })
+        .unwrap_or(false);
+    if render_nodes_present && sysfs_class_has_intel_device("/sys/class/drm") {
+        return true;
+    }
+
+    Path::new("/dev/accel").exists() && sysfs_class_has_intel_device("/sys/class/accel")
 }
 
 fn rocm_arch_hint() -> Option<&'static str> {
@@ -423,43 +464,425 @@ impl NativeBinaryKind {
         }
     }
 
+    // Candidates follow the CUDA/HIP/OpenVINO -> Vulkan -> CPU fallback order.
+    // Every backend that might work is pushed; runtime probing (see
+    // probe_selection) rejects the ones this machine cannot actually run, so
+    // the cheap hardware checks here only prune obviously absent stacks. The
+    // Vulkan and CPU directories are always appended by candidate_dirs.
     fn push_auto_candidates(self, push: &mut impl FnMut(&'static str)) {
         match self {
             NativeBinaryKind::WhisperCli => {
                 if nvidia_available() {
                     push(WHISPER_CUDA_DIR);
-                } else if let Some(arch) = rocm_arch_hint() {
+                }
+                if let Some(arch) = rocm_arch_hint() {
                     push(arch);
                 }
-                if vulkan_available() {
-                    push(WHISPER_VULKAN_DIR);
-                } else {
-                    push(WHISPER_CPU_DIR);
-                }
             }
-            NativeBinaryKind::LlamaServer => {
+            NativeBinaryKind::LlamaServer | NativeBinaryKind::LlamaEmbedding => {
                 if nvidia_available() {
                     push(LLAMA_CUDA_DIR);
                 }
-                push(LLAMA_OPENVINO_DIR);
-                if vulkan_available() {
-                    push(LLAMA_VULKAN_DIR);
-                } else {
-                    push(LLAMA_CPU_DIR);
-                }
-            }
-            NativeBinaryKind::LlamaEmbedding => {
-                if nvidia_available() {
-                    push(LLAMA_CUDA_DIR);
-                }
-                push(LLAMA_OPENVINO_DIR);
-                if vulkan_available() {
-                    push(LLAMA_VULKAN_DIR);
-                } else {
-                    push(LLAMA_CPU_DIR);
+                if openvino_accelerator_available() {
+                    push(LLAMA_OPENVINO_DIR);
                 }
             }
         }
+    }
+}
+
+fn collect_component_candidates(
+    kind: NativeBinaryKind,
+    force_cpu: bool,
+) -> Vec<NativeBinarySelection> {
+    let explicit_backend = kind.explicit_backend();
+    let candidate_dirs = kind.candidate_dirs(explicit_backend.as_deref(), force_cpu);
+    let binary_name = kind.binary_name();
+    let search_roots = kind.default_search_roots();
+    let bin_env = match kind {
+        NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
+        NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
+        NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
+    };
+    let backend_env = match kind {
+        NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
+        NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
+        NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
+    };
+    let default_source = || {
+        if let Some(backend) = explicit_backend.as_deref() {
+            format!("env:{backend_env}={backend}")
+        } else {
+            "auto".to_string()
+        }
+    };
+
+    let mut candidates: Vec<NativeBinarySelection> = Vec::new();
+    let mut push = |selection: NativeBinarySelection| {
+        if !candidates
+            .iter()
+            .any(|existing| existing.executable_path == selection.executable_path)
+        {
+            candidates.push(selection);
+        }
+    };
+
+    // An explicit binary path from the environment always ranks first.
+    if let Some(direct_path) = env_path(bin_env).filter(|path| path.is_file()).and_then(|path| {
+        match kind {
+            NativeBinaryKind::LlamaEmbedding => {
+                let filename = path
+                    .file_name()
+                    .map(|value| value.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                if filename.contains("llama-embedding") {
+                    Some(path)
+                } else {
+                    None
+                }
+            }
+            _ => Some(path),
+        }
+    }) {
+        let root = direct_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("/"));
+        push(selection_from_executable(
+            kind,
+            &root,
+            direct_path,
+            format!("env:{bin_env}"),
+        ));
+    }
+
+    for root in search_roots {
+        let root_binary = root.join(binary_name);
+        if is_executable_file(&root_binary) {
+            push(selection_from_executable(
+                kind,
+                &root,
+                root_binary,
+                default_source(),
+            ));
+        }
+
+        if let Some(executable) = candidate_exists(&root, "", binary_name) {
+            push(selection_from_executable(
+                kind,
+                &root,
+                executable,
+                default_source(),
+            ));
+        }
+
+        for relative_dir in &candidate_dirs {
+            if let Some(executable) = candidate_exists(&root, relative_dir, binary_name) {
+                push(selection_from_executable(
+                    kind,
+                    &root,
+                    executable,
+                    default_source(),
+                ));
+            }
+        }
+    }
+
+    candidates
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProbeResult {
+    pub ok: bool,
+    /// Backend label detected from the probe output (see
+    /// backend_runtime::backend_label_from_process_output), when any.
+    pub device: Option<String>,
+    /// Device description lines reported by `--list-devices`, when available.
+    pub devices: Vec<String>,
+    pub detail: Option<String>,
+}
+
+fn probe_enabled() -> bool {
+    match env_string("RAG_NATIVE_PROBE") {
+        Some(value) => !matches!(
+            value.to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
+        None => true,
+    }
+}
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn run_probe_command(
+    selection: &NativeBinarySelection,
+    args: &[&str],
+) -> Result<(std::process::ExitStatus, String), String> {
+    let mut command = Command::new(&selection.executable_path);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // Probes must not overwrite the backend state recorded by real runs.
+        .env_remove("GGML_BACKEND_STATE_DIR");
+
+    if matches!(
+        selection.component.as_str(),
+        "llama.cpp"
+    ) {
+        if let Some(library_path) = llama_runtime_library_path(selection) {
+            let ld_library_path = match std::env::var("LD_LIBRARY_PATH")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+            {
+                Some(existing) => format!("{library_path}:{existing}"),
+                None => library_path,
+            };
+            command.env("LD_LIBRARY_PATH", ld_library_path);
+        }
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("failed to spawn: {error}"))?;
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buffer = String::new();
+        if let Some(mut pipe) = stdout {
+            let _ = pipe.read_to_string(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        use std::io::Read;
+        let mut buffer = String::new();
+        if let Some(mut pipe) = stderr {
+            let _ = pipe.read_to_string(&mut buffer);
+        }
+        buffer
+    });
+
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!("probe timed out after {}s", PROBE_TIMEOUT.as_secs()));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => return Err(format!("probe wait failed: {error}")),
+        }
+    };
+
+    let mut output = stdout_reader.join().unwrap_or_default();
+    let stderr_text = stderr_reader.join().unwrap_or_default();
+    if !stderr_text.is_empty() {
+        if !output.is_empty() {
+            output.push('\n');
+        }
+        output.push_str(&stderr_text);
+    }
+
+    Ok((status, output))
+}
+
+fn parse_listed_devices(output: &str) -> Vec<String> {
+    let mut devices = Vec::new();
+    let mut in_list = false;
+    for line in output.lines() {
+        if line.to_ascii_lowercase().contains("available devices:") {
+            in_list = true;
+            continue;
+        }
+        if in_list {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || !line.starts_with(' ') {
+                in_list = false;
+                continue;
+            }
+            devices.push(trimmed.to_string());
+        }
+    }
+    devices
+}
+
+fn probe_requirement_met(
+    kind: NativeBinaryKind,
+    backend: &str,
+    detected: Option<&str>,
+    ran_list_devices: bool,
+) -> Result<(), String> {
+    let expected = match backend {
+        "cuda" | "cuda-modern" | "cuda-legacy" => "cuda",
+        other => other,
+    };
+    if matches!(expected, "cpu" | "unknown") {
+        return Ok(());
+    }
+
+    match detected {
+        Some(label) if label == expected => Ok(()),
+        Some(label) => Err(format!(
+            "bundle targets {expected} but the probe only initialized {label}"
+        )),
+        // `--list-devices` output is authoritative: when it ran and reported
+        // no device for the bundle's backend, the backend is unusable here.
+        None if ran_list_devices => Err(format!(
+            "probe listed no usable {expected} device"
+        )),
+        // The binary started but printed no backend marker (e.g. statically
+        // linked builds only initialize the GPU at model load). Fall back to
+        // the cheap hardware heuristics.
+        None => {
+            let plausible = match expected {
+                "cuda" => nvidia_available(),
+                "vulkan" => vulkan_available(),
+                "hip" => true,
+                // A working OpenVINO build always reports an OPENVINO device
+                // via --list-devices; whisper builds do not exist for it.
+                "openvino" => matches!(kind, NativeBinaryKind::WhisperCli),
+                _ => true,
+            };
+            if plausible {
+                Ok(())
+            } else {
+                Err(format!(
+                    "probe output showed no usable {expected} device"
+                ))
+            }
+        }
+    }
+}
+
+fn probe_selection_uncached(
+    kind: NativeBinaryKind,
+    selection: &NativeBinarySelection,
+) -> ProbeResult {
+    let arg_sets: &[&[&str]] = match kind {
+        // --list-devices initializes the ggml backends and reports the devices
+        // the bundle can actually use on this machine.
+        NativeBinaryKind::LlamaServer => &[&["--list-devices"], &["--version"]],
+        NativeBinaryKind::LlamaEmbedding => &[&["--list-devices"], &["--version"]],
+        NativeBinaryKind::WhisperCli => &[&["--version"]],
+    };
+
+    let mut last_error = String::new();
+    for args in arg_sets {
+        match run_probe_command(selection, args) {
+            Ok((status, output)) => {
+                if !status.success() {
+                    last_error = format!(
+                        "`{}` exited with {}: {}",
+                        args.join(" "),
+                        status,
+                        output.trim().chars().take(300).collect::<String>()
+                    );
+                    continue;
+                }
+                let detected = backend_runtime::backend_label_from_process_output(&output);
+                let devices = parse_listed_devices(&output);
+                let ran_list_devices = args.contains(&"--list-devices")
+                    && output.to_ascii_lowercase().contains("available devices:");
+                return match probe_requirement_met(
+                    kind,
+                    &selection.backend,
+                    detected.as_deref(),
+                    ran_list_devices,
+                ) {
+                    Ok(()) => ProbeResult {
+                        ok: true,
+                        device: detected,
+                        devices,
+                        detail: None,
+                    },
+                    Err(reason) => ProbeResult {
+                        ok: false,
+                        device: detected,
+                        devices,
+                        detail: Some(reason),
+                    },
+                };
+            }
+            Err(error) => {
+                last_error = error;
+            }
+        }
+    }
+
+    ProbeResult {
+        ok: false,
+        device: None,
+        devices: Vec::new(),
+        detail: Some(last_error),
+    }
+}
+
+/// Run (and cache) a startup probe that verifies the selected binary can
+/// actually initialize its compute backend on this machine.
+pub fn probe_selection(kind: NativeBinaryKind, selection: &NativeBinarySelection) -> ProbeResult {
+    static CACHE: OnceLock<Mutex<HashMap<(String, PathBuf), ProbeResult>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (
+        kind.binary_name().to_string(),
+        selection.executable_path.clone(),
+    );
+
+    if let Ok(guard) = cache.lock() {
+        if let Some(result) = guard.get(&key) {
+            return result.clone();
+        }
+    }
+
+    let result = probe_selection_uncached(kind, selection);
+    if !result.ok {
+        eprintln!(
+            "native-binaries: probe rejected {} [{}]: {}",
+            selection.executable_path.display(),
+            selection.backend,
+            result.detail.as_deref().unwrap_or("unknown error")
+        );
+    }
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, result.clone());
+    }
+    result
+}
+
+/// All existing candidate binaries in fallback order
+/// (CUDA/HIP/OpenVINO -> Vulkan -> CPU). The first candidate that passes the
+/// startup probe is moved to the front so callers can use the list for
+/// runtime fallback while starting from the verified binary.
+fn resolve_component_candidates(
+    kind: NativeBinaryKind,
+    force_cpu: bool,
+) -> Vec<NativeBinarySelection> {
+    let candidates = collect_component_candidates(kind, force_cpu);
+    if candidates.len() <= 1 || !probe_enabled() {
+        return candidates;
+    }
+
+    if let Some(verified_index) = candidates
+        .iter()
+        .position(|candidate| probe_selection(kind, candidate).ok)
+    {
+        let mut ordered = candidates;
+        let verified = ordered.remove(verified_index);
+        ordered.insert(0, verified);
+        ordered
+    } else {
+        eprintln!(
+            "native-binaries: no {} candidate passed the startup probe; keeping static order",
+            kind.binary_name()
+        );
+        candidates
     }
 }
 
@@ -467,154 +890,13 @@ fn resolve_component_binary(
     kind: NativeBinaryKind,
     force_cpu: bool,
 ) -> Option<NativeBinarySelection> {
-    let explicit_backend = kind.explicit_backend();
-    let candidate_dirs = kind.candidate_dirs(explicit_backend.as_deref(), force_cpu);
-    let binary_name = kind.binary_name();
-    let search_roots = kind.default_search_roots();
-
-    for root in search_roots {
-        let root_binary = root.join(binary_name);
-        if is_executable_file(&root_binary) {
-            let source = if let Some(backend) = explicit_backend.as_deref() {
-                format!(
-                    "env:{}={}",
-                    match kind {
-                        NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
-                        NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
-                        NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
-                    },
-                    backend
-                )
-            } else {
-                "auto".to_string()
-            };
-            return Some(selection_from_executable(kind, &root, root_binary, source));
-        }
-
-        if let Some(direct_path) = env_path(match kind {
-            NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
-            NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
-            NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
-        })
-        .and_then(|path| {
-            if path.is_file() {
-                match kind {
-                    NativeBinaryKind::LlamaEmbedding => {
-                        let filename = path
-                            .file_name()
-                            .map(|value| value.to_string_lossy().to_ascii_lowercase())
-                            .unwrap_or_default();
-                        if filename.contains("llama-embedding") {
-                            Some(path)
-                        } else {
-                            None
-                        }
-                    }
-                    _ => Some(path),
-                }
-            } else {
-                None
-            }
-        }) {
-            return Some(selection_from_executable(
-                kind,
-                &root,
-                direct_path,
-                format!(
-                    "env:{}",
-                    match kind {
-                        NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
-                        NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
-                        NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
-                    }
-                ),
-            ));
-        }
-
-        if let Some(executable) = candidate_exists(&root, "", binary_name) {
-            let source = if let Some(backend) = explicit_backend.as_deref() {
-                format!(
-                    "env:{}={}",
-                    match kind {
-                        NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
-                        NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
-                        NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
-                    },
-                    backend
-                )
-            } else {
-                "auto".to_string()
-            };
-            return Some(selection_from_executable(kind, &root, executable, source));
-        }
-
-        if let Some(path) = env_path(match kind {
-            NativeBinaryKind::WhisperCli => WHISPER_BIN_ENV,
-            NativeBinaryKind::LlamaServer => LLAMA_BIN_ENV,
-            NativeBinaryKind::LlamaEmbedding => EMBEDDING_BIN_ENV,
-        }) {
-            if path.is_dir() && !path.as_os_str().is_empty() {
-                if let Some(executable) = candidate_exists(&path, "", binary_name) {
-                    let source = if let Some(backend) = explicit_backend.as_deref() {
-                        format!(
-                            "env:{}={}",
-                            match kind {
-                                NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
-                                NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
-                                NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
-                            },
-                            backend
-                        )
-                    } else {
-                        format!("dir:{}", path.display())
-                    };
-                    return Some(selection_from_executable(kind, &path, executable, source));
-                }
-
-                let inner_roots = vec![path.clone(), root.clone()];
-                for inner_root in inner_roots {
-                    for relative_dir in &candidate_dirs {
-                        if let Some(executable) =
-                            candidate_exists(&inner_root, relative_dir, binary_name)
-                        {
-                            return Some(selection_from_executable(
-                                kind,
-                                &inner_root,
-                                executable,
-                                format!("dir:{}", inner_root.display()),
-                            ));
-                        }
-                    }
-                }
-                continue;
-            }
-        }
-
-        for relative_dir in &candidate_dirs {
-            if let Some(executable) = candidate_exists(&root, relative_dir, binary_name) {
-                let source = if let Some(backend) = explicit_backend.as_deref() {
-                    format!(
-                        "env:{}={}",
-                        match kind {
-                            NativeBinaryKind::WhisperCli => WHISPER_BACKEND_ENV,
-                            NativeBinaryKind::LlamaServer => LLAMA_BACKEND_ENV,
-                            NativeBinaryKind::LlamaEmbedding => LLAMA_BACKEND_ENV,
-                        },
-                        backend
-                    )
-                } else {
-                    "auto".to_string()
-                };
-                return Some(selection_from_executable(kind, &root, executable, source));
-            }
-        }
-    }
-
-    None
+    resolve_component_candidates(kind, force_cpu)
+        .into_iter()
+        .next()
 }
 
-pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {
-    let force_cpu = std::env::var("WHISPER_CPP_NO_GPU")
+fn whisper_force_cpu() -> bool {
+    std::env::var("WHISPER_CPP_NO_GPU")
         .ok()
         .map(|value| {
             matches!(
@@ -622,16 +904,31 @@ pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {
                 "1" | "true" | "yes" | "on"
             )
         })
-        .unwrap_or(false);
-    resolve_component_binary(NativeBinaryKind::WhisperCli, force_cpu)
+        .unwrap_or(false)
+}
+
+pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {
+    resolve_component_binary(NativeBinaryKind::WhisperCli, whisper_force_cpu())
+}
+
+pub fn resolve_whisper_candidates() -> Vec<NativeBinarySelection> {
+    resolve_component_candidates(NativeBinaryKind::WhisperCli, whisper_force_cpu())
 }
 
 pub fn resolve_llama_binary() -> Option<NativeBinarySelection> {
     resolve_component_binary(NativeBinaryKind::LlamaServer, false)
 }
 
+pub fn resolve_llama_candidates() -> Vec<NativeBinarySelection> {
+    resolve_component_candidates(NativeBinaryKind::LlamaServer, false)
+}
+
 pub fn resolve_llama_embedding_binary() -> Option<NativeBinarySelection> {
     resolve_component_binary(NativeBinaryKind::LlamaEmbedding, false)
+}
+
+pub fn resolve_llama_embedding_candidates() -> Vec<NativeBinarySelection> {
+    resolve_component_candidates(NativeBinaryKind::LlamaEmbedding, false)
 }
 
 pub fn llama_embedding_server_url() -> Option<String> {
@@ -740,6 +1037,7 @@ mod tests {
 
         with_env(
             &[
+                ("RAG_NATIVE_PROBE", Some("0")),
                 ("LLAMA_CPP_BIN", Some(llama_root_string.as_str())),
                 ("RAG_NATIVE_BINARY_ROOT", Some(empty_root_string.as_str())),
                 ("LLAMA_CPP_BACKEND", None),
@@ -770,9 +1068,12 @@ mod tests {
 
         with_env(
             &[
+                ("RAG_NATIVE_PROBE", Some("0")),
                 ("LLAMA_CPP_BIN", Some(llama_root_string.as_str())),
                 ("RAG_NATIVE_BINARY_ROOT", Some(empty_root_string.as_str())),
-                ("LLAMA_CPP_BACKEND", None),
+                // The OpenVINO directory is only searched automatically when
+                // an Intel accelerator is present; request it explicitly.
+                ("LLAMA_CPP_BACKEND", Some("openvino")),
                 ("RAG_NATIVE_BACKEND", None),
                 ("AI_EMBEDDING_NATIVE_BIN", None),
             ],
@@ -802,6 +1103,7 @@ mod tests {
 
         with_env(
             &[
+                ("RAG_NATIVE_PROBE", Some("0")),
                 ("LLAMA_CPP_LIBRARY_PATH", Some(env_root_string.as_str())),
                 ("LLAMA_CPP_BIN", Some(llama_root_string.as_str())),
                 ("RAG_NATIVE_BINARY_ROOT", Some(empty_root_string.as_str())),
@@ -832,6 +1134,7 @@ mod tests {
 
         with_env(
             &[
+                ("RAG_NATIVE_PROBE", Some("0")),
                 ("LLAMA_CPP_LIBRARY_PATH", None),
                 ("LLAMA_CPP_BIN", Some(build_root.to_string_lossy().as_ref())),
                 (
@@ -863,6 +1166,7 @@ mod tests {
 
         with_env(
             &[
+                ("RAG_NATIVE_PROBE", Some("0")),
                 ("LLAMA_CPP_LIBRARY_PATH", None),
                 ("LLAMA_CPP_BIN", Some(llama_root.to_string_lossy().as_ref())),
                 (
