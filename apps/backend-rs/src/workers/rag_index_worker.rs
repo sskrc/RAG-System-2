@@ -2165,10 +2165,6 @@ impl WhisperRuntime {
     }
 
     fn runtime_device(&self) -> String {
-        if let Some(selection) = self.selection.as_ref() {
-            return selection.backend.clone();
-        }
-
         if self.no_gpu {
             return "cpu".to_string();
         }
@@ -2177,6 +2173,10 @@ impl WhisperRuntime {
             if let Some(label) = backend_runtime::selected_backend_label_from_state_dir(state_dir) {
                 return label;
             }
+        }
+
+        if let Some(selection) = self.selection.as_ref() {
+            return selection.backend.clone();
         }
 
         "gpu".to_string()

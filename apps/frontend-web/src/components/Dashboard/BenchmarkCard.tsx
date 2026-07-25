@@ -132,7 +132,19 @@ const BenchmarkCard: React.FC<{
         }
 
         let score: 0 | 1 | 2 | 3 | undefined;
-        if (entry.key === 'ollama' && typeof entry.metric_value === 'number') {
+
+        if (entry.key === 'rag_embedding' && typeof entry.duration_ms === 'number') {
+            const durationMs = entry.duration_ms;
+            if (durationMs <= 30) {
+                score = 3;
+            } else if (durationMs <= 70) {
+                score = 2;
+            } else if (durationMs <= 160) {
+                score = 1;
+            } else {
+                score = 0;
+            }
+        } else if (entry.key === 'ollama' && typeof entry.metric_value === 'number') {
             const tokensPerSec = entry.metric_value;
             if (tokensPerSec >= 100) {
                 score = 3;

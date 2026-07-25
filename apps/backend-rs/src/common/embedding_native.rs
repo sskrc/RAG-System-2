@@ -1,7 +1,10 @@
-use crate::common::native_binaries::NativeBinarySelection;
-use serde_json::Value;
+use crate::common::native_binaries::{
+    llama_embedding_server_url, llama_runtime_library_path, NativeBinarySelection,
+};
+use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::OnceLock;
 use tokio::process::Command;
 use uuid::Uuid;
 
@@ -173,17 +176,18 @@ fn parse_model_arg(model: &str) -> Option<(&'static str, String)> {
     }
 }
 
-fn llama_library_path() -> Option<String> {
-    let library_path = std::env::var("LLAMA_CPP_LIBRARY_PATH").ok()?;
-    let trimmed = library_path.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
+fn llama_embedding_http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .pool_idle_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .expect("failed to build llama embedding HTTP client")
+    })
 }
 
-async fn run_llama_embedding(
+async fn run_llama_embedding_cli(
     selection: &NativeBinarySelection,
     model: &str,
     texts: &[String],
@@ -223,7 +227,7 @@ async fn run_llama_embedding(
 
     command.arg("--embd-separator").arg(separator);
 
-    if let Some(library_path) = llama_library_path() {
+    if let Some(library_path) = llama_runtime_library_path(selection) {
         let existing = std::env::var("LD_LIBRARY_PATH")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -243,6 +247,49 @@ async fn run_llama_embedding(
             error
         )
     })
+}
+
+async fn run_llama_embedding_server(
+    server_url: &str,
+    texts: &[String],
+) -> Result<Vec<Vec<f64>>, String> {
+    let payload = json!({
+        "input": texts,
+        "encoding_format": "float",
+        "embd_normalize": 2,
+    });
+    let response = llama_embedding_http_client()
+        .post(format!(
+            "{}/v1/embeddings",
+            server_url.trim_end_matches('/')
+        ))
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|error| format!("failed to call llama-server embeddings endpoint: {error}"))?;
+
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!(
+            "llama-server embeddings request failed with {}: {}",
+            status,
+            body.trim()
+        ));
+    }
+
+    let payload = serde_json::from_str::<Value>(&body)
+        .map_err(|error| format!("llama-server returned invalid embeddings JSON: {error}"))?;
+    let embeddings = parse_json_embedding_vectors(&payload)?;
+    if embeddings.len() != texts.len() {
+        return Err(format!(
+            "llama-server returned {} embeddings for {} inputs",
+            embeddings.len(),
+            texts.len()
+        ));
+    }
+
+    Ok(embeddings)
 }
 
 pub async fn embed_texts(
@@ -273,7 +320,11 @@ pub async fn embed_texts(
         return Ok(Vec::new());
     }
 
-    let output = run_llama_embedding(
+    if let Some(server_url) = llama_embedding_server_url() {
+        return run_llama_embedding_server(&server_url, &normalized).await;
+    }
+
+    let output = run_llama_embedding_cli(
         selection,
         model,
         &normalized,

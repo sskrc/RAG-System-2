@@ -1,5 +1,6 @@
-use super::ollama_url;
+use super::{ensure_ollama_model_available, ollama_url};
 use crate::api::ApiState;
+use crate::common::backend_runtime;
 use crate::common::config::Config;
 use crate::common::embedding_native;
 use crate::common::native_binaries;
@@ -11,9 +12,12 @@ use std::sync::{atomic::Ordering, Arc};
 use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::process::Command;
+use tokio::time::sleep;
 use uuid::Uuid;
 
 const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
+const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
+const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
@@ -77,6 +81,7 @@ struct EmbeddingBenchmarkConfig {
     enabled: bool,
     model: String,
     selection: Option<native_binaries::NativeBinarySelection>,
+    backend_state_dir: Option<PathBuf>,
     threads: usize,
     context: usize,
     batch: usize,
@@ -227,7 +232,12 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
         }
     };
 
-    let selection = native_binaries::resolve_llama_embedding_binary();
+    let selection = if native_binaries::llama_embedding_server_url().is_some() {
+        native_binaries::resolve_llama_binary()
+            .or_else(|| native_binaries::resolve_llama_embedding_binary())
+    } else {
+        native_binaries::resolve_llama_embedding_binary()
+    };
     let enabled = selection.is_some()
         && config
             .and_then(|cfg| cfg.ai_processing_enabled)
@@ -236,6 +246,14 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
         enabled,
         model: model.clone(),
         selection,
+        backend_state_dir: {
+            let primary = env_optional_string("AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR");
+            if primary.is_some() {
+                primary.map(PathBuf::from)
+            } else {
+                env_optional_string("GGML_BACKEND_STATE_DIR").map(PathBuf::from)
+            }
+        },
         threads: env_usize(
             "AI_EMBEDDING_NATIVE_THREADS",
             DEFAULT_EMBEDDING_NATIVE_THREADS,
@@ -253,7 +271,15 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
             "AI_EMBEDDING_NATIVE_GPU_LAYERS",
             DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS,
         ),
-        detail: format!("RAG-AI embedding · model {} · local llama.cpp", model),
+        detail: format!(
+            "RAG-AI embedding · model {} · local llama.cpp{}",
+            model,
+            if native_binaries::llama_embedding_server_url().is_some() {
+                " server"
+            } else {
+                ""
+            }
+        ),
     }
 }
 
@@ -269,7 +295,7 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
         .unwrap_or(true)
         && internal_token_ok;
     let detail = if internal_token_ok {
-        "test/sample/OCR.jpeg".to_string()
+        "benchmarks/OCR.jpg".to_string()
     } else {
         "internal token is not configured".to_string()
     };
@@ -278,7 +304,7 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
         base_url: env_optional_string("INTERNAL_AI_WORKER_URL")
             .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string()),
         detail,
-        sample_path: sample_path("test/sample/OCR.jpeg"),
+        sample_path: sample_path("benchmarks/OCR.jpg"),
     }
 }
 
@@ -294,7 +320,7 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
         .unwrap_or(true)
         && internal_token_ok;
     let detail = if internal_token_ok {
-        "test/sample/photo-face/obama.jpg".to_string()
+        "benchmarks/Face.jpg".to_string()
     } else {
         "internal token is not configured".to_string()
     };
@@ -303,7 +329,7 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
         base_url: env_optional_string("INTERNAL_AI_WORKER_URL")
             .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string()),
         detail,
-        sample_path: sample_path("test/sample/photo-face/obama.jpg"),
+        sample_path: sample_path("benchmarks/Face.jpg"),
     }
 }
 
@@ -357,8 +383,8 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
                 env_optional_string("GGML_BACKEND_STATE_DIR").map(PathBuf::from)
             }
         },
-        detail: "test/sample/kOCOUvzLsw4.mp3 (first 30s)".to_string(),
-        sample_path: sample_path("test/sample/kOCOUvzLsw4.mp3"),
+        detail: "benchmarks/transcript.mp3".to_string(),
+        sample_path: sample_path("benchmarks/transcript.mp3"),
     }
 }
 
@@ -398,10 +424,7 @@ fn seed_snapshot(
             .selection
             .as_ref()
             .map(|selection| selection.display_label()),
-        backend: embedding
-            .selection
-            .as_ref()
-            .map(|selection| selection.backend.clone()),
+        backend: embedding_backend_label(embedding),
         duration_ms: None,
         metric_label: None,
         metric_value: None,
@@ -452,10 +475,7 @@ fn seed_snapshot(
             .selection
             .as_ref()
             .map(|selection| selection.display_label()),
-        backend: whisper
-            .selection
-            .as_ref()
-            .map(|selection| selection.backend.clone()),
+        backend: whisper_backend_label(whisper),
         duration_ms: None,
         metric_label: None,
         metric_value: None,
@@ -466,6 +486,33 @@ fn seed_snapshot(
     StartupBenchmarksSnapshot {
         status: "running".to_string(),
         items,
+    }
+}
+
+fn backend_label_from_selection_and_state(
+    selection: Option<&native_binaries::NativeBinarySelection>,
+    backend_state_dir: Option<&Path>,
+) -> Option<String> {
+    backend_state_dir
+        .and_then(backend_runtime::selected_backend_label_from_state_dir)
+        .or_else(|| selection.map(|selection| selection.backend.clone()))
+}
+
+fn embedding_backend_label(config: &EmbeddingBenchmarkConfig) -> Option<String> {
+    backend_label_from_selection_and_state(
+        config.selection.as_ref(),
+        config.backend_state_dir.as_deref(),
+    )
+}
+
+fn whisper_backend_label(config: &WhisperBenchmarkConfig) -> Option<String> {
+    if config.no_gpu {
+        Some("cpu".to_string())
+    } else {
+        backend_label_from_selection_and_state(
+            config.selection.as_ref(),
+            config.backend_state_dir.as_deref(),
+        )
     }
 }
 
@@ -521,10 +568,192 @@ fn error_text_from_response(status: reqwest::StatusCode, body: &Value) -> String
     }
 }
 
+fn ai_worker_status_summary(payload: &Value) -> String {
+    let worker_status = payload
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let ocr = payload.get("ocr").and_then(Value::as_object);
+    let ocr_status = ocr
+        .and_then(|value| value.get("status"))
+        .and_then(Value::as_str)
+        .unwrap_or("missing");
+    let ocr_loaded = ocr
+        .and_then(|value| value.get("loaded"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let ocr_error = ocr
+        .and_then(|value| value.get("error"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let face = payload.get("face").and_then(Value::as_object);
+    let face_provider = face
+        .and_then(|value| value.get("provider"))
+        .and_then(Value::as_str)
+        .unwrap_or("missing");
+    let face_loaded = face
+        .and_then(|value| value.get("loaded"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let face_error = face
+        .and_then(|value| value.get("error"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    format!(
+        "worker_status={worker_status}; ocr_status={ocr_status}; ocr_loaded={ocr_loaded}; ocr_error={ocr_error}; face_provider={face_provider}; face_loaded={face_loaded}; face_error={face_error}"
+    )
+}
+
+fn ai_worker_payload_is_ready(payload: &Value) -> bool {
+    let Some(obj) = payload.as_object() else {
+        return false;
+    };
+    if obj
+        .get("status")
+        .and_then(Value::as_str)
+        .map(|value| value != "ok")
+        .unwrap_or(true)
+    {
+        return false;
+    }
+
+    let Some(ocr) = obj.get("ocr").and_then(Value::as_object) else {
+        return false;
+    };
+    if ocr
+        .get("status")
+        .and_then(Value::as_str)
+        .map(|value| value != "ready")
+        .unwrap_or(true)
+    {
+        return false;
+    }
+    if !ocr.get("loaded").and_then(Value::as_bool).unwrap_or(false) {
+        return false;
+    }
+    if ocr
+        .get("error")
+        .and_then(Value::as_str)
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return false;
+    }
+
+    let Some(face) = obj.get("face").and_then(Value::as_object) else {
+        return false;
+    };
+    if face
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(|value| value == "disabled")
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    if !face.get("loaded").and_then(Value::as_bool).unwrap_or(false) {
+        return false;
+    }
+    if face
+        .get("error")
+        .and_then(Value::as_str)
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+    {
+        return false;
+    }
+
+    true
+}
+
+async fn wait_for_ai_worker_ready(
+    client: &reqwest::Client,
+    base_url: &str,
+    token: &str,
+    purpose: &str,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Result<(), String> {
+    let base_url = base_url.trim().trim_end_matches('/');
+    if base_url.is_empty() {
+        return Err("AI worker base URL is empty".to_string());
+    }
+    if token.trim().is_empty() {
+        return Err("Internal API token is empty".to_string());
+    }
+
+    let status_url = format!("{}/api/ai/status", base_url);
+    let started = Instant::now();
+    let deadline = started + timeout;
+    let mut last_error: Option<String> = None;
+    let mut attempt = 0usize;
+
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+
+        attempt += 1;
+        let remaining = deadline.saturating_duration_since(now);
+        let request = client
+            .get(&status_url)
+            .timeout(remaining)
+            .header("X-Internal-Token", token);
+
+        match request.send().await {
+            Ok(response) => {
+                let status = response.status();
+                let body_text = response.text().await.map_err(|error| error.to_string())?;
+                let payload = serde_json::from_str::<Value>(&body_text).unwrap_or_else(|_| {
+                    json!({
+                        "raw": body_text,
+                    })
+                });
+
+                if status.is_success() && ai_worker_payload_is_ready(&payload) {
+                    eprintln!("AI worker is ready for {purpose}");
+                    return Ok(());
+                }
+
+                last_error = Some(if status.is_success() {
+                    format!(
+                        "AI worker status is not ready yet: {}",
+                        ai_worker_status_summary(&payload)
+                    )
+                } else {
+                    error_text_from_response(status, &payload)
+                });
+            }
+            Err(error) => {
+                last_error = Some(format!("AI worker status request failed: {error}"));
+            }
+        }
+
+        if Instant::now() >= deadline {
+            break;
+        }
+
+        let sleep_for = poll_interval.min(deadline.saturating_duration_since(Instant::now()));
+        if !sleep_for.is_zero() {
+            sleep(sleep_for).await;
+        }
+    }
+
+    Err(format!(
+        "AI worker did not become ready within {}s for {purpose} after {attempt} attempt(s): {}",
+        timeout.as_secs(),
+        last_error.unwrap_or_else(|| "unknown error".to_string())
+    ))
+}
+
 async fn run_ollama_benchmark(
     client: &reqwest::Client,
     config: &OllamaBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
+    // Pull the model up front so the benchmark does not fail on a missing model.
+    ensure_ollama_model_available(client, &config.base_url, &config.model).await?;
     let payload = json!({
         "model": config.model,
         "messages": [
@@ -579,8 +808,20 @@ async fn run_embedding_benchmark(
     config: &EmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let unique_sentence = format!("RAG-AI startup benchmark sentence {}", Uuid::new_v4());
-    let started = Instant::now();
     let texts = vec![unique_sentence.clone()];
+    // Warm up the embedding path once so lazy initialization does not affect the measured run.
+    embedding_native::embed_texts(
+        config.selection.as_ref(),
+        &config.model,
+        &texts,
+        config.threads,
+        config.context,
+        config.batch,
+        config.ubatch,
+        config.gpu_layers,
+    )
+    .await?;
+    let started = Instant::now();
     embedding_native::embed_texts(
         config.selection.as_ref(),
         &config.model,
@@ -595,7 +836,7 @@ async fn run_embedding_benchmark(
     let duration_ms = started.elapsed().as_millis() as u64;
     Ok(result_from_duration(
         duration_ms,
-        Some(format!("unique sentence {}", unique_sentence)),
+        Some(format!("unique sentence {} (2nd request)", unique_sentence)),
     ))
 }
 
@@ -603,23 +844,33 @@ async fn run_ocr_benchmark(
     state: &ApiState,
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
+    let token = state
+        .internal_token
+        .as_deref()
+        .unwrap_or_default()
+        .to_string();
+    wait_for_ai_worker_ready(
+        &state.ai_client,
+        &config.base_url,
+        &token,
+        "OCR benchmark",
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
+    )
+    .await?;
+
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
     let payload = json!({
         "image_b64": base64::engine::general_purpose::STANDARD.encode(image_bytes),
-        "filename": "OCR.jpeg",
+        "filename": "OCR.jpg",
         "mime": "image/jpeg"
     });
     let endpoint = format!(
         "{}/api/ai/ocr",
         config.base_url.trim().trim_end_matches('/')
     );
-    let token = state
-        .internal_token
-        .as_deref()
-        .unwrap_or_default()
-        .to_string();
 
     // Warm up the OCR worker once so model download / lazy initialization does not
     // contaminate the measured benchmark.
@@ -669,7 +920,7 @@ async fn run_ocr_benchmark(
     }
     Ok(result_from_duration(
         duration_ms,
-        Some("test/sample/OCR.jpeg (2nd request)".to_string()),
+        Some("benchmarks/OCR.jpg (2nd request)".to_string()),
     ))
 }
 
@@ -677,6 +928,21 @@ async fn run_face_benchmark(
     state: &ApiState,
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
+    let token = state
+        .internal_token
+        .as_deref()
+        .unwrap_or_default()
+        .to_string();
+    wait_for_ai_worker_ready(
+        &state.ai_client,
+        &config.base_url,
+        &token,
+        "face benchmark",
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
+        Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
+    )
+    .await?;
+
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
@@ -691,11 +957,6 @@ async fn run_face_benchmark(
         "{}/api/ai/photo/analyze",
         config.base_url.trim().trim_end_matches('/')
     );
-    let token = state
-        .internal_token
-        .as_deref()
-        .unwrap_or_default()
-        .to_string();
 
     // Warm up the face worker once so model download / lazy initialization does not
     // contaminate the measured benchmark.
@@ -745,7 +1006,7 @@ async fn run_face_benchmark(
     }
     Ok(result_from_duration(
         duration_ms,
-        Some("test/sample/photo-face/obama.jpg (2nd request)".to_string()),
+        Some("benchmarks/Face.jpg (2nd request)".to_string()),
     ))
 }
 
@@ -783,8 +1044,6 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
         "-nostdin".to_string(),
         "-i".to_string(),
         sample_path.clone(),
-        "-t".to_string(),
-        "30".to_string(),
         "-ar".to_string(),
         sample_rate.clone(),
         "-ac".to_string(),
@@ -857,8 +1116,224 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
 
     Ok(result_from_duration(
         duration_ms,
-        Some("test/sample/kOCOUvzLsw4.mp3 (first 30s)".to_string()),
+        Some("benchmarks/transcript.mp3".to_string()),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        extract::State, http::HeaderMap, http::StatusCode, response::IntoResponse, routing::get,
+        routing::post, Json, Router,
+    };
+    use serde_json::json;
+    use std::sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    };
+
+    #[derive(Clone)]
+    struct MockOllamaState {
+        pulled: Arc<AtomicBool>,
+        show_count: Arc<AtomicUsize>,
+        pull_count: Arc<AtomicUsize>,
+        chat_count: Arc<AtomicUsize>,
+    }
+
+    impl MockOllamaState {
+        fn new() -> Self {
+            Self {
+                pulled: Arc::new(AtomicBool::new(false)),
+                show_count: Arc::new(AtomicUsize::new(0)),
+                pull_count: Arc::new(AtomicUsize::new(0)),
+                chat_count: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+    }
+
+    async fn show(State(state): State<MockOllamaState>) -> impl IntoResponse {
+        state.show_count.fetch_add(1, Ordering::SeqCst);
+        if state.pulled.load(Ordering::SeqCst) {
+            Json(json!({
+                "model": "llama3.2:3b",
+                "status": "ready"
+            }))
+            .into_response()
+        } else {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({
+                    "error": "model 'llama3.2:3b' not found"
+                })),
+            )
+                .into_response()
+        }
+    }
+
+    async fn pull(State(state): State<MockOllamaState>) -> impl IntoResponse {
+        state.pull_count.fetch_add(1, Ordering::SeqCst);
+        state.pulled.store(true, Ordering::SeqCst);
+        Json(json!({
+            "status": "success"
+        }))
+    }
+
+    async fn chat(State(state): State<MockOllamaState>) -> impl IntoResponse {
+        state.chat_count.fetch_add(1, Ordering::SeqCst);
+        if !state.pulled.load(Ordering::SeqCst) {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({
+                    "error": "model not pulled before chat"
+                })),
+            )
+                .into_response();
+        }
+
+        Json(json!({
+            "message": {
+                "content": "ok"
+            },
+            "eval_count": 2,
+            "eval_duration": 1_000_000_000
+        }))
+        .into_response()
+    }
+
+    #[tokio::test]
+    async fn run_ollama_benchmark_pulls_missing_model_before_chat() {
+        let state = MockOllamaState::new();
+        let app = Router::new()
+            .route("/api/show", post(show))
+            .route("/api/pull", post(pull))
+            .route("/api/chat", post(chat))
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let addr = listener.local_addr().expect("test server address");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let config = OllamaBenchmarkConfig {
+            enabled: true,
+            base_url: format!("http://{}", addr),
+            model: "llama3.2:3b".to_string(),
+            detail: "model llama3.2:3b · prompt \"Hi\" · think=false".to_string(),
+        };
+
+        let result = run_ollama_benchmark(&client, &config)
+            .await
+            .expect("benchmark should succeed after pulling the model");
+
+        assert_eq!(state.show_count.load(Ordering::SeqCst), 2);
+        assert_eq!(state.pull_count.load(Ordering::SeqCst), 1);
+        assert_eq!(state.chat_count.load(Ordering::SeqCst), 1);
+        assert_eq!(result.metric_label.as_deref(), Some("tokens/sec"));
+        assert_eq!(result.metric_value, Some(2.0));
+
+        server.abort();
+    }
+
+    #[derive(Clone)]
+    struct MockAiWorkerState {
+        attempts: Arc<AtomicUsize>,
+        ready_after: usize,
+    }
+
+    async fn ai_worker_status(
+        headers: HeaderMap,
+        State(state): State<MockAiWorkerState>,
+    ) -> impl IntoResponse {
+        let token = headers
+            .get("X-Internal-Token")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if token != "test-token" {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "invalid token"
+                })),
+            )
+                .into_response();
+        }
+
+        let attempt = state.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+        if attempt < state.ready_after {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "status": "starting",
+                    "ocr": {
+                        "status": "starting",
+                        "loaded": false
+                    },
+                    "face": {
+                        "provider": "starting",
+                        "loaded": false
+                    }
+                })),
+            )
+                .into_response();
+        }
+
+        Json(json!({
+            "status": "ok",
+            "ocr": {
+                "provider": "yomitoku",
+                "status": "ready",
+                "loaded": true,
+                "error": null
+            },
+            "face": {
+                "provider": "insightface",
+                "loaded": true,
+                "error": null
+            }
+        }))
+        .into_response()
+    }
+
+    #[tokio::test]
+    async fn wait_for_ai_worker_ready_retries_until_ready() {
+        let state = MockAiWorkerState {
+            attempts: Arc::new(AtomicUsize::new(0)),
+            ready_after: 3,
+        };
+        let app = Router::new()
+            .route("/api/ai/status", get(ai_worker_status))
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let addr = listener.local_addr().expect("test server address");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::new();
+        let result = wait_for_ai_worker_ready(
+            &client,
+            &format!("http://{}", addr),
+            "test-token",
+            "OCR benchmark",
+            Duration::from_secs(2),
+            Duration::from_millis(10),
+        )
+        .await;
+
+        assert!(
+            result.is_ok(),
+            "wait should succeed after the worker becomes ready"
+        );
+        assert!(state.attempts.load(Ordering::SeqCst) >= 3);
+
+        server.abort();
+    }
 }
 
 fn set_item_running(snapshot: &mut StartupBenchmarksSnapshot, key: &str) {

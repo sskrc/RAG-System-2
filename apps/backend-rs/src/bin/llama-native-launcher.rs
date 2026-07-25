@@ -25,6 +25,17 @@ fn main() {
     let mut command = Command::new(&selection.executable_path);
     command.args(std::env::args_os().skip(1));
 
+    if let Some(library_path) = native_binaries::llama_runtime_library_path(&selection) {
+        let existing = std::env::var("LD_LIBRARY_PATH")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let ld_library_path = match existing {
+            Some(existing) => format!("{library_path}:{existing}"),
+            None => library_path,
+        };
+        command.env("LD_LIBRARY_PATH", ld_library_path);
+    }
+
     #[cfg(unix)]
     {
         let error = command.exec();

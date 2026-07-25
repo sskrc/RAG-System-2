@@ -299,16 +299,21 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
-    let embedding_selection = native_binaries::resolve_llama_embedding_binary();
-    let native_backend = embedding_selection
-        .as_ref()
-        .map(|selection| selection.backend.clone())
-        .or_else(|| {
-            crate::common::backend_runtime::selected_backend_label_from_env(
-                "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-                Some("GGML_BACKEND_STATE_DIR"),
-            )
-        })
+    let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
+        native_binaries::resolve_llama_binary()
+            .or_else(|| native_binaries::resolve_llama_embedding_binary())
+    } else {
+        native_binaries::resolve_llama_embedding_binary()
+    };
+    let native_backend = crate::common::backend_runtime::selected_backend_label_from_env(
+        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+        Some("GGML_BACKEND_STATE_DIR"),
+    )
+    .or_else(|| {
+        embedding_selection
+            .as_ref()
+            .map(|selection| selection.backend.clone())
+    })
         .unwrap_or_else(|| "unknown".to_string());
     let embedding_model = {
         let local_model = native_binaries::llama_model_path();
@@ -375,7 +380,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         "resource_policy": {
             "runtime": "local",
             "backend": native_backend.clone(),
-            "preferred_backends": ["cuda-modern", "cuda-legacy", "hip", "vulkan", "cpu"],
+            "preferred_backends": ["cuda-modern", "cuda-legacy", "hip", "openvino", "vulkan", "cpu"],
             "note": "Rust backend uses local llama.cpp embeddings for RAG indexing and search."
         },
     })

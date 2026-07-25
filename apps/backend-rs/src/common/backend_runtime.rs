@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-const BACKEND_PRIORITY: [&str; 4] = ["cuda", "hip", "vulkan", "cpu"];
+const BACKEND_PRIORITY: [&str; 5] = ["cuda", "hip", "openvino", "vulkan", "cpu"];
 
 pub fn state_dir_from_env(primary: &str, fallback: Option<&str>) -> Option<PathBuf> {
     for name in [Some(primary), fallback].into_iter().flatten() {
@@ -21,6 +22,7 @@ pub fn selected_backend_label_from_env(primary: &str, fallback: Option<&str>) ->
 }
 
 pub fn selected_backend_label_from_state_dir(state_dir: &Path) -> Option<String> {
+    let mut selected: Option<(SystemTime, String)> = None;
     for backend in BACKEND_PRIORITY {
         let state_file = state_dir.join(format!("{backend}.selected"));
         let Ok(raw) = fs::read_to_string(&state_file) else {
@@ -31,12 +33,21 @@ pub fn selected_backend_label_from_state_dir(state_dir: &Path) -> Option<String>
             continue;
         }
 
-        return Some(
-            backend_label_from_path(Path::new(raw)).unwrap_or_else(|| backend.to_string()),
-        );
+        let label = backend_label_from_path(Path::new(raw)).unwrap_or_else(|| backend.to_string());
+        let modified = fs::metadata(&state_file)
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+
+        let should_replace = selected
+            .as_ref()
+            .map(|(best_modified, _)| modified > *best_modified)
+            .unwrap_or(true);
+        if should_replace {
+            selected = Some((modified, label));
+        }
     }
 
-    None
+    selected.map(|(_, label)| label)
 }
 
 pub fn backend_label_from_path(path: &Path) -> Option<String> {
@@ -69,5 +80,62 @@ pub fn backend_label_from_path(path: &Path) -> Option<String> {
         None
     } else {
         Some(trimmed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn selected_backend_label_recognizes_openvino_backend() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock before unix epoch")
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("rag-backend-runtime-{unique}"));
+        fs::create_dir_all(&temp_dir).expect("create temp dir");
+        fs::write(
+            temp_dir.join("openvino.selected"),
+            "/opt/rag-system/native-stack/prebuilt-binaries/llama.cpp/b10087/openvino/libggml-openvino.so",
+        )
+            .expect("write openvino backend state");
+
+        assert_eq!(
+            selected_backend_label_from_state_dir(&temp_dir),
+            Some("openvino".to_string())
+        );
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn selected_backend_label_prefers_latest_state_file() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock before unix epoch")
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("rag-backend-runtime-{unique}"));
+        fs::create_dir_all(&temp_dir).expect("create temp dir");
+        fs::write(
+            temp_dir.join("vulkan.selected"),
+            "/opt/rag-system/native-stack/prebuilt-binaries/whisper.cpp-rocm/v1.8.4/vulkan/libggml-vulkan.so",
+        )
+        .expect("write vulkan backend state");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        fs::write(
+            temp_dir.join("cpu.selected"),
+            "/opt/rag-system/native-stack/prebuilt-binaries/whisper.cpp/v1.9.1/cpu/libggml-cpu.so",
+        )
+        .expect("write cpu backend state");
+
+        assert_eq!(
+            selected_backend_label_from_state_dir(&temp_dir),
+            Some("cpu".to_string())
+        );
+
+        let _ = fs::remove_dir_all(temp_dir);
     }
 }

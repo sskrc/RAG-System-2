@@ -537,16 +537,12 @@ PY
   : "${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK:=false}"
   : "${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS:=86400}"
   : "${AI_IMAGE_UPSCALE_MAX_WORKERS:=1}"
-  if [[ -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-server" || -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-cli" || -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding" ]]; then
-    : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2}"
-  else
-    : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
-  fi
-  if [[ -x "$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding" ]]; then
-    : "${AI_EMBEDDING_NATIVE_BIN:=$RAG_NATIVE_BUILD_ROOT/native/llama.cpp/cuda13.2/bin/llama-embedding}"
-  fi
+  : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
   : "${AI_EMBEDDING_NATIVE_BIN:=}"
-  : "${LLAMA_CPP_LIBRARY_PATH:=$RAG_NATIVE_BINARY_ROOT/llama.cpp/b10087/cuda13.2}"
+  : "${LLAMA_CPP_LIBRARY_PATH:=}"
+  : "${LLAMA_CPP_EMBEDDING_SERVER_HOST:=127.0.0.1}"
+  : "${LLAMA_CPP_EMBEDDING_SERVER_PORT:=6900}"
+  : "${LLAMA_CPP_EMBEDDING_SERVER_URL:=http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}}"
   if [[ -f "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf" ]]; then
     : "${AI_EMBEDDING_NATIVE_MODEL:=$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf}"
   else
@@ -656,6 +652,65 @@ container_ubuntu_version() {
   lxc exec "$1" -- bash -lc ". /etc/os-release && printf '%s\n' \"\$VERSION_ID\"" 2>/dev/null || true
 }
 
+is_lxd_gpu_start_failure() {
+  local start_output="${1:-}"
+  local normalized
+
+  normalized="${start_output,,}"
+  [[ "$normalized" == *'failed to start device "gpu'* ||
+     "$normalized" == *'failed to generate cdi spec'* ||
+     "$normalized" == *'libcuda.so'* ||
+     "$normalized" == *'libnvidia-ml.so'* ||
+     "$normalized" == *'nvidia.com/gpu'* ]]
+}
+
+start_lxd_container_with_fallback() {
+  local start_output_file start_rc start_output current_status
+
+  current_status="$(
+    lxc info "$LXD_CONTAINER_NAME" 2>/dev/null | awk -F': ' '/^Status:/ {print $2; exit}'
+  )" || true
+  if [[ "$current_status" == "RUNNING" ]]; then
+    return 0
+  fi
+
+  start_output_file="$(mktemp)"
+  if lxc start "$LXD_CONTAINER_NAME" >"$start_output_file" 2>&1; then
+    rm -f "$start_output_file"
+    return 0
+  fi
+
+  start_rc=$?
+  start_output="$(<"$start_output_file")"
+
+  if is_lxd_gpu_start_failure "$start_output"; then
+    log "LXD GPU passthrough failed while starting '$LXD_CONTAINER_NAME'; retrying without GPU devices"
+    tail -n 20 "$start_output_file" >&2 || true
+    INSTALL_NVIDIA_CUDA_TOOLKIT=false
+    lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
+    cleanup_lxd_gpu_devices_from 0
+    rm -f "$start_output_file"
+
+    start_output_file="$(mktemp)"
+    if lxc start "$LXD_CONTAINER_NAME" >"$start_output_file" 2>&1; then
+      rm -f "$start_output_file"
+      log "Started LXD container without GPU passthrough"
+      return 0
+    fi
+
+    start_rc=$?
+    log "LXD container failed to start even after removing GPU devices"
+    tail -n 80 "$start_output_file" >&2 || true
+    rm -f "$start_output_file"
+    return "$start_rc"
+  fi
+
+  log "LXD container start failed"
+  tail -n 80 "$start_output_file" >&2 || true
+  rm -f "$start_output_file"
+  return "$start_rc"
+}
+
 launch_container() {
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
     if [[ "$RECREATE_CONTAINER" == "true" ]]; then
@@ -669,7 +724,13 @@ launch_container() {
         die "Existing container '$LXD_CONTAINER_NAME' is Ubuntu $actual_version, but LXD_IMAGE requires Ubuntu $expected_version. Use another LXD_CONTAINER_NAME or set RECREATE_CONTAINER=true to replace it."
       fi
       log "Using existing LXD container: $LXD_CONTAINER_NAME"
-      lxc start "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
+      local container_start_rc
+      if start_lxd_container_with_fallback; then
+        :
+      else
+        container_start_rc=$?
+        return "$container_start_rc"
+      fi
     fi
   fi
 
@@ -705,14 +766,40 @@ launch_container() {
   if (( ${#gpu_device_ids[@]} == 0 )); then
     lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
     cleanup_lxd_gpu_devices_from 0
-    lxc start "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
-    return
+    local container_start_rc
+    if start_lxd_container_with_fallback; then
+      return 0
+    else
+      container_start_rc=$?
+      return "$container_start_rc"
+    fi
   fi
 
   log "Adding GPU passthrough to LXD container"
   lxc stop --force "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
   sync_lxd_gpu_devices "${gpu_device_ids[@]}"
-  lxc start "$LXD_CONTAINER_NAME" >/dev/null 2>&1 || true
+  local container_start_rc
+  if start_lxd_container_with_fallback; then
+    return 0
+  else
+    container_start_rc=$?
+    return "$container_start_rc"
+  fi
+}
+
+wait_for_lxd_container_ready() {
+  local attempt max_attempts
+  max_attempts=180
+  for attempt in $(seq 1 "$max_attempts"); do
+    if lxc exec "$LXD_CONTAINER_NAME" -- true >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+
+  log "LXD container did not become ready in time"
+  lxc info "$LXD_CONTAINER_NAME" || true
+  return 1
 }
 
 configure_lxd_data_mount() {
@@ -747,34 +834,11 @@ configure_lxd_data_mount() {
   fi
 }
 
-push_payload() {
-  local tmpdir archive envfile install_script
+push_payload_support_files() {
+  local tmpdir envfile install_script
   tmpdir="$(mktemp -d)"
-  archive="$tmpdir/rag-system.tar.gz"
-  envfile="$tmpdir/rag-install.env"
+  envfile="$tmpdir/rag-dev.env"
   install_script="$tmpdir/rag-container-install.sh"
-
-  log "Packing repository without host directory mounts"
-  # Skip local scratch, test, and build artifacts that are not needed inside LXD.
-  tar -C "$SCRIPT_DIR" \
-    --exclude='*/.git' \
-    --exclude='*/.code' \
-    --exclude='*/.agent' \
-    --exclude='*/test' \
-    --exclude='native-stack/work' \
-    --exclude='*/native-stack/work' \
-    --exclude='native-stack/build' \
-    --exclude='*/native-stack/build' \
-    --exclude='.pnpm-store' \
-    --exclude='node_modules' \
-    --exclude='target' \
-    --exclude='dist' \
-    --exclude='rag-deploy.env' \
-    --exclude='rag-dev.env' \
-    --exclude='setup-run*.log' \
-    --exclude='setup-*.log' \
-    --exclude='参考資料' \
-    -czf "$archive" .
 
   cat >"$envfile" <<EOF
 APP_PUBLIC_URL=${APP_PUBLIC_URL@Q}
@@ -874,6 +938,9 @@ AI_IMAGE_UPSCALE_MAX_WORKERS=${AI_IMAGE_UPSCALE_MAX_WORKERS@Q}
 LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
 AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
 LLAMA_CPP_LIBRARY_PATH=${LLAMA_CPP_LIBRARY_PATH@Q}
+LLAMA_CPP_EMBEDDING_SERVER_HOST=${LLAMA_CPP_EMBEDDING_SERVER_HOST@Q}
+LLAMA_CPP_EMBEDDING_SERVER_PORT=${LLAMA_CPP_EMBEDDING_SERVER_PORT@Q}
+LLAMA_CPP_EMBEDDING_SERVER_URL=${LLAMA_CPP_EMBEDDING_SERVER_URL@Q}
 AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
 AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
 AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
@@ -931,10 +998,334 @@ EOF
 
   write_container_install_script "$install_script"
 
-  lxc file push "$archive" "$LXD_CONTAINER_NAME/root/rag-system.tar.gz"
-  lxc file push "$envfile" "$LXD_CONTAINER_NAME/root/rag-install.env"
+  lxc file push "$envfile" "$LXD_CONTAINER_NAME/root/rag-dev.env"
   lxc file push "$install_script" "$LXD_CONTAINER_NAME/root/rag-container-install.sh"
+  lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
   rm -rf "$tmpdir"
+}
+
+build_and_push_payload_archive() {
+  local tmpdir archive
+  tmpdir="$(mktemp -d)"
+  archive="$tmpdir/rag-system.tar.gz"
+
+  log "Packing repository without host directory mounts"
+  # Skip local scratch, test, and build artifacts that are not needed inside LXD.
+  tar -C "$SCRIPT_DIR" \
+    --exclude='*/.git' \
+    --exclude='*/.code' \
+    --exclude='*/.agent' \
+    --exclude='*/test' \
+    --exclude='native-stack/work' \
+    --exclude='*/native-stack/work' \
+    --exclude='native-stack/build' \
+    --exclude='*/native-stack/build' \
+    --exclude='.pnpm-store' \
+    --exclude='node_modules' \
+    --exclude='target' \
+    --exclude='dist' \
+    --exclude='rag-deploy.env' \
+    --exclude='rag-dev.env' \
+    --exclude='setup-run*.log' \
+    --exclude='setup-*.log' \
+    --exclude='参考資料' \
+    -czf "$archive" .
+
+  log "Pushing repository archive to LXD"
+  lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
+  lxc file push "$archive" "$LXD_CONTAINER_NAME/root/rag-system.tar.gz.uploading"
+  lxc exec "$LXD_CONTAINER_NAME" -- mv /root/rag-system.tar.gz.uploading /root/rag-system.tar.gz
+  rm -rf "$tmpdir"
+}
+
+ASYNC_LOG_DIR=""
+ASYNC_TMUX_SESSION=""
+ASYNC_JOB_NAMES=()
+ASYNC_JOB_PIDS=()
+ASYNC_JOB_PANES=()
+ASYNC_VIEWER_PIDS=()
+
+async_prepare_logs() {
+  ASYNC_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rag-system-setup-$(date +'%Y%m%d-%H%M%S').XXXXXX")"
+  ASYNC_JOB_NAMES=()
+  ASYNC_JOB_PIDS=()
+  ASYNC_JOB_PANES=()
+  ASYNC_VIEWER_PIDS=()
+  ASYNC_TMUX_SESSION=""
+  ln -sfn "$ASYNC_LOG_DIR" "${TMPDIR:-/tmp}/rag-system-setup-current"
+  : >"$ASYNC_LOG_DIR/status.log"
+  log "Parallel setup logs: $ASYNC_LOG_DIR"
+}
+
+async_job_log() {
+  printf '%s/%s.log\n' "$ASYNC_LOG_DIR" "$1"
+}
+
+run_async_job() {
+  local name="$1"
+  shift
+  local logfile statusfile pid
+  logfile="$(async_job_log "$name")"
+  statusfile="$ASYNC_LOG_DIR/${name}.status"
+  ASYNC_JOB_NAMES+=("$name")
+
+  (
+    set -Eeuo pipefail
+    ASYNC_JOB_NAME="$name"
+    ASYNC_LOG_FILE="$logfile"
+    ASYNC_STATUS_FILE="$statusfile"
+
+    async_job_exit() {
+      local rc="$?"
+      local ended_ns elapsed_ns ended state
+      ended_ns="$(now_ns)"
+      elapsed_ns=$((ended_ns - ASYNC_JOB_STARTED_NS))
+      ended="$(date +'%Y-%m-%dT%H:%M:%S%z')"
+      if (( rc == 0 )); then
+        state="completed"
+      else
+        state="failed"
+      fi
+      printf '\n[%s] job %s %s in %s (rc=%s)\n' "$ended" "$ASYNC_JOB_NAME" "$state" "$(format_duration_ns "$elapsed_ns")" "$rc"
+      printf '%s\t%s\t%s\t%s\n' "$rc" "$ASYNC_JOB_STARTED_NS" "$ended_ns" "$elapsed_ns" >"$ASYNC_STATUS_FILE"
+      printf '%s %s rc=%s duration=%s log=%s\n' "$ended" "$ASYNC_JOB_NAME" "$rc" "$(format_duration_ns "$elapsed_ns")" "$ASYNC_LOG_FILE" >>"$ASYNC_LOG_DIR/status.log"
+    }
+    trap async_job_exit EXIT
+
+    ASYNC_JOB_STARTED_NS="$(now_ns)"
+    printf '[%s] job %s started\n' "$(date +'%Y-%m-%dT%H:%M:%S%z')" "$ASYNC_JOB_NAME"
+    "$@"
+  ) >"$logfile" 2>&1 &
+  pid="$!"
+  ASYNC_JOB_PIDS+=("$pid")
+  log "Started $name job (pid $pid, log $logfile)"
+}
+
+wait_for_async_status_files() {
+  local name pending
+  while :; do
+    pending=0
+    for name in "${ASYNC_JOB_NAMES[@]}"; do
+      if [[ ! -f "$ASYNC_LOG_DIR/${name}.status" ]]; then
+        pending=1
+        break
+      fi
+    done
+    (( pending == 0 )) && return 0
+    sleep 1
+  done
+}
+
+write_tmux_tail_script() {
+  cat >"$ASYNC_LOG_DIR/tail-pane.sh" <<'EOF'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+name="$1"
+logfile="$2"
+printf '\033]2;%s\033\\' "$name" 2>/dev/null || true
+printf '[%s] %s\n' "$name" "$logfile"
+while [[ ! -f "$logfile" ]]; do
+  sleep 0.2
+done
+exec tail -n +1 -F "$logfile"
+EOF
+  chmod +x "$ASYNC_LOG_DIR/tail-pane.sh"
+}
+
+tmux_tail_command() {
+  local name="$1"
+  local cmd
+  printf -v cmd '%q %q %q' "$ASYNC_LOG_DIR/tail-pane.sh" "$name" "$(async_job_log "$name")"
+  printf '%s\n' "$cmd"
+}
+
+start_tmux_dashboard() {
+  [[ "${ASYNC_SETUP_TMUX:-auto}" != "false" ]] || return 1
+  [[ -t 1 ]] || return 1
+  [[ -z "${TMUX:-}" || "${ASYNC_SETUP_TMUX:-auto}" == "force" ]] || return 1
+  command -v tmux >/dev/null 2>&1 || return 1
+
+  local index name cmd first pane_id
+  ASYNC_TMUX_SESSION="rag-setup-$$"
+  ASYNC_JOB_PANES=()
+  write_tmux_tail_script
+  tmux kill-session -t "$ASYNC_TMUX_SESSION" >/dev/null 2>&1 || true
+
+  first=true
+  for index in "${!ASYNC_JOB_NAMES[@]}"; do
+    name="${ASYNC_JOB_NAMES[$index]}"
+    cmd="$(tmux_tail_command "$name")"
+    if [[ "$first" == "true" ]]; then
+      pane_id="$(tmux new-session -d -P -F '#{pane_id}' -s "$ASYNC_TMUX_SESSION" -n "$name" "$cmd")" || return 1
+      first=false
+    else
+      pane_id="$(tmux split-window -d -P -F '#{pane_id}' -t "${ASYNC_TMUX_SESSION}:0" "$cmd")" || return 1
+      tmux select-layout -t "${ASYNC_TMUX_SESSION}:0" tiled >/dev/null || true
+    fi
+    ASYNC_JOB_PANES+=("$pane_id")
+  done
+
+  tmux set-option -t "$ASYNC_TMUX_SESSION" status-left ' rag async ' >/dev/null || true
+  tmux set-option -t "$ASYNC_TMUX_SESSION" status-right ' %H:%M ' >/dev/null || true
+  (
+    declare -A seen_panes=()
+    all_done=0
+    index=""
+    name=""
+    pane=""
+    statusfile=""
+    while :; do
+      all_done=1
+      for index in "${!ASYNC_JOB_NAMES[@]}"; do
+        name="${ASYNC_JOB_NAMES[$index]}"
+        pane="${ASYNC_JOB_PANES[$index]}"
+        statusfile="$ASYNC_LOG_DIR/${name}.status"
+        if [[ -z "${seen_panes[$index]:-}" && -f "$statusfile" ]]; then
+          tmux kill-pane -t "$pane" >/dev/null 2>&1 || true
+          tmux select-layout -t "${ASYNC_TMUX_SESSION}:0" tiled >/dev/null 2>&1 || true
+          seen_panes["$index"]=1
+        fi
+        if [[ -z "${seen_panes[$index]:-}" ]]; then
+          all_done=0
+        fi
+      done
+      (( all_done == 0 )) || break
+      sleep 1
+    done
+    sleep 3
+    tmux kill-session -t "$ASYNC_TMUX_SESSION" >/dev/null 2>&1 || true
+  ) &
+
+  log "Attaching tmux dashboard. Detach with Ctrl-b d to keep setup running in this console."
+  tmux attach-session -t "$ASYNC_TMUX_SESSION" || true
+  return 0
+}
+
+start_prefixed_log_viewer() {
+  local name logfile viewer_pid index color reset
+  local -a colors=(
+    $'\033[38;5;39m'
+    $'\033[38;5;208m'
+    $'\033[38;5;45m'
+    $'\033[38;5;213m'
+    $'\033[38;5;82m'
+    $'\033[38;5;220m'
+  )
+  reset=$'\033[0m'
+  ASYNC_VIEWER_PIDS=()
+  log "Streaming parallel logs with prefixes"
+  for index in "${!ASYNC_JOB_NAMES[@]}"; do
+    name="${ASYNC_JOB_NAMES[$index]}"
+    logfile="$(async_job_log "$name")"
+    color="${colors[$((index % ${#colors[@]}))]}"
+    (
+      viewer_pid="$BASHPID"
+      while [[ ! -f "$logfile" ]]; do
+        sleep 0.2
+      done
+      tail --pid="$viewer_pid" -n +1 -F "$logfile" 2>/dev/null | awk -v prefix="$name" -v color="$color" -v reset="$reset" '{printf "%s[%s]%s %s\n", color, prefix, reset, $0; fflush();}'
+    ) &
+    ASYNC_VIEWER_PIDS+=("$!")
+  done
+}
+
+stop_prefixed_log_viewer() {
+  if (( ${#ASYNC_VIEWER_PIDS[@]} == 0 )); then
+    return 0
+  fi
+  kill "${ASYNC_VIEWER_PIDS[@]}" >/dev/null 2>&1 || true
+  wait "${ASYNC_VIEWER_PIDS[@]}" >/dev/null 2>&1 || true
+  ASYNC_VIEWER_PIDS=()
+}
+
+cleanup_async_view() {
+  stop_prefixed_log_viewer
+  if [[ -n "$ASYNC_TMUX_SESSION" ]] && command -v tmux >/dev/null 2>&1; then
+    tmux kill-session -t "$ASYNC_TMUX_SESSION" >/dev/null 2>&1 || true
+    ASYNC_TMUX_SESSION=""
+  fi
+}
+
+abort_async_jobs() {
+  local pid
+  cleanup_async_view
+  for pid in "${ASYNC_JOB_PIDS[@]}"; do
+    kill "$pid" >/dev/null 2>&1 || true
+  done
+}
+
+wait_async_jobs() {
+  local index name pid logfile statusfile rc failed elapsed_ns
+  failed=0
+  for index in "${!ASYNC_JOB_PIDS[@]}"; do
+    name="${ASYNC_JOB_NAMES[$index]}"
+    pid="${ASYNC_JOB_PIDS[$index]}"
+    logfile="$(async_job_log "$name")"
+    statusfile="$ASYNC_LOG_DIR/${name}.status"
+    elapsed_ns=""
+    if wait "$pid"; then
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job completed in $(format_duration_ns "$elapsed_ns")"
+      else
+        log "$name job completed"
+      fi
+    else
+      rc="$?"
+      failed=1
+      if [[ -f "$statusfile" ]]; then
+        IFS=$'\t' read -r _ _ _ elapsed_ns <"$statusfile" || true
+      fi
+      if [[ -n "${elapsed_ns:-}" ]]; then
+        log "$name job failed after $(format_duration_ns "$elapsed_ns") with exit code $rc. Last 80 log lines:"
+      else
+        log "$name job failed with exit code $rc. Last 80 log lines:"
+      fi
+      tail -n 80 "$logfile" >&2 || true
+      abort_async_jobs
+      break
+    fi
+  done
+
+  if (( failed != 0 )); then
+    log "Parallel setup failed. Full logs are in $ASYNC_LOG_DIR"
+    return 1
+  fi
+
+  log "Parallel setup jobs completed"
+}
+
+run_payload_parallel_phase() {
+  local rc
+  local job_names
+  rc=0
+  job_names=(
+    container-bootstrap
+    payload-archive
+  )
+
+  log "Launching ${#job_names[@]} parallel bootstrap jobs: ${job_names[*]}"
+
+  async_prepare_logs
+  run_async_job container-bootstrap run_install_bootstrap
+  run_async_job payload-archive build_and_push_payload_archive
+
+  trap cleanup_async_view EXIT
+  trap 'abort_async_jobs; exit 130' INT
+  trap 'abort_async_jobs; exit 143' TERM
+
+  if start_tmux_dashboard; then
+    :
+  else
+    start_prefixed_log_viewer
+  fi
+
+  wait_async_jobs || rc="$?"
+  cleanup_async_view
+  trap - EXIT INT TERM
+  return "$rc"
 }
 
 write_container_install_script() {
@@ -998,8 +1389,39 @@ run_timed_step() {
 
   export DEBIAN_FRONTEND=noninteractive
   set -a
-  source /root/rag-install.env
+  source /root/rag-dev.env
   set +a
+
+INSTALL_PHASE="all"
+if [[ $# -gt 0 ]]; then
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --phase)
+        [[ $# -ge 2 ]] || die "--phase requires a value"
+        INSTALL_PHASE="$2"
+        shift 2
+        ;;
+      --phase=*)
+        INSTALL_PHASE="${1#*=}"
+        shift
+        ;;
+      -h|--help)
+        cat <<'EOF'
+Usage: rag-container-install.sh [--phase bootstrap|workers|all]
+EOF
+        exit 0
+        ;;
+      *)
+        die "Unknown argument: $1"
+        ;;
+    esac
+  done
+fi
+
+case "$INSTALL_PHASE" in
+  bootstrap|workers|all) ;;
+  *) die "Unsupported install phase: $INSTALL_PHASE" ;;
+esac
 
   : "${INSTALL_NVIDIA_CUDA_TOOLKIT:=false}"
   : "${AI_PHOTO_INDEX_QUEUE:=tasks:photo_index}"
@@ -1039,10 +1461,66 @@ print(re.escape(sys.argv[1]))
 PY
 }
 
-install_base_packages() {
-  log "Installing base packages"
+ensure_apt_fast() {
+  if command -v apt-fast >/dev/null 2>&1; then
+    return 0
+  fi
+
+  log "Bootstrapping apt-fast from the official PPA"
+  if ! command -v curl >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1; then
+    log "Installing bootstrap packages required for apt-fast"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release
+  fi
+
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xBC5934FD3DEBD4DAEA544F791E2824A7F22B44BD" \
+    | gpg --dearmor -o /etc/apt/keyrings/apt-fast.gpg
+  . /etc/os-release
+  cat >/etc/apt/sources.list.d/apt-fast.sources <<EOF
+Types: deb
+URIs: https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/
+Suites: ${VERSION_CODENAME}
+Components: main
+Signed-By: /etc/apt/keyrings/apt-fast.gpg
+EOF
+
+  if command -v debconf-set-selections >/dev/null 2>&1; then
+    printf '%s\n' \
+      'debconf apt-fast/maxdownloads string 16' \
+      'debconf apt-fast/dlflag boolean true' \
+      'debconf apt-fast/aptmanager string apt-get' \
+      | debconf-set-selections
+  fi
+
   apt-get update
-  apt-get install -y \
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y apt-fast; then
+    log "apt-fast bootstrap failed; falling back to apt-get"
+    return 1
+  fi
+}
+
+apt_fast_update() {
+  if command -v apt-fast >/dev/null 2>&1; then
+    apt-fast update
+  else
+    apt-get update
+  fi
+}
+
+apt_fast_install() {
+  if command -v apt-fast >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-fast install -y "$@"
+  else
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+  fi
+}
+
+install_base_packages() {
+  log "Installing base packages with apt-fast"
+  ensure_apt_fast || true
+  apt_fast_update
+  apt_fast_install \
     ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
     nodejs npm \
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
@@ -1074,15 +1552,15 @@ install_docker() {
     log "Docker already installed"
     return
   fi
-  log "Installing Docker Engine from official apt repository"
+  log "Installing Docker Engine from official apt repository with apt-fast"
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   . /etc/os-release
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
     >/etc/apt/sources.list.d/docker.list
-  apt-get update
-  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  apt_fast_update
+  apt_fast_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
 }
 
@@ -1121,7 +1599,15 @@ install_frontend_toolchain() {
   fi
 }
 
+wait_for_repo_archive() {
+  while [[ ! -s /root/rag-system.tar.gz ]]; do
+    sleep 1
+  done
+}
+
 unpack_repo() {
+  log "Waiting for repository archive"
+  wait_for_repo_archive
   log "Unpacking application into /opt/rag-system"
   rm -rf /opt/rag-system
   mkdir -p /opt/rag-system /var/lib/rag-system/files "$FS_MOUNT_POINT" /etc/rag-system
@@ -1690,6 +2176,9 @@ RAG_NATIVE_WORK_ROOT=${RAG_NATIVE_WORK_ROOT@Q}
 RAG_NATIVE_BINARY_ROOT=${RAG_NATIVE_BINARY_ROOT@Q}
 LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
 AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
+LLAMA_CPP_EMBEDDING_SERVER_HOST=${LLAMA_CPP_EMBEDDING_SERVER_HOST@Q}
+LLAMA_CPP_EMBEDDING_SERVER_PORT=${LLAMA_CPP_EMBEDDING_SERVER_PORT@Q}
+LLAMA_CPP_EMBEDDING_SERVER_URL=${LLAMA_CPP_EMBEDDING_SERVER_URL@Q}
 AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
 AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
 AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
@@ -2374,16 +2863,17 @@ ASYNC_LOG_DIR=""
 ASYNC_TMUX_SESSION=""
 ASYNC_JOB_NAMES=()
 ASYNC_JOB_PIDS=()
+ASYNC_JOB_PANES=()
 ASYNC_VIEWER_PIDS=()
 
 async_prepare_logs() {
-  ASYNC_LOG_DIR="/var/log/rag-system/setup-$(date +'%Y%m%d-%H%M%S')"
+  ASYNC_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rag-system-setup-$(date +'%Y%m%d-%H%M%S').XXXXXX")"
   ASYNC_JOB_NAMES=()
   ASYNC_JOB_PIDS=()
+  ASYNC_JOB_PANES=()
   ASYNC_VIEWER_PIDS=()
   ASYNC_TMUX_SESSION=""
-  mkdir -p "$ASYNC_LOG_DIR"
-  ln -sfn "$ASYNC_LOG_DIR" /var/log/rag-system/setup-current
+  ln -sfn "$ASYNC_LOG_DIR" "${TMPDIR:-/tmp}/rag-system-setup-current"
   : >"$ASYNC_LOG_DIR/status.log"
   log "Parallel setup logs: $ASYNC_LOG_DIR"
 }
@@ -2473,32 +2963,56 @@ tmux_tail_command() {
 start_tmux_dashboard() {
   [[ "${ASYNC_SETUP_TMUX:-auto}" != "false" ]] || return 1
   [[ -t 1 ]] || return 1
+  [[ -z "${TMUX:-}" || "${ASYNC_SETUP_TMUX:-auto}" == "force" ]] || return 1
   command -v tmux >/dev/null 2>&1 || return 1
-  if [[ -n "${TMUX:-}" && "${ASYNC_SETUP_TMUX:-auto}" != "force" ]]; then
-    return 1
-  fi
 
-  local name cmd first
+  local index name cmd first pane_id
   ASYNC_TMUX_SESSION="rag-setup-$$"
+  ASYNC_JOB_PANES=()
   write_tmux_tail_script
   tmux kill-session -t "$ASYNC_TMUX_SESSION" >/dev/null 2>&1 || true
 
   first=true
-  for name in "${ASYNC_JOB_NAMES[@]}"; do
+  for index in "${!ASYNC_JOB_NAMES[@]}"; do
+    name="${ASYNC_JOB_NAMES[$index]}"
     cmd="$(tmux_tail_command "$name")"
     if [[ "$first" == "true" ]]; then
-      tmux new-session -d -s "$ASYNC_TMUX_SESSION" -n "$name" "$cmd" || return 1
+      pane_id="$(tmux new-session -d -P -F '#{pane_id}' -s "$ASYNC_TMUX_SESSION" -n "$name" "$cmd")" || return 1
       first=false
     else
-      tmux split-window -t "${ASYNC_TMUX_SESSION}:0" "$cmd" >/dev/null || return 1
+      pane_id="$(tmux split-window -d -P -F '#{pane_id}' -t "${ASYNC_TMUX_SESSION}:0" "$cmd")" || return 1
       tmux select-layout -t "${ASYNC_TMUX_SESSION}:0" tiled >/dev/null || true
     fi
+    ASYNC_JOB_PANES+=("$pane_id")
   done
 
   tmux set-option -t "$ASYNC_TMUX_SESSION" status-left ' rag async ' >/dev/null || true
   tmux set-option -t "$ASYNC_TMUX_SESSION" status-right ' %H:%M ' >/dev/null || true
   (
-    wait_for_async_status_files
+    declare -A seen_panes=()
+    all_done=0
+    index=""
+    name=""
+    pane=""
+    statusfile=""
+    while :; do
+      all_done=1
+      for index in "${!ASYNC_JOB_NAMES[@]}"; do
+        name="${ASYNC_JOB_NAMES[$index]}"
+        pane="${ASYNC_JOB_PANES[$index]}"
+        statusfile="$ASYNC_LOG_DIR/${name}.status"
+        if [[ -z "${seen_panes[$index]:-}" && -f "$statusfile" ]]; then
+          tmux kill-pane -t "$pane" >/dev/null 2>&1 || true
+          tmux select-layout -t "${ASYNC_TMUX_SESSION}:0" tiled >/dev/null 2>&1 || true
+          seen_panes["$index"]=1
+        fi
+        if [[ -z "${seen_panes[$index]:-}" ]]; then
+          all_done=0
+        fi
+      done
+      (( all_done == 0 )) || break
+      sleep 1
+    done
     sleep 3
     tmux kill-session -t "$ASYNC_TMUX_SESSION" >/dev/null 2>&1 || true
   ) &
@@ -2509,17 +3023,28 @@ start_tmux_dashboard() {
 }
 
 start_prefixed_log_viewer() {
-  local name logfile viewer_pid
+  local name logfile viewer_pid index color reset
+  local -a colors=(
+    $'\033[38;5;39m'
+    $'\033[38;5;208m'
+    $'\033[38;5;45m'
+    $'\033[38;5;213m'
+    $'\033[38;5;82m'
+    $'\033[38;5;220m'
+  )
+  reset=$'\033[0m'
   ASYNC_VIEWER_PIDS=()
   log "Streaming parallel logs with prefixes"
-  for name in "${ASYNC_JOB_NAMES[@]}"; do
+  for index in "${!ASYNC_JOB_NAMES[@]}"; do
+    name="${ASYNC_JOB_NAMES[$index]}"
     logfile="$(async_job_log "$name")"
+    color="${colors[$((index % ${#colors[@]}))]}"
     (
       viewer_pid="$BASHPID"
       while [[ ! -f "$logfile" ]]; do
         sleep 0.2
       done
-      tail --pid="$viewer_pid" -n +1 -F "$logfile" 2>/dev/null | sed -u "s/^/[$name] /"
+      tail --pid="$viewer_pid" -n +1 -F "$logfile" 2>/dev/null | awk -v prefix="$name" -v color="$color" -v reset="$reset" '{printf "%s[%s]%s %s\n", color, prefix, reset, $0; fflush();}'
     ) &
     ASYNC_VIEWER_PIDS+=("$!")
   done
@@ -2595,7 +3120,21 @@ wait_async_jobs() {
 
 run_parallel_setup_phase() {
   local rc
+  local job_names
   rc=0
+  job_names=(
+    support-services
+    authentik
+    sssd
+    backend
+    frontend
+    ai-worker
+    realesrgan
+    native-ai
+    ollama-models
+  )
+
+  log "Launching ${#job_names[@]} parallel container jobs: ${job_names[*]}"
   async_prepare_logs
   run_async_job support-services support_services_async_job
   run_async_job authentik authentik_async_job
@@ -2775,10 +3314,11 @@ write_systemd_services() {
   log "Writing systemd services"
   local rag_ai_after rag_ai_wants backend_exec ai_workdir ai_exec
   local rag_index_after rag_index_wants rag_index_workdir rag_index_exec
+  local llama_embedding_exec
   rag_ai_after="rag-backend.service docker.service network-online.target"
   rag_ai_wants="network-online.target"
-  rag_index_after="rag-backend.service docker.service network-online.target"
-  rag_index_wants="rag-backend.service network-online.target"
+  rag_index_after="rag-backend.service rag-llama-embedding.service docker.service network-online.target"
+  rag_index_wants="rag-backend.service rag-llama-embedding.service network-online.target"
   if [[ "$INSTALL_OLLAMA" == "true" ]]; then
     rag_ai_after="ollama.service ${rag_ai_after}"
     rag_ai_wants="ollama.service ${rag_ai_wants}"
@@ -2796,11 +3336,35 @@ write_systemd_services() {
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/opt/rag-system/apps/backend-rs/target/release/rag_index_worker"
   fi
+  if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    llama_embedding_exec="/var/lib/rag-system/dev/backend-target/release/llama-native-launcher"
+  else
+    llama_embedding_exec="/opt/rag-system/apps/backend-rs/target/release/llama-native-launcher"
+  fi
+  cat >/etc/systemd/system/rag-llama-embedding.service <<EOF
+[Unit]
+Description=RAG System llama.cpp Embedding Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/rag-system/apps/backend-rs
+EnvironmentFile=/etc/rag-system/backend.env
+ExecStart=${llama_embedding_exec} --host ${LLAMA_CPP_EMBEDDING_SERVER_HOST} --port ${LLAMA_CPP_EMBEDDING_SERVER_PORT} --embedding --pooling cls --no-ui --parallel 1 -m ${AI_EMBEDDING_NATIVE_MODEL} -c ${AI_EMBEDDING_NATIVE_CONTEXT} -b ${AI_EMBEDDING_NATIVE_BATCH} -ub ${AI_EMBEDDING_NATIVE_UBATCH} -t ${AI_EMBEDDING_NATIVE_THREADS} --threads-batch ${AI_EMBEDDING_NATIVE_THREADS} -ngl ${AI_EMBEDDING_NATIVE_GPU_LAYERS}
+ExecStartPost=/bin/sh -lc 'i=0; while [ \$i -lt 300 ]; do if curl -fsS http://127.0.0.1:${LLAMA_CPP_EMBEDDING_SERVER_PORT}/v1/models >/dev/null; then exit 0; fi; i=\$((i + 1)); sleep 1; done; echo "llama embedding server did not become ready" >&2; exit 1'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
   cat >/etc/systemd/system/rag-backend.service <<EOF
 [Unit]
 Description=RAG System Backend
-After=docker.service network-online.target sssd.service
-Wants=network-online.target
+After=rag-llama-embedding.service docker.service network-online.target sssd.service
+Wants=rag-llama-embedding.service network-online.target
 
 [Service]
 Type=simple
@@ -2881,6 +3445,8 @@ EOF
 
   systemctl daemon-reload
   if [[ "$INSTALL_BACKEND" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
+    systemctl enable rag-llama-embedding
+    systemctl restart rag-llama-embedding
     systemctl enable rag-backend
     systemctl restart rag-backend
     systemctl enable rag-index-worker
@@ -2900,24 +3466,51 @@ quiet_container_units() {
   systemctl reset-failed console-getty.service >/dev/null 2>&1 || true
 }
 
-main() {
-  local setup_started_ns
-  setup_started_ns="$(now_ns)"
+bootstrap_container() {
+  local repo_unpack_pid
 
+  (run_timed_step "Unpacking repository" unpack_repo) &
+  repo_unpack_pid="$!"
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
   run_timed_step "Installing Docker" install_docker
-  run_timed_step "Unpacking repository" unpack_repo
+  wait "$repo_unpack_pid"
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
   run_timed_step "Writing support services compose" write_support_compose
+}
+
+workers_container() {
   run_timed_step "Running parallel setup phase" run_parallel_setup_phase
   run_timed_step "Writing backend environment" write_backend_env
   run_timed_step "Writing AI worker environment" write_ai_env
   run_timed_step "Writing Caddy configuration" write_caddyfile
   run_timed_step "Writing systemd services" write_systemd_services
   run_timed_step "Quieting container units" quiet_container_units
-  log "Container setup complete in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
+}
+
+main() {
+  local setup_started_ns
+  local phase_label
+  setup_started_ns="$(now_ns)"
+
+  case "$INSTALL_PHASE" in
+    bootstrap)
+      phase_label="Container bootstrap"
+      bootstrap_container
+      ;;
+    workers)
+      phase_label="Container worker phase"
+      workers_container
+      ;;
+    all)
+      phase_label="Container setup"
+      bootstrap_container
+      workers_container
+      ;;
+  esac
+
+  log "$phase_label complete in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }
 main "$@"
 INSTALL
@@ -2934,9 +3527,17 @@ configure_lxd_proxies() {
   upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT"
 }
 
-run_install() {
-  log "Running installer inside LXD container"
-  lxc exec "$LXD_CONTAINER_NAME" -- bash /root/rag-container-install.sh
+run_install_bootstrap() {
+  log "Running installer bootstrap inside LXD container"
+  wait_for_lxd_container_ready
+  lxc exec -t "$LXD_CONTAINER_NAME" -- env ASYNC_SETUP_TMUX=false bash /root/rag-container-install.sh --phase bootstrap
+}
+
+run_install_workers() {
+  log "Running installer worker phase inside LXD container"
+  # Clear TMUX so the worker phase can open its own dashboard after bootstrap ends.
+  wait_for_lxd_container_ready
+  lxc exec -t "$LXD_CONTAINER_NAME" -- env -u TMUX ASYNC_SETUP_TMUX=auto bash /root/rag-container-install.sh --phase workers
 }
 
 remove_dev_source_mount_if_present() {
@@ -2967,9 +3568,6 @@ configure_dev_runtime() {
   log "Configuring dev runtime from mounted source"
   lxc exec "$LXD_CONTAINER_NAME" -- bash -s <<'CONTAINER'
 set -Eeuo pipefail
-set -a
-source /root/rag-install.env
-set +a
 
 mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backend-target
 req_hash="$(sha256sum \
@@ -3004,11 +3602,11 @@ if [[ -L /opt/rag-system/apps/frontend-web/node_modules || -f /opt/rag-system/ap
 fi
 mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/pnpm-store
 
-docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
-systemctl daemon-reload
-systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null
-caddy validate --config /etc/caddy/Caddyfile
-systemctl reload caddy || systemctl restart caddy
+  docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
+  systemctl daemon-reload
+  systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null
+  caddy validate --config /etc/caddy/Caddyfile
+  systemctl reload caddy || systemctl restart caddy
 CONTAINER
 }
 
@@ -3139,7 +3737,15 @@ run_dev_parallel_phase() {
 start_dev_services() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Starting dev services"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl restart rag-backend rag-index-worker rag-ai-worker rag-frontend-dev
+  lxc exec "$LXD_CONTAINER_NAME" -- bash -s <<'CONTAINER'
+set -Eeuo pipefail
+
+systemctl unmask rag-llama-embedding.service >/dev/null 2>&1 || true
+systemctl daemon-reload
+systemctl enable rag-llama-embedding.service >/dev/null 2>&1 || true
+systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
+systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-ai-worker.service rag-frontend-dev.service
+CONTAINER
 }
 
 print_summary() {
@@ -3207,8 +3813,9 @@ main() {
     run_timed_step "Removing dev source mount" remove_dev_source_mount_if_present
   fi
   run_timed_step "Configuring LXD proxy devices" configure_lxd_proxies
-  run_timed_step "Packing and pushing installer payload" push_payload
-  run_timed_step "Running container installer" run_install
+  run_timed_step "Packing and pushing installer support files" push_payload_support_files
+  run_timed_step "Running archive build and container install in parallel" run_payload_parallel_phase
+  run_timed_step "Running container worker phase" run_install_workers
   if [[ "$DEV_MODE" == "true" ]]; then
     run_timed_step "Mounting dev source" mount_dev_source
     run_timed_step "Running dev parallel setup" run_dev_parallel_phase
