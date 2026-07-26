@@ -216,6 +216,7 @@ pub async fn proxy_collabora_cool_html(
 
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
+        .connect_timeout(std::time::Duration::from_secs(3))
         .timeout(std::time::Duration::from_secs(10))
         .build()
     {
@@ -232,45 +233,75 @@ pub async fn proxy_collabora_cool_html(
     let forwarded_proto = forwarded_proto(&headers);
     let forwarded_host = forwarded_host(&headers);
     let mut response = None;
-    let mut last_error = String::new();
-    for upstream_base in collabora_upstream_candidates() {
+    let mut attempt_errors: Vec<String> = Vec::new();
+    // Transient connect failures happen (nested-container networking, coolwsd
+    // mid-restart), so retry each upstream candidate a few times before
+    // falling back to the other scheme.
+    'candidates: for upstream_base in collabora_upstream_candidates() {
         let upstream_url = if upstream_query.is_empty() {
             format!("{}{}", upstream_base, uri.path())
         } else {
             format!("{}{}?{}", upstream_base, uri.path(), upstream_query)
         };
 
-        let mut request = client.request(method.clone(), upstream_url);
-        for (name, value) in headers.iter() {
-            if should_skip_forwarded_header(name) {
-                continue;
+        for attempt in 0..3u32 {
+            if attempt > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
-            request = request.header(name, value);
-        }
-        request = request
-            .header(header::HOST, forwarded_host.clone())
-            .header("X-Forwarded-Host", forwarded_host.clone())
-            .header("X-Forwarded-Proto", forwarded_proto.clone())
-            .header(header::ACCEPT_ENCODING, "identity");
-        if !body.is_empty() {
-            request = request.body(body.to_vec());
-        }
 
-        match request.send().await {
-            Ok(resp) => {
-                response = Some(resp);
-                break;
+            let mut request = client.request(method.clone(), upstream_url.clone());
+            for (name, value) in headers.iter() {
+                if should_skip_forwarded_header(name) {
+                    continue;
+                }
+                request = request.header(name, value);
             }
-            Err(error) => {
-                last_error = error.to_string();
+            request = request
+                .header(header::HOST, forwarded_host.clone())
+                .header("X-Forwarded-Host", forwarded_host.clone())
+                .header("X-Forwarded-Proto", forwarded_proto.clone())
+                .header(header::ACCEPT_ENCODING, "identity");
+            if !body.is_empty() {
+                request = request.body(body.to_vec());
+            }
+
+            match request.send().await {
+                Ok(resp) => {
+                    response = Some(resp);
+                    break 'candidates;
+                }
+                Err(error) => {
+                    let mut chain = error.to_string();
+                    let mut source = std::error::Error::source(&error);
+                    while let Some(cause) = source {
+                        chain.push_str(": ");
+                        chain.push_str(&cause.to_string());
+                        source = cause.source();
+                    }
+                    eprintln!(
+                        "Collabora proxy: attempt {} on {} failed: {}",
+                        attempt + 1,
+                        upstream_base,
+                        chain
+                    );
+                    attempt_errors.push(format!("{} ({})", upstream_base, chain));
+                }
             }
         }
     }
 
     let Some(response) = response else {
+        let header_names: Vec<&str> = headers.keys().map(|name| name.as_str()).collect();
+        eprintln!(
+            "Collabora proxy: all attempts failed; incoming headers: [{}]",
+            header_names.join(", ")
+        );
         return (
             StatusCode::BAD_GATEWAY,
-            format!("Failed to fetch Collabora HTML: {}", last_error),
+            format!(
+                "Failed to fetch Collabora HTML: {}",
+                attempt_errors.join("; ")
+            ),
         )
             .into_response();
     };
@@ -462,6 +493,11 @@ fn should_skip_forwarded_header(name: &header::HeaderName) -> bool {
         || name == &header::ACCEPT_ENCODING
         || name == &header::CONNECTION
         || name == &header::UPGRADE
+        // Collabora never uses the app's cookies (WOPI auth travels in
+        // access_token), and oversized cookie headers (e.g. Authentik
+        // sessions, shared per-host across ports) push the request over
+        // coolwsd's header size limit, which makes it hang without replying.
+        || name == &header::COOKIE
         || name.as_str().starts_with("proxy-")
         || name.as_str().starts_with("x-forwarded-")
 }

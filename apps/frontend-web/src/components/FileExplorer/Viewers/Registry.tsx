@@ -71,6 +71,15 @@ const VoxPreview = React.lazy(() => import('./Specialized/VoxPreview'));
 const DxfPreview = React.lazy(() => import('./Specialized/DxfPreview'));
 const AiPdfPreview = React.lazy(() => import('./Specialized/AiPdfPreview'));
 const PlaylistPreview = React.lazy(() => import('./Specialized/PlaylistPreview'));
+const MhtmlPreview = React.lazy(() => import('./Specialized/MhtmlPreview'));
+const MsgPreview = React.lazy(() => import('./Specialized/MsgPreview'));
+const GzipPreview = React.lazy(() => import('./Specialized/GzipPreview'));
+const EbookPreview = React.lazy(() => import('./Specialized/EbookPreview'));
+const ExcalidrawPreview = React.lazy(() => import('./Specialized/ExcalidrawPreview'));
+const DjvuPreview = React.lazy(() => import('./Specialized/DjvuPreview'));
+const PlistPreview = React.lazy(() => import('./Code/PlistPreview'));
+const HarPreview = React.lazy(() => import('./Code/HarPreview'));
+const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -247,6 +256,105 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'ai-pdf',
         test: (name) => utils.isAiFile(name),
         component: AiPdfPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'mhtml',
+        test: (name) => utils.isMhtmlFile(name),
+        component: MhtmlPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'msg',
+        test: (name) => utils.isMsgFile(name),
+        component: MsgPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'gzip',
+        test: (name) => utils.isGzipFile(name),
+        component: GzipPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'ebook',
+        test: (name) => utils.isEbookFile(name),
+        component: EbookPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'excalidraw',
+        test: (name) => utils.isExcalidrawFile(name),
+        component: ExcalidrawPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'djvu',
+        test: (name) => utils.isDjvuFile(name),
+        component: DjvuPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'plist',
+        test: (name) => utils.isPlistFile(name),
+        component: PlistPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'har',
+        test: (name) => utils.isHarFile(name),
+        component: HarPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'mpegts',
+        test: (name) => utils.isMpegTsVideoFile(name),
+        component: MpegtsPlayer,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

@@ -139,7 +139,11 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             'vtt': 'plaintext',
             'ass': 'plaintext',
             'ssa': 'plaintext',
-            'lrc': 'plaintext'
+            'lrc': 'plaintext',
+            'mmd': 'plaintext',
+            'puml': 'plaintext',
+            'plantuml': 'plaintext',
+            'pu': 'plaintext'
         };
 
         const lang = langMap[extension];
@@ -169,6 +173,8 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isJsonl = ['jsonl', 'ndjson'].includes(extension);
     const isDot = ['dot', 'gv'].includes(extension);
     const isAdoc = ['adoc', 'asciidoc'].includes(extension);
+    const isMermaid = extension === 'mmd';
+    const isPlantUml = ['puml', 'plantuml', 'pu'].includes(extension);
     const isCsv = extension === 'csv' || (!isSubtitle && !isJsonl && !isDot && !isAdoc && value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
@@ -238,7 +244,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isDwi = isDwiFile(filename);
     const isOsu = isOsuFile(filename);
     const isModel = isModelFile(filename);
-    const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
+    const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isMermaid || isPlantUml || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);
 
     const tsxPreviewContent = useMemo(() => {
@@ -546,6 +552,17 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         <GraphvizPreview value={value} />
     ) : isAdoc ? (
         <AsciidocPreview value={value} />
+    ) : (isMermaid || isPlantUml) ? (
+        // Standalone diagram sources reuse the markdown pipeline's mermaid /
+        // PlantUML fence renderers by wrapping the file in a code fence.
+        <div style={{ height: '100%', overflowY: 'auto', padding: 'clamp(16px, 4vw, 32px)', background: '#fff', color: '#333' }}>
+            <div className="markdown-preview" style={{ maxWidth: '900px', margin: '0 auto' }}>
+                <GrowiMarkdownPreview
+                    content={'```' + (isMermaid ? 'mermaid' : 'plantuml') + '\n' + value.replace(/```/g, '') + '\n```'}
+                    variant="light"
+                />
+            </div>
+        </div>
     ) : isCsv ? (
         <div style={{ height: '100%', overflow: 'auto', background: '#fff', padding: '16px' }}>
             <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px', color: '#333' }}>

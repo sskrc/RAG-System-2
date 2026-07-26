@@ -194,6 +194,10 @@ function setCollaboraForwardHeaders(proxyReq: ClientRequest, req: IncomingMessag
     proxyReq.setHeader('X-Forwarded-Host', req.headers.host);
   }
   proxyReq.setHeader('X-Forwarded-Proto', getForwardedProto(req));
+  // Collabora never uses the app's cookies (WOPI auth travels in the
+  // access_token), and oversized cookies (e.g. Authentik sessions) exceed
+  // coolwsd's header size limit, which makes it hang without replying.
+  proxyReq.removeHeader('cookie');
 }
 
 function getForwardedProto(req: IncomingMessage) {

@@ -1,7 +1,7 @@
 export const isTextFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase();
-    return ['txt', 'md', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'json', 'yml', 'yaml', 'toml', 'sh', 'css', 'html', 'htm', 'mhtml', 'go', 'rs', 'rb', 'c', 'cpp', 'cc', 'h', 'hpp', 'sql', 'xml', 'csv', 'ino', 'log', 'php', 'tlh', 'vbs', 'bat', 'vsh', 'cmd', 'ini', 'htaccess', 'ps1', 'config', 'ahk', 'kt', 'user', 'list', 'cs', 'asm', 'dat', 'java', 'vb', 'xsd', 'diff', 'patch', 'tex', 'json5', 'cfg', 'unity', 'prefab', 'anim', 'controller', 'spriteatlas', 'physicMaterial', 'renderTexture', 'mat', 'asset', 'meta', 'shader', 'frag', 'fx', 'fxh', 'cginc', 'hdrpterraintoolshader', 'urpterraintoolshader', 'compute', 'bval', 'bvec', 'cube', 'qml', 'xib', 'storyboard', 'ui', 'dialog', 'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto', 'jsonl', 'ndjson', 'dot', 'gv', 'adoc', 'asciidoc', 'srt', 'vtt', 'ass', 'ssa', 'lrc'].includes(ext || '');
+    return ['txt', 'md', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'json', 'yml', 'yaml', 'toml', 'sh', 'css', 'html', 'htm', 'mhtml', 'go', 'rs', 'rb', 'c', 'cpp', 'cc', 'h', 'hpp', 'sql', 'xml', 'csv', 'ino', 'log', 'php', 'tlh', 'vbs', 'bat', 'vsh', 'cmd', 'ini', 'htaccess', 'ps1', 'config', 'ahk', 'kt', 'user', 'list', 'cs', 'asm', 'dat', 'java', 'vb', 'xsd', 'diff', 'patch', 'tex', 'json5', 'cfg', 'unity', 'prefab', 'anim', 'controller', 'spriteatlas', 'physicMaterial', 'renderTexture', 'mat', 'asset', 'meta', 'shader', 'frag', 'fx', 'fxh', 'cginc', 'hdrpterraintoolshader', 'urpterraintoolshader', 'compute', 'bval', 'bvec', 'cube', 'qml', 'xib', 'storyboard', 'ui', 'dialog', 'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto', 'jsonl', 'ndjson', 'dot', 'gv', 'adoc', 'asciidoc', 'srt', 'vtt', 'ass', 'ssa', 'lrc', 'mmd', 'puml', 'plantuml', 'pu'].includes(ext || '');
 };
 
 export const isEpsFile = (name: string) => {
@@ -279,7 +279,7 @@ export const isXcfFile = (name: string) => {
 export const is3DFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase() || '';
-    return ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3ds', '3mf', 'usdz', 'x3d', 'dae'].includes(ext || '');
+    return ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', '3ds', '3mf', 'usdz', 'x3d', 'dae', 'pcd', 'xyz', 'vtk', 'wrl', 'vrm'].includes(ext || '');
 };
 
 export const isIpynbFile = (name: string) => {
@@ -497,6 +497,8 @@ export const isOfficeFile = (name: string) => {
         'xls', 'xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb',
         'ppt', 'pptx', 'pptm', 'potx', 'potm', 'ppsx',
         'odt', 'ods', 'odp', 'odf', 'odg', 'ott', 'ots', 'otp',
+        'fodt', 'fods', 'fodp', 'pps',
+        'vsd', 'vsdx', 'wpd',
         'rtf', 'csv', 'pdf'
     ];
     return officeExts.includes(ext);
@@ -505,7 +507,8 @@ export const isOfficeFile = (name: string) => {
 export const isSidebarPreviewSupported = (name: string) => {
     return isImageFile(name) || is3DFile(name) || isGCodeFile(name) ||
         isAudioFile(name) || isVideoFile(name) || isMidiFile(name) ||
-        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name);
+        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name)
+        || isMhtmlFile(name) || isMsgFile(name) || isGzipFile(name) || isEbookFile(name) || isExcalidrawFile(name) || isPlistFile(name) || isHarFile(name) || isDjvuFile(name);
 };
 
 export const isComicArchiveFile = (name: string) => {
@@ -593,6 +596,65 @@ export const isPlaylistFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase() || '';
     return ['m3u', 'm3u8', 'pls', 'cue'].includes(ext);
+};
+
+// MHTML web archives (multipart/related MIME)
+export const isMhtmlFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['mht', 'mhtml'].includes(ext);
+};
+
+// Outlook messages (CFB container)
+export const isMsgFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.msg');
+};
+
+// Single-file gzip payloads (tarballs stay with the archive viewer)
+export const isGzipFile = (name: string) => {
+    if (!name) return false;
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.svgz')) return true;
+    return lower.endsWith('.gz') && !lower.endsWith('.tar.gz');
+};
+
+// E-book formats handled by foliate-js (EPUB has its own viewer)
+export const isEbookFile = (name: string) => {
+    if (!name) return false;
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.fb2.zip')) return true;
+    const ext = lower.split('.').pop() || '';
+    return ['mobi', 'azw', 'azw3', 'fb2', 'fbz'].includes(ext);
+};
+
+export const isExcalidrawFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.excalidraw');
+};
+
+export const isPlistFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.plist');
+};
+
+export const isHarFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.har');
+};
+
+export const isDjvuFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['djvu', 'djv'].includes(ext);
+};
+
+// MPEG-TS / FLV containers playable through mpegts.js (MSE remux).
+// Plain .ts stays TypeScript.
+export const isMpegTsVideoFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['m2ts', 'mts', 'flv'].includes(ext);
 };
 
 export const isLikelyBinary = (content: string) => {

@@ -1,0 +1,89 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { AlertCircle } from 'lucide-react';
+import { buildContentUrl } from '../Common/fileUrls';
+
+// MPEG-TS (.m2ts/.mts, AVCHD camcorder clips) and FLV playback via
+// mpegts.js, which remuxes the stream into MSE-friendly fMP4.
+
+interface MpegtsPlayerProps {
+    fileUuid: string;
+    filename: string;
+    shareToken?: string;
+    shareSubPath?: string;
+}
+
+const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareToken }) => {
+    const { t } = useTranslation();
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+
+        let player: { destroy: () => void } | null = null;
+        let cancelled = false;
+
+        (async () => {
+            try {
+                const { default: mpegts } = await import('mpegts.js');
+                if (cancelled) return;
+                if (!mpegts.isSupported()) {
+                    setError(t('preview.mpegts.unsupported', 'このブラウザは MSE 再生に対応していません'));
+                    return;
+                }
+
+                const ext = filename.split('.').pop()?.toLowerCase() || '';
+                const type = ext === 'flv' ? 'flv' : (ext === 'm2ts' || ext === 'mts' ? 'm2ts' : 'mpegts');
+                const instance = mpegts.createPlayer({
+                    type,
+                    isLive: false,
+                    url: buildContentUrl(fileUuid, shareToken),
+                }, {
+                    lazyLoad: true,
+                    enableWorker: true,
+                });
+                player = instance;
+                instance.on(mpegts.Events.ERROR, (errorType: string, errorDetail: string) => {
+                    setError(`${errorType}: ${errorDetail}`);
+                });
+                instance.attachMediaElement(video);
+                instance.load();
+            } catch (e) {
+                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            try { player?.destroy(); } catch { /* already destroyed */ }
+        };
+    }, [fileUuid, shareToken, filename, t]);
+
+    if (error) {
+        return (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#000', padding: '24px', textAlign: 'center' }}>
+                <AlertCircle size={32} />
+                <span>{error}</span>
+                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} style={{ color: 'var(--accent-primary)', fontSize: '14px' }}>
+                    {t('preview.downloadFile')}
+                </a>
+            </div>
+        );
+    }
+
+    return (
+        <div style={{ width: '100%', height: '100%', background: '#000', display: 'flex' }}>
+            <video
+                ref={videoRef}
+                controls
+                playsInline
+                title={filename}
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            />
+        </div>
+    );
+};
+
+export default MpegtsPlayer;

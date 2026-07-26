@@ -17,12 +17,14 @@ import { useOptionalConfig } from '../../contexts/ConfigContext';
 const GerberViewer = React.lazy(() => import('./Viewers/Specialized/GerberViewer'));
 const VideoPlayer = React.lazy(() => import('./Viewers/Video/VideoPlayer'));
 const ArchiveViewer = React.lazy(() => import('./Viewers/ArchiveViewer').then((module) => ({ default: module.ArchiveViewer })));
+const MediaInfoPanel = React.lazy(() => import('./Viewers/Common/MediaInfoPanel'));
 
 import {
     formatSize, isTextFile, isImageFile, isBrowserViewableImage, isAudioFile,
     isRomFile, isPotentiallyRom,
     isVideoFile, isArchiveFile, is3DFile, isBinaryFile, isSpecializedImageFile,
-    getRomSystem, formatMediaTime, isLikelyBinary, isEpsFile, isModelFile
+    getRomSystem, formatMediaTime, isLikelyBinary, isEpsFile, isModelFile,
+    isBrowserPlayableVideo
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 
@@ -2861,6 +2863,35 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     return null;
                                                 }
 
+                                                if (!isBrowserPlayableVideo(actualFilename)) {
+                                                    // Browser cannot decode this container/codec —
+                                                    // show codec details (MediaInfo) instead of a black player.
+                                                    return (
+                                                        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
+                                                            <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: '24px', alignItems: 'center', padding: '32px 16px' }}>
+                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', background: '#000' }}>
+                                                                    <Thumbnail file={previewFile} size="100%" />
+                                                                </div>
+                                                                <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid rgba(255,255,255,0.05)', boxSizing: 'border-box' }}>
+                                                                    <h3 style={{ fontSize: '20px', fontWeight: 600, color: '#fff', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
+                                                                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
+                                                                    <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '12px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
+                                                                    <div style={{ marginTop: '20px' }}>
+                                                                        <React.Suspense fallback={null}>
+                                                                            <MediaInfoPanel
+                                                                                fileUuid={actualFileUuid}
+                                                                                filename={actualFilename}
+                                                                                shareToken={shareToken}
+                                                                                fileSizeBytes={metadata.size}
+                                                                            />
+                                                                        </React.Suspense>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                }
+
                                                 return (
                                                     <React.Suspense fallback={
                                                         <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
@@ -2878,15 +2909,25 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
                                             if (isAudioFile(actualFilename)) {
                                                 return (
-                                                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                        <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '32px', alignItems: 'center' }}>
+                                                    <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
+                                                        <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '32px', alignItems: 'center', padding: '32px 16px' }}>
                                                             <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
                                                                 <Thumbnail file={previewFile} size="100%" />
                                                             </div>
-                                                            <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid rgba(255,255,255,0.05)' }}>
-                                                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: '#fff', marginBottom: '8px' }}>{actualFilename}</h3>
+                                                            <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid rgba(255,255,255,0.05)', boxSizing: 'border-box' }}>
+                                                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: '#fff', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
                                                                 <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
                                                                 <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '20px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
+                                                                <div style={{ marginTop: '20px' }}>
+                                                                    <React.Suspense fallback={null}>
+                                                                        <MediaInfoPanel
+                                                                            fileUuid={actualFileUuid}
+                                                                            filename={actualFilename}
+                                                                            shareToken={shareToken}
+                                                                            fileSizeBytes={metadata.size}
+                                                                        />
+                                                                    </React.Suspense>
+                                                                </div>
                                                             </div>
                                                         </div>
                                                     </div>

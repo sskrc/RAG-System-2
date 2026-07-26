@@ -564,6 +564,63 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         onError(err);
                     });
                 }).catch(onError);
+            } else if (ext === 'vrm') {
+                Promise.all([
+                    import('three/examples/jsm/loaders/GLTFLoader.js'),
+                    import('@pixiv/three-vrm'),
+                ]).then(([{ GLTFLoader }, { VRMLoaderPlugin, VRMUtils }]) => {
+                    const loader = new GLTFLoader();
+                    loader.register((parser) => new VRMLoaderPlugin(parser));
+                    loader.load(url, (gltf) => {
+                        const vrm = gltf.userData.vrm;
+                        if (!vrm) {
+                            onModelLoaded(gltf.scene, gltf.animations);
+                            return;
+                        }
+                        VRMUtils.removeUnnecessaryVertices(vrm.scene);
+                        VRMUtils.combineSkeletons(vrm.scene);
+                        // VRM0 models face away from the default camera
+                        VRMUtils.rotateVRM0(vrm);
+                        onModelLoaded(vrm.scene);
+                    }, undefined, onError);
+                }).catch(onError);
+            } else if (ext === 'pcd') {
+                import('three/examples/jsm/loaders/PCDLoader.js').then(({ PCDLoader }) => {
+                    const loader = new PCDLoader();
+                    loader.load(url, (points) => onModelLoaded(points), undefined, onError);
+                }).catch(onError);
+            } else if (ext === 'xyz') {
+                import('three/examples/jsm/loaders/XYZLoader.js').then(({ XYZLoader }) => {
+                    const loader = new XYZLoader();
+                    loader.load(url, (geometry: THREE.BufferGeometry) => {
+                        const hasColors = !!geometry.attributes.color;
+                        const material = new THREE.PointsMaterial({
+                            size: 0.02,
+                            vertexColors: hasColors,
+                            color: hasColors ? 0xffffff : 0x8888cc,
+                        });
+                        onModelLoaded(new THREE.Points(geometry, material));
+                    }, undefined, onError);
+                }).catch(onError);
+            } else if (ext === 'vtk') {
+                import('three/examples/jsm/loaders/VTKLoader.js').then(({ VTKLoader }) => {
+                    const loader = new VTKLoader();
+                    loader.load(url, (geometry) => {
+                        geometry.computeVertexNormals();
+                        const material = new THREE.MeshStandardMaterial({
+                            color: 0x8888cc,
+                            metalness: 0.2,
+                            roughness: 0.6,
+                            side: THREE.DoubleSide,
+                        });
+                        onModelLoaded(new THREE.Mesh(geometry, material));
+                    }, undefined, onError);
+                }).catch(onError);
+            } else if (ext === 'wrl') {
+                import('three/examples/jsm/loaders/VRMLLoader.js').then(({ VRMLLoader }) => {
+                    const loader = new VRMLLoader();
+                    loader.load(url, (scene) => onModelLoaded(scene), undefined, onError);
+                }).catch(onError);
             } else if (ext === '3mf') {
                 // ── 3MF Loader ───────────────────────────────────────────
                 fetch(url)

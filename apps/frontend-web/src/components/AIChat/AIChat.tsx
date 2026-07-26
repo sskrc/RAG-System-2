@@ -9,7 +9,7 @@ import { getStatusString } from '../../services/ConversionService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { CHAT_HISTORY_COOKIE_NAME, CHAT_HISTORY_COOKIE_MAX_PARTS, clearChunkedCookieValue, encodeChunkedCookieValue, loadChunkedCookieValue, writeChunkedCookieValue } from '../../utils/chatHistoryStorage';
+import { clearChatHistory, loadChatHistory, saveChatHistory } from '../../utils/chatHistoryStorage';
 
 interface ChatAttachment {
     id: string;
@@ -181,6 +181,11 @@ const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
 const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 const MAX_IMAGE_ATTACHMENTS = 4;
+// History persistence caps sized for IndexedDB (browser-local, never on the
+// wire). A single attachment data URL stays well below this thanks to the
+// upload caps above; the whole-history cap sheds oldest messages first.
+const MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS = 20 * 1024 * 1024;
+const MAX_PERSISTED_HISTORY_CHARS = 64 * 1024 * 1024;
 
 const formatBytes = (bytes: number) => {
     if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -302,6 +307,7 @@ type PersistedChatAttachment = {
     mime: string;
     size: number;
     content?: string;
+    dataUrl?: string;
     truncated?: boolean;
 };
 
@@ -511,7 +517,7 @@ const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boolean): Pe
     download_url: persistHistoryText(trace.download_url, aggressive, 256),
     download_ready: typeof trace.download_ready === 'boolean' ? trace.download_ready : undefined,
     jobs: Array.isArray(trace.jobs)
-        ? trace.jobs.slice(0, aggressive ? 6 : 12).map((job) => sanitizeHistoryJob(job, aggressive))
+        ? trace.jobs.slice(0, aggressive ? 6 : 24).map((job) => sanitizeHistoryJob(job, aggressive))
         : undefined,
     uploaded_count: typeof trace.uploaded_count === 'number' ? trace.uploaded_count : undefined,
     pending_operation: sanitizeHistoryOperation(trace.pending_operation, aggressive),
@@ -520,7 +526,7 @@ const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boolean): Pe
     operation_error: persistHistoryText(trace.operation_error, aggressive, 256),
     operation_summary: persistHistoryText(trace.operation_summary, aggressive, 256),
     images: Array.isArray(trace.images)
-        ? trace.images.slice(0, aggressive ? 6 : 12).map((image: SearchImageItem) => ({
+        ? trace.images.slice(0, aggressive ? 6 : 24).map((image: SearchImageItem) => ({
             title: persistHistoryText(image.title, aggressive, 160),
             image_url: persistHistoryText(image.image_url, aggressive, 512) || '',
             thumbnail_url: persistHistoryText(image.thumbnail_url, aggressive, 512) || persistHistoryText(image.image_url, aggressive, 512) || '',
@@ -532,9 +538,17 @@ const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boolean): Pe
 });
 
 const sanitizeHistoryAttachment = (attachment: ChatAttachment, aggressive: boolean): PersistedChatAttachment => {
-    const textLimit = aggressive ? 800 : 2000;
-    const content = attachment.kind === 'text'
-        ? persistHistoryText(attachment.content, aggressive, textLimit)
+    // aggressive mode is the last-resort fallback when the whole history
+    // exceeds MAX_PERSISTED_HISTORY_CHARS: keep metadata, drop payloads.
+    const content = attachment.kind === 'text' && !aggressive
+        ? attachment.content
+        : undefined;
+    const dataUrl = attachment.kind !== 'text'
+        && !aggressive
+        && typeof attachment.dataUrl === 'string'
+        && attachment.dataUrl.startsWith('data:')
+        && attachment.dataUrl.length <= MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS
+        ? attachment.dataUrl
         : undefined;
     return {
         id: attachment.id,
@@ -543,9 +557,8 @@ const sanitizeHistoryAttachment = (attachment: ChatAttachment, aggressive: boole
         mime: attachment.mime,
         size: attachment.size,
         content,
-        truncated: attachment.kind === 'text'
-            ? Boolean(attachment.truncated || (typeof attachment.content === 'string' && attachment.content.length > textLimit))
-            : attachment.truncated,
+        dataUrl,
+        truncated: attachment.truncated,
     };
 };
 
@@ -570,7 +583,7 @@ const sanitizeHistoryMessage = (message: Message, aggressive: boolean): Persiste
         }))
         : undefined,
     toolTrace: message.toolTrace && message.toolTrace.length > 0
-        ? message.toolTrace.slice(0, aggressive ? 12 : 24).map((trace) => sanitizeHistoryToolTrace(trace, aggressive))
+        ? message.toolTrace.slice(0, aggressive ? 12 : 100).map((trace) => sanitizeHistoryToolTrace(trace, aggressive))
         : undefined,
     isStreaming: message.isStreaming ? true : undefined,
 });
@@ -598,6 +611,9 @@ const hydratePersistedMessage = (message: PersistedChatMessage): Message => ({
             mime: attachment.mime || 'application/octet-stream',
             size: typeof attachment.size === 'number' ? attachment.size : 0,
             content: attachment.content,
+            dataUrl: typeof attachment.dataUrl === 'string' && attachment.dataUrl.startsWith('data:')
+                ? attachment.dataUrl
+                : undefined,
             truncated: attachment.truncated,
         }))
         : undefined,
@@ -705,73 +721,31 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
         if (messagesToPersist.length === 0) {
             if (!isCurrentRequest()) return false;
-            clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
+            await clearChatHistory();
             lastPersistedHistoryPayloadRef.current = null;
             return true;
         }
 
-        const encodePersistedMessages = async (persistedMessages: PersistedChatMessage[]) => {
-            const payload = JSON.stringify({
-                version: 1,
-                messages: persistedMessages,
-            } satisfies PersistedChatHistory);
-            const encoding = await encodeChunkedCookieValue(payload);
-            return { payload, encoding };
-        };
-
-        const commitPayload = async (persistedMessages: PersistedChatMessage[]) => {
+        // Shed oldest messages when the serialized history exceeds the
+        // IndexedDB budget; as a last resort keep attachment metadata only.
+        let working = messagesToPersist;
+        let payload = JSON.stringify(buildPersistedChatHistory(working, false));
+        while (payload.length > MAX_PERSISTED_HISTORY_CHARS && working.length > 1) {
             if (!isCurrentRequest()) return false;
-            const { payload, encoding } = await encodePersistedMessages(persistedMessages);
-            if (!isCurrentRequest()) return false;
-            if (encoding.parts.length > CHAT_HISTORY_COOKIE_MAX_PARTS) return false;
-            if (payload !== lastPersistedHistoryPayloadRef.current) {
-                if (!writeChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME, encoding)) return false;
-                if (!isCurrentRequest()) return false;
-                lastPersistedHistoryPayloadRef.current = payload;
-            }
-            return true;
-        };
-
-        const searchTrimmedSuffix = async (persistedMessages: PersistedChatMessage[]) => {
-            let low = 0;
-            let high = persistedMessages.length - 1;
-            let bestFit: { payload: string; encoding: Awaited<ReturnType<typeof encodeChunkedCookieValue>> } | null = null;
-
-            while (low <= high) {
-                const mid = Math.floor((low + high) / 2);
-                const candidate = persistedMessages.slice(mid);
-                const { payload, encoding } = await encodePersistedMessages(candidate);
-                if (!isCurrentRequest()) return false;
-                if (encoding.parts.length <= CHAT_HISTORY_COOKIE_MAX_PARTS) {
-                    bestFit = { payload, encoding };
-                    high = mid - 1;
-                } else {
-                    low = mid + 1;
-                }
-            }
-
-            if (!bestFit) return false;
-            if (!isCurrentRequest()) return false;
-            if (bestFit.payload !== lastPersistedHistoryPayloadRef.current) {
-                if (!writeChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME, bestFit.encoding)) return false;
-                if (!isCurrentRequest()) return false;
-                lastPersistedHistoryPayloadRef.current = bestFit.payload;
-            }
-            return true;
-        };
-
-        const standardMessages = buildPersistedChatHistory(messagesToPersist, false).messages;
-        if (await commitPayload(standardMessages)) return true;
-        if (await searchTrimmedSuffix(standardMessages)) return true;
-
-        const aggressiveMessages = buildPersistedChatHistory(messagesToPersist, true).messages;
-        if (await commitPayload(aggressiveMessages)) return true;
-        if (await searchTrimmedSuffix(aggressiveMessages)) return true;
+            working = working.slice(1);
+            payload = JSON.stringify(buildPersistedChatHistory(working, false));
+        }
+        if (payload.length > MAX_PERSISTED_HISTORY_CHARS) {
+            payload = JSON.stringify(buildPersistedChatHistory(working, true));
+            if (payload.length > MAX_PERSISTED_HISTORY_CHARS) return false;
+        }
 
         if (!isCurrentRequest()) return false;
-        clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
-        lastPersistedHistoryPayloadRef.current = null;
-        return false;
+        if (payload === lastPersistedHistoryPayloadRef.current) return true;
+        if (!(await saveChatHistory(payload))) return false;
+        if (!isCurrentRequest()) return false;
+        lastPersistedHistoryPayloadRef.current = payload;
+        return true;
     }, []);
 
     useEffect(() => {
@@ -807,10 +781,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         let cancelled = false;
         const restoreHistory = async () => {
             try {
-                const raw = await loadChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
+                const raw = await loadChatHistory();
                 if (cancelled || !isCurrentRequest()) return;
                 if (!raw) {
-                    clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
                     historyHydratedRef.current = true;
                     lastPersistedHistoryPayloadRef.current = null;
                     return;
@@ -838,13 +811,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 if (restoredMessages.length > 0) {
                     setMessages(restoredMessages);
                 } else {
-                    clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
+                    void clearChatHistory();
                     lastPersistedHistoryPayloadRef.current = null;
                 }
             } catch (error) {
                 if (!isCurrentRequest()) return;
-                console.warn('Failed to restore chat history from cookies:', error);
-                clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
+                console.warn('Failed to restore chat history from IndexedDB:', error);
+                void clearChatHistory();
                 historyHydratedRef.current = true;
                 lastPersistedHistoryPayloadRef.current = null;
             }
@@ -1589,7 +1562,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }
 
         clearAttachments();
-        clearChunkedCookieValue(CHAT_HISTORY_COOKIE_NAME);
+        void clearChatHistory();
         lastPersistedHistoryPayloadRef.current = null;
         historyHydratedRef.current = true;
         stickToBottomRef.current = true;

@@ -3292,16 +3292,24 @@ http://:${APP_SERVICE_PORT} {
     # Everything else is proxied straight to Collabora (plain HTTP on
     # loopback; no dedicated public port). Caddy's default X-Forwarded-*
     # handling forwards the real request host.
+    # Cookies are stripped everywhere: Collabora never uses them (WOPI auth
+    # travels in access_token) and oversized cookies (e.g. Authentik sessions,
+    # shared per-host across ports) exceed coolwsd's header size limit, which
+    # makes it hang without replying.
     handle /browser/dist/cool.html* {
         reverse_proxy 127.0.0.1:${FS_API_PORT}
     }
 
     handle /browser* {
-        reverse_proxy http://127.0.0.1:9980
+        reverse_proxy http://127.0.0.1:9980 {
+            header_up -Cookie
+        }
     }
 
     handle /hosting* {
-        reverse_proxy http://127.0.0.1:9980
+        reverse_proxy http://127.0.0.1:9980 {
+            header_up -Cookie
+        }
     }
 
     handle /cool* {
@@ -3310,6 +3318,7 @@ http://:${APP_SERVICE_PORT} {
             # against https://<Host>; normalize it so any public scheme/host
             # works. Document access is still gated by the WOPI token.
             header_up Origin "https://{http.request.hostport}"
+            header_up -Cookie
         }
     }
 

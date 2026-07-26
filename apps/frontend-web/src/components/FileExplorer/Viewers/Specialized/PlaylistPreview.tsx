@@ -35,6 +35,127 @@ interface ParsedPlaylist {
 
 const isExternalUrl = (value: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 
+// HLS media/master playlists carry #EXT-X-* tags; plain M3U track lists do not
+const isHlsManifest = (text: string) =>
+    text.trimStart().startsWith('#EXTM3U') && /#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE|VERSION|MAP)/.test(text);
+
+// ── HLS playback ─────────────────────────────────────────────────────────────
+
+interface HlsPlayerProps {
+    manifestText: string;
+    resolveLocation: (location: string) => string | null;
+    fetchLocationText: (location: string) => Promise<string | null>;
+}
+
+// Rewrite every URI in the manifest to an app content URL (or, for nested
+// variant playlists, to a blob of the recursively rewritten manifest) so that
+// hls.js can play segments stored as sibling files.
+const rewriteManifest = async (
+    text: string,
+    resolveLocation: (location: string) => string | null,
+    fetchLocationText: (location: string) => Promise<string | null>,
+    objectUrls: string[],
+    depth: number,
+): Promise<string> => {
+    const rewriteUri = async (uri: string): Promise<string> => {
+        if (isExternalUrl(uri) || uri.startsWith('data:') || uri.startsWith('blob:')) return uri;
+        if (/\.m3u8?$/i.test(uri.split('?')[0]) && depth < 2) {
+            const nested = await fetchLocationText(uri);
+            if (nested !== null) {
+                const rewritten = await rewriteManifest(nested, resolveLocation, fetchLocationText, objectUrls, depth + 1);
+                const url = URL.createObjectURL(new Blob([rewritten], { type: 'application/vnd.apple.mpegurl' }));
+                objectUrls.push(url);
+                return url;
+            }
+        }
+        return resolveLocation(uri) || uri;
+    };
+
+    const lines = text.split('\n');
+    const output: string[] = [];
+    for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, '');
+        if (!line.trim()) { output.push(line); continue; }
+        if (line.startsWith('#')) {
+            const uriAttr = line.match(/URI="([^"]+)"/);
+            if (uriAttr) {
+                output.push(line.replace(uriAttr[0], `URI="${await rewriteUri(uriAttr[1])}"`));
+            } else {
+                output.push(line);
+            }
+            continue;
+        }
+        output.push(await rewriteUri(line.trim()));
+    }
+    return output.join('\n');
+};
+
+const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fetchLocationText }) => {
+    const { t } = useTranslation();
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+
+        let cancelled = false;
+        let hls: { destroy: () => void } | null = null;
+        const objectUrls: string[] = [];
+
+        (async () => {
+            try {
+                const rewritten = await rewriteManifest(manifestText, resolveLocation, fetchLocationText, objectUrls, 0);
+                if (cancelled) return;
+                const manifestUrl = URL.createObjectURL(new Blob([rewritten], { type: 'application/vnd.apple.mpegurl' }));
+                objectUrls.push(manifestUrl);
+
+                const { default: Hls } = await import('hls.js');
+                if (cancelled) return;
+                if (Hls.isSupported()) {
+                    const instance = new Hls({ enableWorker: true });
+                    hls = instance;
+                    instance.on(Hls.Events.ERROR, (_event, data) => {
+                        if (data.fatal) setError(`${data.type}: ${data.details}`);
+                    });
+                    instance.loadSource(manifestUrl);
+                    instance.attachMedia(video);
+                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    video.src = manifestUrl;
+                } else {
+                    setError(t('preview.playlist.hlsUnsupported', 'このブラウザは HLS 再生に対応していません'));
+                }
+            } catch (e) {
+                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            try { hls?.destroy(); } catch { /* already destroyed */ }
+            objectUrls.forEach(url => URL.revokeObjectURL(url));
+        };
+    }, [manifestText, resolveLocation, fetchLocationText, t]);
+
+    if (error) {
+        return (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '13px', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                <span>{error}</span>
+            </div>
+        );
+    }
+
+    return (
+        <video
+            ref={videoRef}
+            controls
+            playsInline
+            style={{ width: '100%', aspectRatio: '16/9', background: '#000', borderRadius: '12px' }}
+        />
+    );
+};
+
 const parseM3u = (text: string): ParsedPlaylist => {
     const entries: PlaylistEntry[] = [];
     let pendingTitle: string | null = null;
@@ -159,6 +280,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [playlist, setPlaylist] = useState<ParsedPlaylist | null>(null);
+    const [rawText, setRawText] = useState<string>('');
     const [siblings, setSiblings] = useState<Map<string, string>>(new Map()); // basename(lower) -> uuid
     const [activeIndex, setActiveIndex] = useState<number | null>(null);
     const [playing, setPlaying] = useState(false);
@@ -178,6 +300,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const text = (await res.text()).replace(/^\uFEFF/, '').replace(/\r/g, '');
                 if (cancelled) return;
+                setRawText(text);
 
                 const ext = filename.split('.').pop()?.toLowerCase();
                 const parsed = ext === 'cue' ? parseCue(text) : (ext === 'pls' ? parsePls(text) : parseM3u(text));
@@ -220,6 +343,29 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
         return () => { cancelled = true; };
     }, [parentIno, shareToken, shareParentUuid]);
+
+    // Location → content URL, for HLS segments and nested playlists (no
+    // audio-extension filter: segments are .ts/.m4s/.aac and friends)
+    const resolveLocation = useCallback((location: string): string | null => {
+        if (isExternalUrl(location)) return location;
+        const basename = location.replace(/\\/g, '/').split('/').pop()?.split('?')[0]?.toLowerCase();
+        if (!basename) return null;
+        const uuid = siblings.get(basename);
+        if (!uuid) return null;
+        return buildContentUrl(uuid, shareToken);
+    }, [siblings, shareToken]);
+
+    const fetchLocationText = useCallback(async (location: string): Promise<string | null> => {
+        const url = resolveLocation(location);
+        if (!url) return null;
+        try {
+            const res = await fetch(url);
+            if (!res.ok) return null;
+            return (await res.text()).replace(/^\uFEFF/, '');
+        } catch {
+            return null;
+        }
+    }, [resolveLocation]);
 
     const resolveEntry = useCallback((entry: PlaylistEntry): string | null => {
         if (entry.isExternal) return null;
@@ -292,6 +438,31 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     }
 
     const playableCount = resolvedUrls.filter(Boolean).length;
+    const isHls = isHlsManifest(rawText);
+
+    if (isHls) {
+        return (
+            <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+                        <ListMusic size={18} />
+                        <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
+                            {t('preview.playlist.hlsStream', 'HLS ストリーム')}
+                        </span>
+                    </div>
+                    <HlsPlayer
+                        manifestText={rawText}
+                        resolveLocation={resolveLocation}
+                        fetchLocationText={fetchLocationText}
+                    />
+                    <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '12px' }}>
+                        {t('preview.playlist.hlsSegments', 'セグメント参照 {{count}} 件(同じフォルダ内のファイルを解決して再生します)', { count: playlist.entries.length })}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
