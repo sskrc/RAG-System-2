@@ -13,6 +13,7 @@ import { useConversion } from '../../contexts/ConversionContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { saveCollabDocument } from './Viewers/Code/collabSession';
 
 import FileList from './Components/FileList';
 import FileGrid from './Components/FileGrid';
@@ -1382,9 +1383,14 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (!fullPreviewFile || !fullPreviewFile.file_uuid) return false;
         setSaveLoading(true);
         try {
-            await axios.put(`/api/fs/files/${fullPreviewFile.file_uuid}`, {
-                content: editContent
-            });
+            // Prefer the collaborative session: the server persists the merged
+            // document (all participants' edits), not just this client's view.
+            const savedViaCollab = await saveCollabDocument(fullPreviewFile.file_uuid).catch(() => false);
+            if (!savedViaCollab) {
+                await axios.put(`/api/fs/files/${fullPreviewFile.file_uuid}`, {
+                    content: editContent
+                });
+            }
             void refreshVisibleInode(fullPreviewFile.id);
             return true;
         } catch (err) {

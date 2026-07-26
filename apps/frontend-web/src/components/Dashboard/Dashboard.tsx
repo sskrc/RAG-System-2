@@ -572,6 +572,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 return t('dashboard.benchmarks.items.yomitoku');
             case 'face_detection':
                 return t('dashboard.benchmarks.items.faceDetection');
+            case 'image_upscale':
+                return t('dashboard.benchmarks.items.imageUpscale');
             case 'whisper':
                 return t('dashboard.benchmarks.items.whisper');
             default:
@@ -609,6 +611,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             } else if (tokensPerSec >= 50) {
                 score = 2;
             } else if (tokensPerSec >= 30) {
+                score = 1;
+            } else {
+                score = 0;
+            }
+        } else if (entry.key === 'image_upscale' && typeof entry.duration_ms === 'number') {
+            if (entry.duration_ms <= 2_000) {
+                score = 3;
+            } else if (entry.duration_ms <= 5_000) {
+                score = 2;
+            } else if (entry.duration_ms <= 12_000) {
                 score = 1;
             } else {
                 score = 0;

@@ -3,7 +3,9 @@ use crate::api::ApiState;
 use crate::common::backend_runtime;
 use crate::common::config::Config;
 use crate::common::embedding_native;
+use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
+use crate::image_upscale_worker::benchmark_image_upscale;
 use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -107,6 +109,14 @@ struct FaceBenchmarkConfig {
 }
 
 #[derive(Clone)]
+struct ImageUpscaleBenchmarkConfig {
+    enabled: bool,
+    model_id: String,
+    detail: String,
+    sample_path: PathBuf,
+}
+
+#[derive(Clone)]
 struct WhisperBenchmarkCandidate {
     bin: String,
     selection: Option<native_binaries::NativeBinarySelection>,
@@ -141,6 +151,7 @@ struct ResolvedBenchmarks {
     embedding: EmbeddingBenchmarkConfig,
     ocr: OcrBenchmarkConfig,
     face: FaceBenchmarkConfig,
+    image_upscale: ImageUpscaleBenchmarkConfig,
     whisper: WhisperBenchmarkConfig,
 }
 
@@ -357,6 +368,21 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
     }
 }
 
+fn resolve_image_upscale_config(config: Option<&Config>) -> ImageUpscaleBenchmarkConfig {
+    let sample_path = sample_path("benchmarks/upscale.jpg");
+    let enabled = config
+        .and_then(|cfg| cfg.image_upscale_enabled)
+        .unwrap_or(true)
+        && sample_path.exists();
+    let model_id = default_image_upscale_model_id().to_string();
+    ImageUpscaleBenchmarkConfig {
+        enabled,
+        model_id: model_id.clone(),
+        detail: format!("benchmarks/upscale.jpg · model {}", model_id),
+        sample_path,
+    }
+}
+
 fn resolve_whisper_config() -> WhisperBenchmarkConfig {
     let model = prefer_existing_path(
         env_optional_string("WHISPER_CPP_MODEL")
@@ -431,9 +457,10 @@ fn seed_snapshot(
     embedding: &EmbeddingBenchmarkConfig,
     ocr: &OcrBenchmarkConfig,
     face: &FaceBenchmarkConfig,
+    image_upscale: &ImageUpscaleBenchmarkConfig,
     whisper: &WhisperBenchmarkConfig,
 ) -> StartupBenchmarksSnapshot {
-    let mut items = Vec::with_capacity(5);
+    let mut items = Vec::with_capacity(6);
     items.push(StartupBenchmarkItem {
         key: "ollama".to_string(),
         enabled: ollama.enabled,
@@ -502,6 +529,22 @@ fn seed_snapshot(
         error: None,
     });
     items.push(StartupBenchmarkItem {
+        key: "image_upscale".to_string(),
+        enabled: image_upscale.enabled,
+        status: if image_upscale.enabled {
+            "pending".to_string()
+        } else {
+            "disabled".to_string()
+        },
+        binary: None,
+        backend: None,
+        duration_ms: None,
+        metric_label: None,
+        metric_value: None,
+        detail: Some(image_upscale.detail.clone()),
+        error: None,
+    });
+    items.push(StartupBenchmarkItem {
         key: "whisper".to_string(),
         enabled: whisper.enabled,
         status: if whisper.enabled {
@@ -525,6 +568,20 @@ fn seed_snapshot(
         status: "running".to_string(),
         items,
     }
+}
+
+async fn run_image_upscale_benchmark(
+    config: &ImageUpscaleBenchmarkConfig,
+) -> Result<BenchmarkResult, String> {
+    let result = benchmark_image_upscale(&config.sample_path, &config.model_id).await?;
+    Ok(BenchmarkResult {
+        duration_ms: result.duration_ms,
+        metric_label: None,
+        metric_value: None,
+        detail: result.detail.or_else(|| Some(config.detail.clone())),
+        backend: result.backend,
+        binary: result.binary,
+    })
 }
 
 fn backend_label_from_selection_and_state(
@@ -977,10 +1034,45 @@ async fn run_ocr_benchmark(
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
-    Ok(result_from_duration(
+    let mut result = result_from_duration(
         duration_ms,
         Some("benchmarks/OCR.jpg (2nd request)".to_string()),
-    ))
+    );
+    // The OCR response reports which device actually served the request.
+    result.backend = body
+        .get("device")
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && value != "none" && value != "disabled");
+    Ok(result)
+}
+
+async fn fetch_ai_worker_face_device(
+    state: &ApiState,
+    base_url: &str,
+    token: &str,
+) -> Option<String> {
+    let response = state
+        .ai_client
+        .get(format!(
+            "{}/api/ai/status",
+            base_url.trim().trim_end_matches('/')
+        ))
+        .timeout(Duration::from_secs(10))
+        .header("X-Internal-Token", token)
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let payload = response.json::<Value>().await.ok()?;
+    payload
+        .get("face")
+        .and_then(|face| face.get("device"))
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && value != "none" && value != "disabled")
 }
 
 async fn run_face_benchmark(
@@ -1047,7 +1139,7 @@ async fn run_face_benchmark(
         .ai_client
         .post(&endpoint)
         .timeout(Duration::from_secs(120))
-        .header("X-Internal-Token", token)
+        .header("X-Internal-Token", token.clone())
         .json(&payload)
         .send()
         .await
@@ -1063,10 +1155,14 @@ async fn run_face_benchmark(
     if !status.is_success() {
         return Err(error_text_from_response(status, &body));
     }
-    Ok(result_from_duration(
+    let mut result = result_from_duration(
         duration_ms,
         Some("benchmarks/Face.jpg (2nd request)".to_string()),
-    ))
+    );
+    // The analyze response carries no device info; the worker status reports
+    // which execution provider the face models actually loaded on.
+    result.backend = fetch_ai_worker_face_device(state, &config.base_url, &token).await;
+    Ok(result)
 }
 
 async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
@@ -1482,14 +1578,16 @@ fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> Resol
     let embedding = resolve_embedding_config(config);
     let ocr = resolve_ocr_config(state, config);
     let face = resolve_face_config(state, config);
+    let image_upscale = resolve_image_upscale_config(config);
     let whisper = resolve_whisper_config();
-    let snapshot = seed_snapshot(&ollama, &embedding, &ocr, &face, &whisper);
+    let snapshot = seed_snapshot(&ollama, &embedding, &ocr, &face, &image_upscale, &whisper);
     ResolvedBenchmarks {
         snapshot,
         ollama,
         embedding,
         ocr,
         face,
+        image_upscale,
         whisper,
     }
 }
@@ -1569,6 +1667,23 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                 }
                 Err(error) => {
                     set_item_error(&mut snapshot, "face_detection", error);
+                }
+            }
+            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+        }
+
+        if resolved.image_upscale.enabled {
+            if !benchmark_run_is_current(&state, run_id) {
+                return;
+            }
+            set_item_running(&mut snapshot, "image_upscale");
+            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            match run_image_upscale_benchmark(&resolved.image_upscale).await {
+                Ok(result) => {
+                    set_item_success(&mut snapshot, "image_upscale", result);
+                }
+                Err(error) => {
+                    set_item_error(&mut snapshot, "image_upscale", error);
                 }
             }
             let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);

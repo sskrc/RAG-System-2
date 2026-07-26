@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use tokio::fs;
 use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
 use tokio::process::Command;
 use tokio::sync::{watch, Semaphore};
@@ -82,6 +83,14 @@ pub struct ImageUpscaleCapabilities {
     pub output_format: String,
     pub supported_input_extensions: Vec<String>,
     pub models: Vec<ImageUpscaleModelSpecPublic>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageUpscaleBenchmarkResult {
+    pub duration_ms: u64,
+    pub detail: Option<String>,
+    pub backend: Option<String>,
+    pub binary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -240,6 +249,10 @@ fn build_runtime_config() -> ImageUpscaleRuntimeConfig {
         job_retention_seconds: env_u64("AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS", 24 * 60 * 60),
         max_concurrent_jobs: env_usize("AI_IMAGE_UPSCALE_MAX_WORKERS", 1),
     }
+}
+
+fn workspace_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn now_unix_seconds() -> u64 {
@@ -1419,4 +1432,174 @@ impl ImageUpscaleManager {
 
 pub fn build_capabilities() -> ImageUpscaleCapabilities {
     image_upscale_capabilities()
+}
+
+pub async fn benchmark_image_upscale(
+    source_path: &Path,
+    model_id: &str,
+) -> Result<ImageUpscaleBenchmarkResult, String> {
+    if !source_path.exists() {
+        return Err(format!(
+            "Image upscale sample not found: {}",
+            source_path.display()
+        ));
+    }
+
+    let model_spec = image_upscale_model_spec(model_id)
+        .ok_or_else(|| "Unsupported image upscale model".to_string())?;
+    let native_model_name = image_upscale_native_model_name(model_id)
+        .ok_or_else(|| "Unsupported image upscale model".to_string())?;
+    let config = build_runtime_config();
+    let workspace = std::env::temp_dir().join(format!("rag-startup-image-upscale-{}", Uuid::new_v4()));
+    fs::create_dir_all(&workspace)
+        .await
+        .map_err(|error| format!("failed to create temp directory: {error}"))?;
+    let source_label = source_path
+        .strip_prefix(workspace_root())
+        .ok()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| source_path.display().to_string());
+
+    let jobs = Arc::new(Mutex::new(HashMap::new()));
+    let job_id = Uuid::new_v4().simple().to_string();
+    let input_path = workspace.join("input.png");
+    let output_path = workspace.join("output.png");
+
+    let source_image = load_input_image(source_path)?;
+    let has_alpha = source_image.color().has_alpha();
+    let source_rgba = source_image.to_rgba8();
+    let alpha_channel = if has_alpha {
+        Some(extract_alpha_channel(&source_rgba))
+    } else {
+        None
+    };
+    let source_rgb = DynamicImage::ImageRgba8(source_rgba).to_rgb8();
+    DynamicImage::ImageRgb8(source_rgb)
+        .save_with_format(&input_path, ImageFormat::Png)
+        .map_err(|error| format!("Failed to write normalized input image: {}", error))?;
+
+    let tile_sizes = if config.tile_sizes.is_empty() {
+        vec![128, 96, 64]
+    } else {
+        config.tile_sizes.clone()
+    };
+    let device_mode = binary_device_mode(&config.device_policy);
+    let attempt_sequences = if config.allow_cpu_fallback && device_mode != DeviceMode::Cpu {
+        vec![DeviceMode::Auto, DeviceMode::Cpu]
+    } else {
+        vec![device_mode]
+    };
+    let started = Instant::now();
+    let mut attempt_errors = Vec::new();
+    let mut completed = false;
+    let mut completed_device = device_mode;
+    let mut completed_tile_size = tile_sizes.first().copied().unwrap_or(128);
+
+    for attempt_device in attempt_sequences {
+        let mut device_failed = false;
+        for (index, tile_size) in tile_sizes.iter().copied().enumerate() {
+            let attempt = ImageUpscaleManager::run_realesrgan_attempt(
+                &jobs,
+                &job_id,
+                &input_path,
+                output_path.clone(),
+                native_model_name,
+                model_spec.scale,
+                tile_size,
+                attempt_device,
+                &config,
+            );
+            let attempt_result = match tokio::time::timeout(Duration::from_secs(120), attempt).await
+            {
+                Ok(result) => result,
+                Err(_) => {
+                    let _ = fs::remove_dir_all(&workspace).await;
+                    return Err(format!(
+                        "Image upscale attempt timed out after 120s (model={}, tile_size={}, device={})",
+                        native_model_name,
+                        tile_size,
+                        device_mode_label(attempt_device)
+                    ));
+                }
+            };
+
+            match attempt_result {
+                Ok(()) => {
+                    completed = true;
+                    completed_device = attempt_device;
+                    completed_tile_size = tile_size;
+                    break;
+                }
+                Err(error) => {
+                    attempt_errors.push(error.clone());
+                    let retryable = should_retry_with_smaller_tile(&error);
+                    let has_more_tiles = index + 1 < tile_sizes.len();
+                    if retryable && has_more_tiles {
+                        continue;
+                    }
+                    device_failed = true;
+                    break;
+                }
+            }
+        }
+
+        if completed {
+            break;
+        }
+        if !device_failed {
+            break;
+        }
+    }
+
+    if !completed {
+        let message = attempt_errors
+            .last()
+            .cloned()
+            .unwrap_or_else(|| "Image upscale failed".to_string());
+        let _ = fs::remove_dir_all(&workspace).await;
+        return Err(message);
+    }
+
+    let mut output_image = match image::open(&output_path) {
+        Ok(image) => image,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&workspace).await;
+            return Err(format!("Failed to read upscale output: {}", error));
+        }
+    };
+
+    if let Some(alpha) = alpha_channel {
+        let alpha = image::imageops::resize(
+            &alpha,
+            output_image.width(),
+            output_image.height(),
+            FilterType::Lanczos3,
+        );
+        let mut rgba = output_image.to_rgba8();
+        for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
+            pixel[3] = alpha_pixel[0];
+        }
+        output_image = DynamicImage::ImageRgba8(rgba);
+    }
+
+    if let Err(error) = output_image.save_with_format(&output_path, ImageFormat::Png) {
+        let _ = fs::remove_dir_all(&workspace).await;
+        return Err(format!("Failed to save upscale output: {}", error));
+    }
+
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let _ = fs::remove_dir_all(&workspace).await;
+
+    Ok(ImageUpscaleBenchmarkResult {
+        duration_ms,
+        detail: Some(format!(
+            "{} · model {} · tile_size={} · device={}",
+            source_label,
+            model_id,
+            completed_tile_size,
+            device_mode_label(completed_device)
+        )),
+        backend: Some(device_mode_label(completed_device).to_string()),
+        binary: Some(config.binary.clone()),
+    })
 }

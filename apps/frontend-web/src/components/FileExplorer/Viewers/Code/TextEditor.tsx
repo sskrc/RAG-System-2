@@ -569,6 +569,9 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         <div style={{ color: '#f44', padding: '20px' }}>{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</div>
     );
 
+    // The editor pane stays mounted in every view mode (edit / preview /
+    // split) — switching modes only changes CSS. This keeps the Monaco
+    // instance, collaborative binding, undo history and cursor alive.
     return (
         <div className="text-editor-viewer">
             {hasPreview ? (
@@ -584,21 +587,28 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                             ]}
                         />
                     </div>
-                    {viewMode === 'split' ? (
-                        <div
-                            ref={splitContainerRef}
-                            className="text-editor-split-content"
-                            style={{ '--text-editor-source-size': `${splitRatio}%` } as React.CSSProperties}
+                    <div
+                        ref={splitContainerRef}
+                        className="text-editor-content"
+                        data-mode={viewMode}
+                        style={{ '--text-editor-source-size': `${splitRatio}%` } as React.CSSProperties}
+                    >
+                        <section
+                            className="text-editor-pane text-editor-pane--source"
+                            aria-label={t('preview.edit')}
+                            aria-hidden={viewMode === 'preview'}
                         >
-                            <section className="text-editor-pane text-editor-pane--source" aria-label={t('preview.edit')}>
+                            {viewMode === 'split' && (
                                 <div className="text-editor-pane-header">
                                     <Code size={14} />
                                     <span>{t('preview.edit')}</span>
                                 </div>
-                                <div className="text-editor-pane-body">
-                                    {editorNode}
-                                </div>
-                            </section>
+                            )}
+                            <div className="text-editor-pane-body">
+                                {editorNode}
+                            </div>
+                        </section>
+                        {viewMode === 'split' && (
                             <div
                                 className="text-editor-split-resizer"
                                 role="separator"
@@ -624,26 +634,21 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                                     }
                                 }}
                             />
+                        )}
+                        {viewMode !== 'edit' && (
                             <section className="text-editor-pane text-editor-pane--preview" aria-label={previewLabel}>
-                                <div className="text-editor-pane-header">
-                                    {previewIcon}
-                                    <span>{previewLabel}</span>
-                                </div>
+                                {viewMode === 'split' && (
+                                    <div className="text-editor-pane-header">
+                                        {previewIcon}
+                                        <span>{previewLabel}</span>
+                                    </div>
+                                )}
                                 <div className="text-editor-pane-body">
                                     {previewNode}
                                 </div>
                             </section>
-                        </div>
-                    ) : (
-                        <div className="text-editor-single-content">
-                            {viewMode === 'preview' ? previewNode : editorNode}
-                            {viewMode === 'preview' && useCollaborativeEditor && fileUuid && (
-                                <div className="text-editor-hidden-collab-source" aria-hidden="true">
-                                    {editorNode}
-                                </div>
-                            )}
-                        </div>
-                    )}
+                        )}
+                    </div>
                 </>
             ) : (
                 <div className="text-editor-single-content">

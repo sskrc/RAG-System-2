@@ -65,9 +65,47 @@ const getBenchmarkState = (entry?: BenchmarkItem): ServiceState => {
     return entry.enabled === false ? 'not_configured' : 'warning';
 };
 
-const isGpuBackend = (value: string) => {
+const isAcceleratedBackend = (value: string) => {
     const normalized = value.trim().toLowerCase();
     return normalized !== '' && normalized !== 'cpu' && normalized !== 'unknown';
+};
+
+const formatBenchmarkDeviceLabel = (value: string) => {
+    const normalized = value.trim();
+    switch (normalized.toLowerCase()) {
+        case 'cpu':
+            return 'CPU';
+        case 'cuda':
+            return 'CUDA';
+        case 'cuda-modern':
+            return 'CUDA modern';
+        case 'cuda-legacy':
+            return 'CUDA legacy';
+        case 'hip':
+            return 'HIP';
+        case 'openvino':
+            return 'OpenVINO';
+        case 'vulkan':
+            return 'Vulkan';
+        default:
+            return normalized.toUpperCase();
+    }
+};
+
+const getBenchmarkDevicePalette = (value: string) => {
+    if (isAcceleratedBackend(value)) {
+        return {
+            accent: '#86efac',
+            background: 'rgba(74, 222, 128, 0.12)',
+            border: 'rgba(74, 222, 128, 0.28)',
+        };
+    }
+
+    return {
+        accent: '#93c5fd',
+        background: 'rgba(59, 130, 246, 0.10)',
+        border: 'rgba(59, 130, 246, 0.24)',
+    };
 };
 
 const formatBinaryLabel = (value: string) => {
@@ -88,6 +126,12 @@ const BenchmarkCard: React.FC<{
     const { t } = useTranslation();
     const isMobile = useIsMobile();
     const benchmarkPerformanceColors = ['#f87171', '#f59e0b', '#84cc16', '#22c55e'] as const;
+    const benchmarkPerformanceLabels = [
+        t('dashboard.benchmarks.performance.slow'),
+        t('dashboard.benchmarks.performance.normal'),
+        t('dashboard.benchmarks.performance.comfortable'),
+        t('dashboard.benchmarks.performance.verySmooth'),
+    ] as const;
 
     const describeBenchmarkStatus = (entry?: BenchmarkItem) => {
         if (!entry) return '...';
@@ -121,6 +165,8 @@ const BenchmarkCard: React.FC<{
                 return t('dashboard.benchmarks.items.yomitoku');
             case 'face_detection':
                 return t('dashboard.benchmarks.items.faceDetection');
+            case 'image_upscale':
+                return t('dashboard.benchmarks.items.imageUpscale');
             case 'whisper':
                 return t('dashboard.benchmarks.items.whisper');
             default:
@@ -158,6 +204,16 @@ const BenchmarkCard: React.FC<{
             } else if (tokensPerSec >= 50) {
                 score = 2;
             } else if (tokensPerSec >= 30) {
+                score = 1;
+            } else {
+                score = 0;
+            }
+        } else if (entry.key === 'image_upscale' && typeof entry.duration_ms === 'number') {
+            if (entry.duration_ms <= 2_000) {
+                score = 3;
+            } else if (entry.duration_ms <= 5_000) {
+                score = 2;
+            } else if (entry.duration_ms <= 12_000) {
                 score = 1;
             } else {
                 score = 0;
@@ -231,6 +287,7 @@ const BenchmarkCard: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {items.length > 0 ? items.map((item, idx) => {
                     const palette = getServicePalette(getBenchmarkState(item));
+                    const devicePalette = item.backend ? getBenchmarkDevicePalette(item.backend) : null;
                     const benchmarkPerformance = describeBenchmarkPerformance(item);
                     return (
                         <motion.div
@@ -243,226 +300,192 @@ const BenchmarkCard: React.FC<{
                                 borderRadius: isMobile ? '14px' : '12px',
                                 background: 'rgba(255,255,255,0.02)',
                                 border: `1px solid ${palette.border}`,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
                             }}
                         >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                    <span style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.3, wordBreak: 'break-word' }}>
+                                        {describeBenchmarkLabel(item.key)}
+                                    </span>
+                                </div>
+                                <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    padding: '5px 10px',
+                                    borderRadius: '999px',
+                                    background: palette.background,
+                                    border: `1px solid ${palette.border}`,
+                                    color: palette.accent,
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    whiteSpace: 'nowrap',
+                                    flexShrink: 0,
+                                }}>
+                                    <span style={{
+                                        width: '7px',
+                                        height: '7px',
+                                        borderRadius: '999px',
+                                        background: palette.accent,
+                                    }} />
+                                    {describeBenchmarkStatus(item)}
+                                </span>
+                            </div>
+                            {item.backend && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                                    <span
+                                        title={item.backend}
+                                        aria-label={item.backend}
+                                        style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '6px',
+                                            maxWidth: isMobile ? '100%' : '180px',
+                                            padding: '5px 10px',
+                                            borderRadius: '999px',
+                                            background: devicePalette?.background,
+                                            border: `1px solid ${devicePalette?.border}`,
+                                            color: devicePalette?.accent,
+                                            fontSize: '11px',
+                                            fontWeight: 700,
+                                            letterSpacing: '0.04em',
+                                            whiteSpace: 'nowrap',
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                        }}
+                                    >
+                                        {isAcceleratedBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
+                                        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {formatBenchmarkDeviceLabel(item.backend)}
+                                        </span>
+                                    </span>
+                                </div>
+                            )}
+                            {item.detail && (
+                                <div style={{
+                                    fontSize: '11px',
+                                    color: 'var(--text-muted)',
+                                    lineHeight: 1.5,
+                                    wordBreak: 'break-word',
+                                }}>
+                                    {item.detail}
+                                </div>
+                            )}
+                            {item.error && (
+                                <div style={{
+                                    fontSize: '11px',
+                                    color: '#f87171',
+                                    lineHeight: 1.5,
+                                    wordBreak: 'break-word',
+                                }}>
+                                    {item.error}
+                                </div>
+                            )}
                             <div
                                 style={{
                                     display: 'flex',
-                                    flexDirection: isMobile ? 'column' : 'row',
-                                    alignItems: isMobile ? 'stretch' : 'flex-start',
-                                    justifyContent: 'space-between',
-                                    gap: isMobile ? '10px' : '12px',
+                                    gap: '6px',
+                                    flexWrap: 'wrap',
+                                    justifyContent: 'flex-end',
+                                    width: '100%',
                                 }}
                             >
-                                <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                        <span style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.3 }}>
-                                            {describeBenchmarkLabel(item.key)}
-                                        </span>
-                                        {!item.enabled && (
-                                            <span style={{
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                                letterSpacing: '0.04em',
-                                                color: '#cbd5e1',
-                                                background: 'rgba(148, 163, 184, 0.12)',
-                                                border: '1px solid rgba(148, 163, 184, 0.18)',
-                                                borderRadius: '999px',
-                                                padding: '3px 7px',
-                                            }}>
-                                                {t('dashboard.benchmarks.disabled')}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {item.detail && (
-                                        <div style={{
-                                            fontSize: '11px',
-                                            color: 'var(--text-muted)',
-                                            marginTop: '5px',
-                                            lineHeight: 1.5,
-                                            wordBreak: 'break-word',
-                                        }}>
-                                            {item.detail}
-                                        </div>
-                                    )}
-                                    {item.error && (
-                                        <div style={{
-                                            fontSize: '11px',
-                                            color: '#f87171',
-                                            marginTop: '5px',
-                                            lineHeight: 1.5,
-                                            wordBreak: 'break-word',
-                                        }}>
-                                            {item.error}
-                                        </div>
-                                    )}
-                                </div>
-                                <div
-                                    style={{
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: isMobile ? 'flex-start' : 'flex-end',
-                                        gap: '8px',
-                                        flexShrink: 0,
-                                        width: isMobile ? '100%' : 'auto',
-                                    }}
-                                >
-                                    <span style={{
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '5px 10px',
-                                        borderRadius: '999px',
-                                        background: palette.background,
-                                        border: `1px solid ${palette.border}`,
-                                        color: palette.accent,
-                                        fontSize: '11px',
-                                        fontWeight: 700,
-                                        whiteSpace: 'nowrap',
-                                    }}>
-                                        <span style={{
-                                            width: '7px',
-                                            height: '7px',
+                                {item.binary && (
+                                    <span
+                                        title={item.binary}
+                                        style={{
+                                            fontSize: '10px',
+                                            fontWeight: 700,
+                                            letterSpacing: '0.04em',
+                                            color: '#cbd5e1',
+                                            background: 'rgba(255,255,255,0.04)',
+                                            border: '1px solid rgba(255,255,255,0.08)',
                                             borderRadius: '999px',
-                                            background: palette.accent,
-                                        }} />
-                                        {describeBenchmarkStatus(item)}
+                                            padding: '4px 8px',
+                                            whiteSpace: 'nowrap',
+                                            maxWidth: isMobile ? '100%' : '220px',
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                        }}
+                                    >
+                                        {formatBinaryLabel(item.binary)}
                                     </span>
+                                )}
+                                {typeof item.duration_ms === 'number' && (
+                                    <span style={{
+                                        fontSize: '10px',
+                                        fontWeight: 700,
+                                        letterSpacing: '0.04em',
+                                        color: '#cbd5e1',
+                                        background: 'rgba(255,255,255,0.04)',
+                                        border: '1px solid rgba(255,255,255,0.08)',
+                                        borderRadius: '999px',
+                                        padding: '4px 8px',
+                                        whiteSpace: 'nowrap',
+                                        maxWidth: isMobile ? '100%' : undefined,
+                                    }}>
+                                        {formatBenchmarkDuration(item.duration_ms)}
+                                    </span>
+                                )}
+                                {typeof item.metric_value === 'number' && item.metric_label && (
+                                    <span style={{
+                                        fontSize: '10px',
+                                        fontWeight: 700,
+                                        letterSpacing: '0.04em',
+                                        color: '#cbd5e1',
+                                        background: 'rgba(255,255,255,0.04)',
+                                        border: '1px solid rgba(255,255,255,0.08)',
+                                        borderRadius: '999px',
+                                        padding: '4px 8px',
+                                        whiteSpace: 'nowrap',
+                                        maxWidth: isMobile ? '100%' : undefined,
+                                    }}>
+                                        {item.metric_value.toFixed(1)} {item.metric_label}
+                                    </span>
+                                )}
+                            </div>
+                            {benchmarkPerformance && (
+                                <div style={{ width: '100%' }}>
                                     <div
                                         style={{
-                                            display: 'flex',
-                                            gap: '6px',
-                                            flexWrap: 'wrap',
-                                            justifyContent: isMobile ? 'flex-start' : 'flex-end',
+                                            display: 'grid',
+                                            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                                            gap: '4px',
                                             width: '100%',
                                         }}
                                     >
-                                        {item.binary && (
-                                            <span
-                                                title={item.binary}
-                                                style={{
-                                                    fontSize: '10px',
-                                                    fontWeight: 700,
-                                                    letterSpacing: '0.04em',
-                                                    color: '#cbd5e1',
-                                                    background: 'rgba(255,255,255,0.04)',
-                                                    border: '1px solid rgba(255,255,255,0.08)',
-                                                    borderRadius: '999px',
-                                                    padding: '4px 8px',
-                                                    whiteSpace: 'nowrap',
-                                                    maxWidth: isMobile ? '100%' : '220px',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                }}
-                                            >
-                                                {formatBinaryLabel(item.binary)}
-                                            </span>
-                                        )}
-                                        {item.backend && (
-                                            <span
-                                                title={`${t('dashboard.benchmarks.device')}: ${item.backend}`}
-                                                style={{
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '4px',
-                                                    fontSize: '10px',
-                                                    fontWeight: 700,
-                                                    letterSpacing: '0.04em',
-                                                    color: isGpuBackend(item.backend) ? '#86efac' : '#cbd5e1',
-                                                    background: isGpuBackend(item.backend)
-                                                        ? 'rgba(74, 222, 128, 0.08)'
-                                                        : 'rgba(255,255,255,0.04)',
-                                                    border: isGpuBackend(item.backend)
-                                                        ? '1px solid rgba(74, 222, 128, 0.24)'
-                                                        : '1px solid rgba(255,255,255,0.08)',
-                                                    borderRadius: '999px',
-                                                    padding: '4px 8px',
-                                                    whiteSpace: 'nowrap',
-                                                    maxWidth: isMobile ? '100%' : undefined,
-                                                }}
-                                            >
-                                                {isGpuBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
-                                                {item.backend.toUpperCase()}
-                                            </span>
-                                        )}
-                                        {typeof item.duration_ms === 'number' && (
-                                            <span style={{
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                                letterSpacing: '0.04em',
-                                                color: '#cbd5e1',
-                                                background: 'rgba(255,255,255,0.04)',
-                                                border: '1px solid rgba(255,255,255,0.08)',
-                                                borderRadius: '999px',
-                                                padding: '4px 8px',
-                                                whiteSpace: 'nowrap',
-                                                maxWidth: isMobile ? '100%' : undefined,
-                                            }}>
-                                                {formatBenchmarkDuration(item.duration_ms)}
-                                            </span>
-                                        )}
-                                        {typeof item.metric_value === 'number' && item.metric_label && (
-                                            <span style={{
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                                letterSpacing: '0.04em',
-                                                color: '#cbd5e1',
-                                                background: 'rgba(255,255,255,0.04)',
-                                                border: '1px solid rgba(255,255,255,0.08)',
-                                                borderRadius: '999px',
-                                                padding: '4px 8px',
-                                                whiteSpace: 'nowrap',
-                                                maxWidth: isMobile ? '100%' : undefined,
-                                            }}>
-                                                {item.metric_value.toFixed(1)} {item.metric_label}
-                                            </span>
-                                        )}
+                                        {benchmarkPerformanceColors.map((color, tierIdx) => {
+                                            const active = benchmarkPerformance.score === tierIdx;
+                                            return (
+                                                <span
+                                                    key={tierIdx}
+                                                    aria-hidden="true"
+                                                    title={benchmarkPerformanceLabels[tierIdx]}
+                                                    aria-label={benchmarkPerformanceLabels[tierIdx]}
+                                                    style={{
+                                                        height: '8px',
+                                                        borderRadius: tierIdx === 0
+                                                            ? '999px 0 0 999px'
+                                                            : tierIdx === benchmarkPerformanceColors.length - 1
+                                                                ? '0 999px 999px 0'
+                                                                : '0',
+                                                        cursor: 'help',
+                                                        background: active
+                                                            ? color
+                                                            : 'rgba(255, 255, 255, 0.12)',
+                                                        boxShadow: active
+                                                            ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
+                                                            : 'none',
+                                                    }}
+                                                />
+                                            );
+                                        })}
                                     </div>
-                                    {benchmarkPerformance && (
-                                        <div
-                                            style={{
-                                                display: 'flex',
-                                                justifyContent: isMobile ? 'flex-start' : 'flex-end',
-                                                marginTop: '8px',
-                                                width: '100%',
-                                            }}
-                                        >
-                                            <div
-                                                style={{
-                                                    display: 'grid',
-                                                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                                    gap: '4px',
-                                                    width: isMobile ? '100%' : '160px',
-                                                }}
-                                            >
-                                                {benchmarkPerformanceColors.map((color, tierIdx) => {
-                                                    const active = benchmarkPerformance.score === tierIdx;
-                                                    return (
-                                                        <span
-                                                            key={tierIdx}
-                                                            aria-hidden="true"
-                                                            style={{
-                                                                height: '8px',
-                                                                borderRadius: tierIdx === 0
-                                                                    ? '999px 0 0 999px'
-                                                                    : tierIdx === benchmarkPerformanceColors.length - 1
-                                                                        ? '0 999px 999px 0'
-                                                                        : '0',
-                                                                background: active
-                                                                    ? color
-                                                                    : 'rgba(255, 255, 255, 0.12)',
-                                                                boxShadow: active
-                                                                    ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
-                                                                    : 'none',
-                                                            }}
-                                                        />
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
-                            </div>
+                            )}
                         </motion.div>
                     );
                 }) : (

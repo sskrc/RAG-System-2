@@ -513,6 +513,12 @@ PY
   : "${FS_DEFAULT_LANGUAGE:=ja}"
   : "${FS_OIDC_ADMIN_ROLES:=RAG-Admin}"
   : "${FS_COLLABORA_INTERNAL_URL:=http://127.0.0.1:${APP_SERVICE_PORT}}"
+  # Direct upstream the backend uses to fetch cool.html (scheme is probed
+  # automatically, so http/https mismatches self-heal).
+  : "${FS_COLLABORA_UPSTREAM_URL:=http://127.0.0.1:9980}"
+  # Fixed internal URL Collabora uses for WOPI callbacks; host.docker.internal
+  # resolves to the container host via extra_hosts in the support compose.
+  : "${FS_WOPI_CALLBACK_URL:=http://host.docker.internal:${APP_SERVICE_PORT}}"
   : "${QDRANT_URL:=http://127.0.0.1:6333}"
   : "${QDRANT_API_KEY:=}"
   : "${RAG_COLLECTION_NAME:=rag_units_v3}"
@@ -912,6 +918,8 @@ FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
 FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
 FS_OIDC_ADMIN_ROLES=${FS_OIDC_ADMIN_ROLES@Q}
 FS_COLLABORA_INTERNAL_URL=${FS_COLLABORA_INTERNAL_URL@Q}
+FS_COLLABORA_UPSTREAM_URL=${FS_COLLABORA_UPSTREAM_URL@Q}
+FS_WOPI_CALLBACK_URL=${FS_WOPI_CALLBACK_URL@Q}
 FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
 FS_WOPI_TOKEN_SECRET=${FS_WOPI_TOKEN_SECRET@Q}
 QDRANT_URL=${QDRANT_URL@Q}
@@ -1638,16 +1646,9 @@ prepare_data_dirs() {
 write_support_compose() {
   log "Writing support-services Docker Compose"
   mkdir -p /opt/rag-system/deploy/support-services
-  local app_host app_host_regex app_scheme collabora_ssl_termination
   local redis_volume qdrant_volume searxng_core_volume searxng_valkey_volume
   local authentik_db_volume authentik_data_volume authentik_certs_volume authentik_templates_volume
   local searxng_config_dir searxng_settings_path
-  app_host="$(url_host "$APP_PUBLIC_URL")"
-  app_host_regex="$(escape_regex "$app_host")"
-  app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
-  # Collabora always sits behind the app reverse proxy in this deployment.
-  # Keep termination enabled so X-Forwarded-Proto decides ws vs wss.
-  collabora_ssl_termination=true
   redis_volume="$RAG_CONTAINER_DATA_DIR/redis:/data"
   qdrant_volume="$RAG_CONTAINER_DATA_DIR/qdrant:/qdrant/storage"
   searxng_core_volume="$RAG_CONTAINER_DATA_DIR/search/searxng/core-data:/var/cache/searxng"
@@ -1728,10 +1729,16 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:9980:9980"
+    extra_hosts:
+      # Lets Collabora reach the app entry point (Caddy) for WOPI callbacks.
+      - "host.docker.internal:host-gateway"
     environment:
-      domain: '${app_host_regex}'
-      aliasgroup1: '${APP_PUBLIC_URL}'
-      extra_params: "--o:ssl.enable=false --o:ssl.termination=${collabora_ssl_termination}"
+      # Collabora is only reachable via loopback and every WOPI request is
+      # validated by the backend (JWT), so trust any WOPI host. This keeps the
+      # office feature working no matter which host name the app is published
+      # under, without maintaining alias groups per deployment.
+      domain: '.*'
+      extra_params: "--o:ssl.enable=false --o:ssl.termination=true"
       dictionaries: "en_US ja"
 
   authentik-postgresql:
@@ -2242,6 +2249,8 @@ FS_OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET@Q}
 FS_OIDC_REDIRECT_URL=${APP_PUBLIC_URL%/}/api/auth/callback
 FS_OIDC_ADMIN_ROLES=${FS_OIDC_ADMIN_ROLES@Q}
 FS_COLLABORA_INTERNAL_URL=${FS_COLLABORA_INTERNAL_URL@Q}
+FS_COLLABORA_UPSTREAM_URL=${FS_COLLABORA_UPSTREAM_URL@Q}
+FS_WOPI_CALLBACK_URL=${FS_WOPI_CALLBACK_URL@Q}
 AUTHENTIK_LDAP_BASE_DN=${AUTHENTIK_LDAP_BASE_DN@Q}
 SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}
 FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
@@ -3179,17 +3188,11 @@ run_parallel_setup_phase() {
 
 write_caddyfile() {
   log "Writing Caddy reverse proxy"
-  local app_host app_hostport app_scheme app_ws_url auth_hostport auth_scheme collabora_csp frontend_handle
-  app_host="$(url_host "$APP_PUBLIC_URL")"
+  local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
   app_hostport="$(url_hostport "$APP_PUBLIC_URL")"
   app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"
   auth_scheme="$(url_scheme "$AUTHENTIK_PUBLIC_URL")"
-  if [[ "$app_scheme" == "https" ]]; then
-    app_ws_url="wss://${APP_PUBLIC_URL#*://}"
-  else
-    app_ws_url="ws://${APP_PUBLIC_URL#*://}"
-  fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF
     handle {
@@ -3207,7 +3210,6 @@ EOF
 EOF
 )"
   fi
-  collabora_csp="media-src 'self' blob: ${APP_PUBLIC_URL}; object-src 'self'; style-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; frame-ancestors ${app_host}:*; img-src 'self' data: https://www.collaboraoffice.com ${app_host}:*; connect-src 'self' https://www.zotero.org https://api.zotero.org ${app_ws_url} ${APP_PUBLIC_URL}; frame-src 'self' https://rating.collaboraonline.com blob:; font-src 'self'; default-src 'none';"
   cat >/etc/caddy/Caddyfile <<EOF
 http://:${APP_SERVICE_PORT} {
     encode gzip zstd
@@ -3270,43 +3272,29 @@ http://:${APP_SERVICE_PORT} {
         }
     }
 
+    # Office (Collabora): cool.html goes through the backend so WOPISrc and
+    # data-host get rewritten for whatever host/scheme the browser is using.
+    # Everything else is proxied straight to Collabora (plain HTTP on
+    # loopback; no dedicated public port). Caddy's default X-Forwarded-*
+    # handling forwards the real request host.
     handle /browser/dist/cool.html* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT} {
-            header_up Host ${app_hostport}
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-            header_down Content-Security-Policy "${collabora_csp}"
-        }
+        reverse_proxy 127.0.0.1:${FS_API_PORT}
     }
 
     handle /browser* {
-        reverse_proxy https://127.0.0.1:9980 {
-            transport http {
-                tls_insecure_skip_verify
-            }
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-            header_down Content-Security-Policy "${collabora_csp}"
-        }
+        reverse_proxy http://127.0.0.1:9980
     }
 
     handle /hosting* {
-        reverse_proxy https://127.0.0.1:9980 {
-            transport http {
-                tls_insecure_skip_verify
-            }
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
-        }
+        reverse_proxy http://127.0.0.1:9980
     }
 
     handle /cool* {
-        reverse_proxy https://127.0.0.1:9980 {
-            transport http {
-                tls_insecure_skip_verify
-            }
-            header_up X-Forwarded-Proto ${app_scheme}
-            header_up X-Forwarded-Host ${app_hostport}
+        reverse_proxy http://127.0.0.1:9980 {
+            # coolwsd (ssl.termination=true) validates the websocket Origin
+            # against https://<Host>; normalize it so any public scheme/host
+            # works. Document access is still gated by the WOPI token.
+            header_up Origin "https://{http.request.hostport}"
         }
     }
 

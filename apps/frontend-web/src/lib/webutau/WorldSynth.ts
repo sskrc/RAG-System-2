@@ -62,8 +62,21 @@ export class WorldSynth {
         if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not initialized!");
 
         const x = audioBuffer.getChannelData(0);
-        const xLength = x.length;
-        const fs = audioBuffer.sampleRate;
+
+        let xF64 = this.xF64Cache.get(audioBuffer);
+        if (!xF64) {
+            xF64 = new Float64Array(x);
+            this.xF64Cache.set(audioBuffer, xF64);
+        }
+
+        return this.analyzePitchData(xF64, audioBuffer.sampleRate, framePeriod, f0Floor, f0Ceil);
+    }
+
+    /** Same as analyzePitch but takes a raw (already trimmed) sample array. */
+    analyzePitchData(xF64: Float64Array, fs: number, framePeriod: number = 5.0, f0Floor: number = 71.0, f0Ceil: number = 800.0) {
+        if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not initialized!");
+
+        const xLength = xF64.length;
 
         const f0Length = this.module.ccall(
             'WorldGetSamplesForHarvest',
@@ -77,12 +90,6 @@ export class WorldSynth {
         const temporalPositionsPtr = this.getBuffer('temporalPositions', f0Length * bytesPerDouble);
         const f0Ptr = this.getBuffer('f0', f0Length * bytesPerDouble);
 
-        let xF64 = this.xF64Cache.get(audioBuffer);
-        if (!xF64) {
-            xF64 = new Float64Array(x);
-            this.xF64Cache.set(audioBuffer, xF64);
-        }
-
         this.module.HEAPF64.set(xF64, xPtr / bytesPerDouble);
 
         this.module.ccall(
@@ -95,7 +102,7 @@ export class WorldSynth {
         const temporalPositions = new Float64Array(this.module.HEAPF64.buffer, temporalPositionsPtr, f0Length).slice();
         const f0 = new Float64Array(this.module.HEAPF64.buffer, f0Ptr, f0Length).slice();
 
-        return { f0, temporalPositions, f0Length, fs, framePeriod, x, xLength, xF64 };
+        return { f0, temporalPositions, f0Length, fs, framePeriod, xLength, xF64 };
     }
 
     analyzeSpectrogram(xF64: Float64Array, fs: number, temporalPositions: Float64Array, f0: Float64Array, q1: number = -0.15) {

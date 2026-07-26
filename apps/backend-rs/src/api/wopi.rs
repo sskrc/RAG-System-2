@@ -48,6 +48,34 @@ pub struct WopiTokenResponse {
     pub expires_at: usize,
 }
 
+/// Fixed internal URL Collabora uses to reach the WOPI endpoints, e.g.
+/// `http://host.docker.internal:28080`. When set, WOPISrc no longer depends
+/// on the public host name the app happens to be served under.
+fn wopi_callback_base() -> Option<String> {
+    std::env::var("FS_WOPI_CALLBACK_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// Public endpoint: returns the WOPISrc the frontend should hand to
+/// Collabora for the given file identifier (a file UUID or `share_<token>`),
+/// or null when no internal callback URL is configured (the frontend then
+/// falls back to its own origin). The identifier is only ever used to build
+/// a URL string; access control happens on the WOPI endpoints themselves.
+pub async fn get_wopi_src(Path(identifier): Path<String>) -> impl IntoResponse {
+    let valid = !identifier.is_empty()
+        && identifier
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    if !valid {
+        return (StatusCode::BAD_REQUEST, "Invalid file identifier").into_response();
+    }
+    let wopi_src =
+        wopi_callback_base().map(|base| format!("{}/api/wopi/files/{}", base, identifier));
+    Json(serde_json::json!({ "wopi_src": wopi_src })).into_response()
+}
+
 fn unix_timestamp_secs() -> usize {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

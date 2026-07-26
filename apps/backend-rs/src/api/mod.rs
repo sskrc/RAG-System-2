@@ -276,20 +276,8 @@ pub async fn start_api_server(
             get(files::get_file_content).put(files::update_file_content),
         )
         .route(
-            "/api/v1/internal/files/:uuid/editor/events",
-            get(editor_collab::stream_events),
-        )
-        .route(
             "/api/v1/internal/files/:uuid/editor/ws",
             get(editor_collab::websocket_events),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/editor/update",
-            post(editor_collab::post_doc_updates),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/editor/awareness",
-            post(editor_collab::post_awareness_update),
         )
         .route(
             "/api/v1/internal/files/:uuid/editor/save",
@@ -644,6 +632,9 @@ pub async fn start_api_server(
             "/browser/dist/cool.html",
             any(system::proxy_collabora_cool_html),
         )
+        // Public: tells the frontend which WOPISrc to hand to Collabora
+        // (an internal callback URL independent of the public host name).
+        .route("/api/v1/public/wopi/src/:identifier", get(wopi::get_wopi_src))
         // Shares (Public) - These bypass auth_middleware completely
         .merge(crate::google_oauth::callback_router())
         .merge(config::public_router().with_state(state.clone()))

@@ -262,6 +262,8 @@
         "splitView": "Split",
         "resizeSplit": "Resize split",
         "classicView": "Classic",
+        "collabConnecting": "Connecting…",
+        "collabReconnecting": "Reconnecting…",
         "media": {
             "previewBadge": "Preview",
             "previewBadgeTooltip": "This is a lower-quality preview.",
@@ -521,6 +523,7 @@
             "bandEq": "{{count}}-Band EQ",
             "enable": "Enable",
             "vocaloidLoading": "Preparing VOCALOID preview...",
+            "synthesizing": "Synthesizing...",
             "tracks": "Tracks"
         }
     },
@@ -904,11 +907,12 @@
                 "ragAiEmbedding": "RAG-AI Embedding",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "Face Detection",
+                "imageUpscale": "Image Upscaling",
                 "whisper": "Whisper"
             },
             "performance": {
-                "verySmooth": "Fast",
-                "comfortable": "Slightly Fast",
+                "verySmooth": "Very Fast",
+                "comfortable": "Fast",
                 "normal": "Normal",
                 "slow": "Slow"
             },

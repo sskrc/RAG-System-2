@@ -3,14 +3,20 @@ import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
+import remarkEmoji from 'remark-emoji';
+import remarkDirective from 'remark-directive';
 import rehypeKatex from 'rehype-katex';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import type { Options as RehypeSanitizeOptions } from 'rehype-sanitize';
 import katex from 'katex';
-import { Check, Copy } from 'lucide-react';
+import type { HLJSApi } from 'highlight.js';
+import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { encode as encodePlantUml } from 'plantuml-encoder';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from './growiRemarkPlugins';
+import type { AlertType } from './growiRemarkPlugins';
 import 'katex/dist/katex.min.css';
 
 type MarkdownVariant = 'light' | 'dark';
@@ -32,7 +38,7 @@ interface PlantUmlDiagramProps {
 
 const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml/svg/';
 
-const bootstrapClassNamePattern = /^(?:accordion(?:-.+)?|alert(?:-.+)?|badge|breadcrumb(?:-.+)?|btn(?:-.+)?|card(?:-.+)?|clearfix|collapse(?:-.+)?|container(?:-.+)?|dropdown(?:-.+)?|figure(?:-.+)?|font-monospace|form(?:-.+)?|grid|hstack|input-group(?:-.+)?|lead|link(?:-.+)?|list-group(?:-.+)?|modal(?:-.+)?|nav(?:-.+)?|navbar(?:-.+)?|object-fit(?:-.+)?|offcanvas(?:-.+)?|opacity-.+|overflow(?:-.+)?|pagination(?:-.+)?|pe-.+|popover(?:-.+)?|position(?:-.+)?|progress(?:-.+)?|ps-.+|ratio(?:-.+)?|row(?:-.+)?|row-cols(?:-.+)?|shadow(?:-.+)?|spinner(?:-.+)?|stretched-link|table(?:-.+)?|text(?:-.+)?|toast(?:-.+)?|tooltip(?:-.+)?|translate-middle(?:-.+)?|user-select-.+|visually-hidden(?:-.+)?|vr|vstack|z-.+|[mp][trblxyse]?-(?:auto|0|1|2|3|4|5)|align-(?:content|items|self)(?:-.+)?|bg(?:-.+)?|border(?:-.+)?|bottom-\d+|col(?:-.+)?|d(?:-.+)?|end-\d+|flex(?:-.+)?|float(?:-.+)?|fs-\d|fst-.+|fw-.+|gap-(?:0|1|2|3|4|5)|h-(?:25|50|75|100|auto)|justify-content(?:-.+)?|lh-.+|m[wh]-100|min-v[hw]-100|rounded(?:-.+)?|start-\d+|task-list-item|contains-task-list|footnotes|sr-only|top-\d+|v[hw]-100|w-(?:25|50|75|100|auto))$/;
+const bootstrapClassNamePattern = /^(?:growi-md-alert(?:--[a-z]+)?|accordion(?:-.+)?|alert(?:-.+)?|badge|breadcrumb(?:-.+)?|btn(?:-.+)?|card(?:-.+)?|clearfix|collapse(?:-.+)?|container(?:-.+)?|dropdown(?:-.+)?|figure(?:-.+)?|font-monospace|form(?:-.+)?|grid|hstack|input-group(?:-.+)?|lead|link(?:-.+)?|list-group(?:-.+)?|modal(?:-.+)?|nav(?:-.+)?|navbar(?:-.+)?|object-fit(?:-.+)?|offcanvas(?:-.+)?|opacity-.+|overflow(?:-.+)?|pagination(?:-.+)?|pe-.+|popover(?:-.+)?|position(?:-.+)?|progress(?:-.+)?|ps-.+|ratio(?:-.+)?|row(?:-.+)?|row-cols(?:-.+)?|shadow(?:-.+)?|spinner(?:-.+)?|stretched-link|table(?:-.+)?|text(?:-.+)?|toast(?:-.+)?|tooltip(?:-.+)?|translate-middle(?:-.+)?|user-select-.+|visually-hidden(?:-.+)?|vr|vstack|z-.+|[mp][trblxyse]?-(?:auto|0|1|2|3|4|5)|align-(?:content|items|self)(?:-.+)?|bg(?:-.+)?|border(?:-.+)?|bottom-\d+|col(?:-.+)?|d(?:-.+)?|end-\d+|flex(?:-.+)?|float(?:-.+)?|fs-\d|fst-.+|fw-.+|gap-(?:0|1|2|3|4|5)|h-(?:25|50|75|100|auto)|justify-content(?:-.+)?|lh-.+|m[wh]-100|min-v[hw]-100|rounded(?:-.+)?|start-\d+|task-list-item|contains-task-list|footnotes|sr-only|top-\d+|v[hw]-100|w-(?:25|50|75|100|auto))$/;
 
 const sanitizeSchema: RehypeSanitizeOptions = {
     ...defaultSchema,
@@ -68,6 +74,14 @@ const sanitizeSchema: RehypeSanitizeOptions = {
             ...(defaultSchema.attributes?.img || []),
             'loading',
         ],
+        td: [
+            ...(defaultSchema.attributes?.td || []),
+            ['align', 'left', 'center', 'right'],
+        ],
+        th: [
+            ...(defaultSchema.attributes?.th || []),
+            ['align', 'left', 'center', 'right'],
+        ],
     },
     protocols: {
         ...defaultSchema.protocols,
@@ -75,9 +89,207 @@ const sanitizeSchema: RehypeSanitizeOptions = {
     },
 };
 
-const getCodeLanguage = (className?: string) => {
+// GROWI fence info supports ```lang:filename.ext
+const parseCodeBlockMeta = (className?: string) => {
     const match = /language-([^\s]+)/.exec(className || '');
-    return match?.[1]?.toLowerCase() || '';
+    const raw = match?.[1] || '';
+    const separatorIndex = raw.indexOf(':');
+    return {
+        language: (separatorIndex >= 0 ? raw.slice(0, separatorIndex) : raw).toLowerCase(),
+        filename: separatorIndex >= 0 ? raw.slice(separatorIndex + 1) : '',
+    };
+};
+
+const DELIMITED_TABLE_LANGUAGES: Record<string, { delimiter: string; hasHeader: boolean }> = {
+    csv: { delimiter: ',', hasHeader: false },
+    'csv-h': { delimiter: ',', hasHeader: true },
+    tsv: { delimiter: '\t', hasHeader: false },
+    'tsv-h': { delimiter: '\t', hasHeader: true },
+};
+
+const parseDelimitedTable = (text: string, delimiter: string): string[][] => {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = '';
+    let inQuotes = false;
+
+    const pushField = () => {
+        row.push(field);
+        field = '';
+    };
+    const pushRow = () => {
+        pushField();
+        rows.push(row);
+        row = [];
+    };
+
+    for (let i = 0; i < text.length; i += 1) {
+        const char = text[i];
+        if (inQuotes) {
+            if (char === '"') {
+                if (text[i + 1] === '"') {
+                    field += '"';
+                    i += 1;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += char;
+            }
+        } else if (char === '"' && field === '') {
+            inQuotes = true;
+        } else if (char === delimiter) {
+            pushField();
+        } else if (char === '\n') {
+            pushRow();
+        } else if (char !== '\r') {
+            field += char;
+        }
+    }
+    if (field !== '' || row.length > 0) {
+        pushRow();
+    }
+
+    return rows.filter((cells) => cells.length > 1 || cells[0] !== '');
+};
+
+const DelimitedTable: React.FC<{ code: string; delimiter: string; hasHeader: boolean }> = ({ code, delimiter, hasHeader }) => {
+    const rows = useMemo(() => parseDelimitedTable(code, delimiter), [code, delimiter]);
+
+    if (rows.length === 0) {
+        return null;
+    }
+
+    const headerRow = hasHeader ? rows[0] : null;
+    const bodyRows = hasHeader ? rows.slice(1) : rows;
+
+    return (
+        <table>
+            {headerRow && (
+                <thead>
+                    <tr>
+                        {headerRow.map((cell, index) => (
+                            <th key={index}>{cell}</th>
+                        ))}
+                    </tr>
+                </thead>
+            )}
+            <tbody>
+                {bodyRows.map((cells, rowIndex) => (
+                    <tr key={rowIndex}>
+                        {cells.map((cell, cellIndex) => (
+                            <td key={cellIndex}>{cell}</td>
+                        ))}
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+};
+
+const ALERT_ICONS: Record<AlertType, LucideIcon> = {
+    note: Info,
+    tip: Lightbulb,
+    important: MessageSquareWarning,
+    warning: TriangleAlert,
+    caution: OctagonAlert,
+};
+
+const ALERT_LABELS: Record<AlertType, string> = {
+    note: 'Note',
+    tip: 'Tip',
+    important: 'Important',
+    warning: 'Warning',
+    caution: 'Caution',
+};
+
+const getAlertType = (className?: string): AlertType | null => {
+    const match = /(?:^|\s)growi-md-alert--(note|tip|important|warning|caution)(?:\s|$)/.exec(className || '');
+    return (match?.[1] as AlertType | undefined) ?? null;
+};
+
+let hljsPromise: Promise<HLJSApi> | null = null;
+
+const loadHighlighter = () => {
+    if (!hljsPromise) {
+        hljsPromise = import('highlight.js/lib/common').then((mod) => mod.default);
+    }
+    return hljsPromise;
+};
+
+const HighlightedCode: React.FC<{ code: string; language: string }> = ({ code, language }) => {
+    const [result, setResult] = useState<{ language: string; html: string } | null>(null);
+
+    useEffect(() => {
+        if (!language) return;
+
+        let cancelled = false;
+
+        loadHighlighter()
+            .then((hljs) => {
+                if (cancelled || !hljs.getLanguage(language)) return;
+                setResult({ language, html: hljs.highlight(code, { language, ignoreIllegals: true }).value });
+            })
+            .catch(() => {
+                // highlight.js unavailable — plain rendering below is the fallback
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [code, language]);
+
+    if (!language || result?.language !== language) {
+        return <code>{code}</code>;
+    }
+
+    // highlight.js escapes the source before emitting its span markup.
+    return <code className="hljs" dangerouslySetInnerHTML={{ __html: result.html }} />;
+};
+
+const MERMAID_FONT_FAMILY = "'Inter', 'Helvetica Neue', Arial, sans-serif";
+
+const MERMAID_THEME_VARIABLES: Record<MarkdownVariant, Record<string, string | boolean>> = {
+    dark: {
+        darkMode: true,
+        background: 'transparent',
+        fontFamily: MERMAID_FONT_FAMILY,
+        fontSize: '14px',
+        primaryColor: '#312e81',
+        primaryTextColor: '#e2e8f0',
+        primaryBorderColor: '#6366f1',
+        secondaryColor: '#1e293b',
+        secondaryTextColor: '#e2e8f0',
+        secondaryBorderColor: '#475569',
+        tertiaryColor: '#0f172a',
+        tertiaryTextColor: '#e2e8f0',
+        tertiaryBorderColor: '#334155',
+        lineColor: '#94a3b8',
+        textColor: '#e2e8f0',
+        noteBkgColor: '#334155',
+        noteTextColor: '#e2e8f0',
+        noteBorderColor: '#475569',
+    },
+    light: {
+        darkMode: false,
+        background: 'transparent',
+        fontFamily: MERMAID_FONT_FAMILY,
+        fontSize: '14px',
+        primaryColor: '#eef2ff',
+        primaryTextColor: '#1f2937',
+        primaryBorderColor: '#818cf8',
+        secondaryColor: '#f1f5f9',
+        secondaryTextColor: '#1f2937',
+        secondaryBorderColor: '#cbd5e1',
+        tertiaryColor: '#f8fafc',
+        tertiaryTextColor: '#1f2937',
+        tertiaryBorderColor: '#e2e8f0',
+        lineColor: '#64748b',
+        textColor: '#1f2937',
+        noteBkgColor: '#fef3c7',
+        noteTextColor: '#78350f',
+        noteBorderColor: '#fcd34d',
+    },
 };
 
 const getPlantUmlServerUrl = () => {
@@ -146,7 +358,8 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
                 const { default: mermaid } = await import('mermaid');
                 mermaid.initialize({
                     startOnLoad: false,
-                    theme: variant === 'light' ? 'default' : 'dark',
+                    theme: 'base',
+                    themeVariables: MERMAID_THEME_VARIABLES[variant],
                     securityLevel: 'strict',
                     flowchart: { htmlLabels: false },
                     sequence: { useMaxWidth: true },
@@ -277,7 +490,7 @@ const KatexBlock: React.FC<{ expression: string }> = ({ expression }) => {
 
 const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; variant: MarkdownVariant }> = ({ className, children, variant }) => {
     const code = String(children).replace(/\n$/, '');
-    const language = getCodeLanguage(className);
+    const { language, filename } = parseCodeBlockMeta(className);
     const isSingleLine = !code.includes('\n');
 
     if (language === 'mermaid') {
@@ -292,12 +505,29 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
         return <KatexBlock expression={code} />;
     }
 
+    const delimitedTable = DELIMITED_TABLE_LANGUAGES[language];
+    if (delimitedTable) {
+        return <DelimitedTable code={code} delimiter={delimitedTable.delimiter} hasHeader={delimitedTable.hasHeader} />;
+    }
+
+    // A filename always warrants the header bar, even for one-liners.
+    const compact = isSingleLine && !filename;
+
     return (
-        <div className={`growi-md-code-block${isSingleLine ? ' growi-md-code-block--single-line' : ' growi-md-code-block--multi-line'}`}>
-            {language && <div className="growi-md-code-language">{language}</div>}
-            <CodeBlockCopyButton code={code} />
+        <div className={`growi-md-code-block${compact ? ' growi-md-code-block--single-line' : ' growi-md-code-block--multi-line'}`}>
+            {!compact && (
+                <div className="growi-md-code-header">
+                    {filename ? (
+                        <span className="growi-md-code-filename">{filename}</span>
+                    ) : (
+                        <span className="growi-md-code-language">{language || 'text'}</span>
+                    )}
+                    <CodeBlockCopyButton code={code} />
+                </div>
+            )}
+            {compact && <CodeBlockCopyButton code={code} />}
             <pre>
-                <code className={className}>{code}</code>
+                <HighlightedCode code={code} language={language} />
             </pre>
         </div>
     );
@@ -307,9 +537,28 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
     return (
         <div className={`markdown-content growi-markdown growi-markdown-${variant}${className ? ` ${className}` : ''}`}>
             <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkMath]}
+                remarkPlugins={[remarkDirective, remarkGrowiDirectives, remarkGfm, remarkMath, remarkEmoji, remarkGrowiAlerts, remarkGrowiWikiLinks]}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
                 components={{
+                    div({ node, className, children, ...props }) {
+                        void node; // keep react-markdown's hast node off the DOM element
+                        const alertType = getAlertType(className);
+                        if (!alertType) {
+                            return <div className={className} {...props}>{children}</div>;
+                        }
+
+                        const AlertIcon = ALERT_ICONS[alertType];
+                        const customLabel = (props as Record<string, unknown>)['data-alert-label'];
+                        return (
+                            <div className={className}>
+                                <div className="growi-md-alert-heading">
+                                    <AlertIcon size={15} aria-hidden="true" />
+                                    {typeof customLabel === 'string' && customLabel ? customLabel : ALERT_LABELS[alertType]}
+                                </div>
+                                {children}
+                            </div>
+                        );
+                    },
                     pre({ children }) {
                         const child = React.Children.toArray(children)[0] as React.ReactElement | undefined;
                         if (React.isValidElement(child)) {

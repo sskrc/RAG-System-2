@@ -20,7 +20,19 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
         const buildIframeUrl = async () => {
             const collaboraUrl = window.location.origin;
             const wopiIdentifier = shareToken ? `share_${shareToken}` : fileUuid;
-            const wopiSrc = `${window.location.origin}/api/wopi/files/${wopiIdentifier}`;
+            // Prefer the backend-provided WOPISrc (a fixed internal callback
+            // URL) so Collabora never depends on the public host name; fall
+            // back to our own origin when none is configured.
+            let wopiSrc = `${window.location.origin}/api/wopi/files/${wopiIdentifier}`;
+            try {
+                const wopiSrcResponse = await fetch(`/api/v1/public/wopi/src/${encodeURIComponent(wopiIdentifier)}`);
+                if (wopiSrcResponse.ok) {
+                    const wopiSrcData = await wopiSrcResponse.json();
+                    if (wopiSrcData.wopi_src) wopiSrc = wopiSrcData.wopi_src;
+                }
+            } catch {
+                // Keep the origin-based fallback.
+            }
             const lang = i18n.language || 'en';
             let accessToken = shareToken || '';
 
@@ -35,7 +47,11 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 accessToken = data.access_token;
             }
 
-            let url = `${collaboraUrl}/browser/dist/cool.html?WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(accessToken)}&lang=${encodeURIComponent(lang)}`;
+            // Tell the backend proxy which websocket origin the browser can
+            // actually reach; this keeps the office feature working no matter
+            // which host/scheme the app is published under.
+            const wsOrigin = `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
+            let url = `${collaboraUrl}/browser/dist/cool.html?WOPISrc=${encodeURIComponent(wopiSrc)}&access_token=${encodeURIComponent(accessToken)}&lang=${encodeURIComponent(lang)}&app_ws_origin=${encodeURIComponent(wsOrigin)}`;
             if (readOnly || shareToken) {
                 url += '&permission=readonly';
             }

@@ -1,8 +1,8 @@
 import type { UfData, UfNote, UfTempo } from './UfData';
-import type { Note } from './TrackPlayer';
+import type { NoteRequest } from './TrackPlayer';
 
 export class UfDataParser {
-    static parseToNotes(data: UfData, trackIndex: number = 0): (Note & { startMs: number })[] {
+    static parseToNotes(data: UfData, trackIndex: number = 0): (NoteRequest & { startMs: number })[] {
         const project = data.project;
         const track = project.tracks[trackIndex];
         if (!track) return [];

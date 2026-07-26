@@ -265,6 +265,8 @@
         "splitView": "分割",
         "resizeSplit": "分割幅を変更",
         "classicView": "従来",
+        "collabConnecting": "接続中…",
+        "collabReconnecting": "再接続中…",
         "media": {
             "previewBadge": "プレビュー",
             "previewBadgeTooltip": "画質を落としたプレビューです",
@@ -521,6 +523,7 @@
             "bandEq": "{{count}} バンド EQ",
             "enable": "有効",
             "vocaloidLoading": "VOCALOID プレビューを準備中...",
+            "synthesizing": "歌声を合成中...",
             "tracks": "トラック"
         }
     },
@@ -904,11 +907,12 @@
                 "ragAiEmbedding": "RAG-AI埋め込み",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "顔検出",
+                "imageUpscale": "画像アップスケーリング",
                 "whisper": "Whisper"
             },
             "performance": {
-                "verySmooth": "早い",
-                "comfortable": "やや早い",
+                "verySmooth": "とても速い",
+                "comfortable": "早い",
                 "normal": "普通",
                 "slow": "遅い"
             },

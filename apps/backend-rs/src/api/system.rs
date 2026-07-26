@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
-const COLLABORA_UPSTREAM_BASE_URL: &str = "https://127.0.0.1:9980";
+const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
 pub async fn stream_events(
     State(state): State<Arc<ApiState>>,
@@ -195,22 +195,24 @@ pub async fn proxy_collabora_cool_html(
     uri: Uri,
     body: Bytes,
 ) -> impl IntoResponse {
-    let forwarded_proto = forwarded_proto(&headers);
-    let forwarded_host = forwarded_host(&headers);
-    let public_socket_scheme = if forwarded_proto.eq_ignore_ascii_case("https") {
-        "wss"
-    } else {
-        "ws"
-    };
-    let public_socket_origin = format!("{}://{}", public_socket_scheme, forwarded_host);
+    let wopi_callback_base = std::env::var("FS_WOPI_CALLBACK_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty());
+    let (upstream_query, ws_origin_override) =
+        build_upstream_query(uri.query(), wopi_callback_base.as_deref());
 
-    let upstream_url = format!(
-        "{}{}",
-        COLLABORA_UPSTREAM_BASE_URL,
-        uri.path_and_query()
-            .map(|path_and_query| path_and_query.as_str())
-            .unwrap_or(uri.path())
-    );
+    // Prefer the origin the browser actually sees (works behind any chain of
+    // proxies, http or https); fall back to forwarded headers.
+    let public_socket_origin = ws_origin_override.unwrap_or_else(|| {
+        let forwarded_proto = forwarded_proto(&headers);
+        let public_socket_scheme = if forwarded_proto.eq_ignore_ascii_case("https") {
+            "wss"
+        } else {
+            "ws"
+        };
+        format!("{}://{}", public_socket_scheme, forwarded_host(&headers))
+    });
 
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(true)
@@ -227,31 +229,50 @@ pub async fn proxy_collabora_cool_html(
         }
     };
 
-    let mut request = client.request(method, upstream_url);
-    for (name, value) in headers.iter() {
-        if should_skip_forwarded_header(name) {
-            continue;
+    let forwarded_proto = forwarded_proto(&headers);
+    let forwarded_host = forwarded_host(&headers);
+    let mut response = None;
+    let mut last_error = String::new();
+    for upstream_base in collabora_upstream_candidates() {
+        let upstream_url = if upstream_query.is_empty() {
+            format!("{}{}", upstream_base, uri.path())
+        } else {
+            format!("{}{}?{}", upstream_base, uri.path(), upstream_query)
+        };
+
+        let mut request = client.request(method.clone(), upstream_url);
+        for (name, value) in headers.iter() {
+            if should_skip_forwarded_header(name) {
+                continue;
+            }
+            request = request.header(name, value);
         }
-        request = request.header(name, value);
-    }
-    request = request
-        .header(header::HOST, forwarded_host.clone())
-        .header("X-Forwarded-Host", forwarded_host)
-        .header("X-Forwarded-Proto", forwarded_proto)
-        .header(header::ACCEPT_ENCODING, "identity");
-    if !body.is_empty() {
-        request = request.body(body.to_vec());
+        request = request
+            .header(header::HOST, forwarded_host.clone())
+            .header("X-Forwarded-Host", forwarded_host.clone())
+            .header("X-Forwarded-Proto", forwarded_proto.clone())
+            .header(header::ACCEPT_ENCODING, "identity");
+        if !body.is_empty() {
+            request = request.body(body.to_vec());
+        }
+
+        match request.send().await {
+            Ok(resp) => {
+                response = Some(resp);
+                break;
+            }
+            Err(error) => {
+                last_error = error.to_string();
+            }
+        }
     }
 
-    let response = match request.send().await {
-        Ok(response) => response,
-        Err(error) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                format!("Failed to fetch Collabora HTML: {}", error),
-            )
-                .into_response();
-        }
+    let Some(response) = response else {
+        return (
+            StatusCode::BAD_GATEWAY,
+            format!("Failed to fetch Collabora HTML: {}", last_error),
+        )
+            .into_response();
     };
 
     let status = response.status();
@@ -295,7 +316,103 @@ pub async fn proxy_collabora_cool_html(
         );
     }
 
+    // The iframe embedding cool.html is always same-origin (everything is
+    // funneled through the single app entry point), so a self-only framing
+    // policy is correct for every deployment. The upstream CSP is dropped in
+    // should_skip_response_header because it references Collabora's internal
+    // view of its host names.
+    out_headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("frame-ancestors 'self';"),
+    );
+
     (status, out_headers, bytes).into_response()
+}
+
+fn collabora_upstream_candidates() -> Vec<String> {
+    let configured = std::env::var("FS_COLLABORA_UPSTREAM_URL")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_COLLABORA_UPSTREAM_BASE_URL.to_string());
+    upstream_candidates_from(&configured)
+}
+
+/// Collabora can terminate TLS itself or run plain HTTP behind the proxy.
+/// Try the configured scheme first, then the opposite one so a mismatch in
+/// deployment configuration never takes the office feature down.
+fn upstream_candidates_from(configured: &str) -> Vec<String> {
+    if let Some(rest) = configured.strip_prefix("https://") {
+        vec![configured.to_string(), format!("http://{}", rest)]
+    } else if let Some(rest) = configured.strip_prefix("http://") {
+        vec![configured.to_string(), format!("https://{}", rest)]
+    } else {
+        vec![configured.to_string()]
+    }
+}
+
+/// Rebuilds the query string forwarded to Collabora:
+/// - strips the app-private `app_ws_origin` parameter and returns its
+///   validated value so data-host can be rewritten to the origin the browser
+///   actually uses,
+/// - rewrites the WOPISrc origin to `wopi_callback_base` (when configured) so
+///   Collabora always calls back on a fixed internal URL, independent of the
+///   public host name the app is published under.
+fn build_upstream_query(
+    query: Option<&str>,
+    wopi_callback_base: Option<&str>,
+) -> (String, Option<String>) {
+    let Some(query) = query else {
+        return (String::new(), None);
+    };
+
+    let mut ws_origin = None;
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "app_ws_origin" => {
+                if is_valid_ws_origin(&value) {
+                    ws_origin = Some(value.into_owned());
+                }
+            }
+            "WOPISrc" => {
+                let rewritten = wopi_callback_base
+                    .and_then(|base| rewrite_wopi_src(&value, base))
+                    .unwrap_or_else(|| value.into_owned());
+                serializer.append_pair("WOPISrc", &rewritten);
+            }
+            _ => {
+                serializer.append_pair(&key, &value);
+            }
+        }
+    }
+    (serializer.finish(), ws_origin)
+}
+
+fn rewrite_wopi_src(original: &str, callback_base: &str) -> Option<String> {
+    let parsed = url::Url::parse(original).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut rewritten = format!("{}{}", callback_base, parsed.path());
+    if let Some(query) = parsed.query() {
+        rewritten.push('?');
+        rewritten.push_str(query);
+    }
+    Some(rewritten)
+}
+
+fn is_valid_ws_origin(value: &str) -> bool {
+    let Some(host) = value
+        .strip_prefix("wss://")
+        .or_else(|| value.strip_prefix("ws://"))
+    else {
+        return false;
+    };
+    !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
 }
 
 fn forwarded_proto(headers: &HeaderMap) -> String {
@@ -354,6 +471,8 @@ fn should_skip_response_header(name: &header::HeaderName) -> bool {
         || name == &header::CONTENT_ENCODING
         || name == &header::TRANSFER_ENCODING
         || name == &header::ETAG
+        || name == &header::CONTENT_SECURITY_POLICY
+        || name == &header::X_FRAME_OPTIONS
 }
 
 pub async fn get_disk_usage(
@@ -484,5 +603,63 @@ mod tests {
     fn leaves_html_without_data_host_unchanged() {
         let html = "<html><body>No host here</body></html>";
         assert_eq!(rewrite_collabora_data_host(html, "ws://example.com"), html);
+    }
+
+    #[test]
+    fn upstream_candidates_fall_back_to_the_other_scheme() {
+        assert_eq!(
+            upstream_candidates_from("http://127.0.0.1:9980"),
+            vec!["http://127.0.0.1:9980", "https://127.0.0.1:9980"]
+        );
+        assert_eq!(
+            upstream_candidates_from("https://127.0.0.1:9980"),
+            vec!["https://127.0.0.1:9980", "http://127.0.0.1:9980"]
+        );
+    }
+
+    #[test]
+    fn rewrites_wopi_src_to_callback_base() {
+        assert_eq!(
+            rewrite_wopi_src(
+                "http://100.89.33.65:28080/api/wopi/files/abc-123",
+                "http://host.docker.internal:28080"
+            )
+            .as_deref(),
+            Some("http://host.docker.internal:28080/api/wopi/files/abc-123")
+        );
+        assert_eq!(
+            rewrite_wopi_src("not a url", "http://host.docker.internal:28080"),
+            None
+        );
+    }
+
+    #[test]
+    fn extracts_ws_origin_and_rewrites_wopi_src_in_query() {
+        let query = "WOPISrc=http%3A%2F%2F100.89.33.65%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc&access_token=tok&lang=ja&app_ws_origin=wss%3A%2F%2Fexample.com%3A8443";
+        let (rebuilt, ws_origin) =
+            build_upstream_query(Some(query), Some("http://host.docker.internal:28080"));
+
+        assert_eq!(ws_origin.as_deref(), Some("wss://example.com:8443"));
+        assert!(!rebuilt.contains("app_ws_origin"));
+        assert!(rebuilt
+            .contains("WOPISrc=http%3A%2F%2Fhost.docker.internal%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc"));
+        assert!(rebuilt.contains("access_token=tok"));
+        assert!(rebuilt.contains("lang=ja"));
+    }
+
+    #[test]
+    fn keeps_wopi_src_untouched_without_callback_base() {
+        let query = "WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc";
+        let (rebuilt, _) = build_upstream_query(Some(query), None);
+        assert!(rebuilt.contains("WOPISrc=http%3A%2F%2Fexample.com%2Fapi%2Fwopi%2Ffiles%2Fabc"));
+    }
+
+    #[test]
+    fn rejects_malformed_ws_origins() {
+        assert!(is_valid_ws_origin("ws://localhost:5173"));
+        assert!(is_valid_ws_origin("wss://app.example.com"));
+        assert!(!is_valid_ws_origin("https://example.com"));
+        assert!(!is_valid_ws_origin("ws://"));
+        assert!(!is_valid_ws_origin("wss://evil.com/\"><script>"));
     }
 }

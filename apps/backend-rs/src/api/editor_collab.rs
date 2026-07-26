@@ -7,31 +7,31 @@ use axum::{
         Path, Query, State,
     },
     http::{HeaderMap, StatusCode},
-    response::{
-        sse::{Event, KeepAlive, Sse},
-        IntoResponse,
-    },
+    response::IntoResponse,
     Json,
 };
 use base64::Engine;
-use futures::{
-    stream::{self, StreamExt},
-    SinkExt,
-};
+use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    convert::Infallible,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{broadcast, Mutex, RwLock};
-use tokio_stream::wrappers::BroadcastStream;
+use yrs::{
+    updates::decoder::Decode, updates::encoder::Encode, Doc, GetString, ReadTxn, StateVector,
+    Text, Transact, Update,
+};
 
+const COLLAB_TEXT_NAME: &str = "monaco";
 const ACTIVE_AWARENESS_TTL_MS: u64 = 30_000;
+/// How long an empty session is kept alive so that page reloads, view-mode
+/// switches and short disconnects can rejoin without losing unsaved state.
+const SESSION_GRACE: Duration = Duration::from_secs(120);
+const BROADCAST_CAPACITY: usize = 512;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone)]
 pub enum CollabBroadcastEvent {
     DocUpdate {
         client_id: String,
@@ -41,17 +41,21 @@ pub enum CollabBroadcastEvent {
         client_id: String,
         update: String,
     },
-    Reset {
+    /// The on-disk content changed (either through a save or an external
+    /// write). Clients use this to refresh their dirty indicator.
+    Saved {
         content: String,
-        reason: String,
     },
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CollabSnapshot {
-    pub content: String,
-    pub doc_updates: Vec<String>,
-    pub awareness_updates: Vec<String>,
+    /// Full document state encoded as a single Yjs update (v1 encoding).
+    pub update: String,
+    /// State vector of the server document, so reconnecting clients can send
+    /// back a minimal diff of anything the server is missing.
+    pub state_vector: String,
+    pub awareness: Vec<String>,
     pub dirty: bool,
 }
 
@@ -61,21 +65,10 @@ pub struct CollabStreamQuery {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CollabDocUpdateRequest {
-    pub client_id: String,
-    pub updates: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CollabAwarenessRequest {
-    pub client_id: String,
-    pub update: String,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct CollabSaveRequest {
     pub client_id: String,
-    pub content: String,
+    /// Fallback for files without an active collaborative session.
+    pub content: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,14 +76,8 @@ pub struct CollabSaveRequest {
 enum CollabClientWsMessage {
     DocUpdate { updates: Vec<String> },
     AwarenessUpdate { update: String },
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct SnapshotEvent {
-    content: String,
-    doc_updates: Vec<String>,
-    awareness_updates: Vec<String>,
-    dirty: bool,
+    /// Explicit resync request; the server replies with a fresh snapshot.
+    Sync,
 }
 
 #[derive(Debug, Clone)]
@@ -101,15 +88,30 @@ struct StoredAwareness {
 
 #[derive(Debug)]
 struct CollabSessionInner {
-    base_content: String,
-    doc_updates: Vec<String>,
+    doc: Doc,
+    /// Content that matches what is currently stored on disk.
+    saved_text: String,
     awareness_updates: HashMap<String, StoredAwareness>,
     active_clients: HashMap<String, usize>,
-    dirty: bool,
+    /// Bumped on every connect/disconnect; used to invalidate scheduled
+    /// grace-period cleanups when a client reconnects in time.
+    generation: u64,
+}
+
+impl CollabSessionInner {
+    fn current_text(&self) -> String {
+        let text = self.doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        let txn = self.doc.transact();
+        text.get_string(&txn)
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.current_text() != self.saved_text
+    }
 }
 
 #[derive(Debug)]
-struct CollabSession {
+pub struct CollabSession {
     event_tx: broadcast::Sender<CollabBroadcastEvent>,
     inner: Mutex<CollabSessionInner>,
 }
@@ -161,17 +163,7 @@ impl CollabManager {
         }
 
         let base_content = Self::load_text_content(state, file_uuid).await?;
-        let (event_tx, _) = broadcast::channel(256);
-        let session = Arc::new(CollabSession {
-            event_tx,
-            inner: Mutex::new(CollabSessionInner {
-                base_content,
-                doc_updates: Vec::new(),
-                awareness_updates: HashMap::new(),
-                active_clients: HashMap::new(),
-                dirty: false,
-            }),
-        });
+        let session = Arc::new(CollabSession::new(base_content));
 
         let mut sessions = self.sessions.write().await;
         if let Some(existing) = sessions.get(file_uuid).cloned() {
@@ -181,77 +173,57 @@ impl CollabManager {
         Ok(session)
     }
 
-    pub async fn stream_snapshot(
+    pub async fn connect(
         self: &Arc<Self>,
         state: &Arc<ApiState>,
         file_uuid: &str,
         client_id: &str,
-    ) -> Result<(CollabSnapshot, broadcast::Receiver<CollabBroadcastEvent>), String> {
+    ) -> Result<
+        (
+            Arc<CollabSession>,
+            CollabSnapshot,
+            broadcast::Receiver<CollabBroadcastEvent>,
+        ),
+        String,
+    > {
         let session = self.ensure_session(state, file_uuid).await?;
-        session.connect_and_snapshot(client_id).await
+        let (snapshot, receiver) = session.connect_and_snapshot(client_id).await;
+        Ok((session, snapshot, receiver))
     }
 
-    pub async fn record_doc_updates(
-        self: &Arc<Self>,
-        file_uuid: &str,
-        client_id: &str,
-        updates: Vec<String>,
-    ) -> Result<(), String> {
-        let session = self
-            .existing_session(file_uuid)
-            .await
-            .ok_or_else(|| "Collaborative session is not active".to_string())?;
-        session.record_doc_updates(client_id, updates).await
+    pub async fn existing_session(&self, file_uuid: &str) -> Option<Arc<CollabSession>> {
+        self.sessions.read().await.get(file_uuid).cloned()
     }
 
-    pub async fn record_awareness_update(
-        self: &Arc<Self>,
-        file_uuid: &str,
-        client_id: &str,
-        update: String,
-    ) -> Result<(), String> {
-        let session = self
-            .existing_session(file_uuid)
-            .await
-            .ok_or_else(|| "Collaborative session is not active".to_string())?;
-        session.record_awareness_update(client_id, update).await
+    /// Returns the live collaborative content when a session exists.
+    pub async fn live_content(&self, file_uuid: &str) -> Option<String> {
+        let session = self.existing_session(file_uuid).await?;
+        let inner = session.inner.lock().await;
+        Some(inner.current_text())
     }
 
-    pub async fn apply_saved_content(
-        self: &Arc<Self>,
-        file_uuid: &str,
-        content: String,
-        reason: &str,
-    ) -> Result<(), String> {
+    /// Marks the current session content as persisted to disk.
+    pub async fn mark_saved(&self, file_uuid: &str, content: String) {
         if let Some(session) = self.existing_session(file_uuid).await {
-            session.apply_reset(content, reason).await?;
+            session.mark_saved(content).await;
         }
-        Ok(())
     }
 
+    /// Reconciles the in-memory document with the on-disk content after a
+    /// file-modified event. A no-op when the change originated from the
+    /// collaborative session itself.
     pub async fn sync_from_disk(
         self: &Arc<Self>,
         state: &Arc<ApiState>,
         file_uuid: &str,
-        reason: &str,
+        _reason: &str,
     ) -> Result<(), String> {
         let Some(session) = self.existing_session(file_uuid).await else {
             return Ok(());
         };
-        let content = Self::load_text_content(state, file_uuid).await?;
-
-        {
-            let inner = session.inner.lock().await;
-            if inner.base_content == content && inner.doc_updates.is_empty() && !inner.dirty {
-                return Ok(());
-            }
-        }
-
-        session.apply_reset(content, reason).await
-    }
-
-    async fn existing_session(&self, file_uuid: &str) -> Option<Arc<CollabSession>> {
-        self.sessions.read().await.get(file_uuid).cloned()
+        let disk_content = Self::load_text_content(state, file_uuid).await?;
+        session.sync_disk_content(disk_content).await;
+        Ok(())
     }
 
     pub async fn disconnect_client(self: &Arc<Self>, file_uuid: &str, client_id: &str) {
@@ -259,84 +231,158 @@ impl CollabManager {
             return;
         };
 
-        if !session.disconnect_client(client_id).await {
+        let Some(generation) = session.disconnect_client(client_id).await else {
             return;
-        }
+        };
 
-        let mut sessions = self.sessions.write().await;
-        if sessions
-            .get(file_uuid)
-            .map(|current| Arc::ptr_eq(current, &session))
-            .unwrap_or(false)
-        {
-            sessions.remove(file_uuid);
-        }
+        // Last client left: keep the session around for a grace period so a
+        // reload or brief disconnect does not lose unsaved edits.
+        let manager = self.clone();
+        let file_uuid = file_uuid.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(SESSION_GRACE).await;
+            let mut sessions = manager.sessions.write().await;
+            let Some(current) = sessions.get(&file_uuid) else {
+                return;
+            };
+            if !Arc::ptr_eq(current, &session) {
+                return;
+            }
+            let inner = session.inner.lock().await;
+            if inner.active_clients.is_empty() && inner.generation == generation {
+                drop(inner);
+                sessions.remove(&file_uuid);
+            }
+        });
     }
 }
 
 impl CollabSession {
+    fn new(base_content: String) -> Self {
+        let doc = Doc::new();
+        {
+            let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 0, &base_content);
+        }
+        let (event_tx, _) = broadcast::channel(BROADCAST_CAPACITY);
+        Self {
+            event_tx,
+            inner: Mutex::new(CollabSessionInner {
+                doc,
+                saved_text: base_content,
+                awareness_updates: HashMap::new(),
+                active_clients: HashMap::new(),
+                generation: 0,
+            }),
+        }
+    }
+
+    fn build_snapshot(inner: &CollabSessionInner, client_id: &str) -> CollabSnapshot {
+        let dirty = inner.is_dirty();
+        let txn = inner.doc.transact();
+        let update = txn.encode_state_as_update_v1(&StateVector::default());
+        let state_vector = txn.state_vector().encode_v1();
+
+        let awareness = inner
+            .awareness_updates
+            .iter()
+            .filter(|(peer_id, _)| peer_id.as_str() != client_id)
+            .map(|(_, stored)| stored.update.clone())
+            .collect();
+
+        CollabSnapshot {
+            update: base64::engine::general_purpose::STANDARD.encode(update),
+            state_vector: base64::engine::general_purpose::STANDARD.encode(state_vector),
+            awareness,
+            dirty,
+        }
+    }
+
     async fn connect_and_snapshot(
-        self: &Arc<Self>,
+        &self,
         client_id: &str,
-    ) -> Result<(CollabSnapshot, broadcast::Receiver<CollabBroadcastEvent>), String> {
+    ) -> (CollabSnapshot, broadcast::Receiver<CollabBroadcastEvent>) {
         let mut inner = self.inner.lock().await;
         prune_stale_awareness(&mut inner);
         *inner
             .active_clients
             .entry(client_id.to_string())
             .or_insert(0) += 1;
+        inner.generation = inner.generation.wrapping_add(1);
         let receiver = self.event_tx.subscribe();
-
-        let awareness_updates = inner
-            .awareness_updates
-            .iter()
-            .filter_map(|(peer_client_id, state)| {
-                if peer_client_id == client_id {
-                    return None;
-                }
-                Some(state.update.clone())
-            })
-            .collect::<Vec<_>>();
-
-        let snapshot = CollabSnapshot {
-            content: inner.base_content.clone(),
-            doc_updates: inner.doc_updates.clone(),
-            awareness_updates,
-            dirty: inner.dirty,
-        };
-
-        drop(inner);
-        Ok((snapshot, receiver))
+        let snapshot = Self::build_snapshot(&inner, client_id);
+        (snapshot, receiver)
     }
 
-    async fn disconnect_client(&self, client_id: &str) -> bool {
+    /// Fresh snapshot for an already-connected client (used to recover from
+    /// broadcast lag without tearing the connection down).
+    async fn resnapshot(&self, client_id: &str) -> CollabSnapshot {
         let mut inner = self.inner.lock().await;
+        prune_stale_awareness(&mut inner);
+        Self::build_snapshot(&inner, client_id)
+    }
+
+    /// Returns `Some(generation)` when this was the last active client.
+    async fn disconnect_client(&self, client_id: &str) -> Option<u64> {
+        let mut inner = self.inner.lock().await;
+        inner.generation = inner.generation.wrapping_add(1);
 
         if let Some(count) = inner.active_clients.get_mut(client_id) {
             if *count > 1 {
                 *count -= 1;
-                return false;
+                return None;
             }
         }
 
         inner.active_clients.remove(client_id);
-        inner.awareness_updates.remove(client_id);
-        inner.active_clients.is_empty()
+        let removed_awareness = inner.awareness_updates.remove(client_id);
+        let now_empty = inner.active_clients.is_empty();
+        let generation = inner.generation;
+        drop(inner);
+
+        // Tell remaining peers the cursor of this client is gone instead of
+        // waiting for the 30s awareness TTL to expire.
+        if let Some(stored) = removed_awareness {
+            if let Some(removal) = craft_awareness_removal(&stored.update) {
+                let _ = self.event_tx.send(CollabBroadcastEvent::AwarenessUpdate {
+                    client_id: client_id.to_string(),
+                    update: removal,
+                });
+            }
+        }
+
+        now_empty.then_some(generation)
     }
 
-    async fn record_doc_updates(
-        &self,
-        client_id: &str,
-        updates: Vec<String>,
-    ) -> Result<(), String> {
+    async fn apply_doc_updates(&self, client_id: &str, updates: Vec<String>) -> Result<(), String> {
         if updates.is_empty() {
             return Ok(());
         }
 
-        let mut inner = self.inner.lock().await;
-        inner.doc_updates.extend(updates.clone());
-        inner.dirty = true;
-        drop(inner);
+        let mut decoded_bytes = Vec::with_capacity(updates.len());
+        for encoded in &updates {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded.trim())
+                .map_err(|err| format!("Invalid doc update: {}", err))?;
+            if bytes.is_empty() {
+                return Err("Doc update is empty".to_string());
+            }
+            decoded_bytes.push(bytes);
+        }
+
+        {
+            // Decoded `Update` values are !Send, so decode and apply them
+            // inside a scope that never crosses an await point.
+            let inner = self.inner.lock().await;
+            let mut txn = inner.doc.transact_mut();
+            for bytes in &decoded_bytes {
+                let update = Update::decode_v1(bytes)
+                    .map_err(|err| format!("Invalid doc update: {}", err))?;
+                txn.apply_update(update)
+                    .map_err(|err| format!("Failed to apply doc update: {}", err))?;
+            }
+        }
 
         let _ = self.event_tx.send(CollabBroadcastEvent::DocUpdate {
             client_id: client_id.to_string(),
@@ -346,8 +392,11 @@ impl CollabSession {
     }
 
     async fn record_awareness_update(&self, client_id: &str, update: String) -> Result<(), String> {
-        if update.trim().is_empty() {
-            return Ok(());
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(update.trim())
+            .map_err(|err| format!("Invalid awareness update: {}", err))?;
+        if decoded.is_empty() {
+            return Err("Awareness update is empty".to_string());
         }
 
         let now = now_ms();
@@ -368,19 +417,96 @@ impl CollabSession {
         Ok(())
     }
 
-    async fn apply_reset(&self, content: String, reason: &str) -> Result<(), String> {
-        let mut inner = self.inner.lock().await;
-        inner.base_content = content.clone();
-        inner.doc_updates.clear();
-        inner.dirty = false;
-        drop(inner);
-
-        let _ = self.event_tx.send(CollabBroadcastEvent::Reset {
-            content,
-            reason: reason.to_string(),
-        });
-        Ok(())
+    async fn mark_saved(&self, content: String) {
+        {
+            let mut inner = self.inner.lock().await;
+            inner.saved_text = content.clone();
+        }
+        let _ = self.event_tx.send(CollabBroadcastEvent::Saved { content });
     }
+
+    async fn sync_disk_content(&self, disk_content: String) {
+        let update = {
+            let mut inner = self.inner.lock().await;
+            if inner.saved_text == disk_content {
+                // Echo of a save that originated from this session.
+                return;
+            }
+
+            let current = inner.current_text();
+            inner.saved_text = disk_content.clone();
+            if current == disk_content {
+                None
+            } else {
+                // Genuine external modification: splice the difference into
+                // the live document as a regular CRDT edit so that peers keep
+                // their cursors, undo history and any concurrent edits.
+                Some(Self::splice_document(&inner, &current, &disk_content))
+            }
+        };
+
+        if let Some(update) = update {
+            let _ = self.event_tx.send(CollabBroadcastEvent::DocUpdate {
+                client_id: "server".to_string(),
+                updates: vec![update],
+            });
+        }
+        let _ = self.event_tx.send(CollabBroadcastEvent::Saved {
+            content: disk_content,
+        });
+    }
+
+    fn splice_document(inner: &CollabSessionInner, current: &str, target: &str) -> String {
+        let (start, del_len, insert) = diff_splice(current, target);
+        let text = inner.doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        let state_before = inner.doc.transact().state_vector();
+        {
+            let mut txn = inner.doc.transact_mut();
+            if del_len > 0 {
+                text.remove_range(&mut txn, start, del_len);
+            }
+            if !insert.is_empty() {
+                text.insert(&mut txn, start, insert);
+            }
+        }
+        let update = inner
+            .doc
+            .transact()
+            .encode_state_as_update_v1(&state_before);
+        base64::engine::general_purpose::STANDARD.encode(update)
+    }
+}
+
+/// Computes the minimal single-range splice (in UTF-8 bytes, aligned to char
+/// boundaries) that turns `current` into `target`.
+fn diff_splice<'a>(current: &str, target: &'a str) -> (u32, u32, &'a str) {
+    let current_bytes = current.as_bytes();
+    let target_bytes = target.as_bytes();
+    let max_prefix = current_bytes.len().min(target_bytes.len());
+
+    let mut prefix = 0;
+    while prefix < max_prefix && current_bytes[prefix] == target_bytes[prefix] {
+        prefix += 1;
+    }
+    while prefix > 0 && !current.is_char_boundary(prefix) {
+        prefix -= 1;
+    }
+
+    let max_suffix = max_prefix - prefix;
+    let mut suffix = 0;
+    while suffix < max_suffix
+        && current_bytes[current_bytes.len() - 1 - suffix]
+            == target_bytes[target_bytes.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    while suffix > 0 && !current.is_char_boundary(current_bytes.len() - suffix) {
+        suffix -= 1;
+    }
+
+    let del_len = current_bytes.len() - prefix - suffix;
+    let insert = &target[prefix..target_bytes.len() - suffix];
+    (prefix as u32, del_len as u32, insert)
 }
 
 fn now_ms() -> u64 {
@@ -397,35 +523,80 @@ fn prune_stale_awareness(inner: &mut CollabSessionInner) {
         .retain(|_, state| now.saturating_sub(state.last_seen_ms) <= ACTIVE_AWARENESS_TTL_MS);
 }
 
-fn sse_event<T: Serialize>(event_name: &'static str, payload: &T) -> Event {
-    let data = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
-    Event::default().event(event_name).data(data)
-}
-
-fn validate_doc_updates(updates: &[String]) -> Result<(), String> {
-    if updates.iter().any(|update| update.trim().is_empty()) {
-        return Err("updates must not be empty".to_string());
-    }
-
-    for update in updates {
-        if let Err(err) = base64::engine::general_purpose::STANDARD.decode(update.trim()) {
-            return Err(format!("Invalid doc update: {}", err));
+fn read_var_u64(buf: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut value: u64 = 0;
+    let mut shift = 0u32;
+    loop {
+        let byte = *buf.get(*pos)?;
+        *pos += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+        shift += 7;
+        if shift >= 64 {
+            return None;
         }
     }
-
-    Ok(())
 }
 
-fn validate_awareness_update(update: &str) -> Result<(), String> {
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(update.trim())
-        .map_err(|err| format!("Invalid awareness update: {}", err))?;
+fn write_var_u64(out: &mut Vec<u8>, mut value: u64) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        out.push(byte);
+        if value == 0 {
+            return;
+        }
+    }
+}
 
-    if decoded.is_empty() {
-        return Err("Awareness update is empty".to_string());
+/// Builds a y-protocols awareness update that removes every client contained
+/// in `update_b64` (their last-known awareness state).
+fn craft_awareness_removal(update_b64: &str) -> Option<String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(update_b64.trim())
+        .ok()?;
+    let mut pos = 0;
+    let count = read_var_u64(&bytes, &mut pos)?;
+    if count == 0 || count > 64 {
+        return None;
     }
 
-    Ok(())
+    let mut entries = Vec::new();
+    for _ in 0..count {
+        let client = read_var_u64(&bytes, &mut pos)?;
+        let clock = read_var_u64(&bytes, &mut pos)?;
+        let len = read_var_u64(&bytes, &mut pos)? as usize;
+        pos = pos.checked_add(len)?;
+        if pos > bytes.len() {
+            return None;
+        }
+        entries.push((client, clock));
+    }
+
+    let mut out = Vec::new();
+    write_var_u64(&mut out, entries.len() as u64);
+    for (client, clock) in entries {
+        write_var_u64(&mut out, client);
+        write_var_u64(&mut out, clock.wrapping_add(1));
+        write_var_u64(&mut out, 4);
+        out.extend_from_slice(b"null");
+    }
+    Some(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
+fn snapshot_json(snapshot: &CollabSnapshot) -> serde_json::Value {
+    serde_json::json!({
+        "type": "snapshot",
+        "update": snapshot.update,
+        "state_vector": snapshot.state_vector,
+        "awareness": snapshot.awareness,
+        "dirty": snapshot.dirty,
+    })
 }
 
 fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
@@ -436,20 +607,10 @@ fn collab_event_json(event: CollabBroadcastEvent) -> serde_json::Value {
         CollabBroadcastEvent::AwarenessUpdate { client_id, update } => {
             serde_json::json!({ "type": "awareness_update", "client_id": client_id, "update": update })
         }
-        CollabBroadcastEvent::Reset { content, reason } => {
-            serde_json::json!({ "type": "reset", "content": content, "reason": reason })
+        CollabBroadcastEvent::Saved { content } => {
+            serde_json::json!({ "type": "saved", "content": content })
         }
     }
-}
-
-fn snapshot_json(snapshot: CollabSnapshot) -> serde_json::Value {
-    serde_json::json!({
-        "type": "snapshot",
-        "content": snapshot.content,
-        "doc_updates": snapshot.doc_updates,
-        "awareness_updates": snapshot.awareness_updates,
-        "dirty": snapshot.dirty,
-    })
 }
 
 fn error_json(message: impl Into<String>) -> String {
@@ -465,71 +626,18 @@ async fn send_json_message<T: Serialize>(
     sender.send(Message::Text(text)).await
 }
 
-async fn handle_ws_message(
-    state: &Arc<ApiState>,
-    file_uuid: &str,
-    connection_client_id: &str,
-    message: CollabClientWsMessage,
-) -> Result<(), String> {
-    match message {
-        CollabClientWsMessage::DocUpdate { updates } => {
-            validate_doc_updates(&updates)?;
-            state
-                .editor_collab
-                .record_doc_updates(file_uuid, connection_client_id, updates)
-                .await
-        }
-        CollabClientWsMessage::AwarenessUpdate { update } => {
-            validate_awareness_update(&update)?;
-            state
-                .editor_collab
-                .record_awareness_update(file_uuid, connection_client_id, update)
-                .await
-        }
-    }
-}
-
-struct CollabClientDisconnectGuard {
-    manager: Arc<CollabManager>,
-    file_uuid: String,
-    client_id: String,
-}
-
-impl CollabClientDisconnectGuard {
-    fn new(manager: Arc<CollabManager>, file_uuid: String, client_id: String) -> Self {
-        Self {
-            manager,
-            file_uuid,
-            client_id,
-        }
-    }
-}
-
-impl Drop for CollabClientDisconnectGuard {
-    fn drop(&mut self) {
-        let manager = self.manager.clone();
-        let file_uuid = self.file_uuid.clone();
-        let client_id = self.client_id.clone();
-        tokio::spawn(async move {
-            manager.disconnect_client(&file_uuid, &client_id).await;
-        });
-    }
-}
-
 async fn handle_editor_socket(
     socket: WebSocket,
     state: Arc<ApiState>,
+    session: Arc<CollabSession>,
     file_uuid: String,
     client_id: String,
     snapshot: CollabSnapshot,
     mut broadcast_rx: broadcast::Receiver<CollabBroadcastEvent>,
 ) {
-    let cleanup_manager = state.editor_collab.clone();
-    let cleanup_file_uuid = file_uuid.clone();
-    let cleanup_client_id = client_id.clone();
     let (mut sender, mut receiver) = socket.split();
 
-    if send_json_message(&mut sender, &snapshot_json(snapshot))
+    if send_json_message(&mut sender, &snapshot_json(&snapshot))
         .await
         .is_ok()
     {
@@ -543,9 +651,24 @@ async fn handle_editor_socket(
                     match incoming {
                         Ok(Message::Text(text)) => {
                             match serde_json::from_str::<CollabClientWsMessage>(&text) {
-                                Ok(message) => {
-                                    if let Err(err) = handle_ws_message(&state, &file_uuid, &client_id, message).await {
+                                Ok(CollabClientWsMessage::DocUpdate { updates }) => {
+                                    if let Err(err) = session.apply_doc_updates(&client_id, updates).await {
                                         let _ = sender.send(Message::Text(error_json(err))).await;
+                                        let snapshot = session.resnapshot(&client_id).await;
+                                        if send_json_message(&mut sender, &snapshot_json(&snapshot)).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
+                                Ok(CollabClientWsMessage::AwarenessUpdate { update }) => {
+                                    if let Err(err) = session.record_awareness_update(&client_id, update).await {
+                                        let _ = sender.send(Message::Text(error_json(err))).await;
+                                    }
+                                }
+                                Ok(CollabClientWsMessage::Sync) => {
+                                    let snapshot = session.resnapshot(&client_id).await;
+                                    if send_json_message(&mut sender, &snapshot_json(&snapshot)).await.is_err() {
+                                        break;
                                     }
                                 }
                                 Err(err) => {
@@ -575,7 +698,15 @@ async fn handle_editor_socket(
                                 break;
                             }
                         }
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            // This receiver missed events; recover with a full
+                            // snapshot (applying it client-side is a merge, so
+                            // no local state is lost).
+                            let snapshot = session.resnapshot(&client_id).await;
+                            if send_json_message(&mut sender, &snapshot_json(&snapshot)).await.is_err() {
+                                break;
+                            }
+                        }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     }
                 }
@@ -583,8 +714,9 @@ async fn handle_editor_socket(
         }
     }
 
-    cleanup_manager
-        .disconnect_client(&cleanup_file_uuid, &cleanup_client_id)
+    state
+        .editor_collab
+        .disconnect_client(&file_uuid, &client_id)
         .await;
 }
 
@@ -610,9 +742,9 @@ pub async fn websocket_events(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
-    let (snapshot, receiver) = match state
+    let (session, snapshot, receiver) = match state
         .editor_collab
-        .stream_snapshot(&state, &file_uuid, client_id)
+        .connect(&state, &file_uuid, client_id)
         .await
     {
         Ok(v) => v,
@@ -621,159 +753,11 @@ pub async fn websocket_events(
 
     let client_id = client_id.to_string();
     ws.on_upgrade(move |socket| {
-        handle_editor_socket(socket, state, file_uuid, client_id, snapshot, receiver)
+        handle_editor_socket(
+            socket, state, session, file_uuid, client_id, snapshot, receiver,
+        )
     })
     .into_response()
-}
-
-pub async fn stream_events(
-    headers: HeaderMap,
-    Path(file_uuid): Path<String>,
-    Query(query): Query<CollabStreamQuery>,
-    State(state): State<Arc<ApiState>>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    let client_id = query.client_id.trim();
-    if client_id.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
-    }
-
-    let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
-        Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
-    };
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-    }
-
-    let manager = state.editor_collab.clone();
-    let (snapshot, receiver) = match manager.stream_snapshot(&state, &file_uuid, client_id).await {
-        Ok(v) => v,
-        Err(err) => {
-            return (StatusCode::BAD_REQUEST, err).into_response();
-        }
-    };
-
-    let snapshot_event = SnapshotEvent {
-        content: snapshot.content,
-        doc_updates: snapshot.doc_updates,
-        awareness_updates: snapshot.awareness_updates,
-        dirty: snapshot.dirty,
-    };
-    let disconnect_guard =
-        CollabClientDisconnectGuard::new(manager.clone(), file_uuid.clone(), client_id.to_string());
-
-    let live_stream = BroadcastStream::new(receiver).filter_map(|message| async move {
-        match message {
-            Ok(event) => {
-                let payload = match event {
-                    CollabBroadcastEvent::DocUpdate { client_id, updates } => sse_event(
-                        "doc_update",
-                        &serde_json::json!({ "client_id": client_id, "updates": updates }),
-                    ),
-                    CollabBroadcastEvent::AwarenessUpdate { client_id, update } => sse_event(
-                        "awareness_update",
-                        &serde_json::json!({ "client_id": client_id, "update": update }),
-                    ),
-                    CollabBroadcastEvent::Reset { content, reason } => sse_event(
-                        "reset",
-                        &serde_json::json!({ "content": content, "reason": reason }),
-                    ),
-                };
-                Some(Ok::<Event, Infallible>(payload))
-            }
-            Err(_) => None,
-        }
-    });
-
-    let stream =
-        stream::once(
-            async move { Ok::<Event, Infallible>(sse_event("snapshot", &snapshot_event)) },
-        )
-        .chain(live_stream)
-        .map(move |event| {
-            let _keep_alive = &disconnect_guard;
-            event
-        });
-
-    Sse::new(stream)
-        .keep_alive(
-            KeepAlive::new()
-                .interval(Duration::from_secs(15))
-                .text("keepalive"),
-        )
-        .into_response()
-}
-
-pub async fn post_doc_updates(
-    headers: HeaderMap,
-    Path(file_uuid): Path<String>,
-    State(state): State<Arc<ApiState>>,
-    Json(payload): Json<CollabDocUpdateRequest>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    if payload.client_id.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
-    }
-
-    let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
-        Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
-    };
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-    }
-
-    if let Err(err) = validate_doc_updates(&payload.updates) {
-        return (StatusCode::BAD_REQUEST, err).into_response();
-    }
-
-    if let Err(err) = state
-        .editor_collab
-        .record_doc_updates(&file_uuid, &payload.client_id, payload.updates)
-        .await
-    {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err).into_response();
-    }
-
-    StatusCode::OK.into_response()
-}
-
-pub async fn post_awareness_update(
-    headers: HeaderMap,
-    Path(file_uuid): Path<String>,
-    State(state): State<Arc<ApiState>>,
-    Json(payload): Json<CollabAwarenessRequest>,
-) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-    if payload.client_id.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, "client_id is required").into_response();
-    }
-
-    let inode = match state.metadata.get_inode_by_uuid(&file_uuid) {
-        Ok(Some(inode)) => inode,
-        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-        Err(err) => return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
-    };
-    if !check_writable(&state, &inode, uid) {
-        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
-    }
-
-    if let Err(err) = validate_awareness_update(&payload.update) {
-        return (StatusCode::BAD_REQUEST, err).into_response();
-    }
-
-    if let Err(err) = state
-        .editor_collab
-        .record_awareness_update(&file_uuid, &payload.client_id, payload.update)
-        .await
-    {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err).into_response();
-    }
-
-    StatusCode::OK.into_response()
 }
 
 pub async fn save_document(
@@ -796,9 +780,25 @@ pub async fn save_document(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
+    // Prefer the live collaborative document (the merged view of all
+    // participants) over whatever content a single client believes it has.
+    let content = match state.editor_collab.live_content(&file_uuid).await {
+        Some(live) => live,
+        None => match payload.content {
+            Some(content) => content,
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    "No active session and no content provided",
+                )
+                    .into_response();
+            }
+        },
+    };
+
     let updated_inode = match state
         .metadata
-        .replace_file_contents(inode.id, payload.content.as_bytes())
+        .replace_file_contents(inode.id, content.as_bytes())
     {
         Ok(updated) => updated,
         Err(err) => {
@@ -809,6 +809,11 @@ pub async fn save_document(
                 .into_response();
         }
     };
+
+    state
+        .editor_collab
+        .mark_saved(&file_uuid, content.clone())
+        .await;
 
     if state.ai_processing_enabled {
         let index_state = state.clone();
@@ -838,14 +843,6 @@ pub async fn save_document(
         });
     }
 
-    if let Err(err) = state
-        .editor_collab
-        .apply_saved_content(&file_uuid, payload.content, "save")
-        .await
-    {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err).into_response();
-    }
-
     let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::FileModified {
@@ -853,7 +850,7 @@ pub async fn save_document(
             parent_ino: updated_inode.parent_id,
         });
 
-    StatusCode::OK.into_response()
+    Json(serde_json::json!({ "content": content })).into_response()
 }
 
 pub async fn sync_after_file_event(state: Arc<ApiState>, file_uuid: String) {
@@ -869,22 +866,118 @@ pub async fn handle_file_modified_event(state: Arc<ApiState>, ino: u64) {
         _ => return,
     };
 
-    if inode
+    let Some(file_uuid) = inode
         .file_uuid
         .as_deref()
-        .map(|uuid| uuid.trim().is_empty())
-        .unwrap_or(true)
-    {
+        .map(str::trim)
+        .filter(|uuid| !uuid.is_empty())
+    else {
         return;
-    }
-
-    let file_uuid = inode.file_uuid.clone().unwrap_or_default();
-    if file_uuid.is_empty() {
-        return;
-    }
+    };
 
     let _ = state
         .editor_collab
-        .sync_from_disk(&state, &file_uuid, "external")
+        .sync_from_disk(&state, file_uuid, "external")
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diff_splice_basic() {
+        assert_eq!(diff_splice("hello world", "hello brave world"), (6, 0, "brave "));
+        assert_eq!(diff_splice("hello brave world", "hello world"), (6, 6, ""));
+        assert_eq!(diff_splice("abc", "abc"), (3, 0, ""));
+        assert_eq!(diff_splice("", "abc"), (0, 0, "abc"));
+        assert_eq!(diff_splice("abc", ""), (0, 3, ""));
+    }
+
+    #[test]
+    fn diff_splice_multibyte() {
+        let (start, del, insert) = diff_splice("こんにちは", "こんばんは");
+        assert_eq!(start, 6);
+        assert_eq!(del, 6);
+        assert_eq!(insert, "ばん");
+    }
+
+    #[test]
+    fn diff_splice_overlap() {
+        // Repeated characters where naive prefix+suffix would overlap.
+        let (start, del, insert) = diff_splice("aaa", "aaaa");
+        let mut result = String::from("aaa");
+        let s = start as usize;
+        result.replace_range(s..s + del as usize, insert);
+        assert_eq!(result, "aaaa");
+    }
+
+    #[test]
+    fn awareness_removal_roundtrip() {
+        // one client: id=42, clock=3, state="{}"
+        let mut update = Vec::new();
+        write_var_u64(&mut update, 1);
+        write_var_u64(&mut update, 42);
+        write_var_u64(&mut update, 3);
+        write_var_u64(&mut update, 2);
+        update.extend_from_slice(b"{}");
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&update);
+
+        let removal = craft_awareness_removal(&encoded).expect("removal");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(removal)
+            .unwrap();
+        let mut pos = 0;
+        assert_eq!(read_var_u64(&bytes, &mut pos), Some(1));
+        assert_eq!(read_var_u64(&bytes, &mut pos), Some(42));
+        assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
+        assert_eq!(read_var_u64(&bytes, &mut pos), Some(4));
+        assert_eq!(&bytes[pos..pos + 4], b"null");
+    }
+
+    #[tokio::test]
+    async fn session_roundtrip_and_dirty_tracking() {
+        let session = CollabSession::new("hello".to_string());
+        let (snapshot, _rx) = session.connect_and_snapshot("c1").await;
+        assert!(!snapshot.dirty);
+
+        // Apply an edit coming from a Yjs-compatible client.
+        let doc = Doc::new();
+        let text = doc.get_or_insert_text(COLLAB_TEXT_NAME);
+        {
+            let mut txn = doc.transact_mut();
+            let update = base64::engine::general_purpose::STANDARD
+                .decode(&snapshot.update)
+                .unwrap();
+            txn.apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+        }
+        let before = doc.transact().state_vector();
+        {
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 5, " world");
+        }
+        let client_update = doc.transact().encode_state_as_update_v1(&before);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(client_update);
+        session.apply_doc_updates("c1", vec![encoded]).await.unwrap();
+
+        {
+            let inner = session.inner.lock().await;
+            assert_eq!(inner.current_text(), "hello world");
+            assert!(inner.is_dirty());
+        }
+
+        session.mark_saved("hello world".to_string()).await;
+        {
+            let inner = session.inner.lock().await;
+            assert!(!inner.is_dirty());
+        }
+
+        // External change merges as a splice instead of resetting the doc.
+        session.sync_disk_content("hello brave world".to_string()).await;
+        {
+            let inner = session.inner.lock().await;
+            assert_eq!(inner.current_text(), "hello brave world");
+            assert!(!inner.is_dirty());
+        }
+    }
 }

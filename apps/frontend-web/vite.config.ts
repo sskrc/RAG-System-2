@@ -137,6 +137,16 @@ export default defineConfig(({ mode }) => {
           target: backendUrl,
           changeOrigin: true,
         },
+        // cool.html must go through the backend proxy so WOPISrc/data-host get
+        // rewritten for the current deployment; other /browser assets go to
+        // Collabora directly.
+        '^/browser/dist/cool\\.html': {
+          target: backendUrl,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
+          }
+        },
         '/browser': {
           target: collaboraUrl,
           changeOrigin: true,
@@ -163,6 +173,15 @@ export default defineConfig(({ mode }) => {
           router: () => readProxyTarget(),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
+            // Websocket upgrades fire proxyReqWs, not proxyReq. coolwsd
+            // (ssl.termination=true) validates Origin against https://<Host>,
+            // so normalize it to keep any public scheme/host working.
+            proxy.on('proxyReqWs', (proxyReq, req) => {
+              setCollaboraForwardHeaders(proxyReq, req);
+              if (req.headers.host) {
+                proxyReq.setHeader('Origin', `https://${req.headers.host}`);
+              }
+            });
           }
         }
       }

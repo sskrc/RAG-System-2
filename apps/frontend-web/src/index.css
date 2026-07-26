@@ -12,6 +12,7 @@
   --text-muted: #64748b;
   --glass-blur: blur(16px);
   --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
   /* Spacing */
   --space-xs: 4px;
@@ -247,14 +248,39 @@ body {
   overflow-y: hidden;
 }
 
-.text-editor-split-content {
+.text-editor-content {
   width: 100%;
   flex: 1;
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, var(--text-editor-source-size, 50%)) 8px minmax(0, 1fr);
   overflow: hidden;
+}
+
+.text-editor-content[data-mode="edit"],
+.text-editor-content[data-mode="preview"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.text-editor-content[data-mode="split"] {
+  grid-template-columns: minmax(0, var(--text-editor-source-size, 50%)) 8px minmax(0, 1fr);
+}
+
+/* In preview mode the editor pane stays mounted (so the collaborative
+   session, undo history and cursor survive) but is taken out of the grid
+   flow and hidden underneath the preview. */
+.text-editor-content[data-mode="preview"] .text-editor-pane--source {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.text-editor-content[data-mode="preview"] .text-editor-pane--preview {
+  position: relative;
+  z-index: 1;
 }
 
 .text-editor-single-content {
@@ -334,17 +360,6 @@ body {
   overflow: hidden;
 }
 
-.text-editor-hidden-collab-source {
-  position: absolute;
-  left: -10000px;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
-  pointer-events: none;
-}
-
 @media (max-width: 900px) {
   .text-editor-layout-toolbar {
     align-items: flex-start;
@@ -355,7 +370,7 @@ body {
     padding: 8px 10px;
   }
 
-  .text-editor-split-content {
+  .text-editor-content[data-mode="split"] {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(0, var(--text-editor-source-size, 50%)) 8px minmax(0, 1fr);
   }
@@ -1097,276 +1112,706 @@ body {
   color: var(--accent-primary);
 }
 
+/* ---------------------------------------------------------------------------
+ * GROWI Markdown viewer
+ * Every embedded block (code, diagrams, math, tables, quotes) draws from the
+ * same set of tokens below so the document reads as one coherent surface.
+ * ------------------------------------------------------------------------- */
+
 .growi-markdown {
+  --md-text: var(--text-primary);
+  --md-text-soft: var(--text-secondary);
+  --md-muted: var(--text-muted);
+  --md-accent: var(--accent-primary);
+  --md-border: rgba(148, 163, 184, 0.16);
+  --md-border-strong: rgba(148, 163, 184, 0.28);
+  --md-surface: rgba(148, 163, 184, 0.06);
+  --md-surface-raised: rgba(148, 163, 184, 0.12);
+  --md-zebra: rgba(148, 163, 184, 0.04);
+  --md-code-bg: rgba(8, 12, 24, 0.6);
+  --md-inline-code-bg: rgba(129, 140, 248, 0.13);
+  --md-inline-code-text: #c7d2fe;
+  --md-radius: 12px;
+  color: var(--md-text);
+  line-height: 1.75;
   overflow-wrap: anywhere;
 }
 
 .growi-markdown-light {
-  color: #1f2937;
+  --md-text: #1f2937;
+  --md-text-soft: #4b5563;
+  --md-muted: #6b7280;
+  --md-accent: #4f46e5;
+  --md-border: #e2e8f0;
+  --md-border-strong: #cbd5e1;
+  --md-surface: #f8fafc;
+  --md-surface-raised: #eef2f7;
+  --md-zebra: rgba(148, 163, 184, 0.07);
+  --md-code-bg: #f8fafc;
+  --md-inline-code-bg: rgba(79, 70, 229, 0.08);
+  --md-inline-code-text: #4338ca;
 }
 
-.growi-markdown-light h1,
-.growi-markdown-light h2,
-.growi-markdown-light h3,
-.growi-markdown-light h4,
-.growi-markdown-light h5,
-.growi-markdown-light h6 {
-  color: #111827;
+.growi-markdown > :first-child {
+  margin-top: 0 !important;
 }
 
+.growi-markdown > :last-child {
+  margin-bottom: 0 !important;
+}
+
+/* Vertical rhythm — one shared bottom margin for every block-level element */
 .growi-markdown p,
+.growi-markdown ul,
+.growi-markdown ol,
 .growi-markdown blockquote,
 .growi-markdown table,
 .growi-markdown pre,
+.growi-markdown figure,
 .growi-markdown .katex-display,
+.growi-markdown .growi-md-katex-block,
+.growi-markdown .growi-md-code-block,
 .growi-markdown .growi-md-mermaid,
 .growi-markdown .growi-md-plantuml,
+.growi-markdown .growi-md-mermaid-loading,
+.growi-markdown .growi-md-mermaid-error,
+.growi-markdown .growi-md-plantuml-error,
+.growi-markdown .growi-md-alert,
 .growi-markdown .alert,
 .growi-markdown .card {
-  margin-bottom: 16px;
+  margin-top: 0;
+  margin-bottom: 1em;
 }
+
+/* --- Headings ------------------------------------------------------------ */
+
+.growi-markdown h1,
+.growi-markdown h2,
+.growi-markdown h3,
+.growi-markdown h4,
+.growi-markdown h5,
+.growi-markdown h6 {
+  margin: 1.6em 0 0.7em;
+  color: var(--md-text);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.growi-markdown h1 {
+  font-size: 1.7em;
+  font-weight: 700;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--md-border);
+}
+
+.growi-markdown h2 {
+  font-size: 1.4em;
+  font-weight: 700;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--md-border);
+}
+
+.growi-markdown h3 {
+  font-size: 1.2em;
+}
+
+.growi-markdown h4 {
+  font-size: 1.05em;
+}
+
+.growi-markdown h5 {
+  font-size: 1em;
+}
+
+.growi-markdown h6 {
+  font-size: 0.9em;
+  color: var(--md-muted);
+}
+
+/* --- Inline elements ------------------------------------------------------ */
 
 .growi-markdown a {
-  color: var(--accent-primary);
+  color: var(--md-accent);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
 }
 
-.growi-markdown-light a {
-  color: #2563eb;
+.growi-markdown a:hover {
+  text-decoration-color: currentColor;
 }
 
-.growi-markdown blockquote {
-  border-left: 4px solid rgba(99, 102, 241, 0.45);
-  padding: 8px 16px;
-  background: rgba(99, 102, 241, 0.08);
-  border-radius: 0 8px 8px 0;
+.growi-markdown strong {
+  font-weight: 600;
 }
 
-.growi-markdown table {
+.growi-markdown mark {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.28);
+  color: inherit;
+}
+
+.growi-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--md-inline-code-bg);
+  color: var(--md-inline-code-text);
+  padding: 0.15em 0.45em;
+  border-radius: 6px;
+}
+
+.growi-markdown pre code {
   display: block;
-  width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
 }
 
-.growi-markdown th,
-.growi-markdown td {
-  border: 1px solid var(--border-color);
-  padding: 8px 12px;
+.growi-markdown hr {
+  border: none;
+  height: 1px;
+  background: var(--md-border-strong);
+  margin: 2em 0;
 }
 
-.growi-markdown th {
-  background: rgba(99, 102, 241, 0.12);
-  font-weight: 700;
+.growi-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
 }
 
-.growi-markdown-light th,
-.growi-markdown-light td {
-  border-color: #d1d5db;
-}
-
-.growi-markdown-light th {
-  background: #f3f4f6;
-}
-
-.growi-markdown-light code {
-  background: #f3f4f6;
-  color: #be123c;
-}
-
-.growi-markdown-light pre {
-  background: #f8fafc;
-  border-color: #d1d5db;
-  color: #1f2937;
-}
-
-.growi-markdown img,
 .growi-markdown svg {
   max-width: 100%;
   height: auto;
 }
 
-.growi-markdown input[type="checkbox"] {
-  margin-right: 6px;
+/* --- Lists ---------------------------------------------------------------- */
+
+.growi-markdown ul,
+.growi-markdown ol {
+  padding-left: 1.6em;
+}
+
+.growi-markdown li {
+  margin: 0.3em 0;
+}
+
+.growi-markdown li > ul,
+.growi-markdown li > ol {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+
+.growi-markdown li::marker {
+  color: var(--md-muted);
 }
 
 .growi-markdown .contains-task-list {
   list-style: none;
-  padding-left: 4px;
+  padding-left: 0.4em;
+}
+
+.growi-markdown input[type="checkbox"] {
+  margin-right: 0.5em;
+  accent-color: var(--md-accent);
+  vertical-align: -0.08em;
+}
+
+/* --- Blockquote ------------------------------------------------------------ */
+
+.growi-markdown blockquote {
+  padding: 0.6em 1.1em;
+  border-left: 3px solid var(--md-accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--md-surface);
+  color: var(--md-text-soft);
+}
+
+.growi-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.growi-markdown blockquote > :first-child {
+  margin-top: 0;
+}
+
+/* --- Alerts (GitHub / GROWI callouts: [!NOTE], [!TIP], ...) ----------------- */
+
+.growi-md-alert {
+  --md-alert-accent: var(--md-accent);
+  padding: 0.7em 1.1em 0.75em;
+  border-left: 3px solid var(--md-alert-accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--md-surface);
+}
+
+.growi-md-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.growi-md-alert-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 0.45em;
+  font-weight: 600;
+  font-size: 0.95em;
+  color: var(--md-alert-accent);
+}
+
+.growi-md-alert-heading svg {
+  flex: none;
+}
+
+.growi-md-alert--note {
+  --md-alert-accent: #60a5fa;
+}
+
+.growi-md-alert--tip {
+  --md-alert-accent: #34d399;
+}
+
+.growi-md-alert--important {
+  --md-alert-accent: #c084fc;
+}
+
+.growi-md-alert--warning {
+  --md-alert-accent: #fbbf24;
+}
+
+.growi-md-alert--caution {
+  --md-alert-accent: #f87171;
+}
+
+.growi-markdown-light .growi-md-alert--note {
+  --md-alert-accent: #2563eb;
+}
+
+.growi-markdown-light .growi-md-alert--tip {
+  --md-alert-accent: #059669;
+}
+
+.growi-markdown-light .growi-md-alert--important {
+  --md-alert-accent: #9333ea;
+}
+
+.growi-markdown-light .growi-md-alert--warning {
+  --md-alert-accent: #b45309;
+}
+
+.growi-markdown-light .growi-md-alert--caution {
+  --md-alert-accent: #dc2626;
+}
+
+/* --- Tables ----------------------------------------------------------------- */
+
+.growi-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--md-border);
+  border-radius: 10px;
+  font-size: 0.95em;
+}
+
+.growi-markdown th,
+.growi-markdown td {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--md-border);
+  text-align: left;
+}
+
+.growi-markdown th + th,
+.growi-markdown td + td {
+  border-left: 1px solid var(--md-border);
+}
+
+/* GFM column alignment (:--- / :---: / ---:) arrives as the align attribute */
+.growi-markdown th[align="center"],
+.growi-markdown td[align="center"] {
+  text-align: center;
+}
+
+.growi-markdown th[align="right"],
+.growi-markdown td[align="right"] {
+  text-align: right;
+}
+
+.growi-markdown thead th {
+  background: var(--md-surface);
+  font-weight: 600;
+}
+
+.growi-markdown thead tr:first-child th:first-child {
+  border-top-left-radius: 9px;
+}
+
+.growi-markdown thead tr:first-child th:last-child {
+  border-top-right-radius: 9px;
+}
+
+.growi-markdown tbody tr:nth-child(2n) {
+  background: var(--md-zebra);
+}
+
+.growi-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.growi-markdown tbody tr:last-child td:first-child {
+  border-bottom-left-radius: 9px;
+}
+
+.growi-markdown tbody tr:last-child td:last-child {
+  border-bottom-right-radius: 9px;
+}
+
+/* --- Code blocks -------------------------------------------------------------- */
+
+.growi-markdown pre {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.65;
+  background: var(--md-code-bg);
+  border: 1px solid var(--md-border);
+  border-radius: var(--md-radius);
+  padding: 13px 16px;
+  overflow-x: auto;
 }
 
 .growi-md-code-block {
-  position: relative;
-  margin-bottom: 16px;
+  border: 1px solid var(--md-border);
+  border-radius: var(--md-radius);
+  background: var(--md-code-bg);
+  overflow: hidden;
 }
 
 .growi-md-code-block pre {
-  margin-bottom: 0;
-  padding: 34px 48px 12px 12px;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
 }
 
-.growi-md-code-block--single-line pre {
-  padding-top: 12px;
+.growi-md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 5px 14px;
+  border-bottom: 1px solid var(--md-border);
+  background: var(--md-surface);
 }
 
 .growi-md-code-language {
-  position: absolute;
-  top: 8px;
-  left: 10px;
-  z-index: 1;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 10px;
-  line-height: 1.2;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  max-width: calc(100% - 72px);
+  color: var(--md-muted);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  pointer-events: none;
+}
+
+.growi-md-code-filename {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--md-text-soft);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .growi-md-code-copy {
-  position: absolute;
-  top: 8px;
-  right: 10px;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  flex: none;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(0, 0, 0, 0.45);
-  color: rgba(255, 255, 255, 0.78);
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--md-muted);
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
 .growi-md-code-copy:hover {
-  color: rgba(255, 255, 255, 0.96);
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(0, 0, 0, 0.58);
+  color: var(--md-text);
+  background: var(--md-surface-raised);
+  border-color: var(--md-border);
 }
 
 .growi-md-code-copy:focus-visible {
-  outline: 2px solid var(--accent-primary);
+  outline: 2px solid var(--md-accent);
   outline-offset: 2px;
 }
 
-.growi-markdown-light .growi-md-code-language {
-  background: rgba(17, 24, 39, 0.08);
-  color: #4b5563;
+.growi-md-code-block--single-line {
+  position: relative;
 }
 
-.growi-markdown-light .growi-md-code-copy {
-  border-color: rgba(17, 24, 39, 0.12);
-  background: rgba(17, 24, 39, 0.08);
-  color: #4b5563;
+.growi-md-code-block--single-line pre {
+  padding: 10px 44px 10px 14px;
 }
 
-.growi-markdown-light .growi-md-code-copy:hover {
-  border-color: rgba(17, 24, 39, 0.18);
-  background: rgba(17, 24, 39, 0.14);
-  color: #111827;
-}
-
-.growi-md-code-block--single-line .growi-md-code-language,
 .growi-md-code-block--single-line .growi-md-code-copy {
+  position: absolute;
   top: 50%;
+  right: 8px;
   transform: translateY(-50%);
+  opacity: 0;
 }
 
-.growi-md-mermaid {
+.growi-md-code-block--single-line:hover .growi-md-code-copy,
+.growi-md-code-block--single-line .growi-md-code-copy:focus-visible {
+  opacity: 1;
+}
+
+/* --- Syntax highlighting (highlight.js) --------------------------------------- */
+/* Dark: indigo/violet families that echo the app accent colors */
+
+.growi-markdown .hljs-comment,
+.growi-markdown .hljs-quote {
+  color: #64748b;
+  font-style: italic;
+}
+
+.growi-markdown .hljs-doctag,
+.growi-markdown .hljs-keyword,
+.growi-markdown .hljs-selector-tag,
+.growi-markdown .hljs-template-tag,
+.growi-markdown .hljs-meta {
+  color: #c4b5fd;
+}
+
+.growi-markdown .hljs-string,
+.growi-markdown .hljs-regexp,
+.growi-markdown .hljs-addition,
+.growi-markdown .hljs-meta .hljs-string {
+  color: #9ece6a;
+}
+
+.growi-markdown .hljs-title,
+.growi-markdown .hljs-title.function_,
+.growi-markdown .hljs-section,
+.growi-markdown .hljs-name {
+  color: #93c5fd;
+}
+
+.growi-markdown .hljs-title.class_,
+.growi-markdown .hljs-type,
+.growi-markdown .hljs-built_in {
+  color: #5eead4;
+}
+
+.growi-markdown .hljs-number,
+.growi-markdown .hljs-literal,
+.growi-markdown .hljs-symbol,
+.growi-markdown .hljs-bullet,
+.growi-markdown .hljs-link {
+  color: #fdba74;
+}
+
+.growi-markdown .hljs-attr,
+.growi-markdown .hljs-attribute,
+.growi-markdown .hljs-variable,
+.growi-markdown .hljs-template-variable,
+.growi-markdown .hljs-selector-attr,
+.growi-markdown .hljs-selector-class,
+.growi-markdown .hljs-selector-id,
+.growi-markdown .hljs-selector-pseudo {
+  color: #e2b8ff;
+}
+
+.growi-markdown .hljs-deletion {
+  color: #fda4af;
+}
+
+.growi-markdown .hljs-emphasis {
+  font-style: italic;
+}
+
+.growi-markdown .hljs-strong {
+  font-weight: 700;
+}
+
+/* Light: deeper hues of the same families for contrast on pale backgrounds */
+
+.growi-markdown-light .hljs-comment,
+.growi-markdown-light .hljs-quote {
+  color: #6e7781;
+}
+
+.growi-markdown-light .hljs-doctag,
+.growi-markdown-light .hljs-keyword,
+.growi-markdown-light .hljs-selector-tag,
+.growi-markdown-light .hljs-template-tag,
+.growi-markdown-light .hljs-meta {
+  color: #7c3aed;
+}
+
+.growi-markdown-light .hljs-string,
+.growi-markdown-light .hljs-regexp,
+.growi-markdown-light .hljs-addition,
+.growi-markdown-light .hljs-meta .hljs-string {
+  color: #116329;
+}
+
+.growi-markdown-light .hljs-title,
+.growi-markdown-light .hljs-title.function_,
+.growi-markdown-light .hljs-section,
+.growi-markdown-light .hljs-name {
+  color: #1d4ed8;
+}
+
+.growi-markdown-light .hljs-title.class_,
+.growi-markdown-light .hljs-type,
+.growi-markdown-light .hljs-built_in {
+  color: #0e7490;
+}
+
+.growi-markdown-light .hljs-number,
+.growi-markdown-light .hljs-literal,
+.growi-markdown-light .hljs-symbol,
+.growi-markdown-light .hljs-bullet,
+.growi-markdown-light .hljs-link {
+  color: #b45309;
+}
+
+.growi-markdown-light .hljs-attr,
+.growi-markdown-light .hljs-attribute,
+.growi-markdown-light .hljs-variable,
+.growi-markdown-light .hljs-template-variable,
+.growi-markdown-light .hljs-selector-attr,
+.growi-markdown-light .hljs-selector-class,
+.growi-markdown-light .hljs-selector-id,
+.growi-markdown-light .hljs-selector-pseudo {
+  color: #9333ea;
+}
+
+.growi-markdown-light .hljs-deletion {
+  color: #b91c1c;
+}
+
+/* --- Diagrams (Mermaid / PlantUML) ---------------------------------------------- */
+
+.growi-md-mermaid,
+.growi-md-plantuml {
+  margin-left: 0;
+  margin-right: 0;
+  padding: 18px;
+  border: 1px solid var(--md-border);
+  border-radius: var(--md-radius);
+  background: var(--md-surface);
   overflow-x: auto;
-  padding: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
   text-align: center;
 }
 
-.growi-markdown-light .growi-md-mermaid {
-  border-color: #d1d5db;
+.growi-markdown-light .growi-md-mermaid,
+.growi-markdown-light .growi-md-plantuml {
   background: #fff;
 }
 
-.growi-md-plantuml {
-  overflow-x: auto;
-  padding: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  text-align: center;
+.growi-md-mermaid svg {
+  display: inline-block;
 }
 
 .growi-md-plantuml img {
   display: inline-block;
   max-width: 100%;
   height: auto;
-}
-
-.growi-markdown-light .growi-md-plantuml {
-  border-color: #d1d5db;
-  background: #fff;
+  border-radius: 0;
 }
 
 .growi-md-mermaid-loading,
 .growi-md-mermaid-error,
 .growi-md-plantuml-error {
-  padding: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-muted);
-  background: rgba(0, 0, 0, 0.18);
+  padding: 16px 18px;
+  border: 1px solid var(--md-border);
+  border-radius: var(--md-radius);
+  background: var(--md-surface);
+  color: var(--md-muted);
+  font-size: 0.9em;
 }
 
-.growi-markdown-light .growi-md-mermaid-loading,
-.growi-markdown-light .growi-md-mermaid-error,
-.growi-markdown-light .growi-md-plantuml-error {
-  border-color: #d1d5db;
-  color: #6b7280;
-  background: #f9fafb;
+.growi-md-mermaid-error pre,
+.growi-md-plantuml-error pre {
+  margin: 0.6em 0 0;
+  text-align: left;
 }
 
 .growi-md-mermaid-error-title,
 .growi-md-plantuml-error-title {
-  margin-bottom: 8px;
-  font-weight: 700;
-  color: #ef4444;
+  font-weight: 600;
+  color: #f87171;
+}
+
+.growi-markdown-light .growi-md-mermaid-error-title,
+.growi-markdown-light .growi-md-plantuml-error-title {
+  color: #dc2626;
 }
 
 .growi-md-mermaid-error-message,
 .growi-md-plantuml-error-message {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #ef4444;
+  margin-top: 0.6em;
+  font-size: 0.85em;
+  color: #f87171;
 }
 
-.growi-md-katex-block {
-  overflow-x: auto;
+.growi-markdown-light .growi-md-mermaid-error-message,
+.growi-markdown-light .growi-md-plantuml-error-message {
+  color: #dc2626;
 }
 
+/* --- Math (KaTeX) ------------------------------------------------------------------ */
+
+.growi-md-katex-block,
 .growi-markdown .katex-display {
+  padding: 0.4em 0.2em;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 4px 0;
 }
+
+.growi-md-katex-error {
+  color: #f87171;
+}
+
+.growi-markdown-light .growi-md-katex-error {
+  color: #dc2626;
+}
+
+/* --- Footnotes ------------------------------------------------------------------------ */
 
 .growi-markdown .footnotes {
-  margin-top: 32px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-color);
-  font-size: 0.92em;
+  margin-top: 2.5em;
+  padding-top: 1em;
+  border-top: 1px solid var(--md-border);
+  font-size: 0.9em;
+  color: var(--md-text-soft);
 }
 
-.growi-markdown-light .footnotes {
-  border-color: #d1d5db;
+.growi-markdown .footnotes p {
+  margin-bottom: 0.4em;
+}
+
+.growi-markdown [data-footnote-ref] {
+  text-decoration: none;
+  font-weight: 600;
 }
 
 .growi-markdown .badge {
