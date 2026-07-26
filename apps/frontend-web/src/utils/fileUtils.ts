@@ -1,7 +1,7 @@
 export const isTextFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase();
-    return ['txt', 'md', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'json', 'yml', 'yaml', 'toml', 'sh', 'css', 'html', 'htm', 'mhtml', 'go', 'rs', 'rb', 'c', 'cpp', 'cc', 'h', 'hpp', 'sql', 'xml', 'csv', 'ino', 'log', 'php', 'tlh', 'vbs', 'bat', 'vsh', 'cmd', 'ini', 'htaccess', 'ps1', 'config', 'ahk', 'kt', 'user', 'list', 'cs', 'asm', 'dat', 'java', 'vb', 'xsd', 'diff', 'patch', 'tex', 'json5', 'cfg', 'unity', 'prefab', 'anim', 'controller', 'spriteatlas', 'physicMaterial', 'renderTexture', 'mat', 'asset', 'meta', 'shader', 'frag', 'fx', 'fxh', 'cginc', 'hdrpterraintoolshader', 'urpterraintoolshader', 'compute', 'bval', 'bvec', 'cube', 'qml', 'xib', 'storyboard', 'ui', 'dialog', 'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto'].includes(ext || '');
+    return ['txt', 'md', 'rs', 'py', 'js', 'ts', 'tsx', 'jsx', 'json', 'yml', 'yaml', 'toml', 'sh', 'css', 'html', 'htm', 'mhtml', 'go', 'rs', 'rb', 'c', 'cpp', 'cc', 'h', 'hpp', 'sql', 'xml', 'csv', 'ino', 'log', 'php', 'tlh', 'vbs', 'bat', 'vsh', 'cmd', 'ini', 'htaccess', 'ps1', 'config', 'ahk', 'kt', 'user', 'list', 'cs', 'asm', 'dat', 'java', 'vb', 'xsd', 'diff', 'patch', 'tex', 'json5', 'cfg', 'unity', 'prefab', 'anim', 'controller', 'spriteatlas', 'physicMaterial', 'renderTexture', 'mat', 'asset', 'meta', 'shader', 'frag', 'fx', 'fxh', 'cginc', 'hdrpterraintoolshader', 'urpterraintoolshader', 'compute', 'bval', 'bvec', 'cube', 'qml', 'xib', 'storyboard', 'ui', 'dialog', 'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto', 'jsonl', 'ndjson', 'dot', 'gv', 'adoc', 'asciidoc', 'srt', 'vtt', 'ass', 'ssa', 'lrc'].includes(ext || '');
 };
 
 export const isEpsFile = (name: string) => {
@@ -34,9 +34,26 @@ export const isKmzFile = (name: string) => {
     return name.toLowerCase().endsWith('.kmz');
 };
 
+export const isGeoJsonFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase();
+    return ['geojson', 'topojson'].includes(ext || '');
+};
+
+export const isShapefile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.shp');
+};
+
+export const isFitFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.fit');
+};
+
 export const isGeoMapFile = (name: string) => {
     if (!name) return false;
-    return isGpxFile(name) || isKmlFile(name) || isKmzFile(name);
+    return isGpxFile(name) || isKmlFile(name) || isKmzFile(name)
+        || isGeoJsonFile(name) || isShapefile(name) || isFitFile(name);
 };
 
 export const isImageFile = (name: string) => {
@@ -488,7 +505,94 @@ export const isOfficeFile = (name: string) => {
 export const isSidebarPreviewSupported = (name: string) => {
     return isImageFile(name) || is3DFile(name) || isGCodeFile(name) ||
         isAudioFile(name) || isVideoFile(name) || isMidiFile(name) ||
-        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name);
+        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name);
+};
+
+export const isComicArchiveFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['cbz', 'cbr', 'cb7'].includes(ext);
+};
+
+export const isSubtitleFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['srt', 'vtt', 'ass', 'ssa', 'lrc'].includes(ext);
+};
+
+// Formats that are ZIP containers with an embedded flattened preview image
+// (Krita, OpenRaster, iWork, Sketch, Adobe XD, Procreate), plus Clip Studio
+// (.clip embeds a PNG thumbnail in its binary body).
+export const isEmbeddedPreviewFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['kra', 'ora', 'clip', 'pages', 'numbers', 'key', 'sketch', 'xd', 'procreate'].includes(ext);
+};
+
+export const isSwfFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.swf');
+};
+
+// Module / tracker formats decodable by libopenmpt (chiptune3)
+export const isTrackerAudioFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return [
+        'mod', 'xm', 's3m', 'it', 'mptm', 'mtm', 'med', 'okt', 'ult', '669',
+        'far', 'stm', 'dsm', 'gdm', 'imf', 'mt2', 'psm', 'ptm', 'umx',
+        'dbm', 'digi', 'nst', 'wow', 'amf', 'ams', 'dmf', 'j2b',
+    ].includes(ext);
+};
+
+export const isEmailFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['eml', 'mbox'].includes(ext);
+};
+
+export const isCalendarFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.ics');
+};
+
+export const isVCardFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['vcf', 'vcard'].includes(ext);
+};
+
+export const isCertificateFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['pem', 'crt', 'cer', 'der', 'csr'].includes(ext);
+};
+
+export const isParquetFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.parquet');
+};
+
+export const isVoxFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.vox');
+};
+
+export const isDxfFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.dxf');
+};
+
+// Adobe Illustrator files are PDF-compatible in most modern versions
+export const isAiFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.ai');
+};
+
+export const isPlaylistFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['m3u', 'm3u8', 'pls', 'cue'].includes(ext);
 };
 
 export const isLikelyBinary = (content: string) => {

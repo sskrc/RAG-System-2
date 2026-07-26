@@ -267,8 +267,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 }
 
                 if (!voicebankRef.current) {
-                    voicebankRef.current = new Voicebank('/voice/ami', worldSynthRef.current!);
-                    await voicebankRef.current.loadOtoFromUrl('/voice/ami/oto.ini');
+                    voicebankRef.current = new Voicebank('/voice/rei', worldSynthRef.current!);
+                    await voicebankRef.current.loadOtoFromUrl('/voice/rei/oto.ini');
                 }
 
                 if (!trackPlayerRef.current) {

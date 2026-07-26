@@ -86,7 +86,7 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "open_original_file",
-            "元ファイルを確認します。画像なら説明を返します。",
+            "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。検索でヒットした画像が要求に合うかの確認にも使えます。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
@@ -107,7 +107,7 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "edit_file_replace",
-            "検索置換による編集の確認待ち操作を作成します。",
+            "検索置換による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。search には read_file の内容と完全一致する文字列を指定してください。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
@@ -126,7 +126,7 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "edit_file_lines",
-            "行番号指定による編集の確認待ち操作を作成します。",
+            "行番号指定による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。行番号ズレを防ぐため expected_text に置換対象範囲の現内容を渡すことを推奨します。",
             object_schema(
                 json!({
                     "target": {"type": "string"},
@@ -136,6 +136,7 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
                     "end": {"type": "integer", "minimum": 1},
                     "replacement": {"type": "string"},
                     "new_content": {"type": "string"},
+                    "expected_text": {"type": "string"},
                 }),
                 &["target"],
             ),
@@ -144,7 +145,7 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
         ),
         tool_def_schema(
             "write_file",
-            "新規作成または全体上書きの確認待ち操作を作成します。",
+            "新規ファイル作成の確認待ち操作を作成します。既存ファイル全体を上書きする場合は overwrite=true の明示と事前の read_file が必要です。部分的な変更には edit_file_replace を使ってください。",
             object_schema(
                 json!({
                     "target": {"type": "string"},

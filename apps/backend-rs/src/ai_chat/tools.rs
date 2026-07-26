@@ -119,6 +119,7 @@ pub(super) async fn dispatch_tool(
             let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
             let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                 .unwrap_or_else(|_| target.to_string());
+            record_text_read_for_edit(state, uid, &inode, &path);
             result.sources = vec![build_file_source(
                 &path,
                 &inode.name,
@@ -145,11 +146,15 @@ pub(super) async fn dispatch_tool(
                 step,
                 format!(
                     "open_original_file: {target}\n\n{}",
-                    trim_text(&content, max_chars)
+                    trim_text(&content.text, max_chars)
                 ),
             );
+            result.llm_images = content.llm_images;
             let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
                 .unwrap_or_else(|_| target.to_string());
+            if !image_exts().contains(file_ext_lower(&inode.name).as_str()) {
+                record_text_read_for_edit(state, uid, &inode, &path);
+            }
             result.sources = vec![build_file_source(
                 &path,
                 &inode.name,
@@ -187,9 +192,10 @@ pub(super) async fn dispatch_tool(
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
+            let expected_sha256 = sha256_text(&current);
+            verify_read_before_edit(uid, target, &expected_sha256)?;
             let (_new_content, replacement_count) =
                 prepare_edit_replace_text(&current, &call.arguments)?;
-            let expected_sha256 = sha256_text(&current);
             let (parent, name) = virtual_parent_and_name(target);
             let summary = format!("{target} の SEARCH/REPLACE を {replacement_count} 箇所適用");
             let mut pending = pending_operation(
@@ -213,9 +219,10 @@ pub(super) async fn dispatch_tool(
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
+            let expected_sha256 = sha256_text(&current);
+            verify_read_before_edit(uid, target, &expected_sha256)?;
             let (_new_content, start_line, end_line) =
                 prepare_edit_lines_text(&current, &call.arguments)?;
-            let expected_sha256 = sha256_text(&current);
             let (parent, name) = virtual_parent_and_name(target);
             let summary = format!("{target} の {start_line}-{end_line} 行目を置換");
             let mut pending = pending_operation(
@@ -240,7 +247,7 @@ pub(super) async fn dispatch_tool(
                 .or_else(|| field_str_any(&call.arguments, &["filename", "name"]))
                 .ok_or_else(|| "target or filename is required".to_string())?;
             let normalized_target = normalize_virtual_path(target);
-            let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(true);
+            let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
             let existing = match resolve_inode_by_path(state, &normalized_target, uid).await {
                 Ok(inode) => Some(inode),
                 Err(error) => {
@@ -257,12 +264,13 @@ pub(super) async fn dispatch_tool(
                 }
                 if !overwrite {
                     return Err(
-                        "対象ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
+                        "対象ファイルは既に存在します。全体を上書きする場合は overwrite=true を明示してください。部分的な変更なら edit_file_replace / edit_file_lines を使ってください。"
                             .to_string(),
                     );
                 }
                 let current = read_edit_text_for_inode(state, inode.as_ref())?;
                 expected_sha256 = sha256_text(&current);
+                verify_read_before_edit(uid, &normalized_target, &expected_sha256)?;
             }
             let (parent, name) = virtual_parent_and_name(&normalized_target);
             let summary = format!("ファイルを書き込みます: {target}");

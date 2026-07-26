@@ -13,7 +13,7 @@ interface GeoMapPreviewProps {
     initialData?: string | ArrayBuffer;
 }
 
-type GeoSourceKind = 'gpx' | 'kml';
+type GeoSourceKind = 'gpx' | 'kml' | 'geojson' | 'topojson' | 'shp' | 'fit';
 type GeoFeatureKind = 'track' | 'route' | 'line' | 'polygon' | 'point' | 'waypoint';
 
 interface GeoPoint {
@@ -427,6 +427,286 @@ const parseGeoDocument = (filename: string, rawText: string): GeoDocument => {
     return fallback.features.length > 0 ? fallback : primary;
 };
 
+// ---------------------------------------------------------------------------
+// GeoJSON / TopoJSON
+// ---------------------------------------------------------------------------
+
+type JsonPosition = number[];
+
+const positionToGeoPoint = (pos: JsonPosition): GeoPoint | null => {
+    if (!Array.isArray(pos) || pos.length < 2) return null;
+    const [lon, lat, alt] = pos;
+    if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return null;
+    return { lat, lon, alt: isFiniteNumber(alt) ? alt : null };
+};
+
+const positionsToGeoPoints = (positions: JsonPosition[]): GeoPoint[] =>
+    (Array.isArray(positions) ? positions : []).map(positionToGeoPoint).filter((p): p is GeoPoint => p !== null);
+
+const geoJsonGeometryToFeatures = (
+    geometry: Record<string, unknown> | null | undefined,
+    baseName: string | null,
+    idPrefix: string
+): GeoFeature[] => {
+    if (!geometry || typeof geometry !== 'object') return [];
+    const type = String((geometry as { type?: unknown }).type || '');
+    const coords = (geometry as { coordinates?: unknown }).coordinates;
+    const features: GeoFeature[] = [];
+
+    switch (type) {
+        case 'Point': {
+            const point = positionToGeoPoint(coords as JsonPosition);
+            if (point) features.push({ id: idPrefix, kind: 'point', name: baseName, points: [point] });
+            break;
+        }
+        case 'MultiPoint': {
+            positionsToGeoPoints(coords as JsonPosition[]).forEach((point, index) => {
+                features.push({ id: `${idPrefix}-${index}`, kind: 'point', name: baseName, points: [point] });
+            });
+            break;
+        }
+        case 'LineString': {
+            const points = positionsToGeoPoints(coords as JsonPosition[]);
+            if (points.length > 0) features.push({ id: idPrefix, kind: 'line', name: baseName, points });
+            break;
+        }
+        case 'MultiLineString': {
+            (Array.isArray(coords) ? coords : []).forEach((line, index) => {
+                const points = positionsToGeoPoints(line as JsonPosition[]);
+                if (points.length > 0) features.push({ id: `${idPrefix}-${index}`, kind: 'line', name: baseName, points });
+            });
+            break;
+        }
+        case 'Polygon': {
+            (Array.isArray(coords) ? coords : []).forEach((ring, index) => {
+                const points = positionsToGeoPoints(ring as JsonPosition[]);
+                if (points.length > 0) {
+                    features.push({ id: `${idPrefix}-${index}`, kind: 'polygon', name: baseName, points, closed: true });
+                }
+            });
+            break;
+        }
+        case 'MultiPolygon': {
+            (Array.isArray(coords) ? coords : []).forEach((polygon, polygonIndex) => {
+                (Array.isArray(polygon) ? polygon : []).forEach((ring, ringIndex) => {
+                    const points = positionsToGeoPoints(ring as JsonPosition[]);
+                    if (points.length > 0) {
+                        features.push({ id: `${idPrefix}-${polygonIndex}-${ringIndex}`, kind: 'polygon', name: baseName, points, closed: true });
+                    }
+                });
+            });
+            break;
+        }
+        case 'GeometryCollection': {
+            const geometries = (geometry as { geometries?: unknown }).geometries;
+            (Array.isArray(geometries) ? geometries : []).forEach((nested, index) => {
+                features.push(...geoJsonGeometryToFeatures(nested as Record<string, unknown>, baseName, `${idPrefix}-${index}`));
+            });
+            break;
+        }
+        default:
+            break;
+    }
+
+    return features;
+};
+
+const geoJsonFeatureName = (properties: unknown): string | null => {
+    if (!properties || typeof properties !== 'object') return null;
+    const record = properties as Record<string, unknown>;
+    for (const key of ['name', 'Name', 'NAME', 'title', 'label', 'id']) {
+        const value = record[key];
+        if (typeof value === 'string' && value.trim()) return value.trim();
+        if (typeof value === 'number') return String(value);
+    }
+    return null;
+};
+
+const geoJsonObjectToFeatures = (input: unknown, idPrefix: string): GeoFeature[] => {
+    if (!input || typeof input !== 'object') return [];
+    const obj = input as Record<string, unknown>;
+    const type = String(obj.type || '');
+
+    if (type === 'FeatureCollection') {
+        const items = Array.isArray(obj.features) ? obj.features : [];
+        return items.flatMap((feature, index) =>
+            geoJsonObjectToFeatures(feature, `${idPrefix}-${index}`));
+    }
+    if (type === 'Feature') {
+        const name = geoJsonFeatureName(obj.properties);
+        return geoJsonGeometryToFeatures(obj.geometry as Record<string, unknown>, name, idPrefix);
+    }
+    return geoJsonGeometryToFeatures(obj, null, idPrefix);
+};
+
+// Minimal TopoJSON decoder (quantized or plain arcs)
+const topoJsonToFeatures = (topology: Record<string, unknown>): GeoFeature[] => {
+    const transform = topology.transform as { scale: [number, number]; translate: [number, number] } | undefined;
+    const rawArcs = (Array.isArray(topology.arcs) ? topology.arcs : []) as number[][][];
+
+    const decodeArc = (arc: number[][]): JsonPosition[] => {
+        if (transform) {
+            let x = 0;
+            let y = 0;
+            return arc.map(([dx, dy]) => {
+                x += dx;
+                y += dy;
+                return [x * transform.scale[0] + transform.translate[0], y * transform.scale[1] + transform.translate[1]];
+            });
+        }
+        return arc.map(([px, py]) => [px, py]);
+    };
+
+    const decodedArcs = rawArcs.map(decodeArc);
+
+    const stitchArcs = (arcIndexes: number[]): JsonPosition[] => {
+        const points: JsonPosition[] = [];
+        arcIndexes.forEach(index => {
+            const arc = index >= 0 ? decodedArcs[index] : decodedArcs[~index]?.slice().reverse();
+            if (!arc) return;
+            // Skip duplicated join point between consecutive arcs
+            const start = points.length > 0 ? 1 : 0;
+            for (let i = start; i < arc.length; i++) points.push(arc[i]);
+        });
+        return points;
+    };
+
+    const transformPoint = (pos: JsonPosition): JsonPosition => {
+        if (transform && Array.isArray(pos) && pos.length >= 2) {
+            return [pos[0] * transform.scale[0] + transform.translate[0], pos[1] * transform.scale[1] + transform.translate[1]];
+        }
+        return pos;
+    };
+
+    const geometryToGeoJson = (geometry: Record<string, unknown>): Record<string, unknown> | null => {
+        const type = String(geometry.type || '');
+        switch (type) {
+            case 'Point':
+                return { type, coordinates: transformPoint(geometry.coordinates as JsonPosition) };
+            case 'MultiPoint':
+                return { type, coordinates: ((geometry.coordinates as JsonPosition[]) || []).map(transformPoint) };
+            case 'LineString':
+                return { type, coordinates: stitchArcs(geometry.arcs as number[]) };
+            case 'MultiLineString':
+                return { type, coordinates: ((geometry.arcs as number[][]) || []).map(stitchArcs) };
+            case 'Polygon':
+                return { type, coordinates: ((geometry.arcs as number[][]) || []).map(stitchArcs) };
+            case 'MultiPolygon':
+                return { type, coordinates: ((geometry.arcs as number[][][]) || []).map(rings => rings.map(stitchArcs)) };
+            case 'GeometryCollection':
+                return {
+                    type,
+                    geometries: ((geometry.geometries as Record<string, unknown>[]) || [])
+                        .map(geometryToGeoJson)
+                        .filter(Boolean),
+                };
+            default:
+                return null;
+        }
+    };
+
+    const objects = (topology.objects && typeof topology.objects === 'object') ? topology.objects as Record<string, unknown> : {};
+    const features: GeoFeature[] = [];
+    Object.entries(objects).forEach(([objectName, object], objectIndex) => {
+        if (!object || typeof object !== 'object') return;
+        const record = object as Record<string, unknown>;
+        const idPrefix = `topo-${objectIndex}`;
+        if (String(record.type) === 'GeometryCollection' && Array.isArray(record.geometries)) {
+            (record.geometries as Record<string, unknown>[]).forEach((geometry, index) => {
+                const name = geoJsonFeatureName(geometry.properties) || objectName;
+                const geoJson = geometryToGeoJson(geometry);
+                if (geoJson) features.push(...geoJsonGeometryToFeatures(geoJson, name, `${idPrefix}-${index}`));
+            });
+        } else {
+            const geoJson = geometryToGeoJson(record);
+            if (geoJson) features.push(...geoJsonGeometryToFeatures(geoJson, objectName, idPrefix));
+        }
+    });
+    return features;
+};
+
+const parseGeoJsonText = (rawText: string): GeoDocument => {
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
+    if (String(parsed?.type) === 'Topology') {
+        return finalizeDocument('topojson', rawText, topoJsonToFeatures(parsed));
+    }
+    return finalizeDocument('geojson', rawText, geoJsonObjectToFeatures(parsed, 'feature'));
+};
+
+// ---------------------------------------------------------------------------
+// Shapefile (.shp) — converted to GeoJSON geometries via shpjs
+// ---------------------------------------------------------------------------
+
+const parseShpDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
+    const shpModule = await import('shpjs');
+    const parseShp = (shpModule as unknown as { parseShp?: (b: ArrayBuffer) => unknown }).parseShp
+        || (shpModule.default as unknown as { parseShp?: (b: ArrayBuffer) => unknown })?.parseShp;
+    if (!parseShp) throw new Error('shpjs parseShp is unavailable');
+
+    const geometries = parseShp(buffer);
+    const list = Array.isArray(geometries) ? geometries : [geometries];
+    const features = list.flatMap((geometry, index) =>
+        geoJsonGeometryToFeatures(geometry as Record<string, unknown>, null, `shp-${index}`));
+    const rawText = JSON.stringify({ type: 'GeometryCollection', geometries: list }, null, 2);
+    return finalizeDocument('shp', rawText, features);
+};
+
+// ---------------------------------------------------------------------------
+// Garmin FIT — activity records become a single track
+// ---------------------------------------------------------------------------
+
+interface FitRecord {
+    position_lat?: number;
+    position_long?: number;
+    altitude?: number;
+    enhanced_altitude?: number;
+    timestamp?: string | Date;
+}
+
+const parseFitDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
+    const fitModule = await import('fit-file-parser');
+    const FitParser = (fitModule.default || fitModule) as new (options: Record<string, unknown>) => {
+        parse: (content: ArrayBuffer, callback: (error: unknown, data: { records?: FitRecord[]; sessions?: Array<{ sport?: string }> }) => void) => void;
+    };
+
+    const parser = new FitParser({
+        force: true,
+        speedUnit: 'm/s',
+        lengthUnit: 'm',
+        temperatureUnit: 'celsius',
+        elapsedRecordField: true,
+        mode: 'list',
+    });
+
+    const data = await new Promise<{ records?: FitRecord[]; sessions?: Array<{ sport?: string }> }>((resolve, reject) => {
+        parser.parse(buffer, (error, result) => {
+            if (error) reject(error instanceof Error ? error : new Error(String(error)));
+            else resolve(result || {});
+        });
+    });
+
+    const records = Array.isArray(data.records) ? data.records : [];
+    const points: GeoPoint[] = [];
+    records.forEach(record => {
+        const lat = record.position_lat;
+        const lon = record.position_long;
+        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return;
+        const alt = isFiniteNumber(record.enhanced_altitude) ? record.enhanced_altitude
+            : (isFiniteNumber(record.altitude) ? record.altitude : null);
+        const time = record.timestamp instanceof Date
+            ? record.timestamp.toISOString()
+            : (typeof record.timestamp === 'string' ? record.timestamp : null);
+        points.push({ lat, lon, alt, time });
+    });
+
+    const sport = data.sessions?.[0]?.sport;
+    const features: GeoFeature[] = points.length > 0
+        ? [{ id: 'fit-track', kind: 'track', name: sport ? `FIT (${sport})` : 'FIT activity', points }]
+        : [];
+    const rawText = JSON.stringify({ recordCount: records.length, trackPoints: points.length, sessions: data.sessions || [] }, null, 2);
+    return finalizeDocument('fit', rawText, features);
+};
+
 const extractKmzText = async (buffer: ArrayBuffer) => {
     const zip = await JSZip.loadAsync(buffer);
     const entries = Object.values(zip.files).filter(file => !file.dir && !file.name.toLowerCase().startsWith('__macosx/'));
@@ -578,6 +858,29 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             try {
                 const lower = filename.toLowerCase();
                 const wantsZipExtraction = lower.endsWith('.kmz');
+                const isBinarySource = lower.endsWith('.shp') || lower.endsWith('.fit');
+                const isJsonSource = lower.endsWith('.geojson') || lower.endsWith('.topojson');
+
+                if (isBinarySource) {
+                    let buffer: ArrayBuffer;
+                    if (normalizeInitialData instanceof ArrayBuffer) {
+                        buffer = normalizeInitialData;
+                    } else {
+                        const response = await fetch(resolveSourceUrl(fileUuid, shareToken));
+                        if (!response.ok) {
+                            throw new Error(`Failed to load map data: ${response.status}`);
+                        }
+                        buffer = await response.arrayBuffer();
+                    }
+                    const parsed = lower.endsWith('.shp')
+                        ? await parseShpDocument(buffer)
+                        : await parseFitDocument(buffer);
+                    if (cancelled) return;
+                    setRawText(parsed.rawText);
+                    setDocumentData(parsed);
+                    return;
+                }
+
                 let sourceText: string;
 
                 if (typeof normalizeInitialData === 'string') {
@@ -601,7 +904,9 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 if (cancelled) return;
                 setRawText(sourceText);
 
-                const parsed = parseGeoDocument(filename, sourceText);
+                const parsed = isJsonSource
+                    ? parseGeoJsonText(sourceText)
+                    : parseGeoDocument(filename, sourceText);
                 if (cancelled) return;
                 setDocumentData(parsed);
             } catch (error) {

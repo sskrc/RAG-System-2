@@ -194,6 +194,9 @@ struct ToolResult {
     presented_files: Vec<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     images: Vec<Value>,
+    /// LLM 入力へ直接添付する base64 画像。イベント(SSE)には含めない。
+    #[serde(skip)]
+    llm_images: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_operation: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,6 +237,7 @@ impl ToolResult {
             sources: Vec::new(),
             presented_files: Vec::new(),
             images: Vec::new(),
+            llm_images: Vec::new(),
             pending_operation: None,
             operation_result: None,
             raw: None,
@@ -306,6 +310,7 @@ mod operations;
 mod prompt;
 mod rag_search;
 mod runtime;
+mod safety;
 mod schema;
 mod searxng;
 mod startup_benchmarks;
@@ -325,6 +330,7 @@ use operations::*;
 use prompt::*;
 use rag_search::*;
 pub use runtime::{chat, execute_operation, status};
+use safety::*;
 use schema::*;
 use searxng::*;
 pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarksSnapshot};

@@ -41,7 +41,21 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
             max_bytes
         ));
     }
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+    String::from_utf8(bytes).map_err(|_| {
+        "対象ファイルは UTF-8 テキストではありません(バイナリまたは別エンコーディング)。テキスト編集ツールでは編集できず、無理に編集すると内容が壊れるため中断しました。"
+            .to_string()
+    })
+}
+
+/// read 系ツールが対象を読んだことを編集ガード用に記録する。
+/// 編集可能なサイズの UTF-8 テキストだけが対象(それ以外は編集も拒否される)。
+pub(super) fn record_text_read_for_edit(state: &ApiState, uid: u32, inode: &Inode, path: &str) {
+    if inode.kind == FileKind::Directory || inode.size > edit_tool_max_file_bytes() {
+        return;
+    }
+    if let Ok(full_text) = read_edit_text_for_inode(state, inode) {
+        record_file_read(uid, path, &sha256_text(&full_text));
+    }
 }
 
 pub(super) fn sha256_text(text: &str) -> String {
@@ -156,6 +170,91 @@ pub(super) fn parse_edit_replace_blocks(args: &Value) -> Result<Vec<(String, Str
     }
 }
 
+/// インデント情報を保持したまま文字数上限で切り詰める(trim しない)。
+fn cap_snippet_chars(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let mut out = text.chars().take(max_chars).collect::<String>();
+        out.push_str("...");
+        out
+    }
+}
+
+/// SEARCH 不一致時に、ファイル内の最も近い箇所を行番号つきで返す。
+/// LLM が空白・インデント違いを自己修正できるようにするためのヒント。
+pub(super) fn search_mismatch_hint(text: &str, search: &str) -> Option<String> {
+    let file_lines = text.lines().collect::<Vec<_>>();
+    if file_lines.is_empty() {
+        return None;
+    }
+    let search_lines = search.lines().collect::<Vec<_>>();
+
+    // 1) 空白を無視した行シーケンス一致(インデント違いの典型ケース)
+    let search_trimmed = search_lines
+        .iter()
+        .map(|line| line.trim())
+        .collect::<Vec<_>>();
+    if !search_trimmed.is_empty() && search_trimmed.iter().any(|line| !line.is_empty()) {
+        for start in 0..file_lines.len().saturating_sub(search_trimmed.len() - 1) {
+            let window = &file_lines[start..start + search_trimmed.len()];
+            if window
+                .iter()
+                .zip(search_trimmed.iter())
+                .all(|(actual, expected)| actual.trim() == *expected)
+            {
+                let snippet = window.join("\n");
+                return Some(format!(
+                    "空白/インデントだけが異なる箇所が {}〜{} 行目にあります。実際のテキスト:\n{}",
+                    start + 1,
+                    start + search_trimmed.len(),
+                    cap_snippet_chars(&snippet, 600)
+                ));
+            }
+        }
+    }
+
+    // 2) 最も特徴的な行(最長の非空行)に近い行の前後を提示
+    let anchor = search_lines
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .max_by_key(|line| line.chars().count())?;
+    let mut best: Option<(usize, usize)> = None;
+    for (index, line) in file_lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let score = if trimmed.contains(anchor) || anchor.contains(trimmed) {
+            anchor.chars().count().min(trimmed.chars().count()) * 4
+        } else {
+            trimmed
+                .chars()
+                .zip(anchor.chars())
+                .take_while(|(a, b)| a == b)
+                .count()
+        };
+        if score >= 8 && best.map(|(_, s)| score > s).unwrap_or(true) {
+            best = Some((index, score));
+        }
+    }
+    let (index, _) = best?;
+    let from = index.saturating_sub(2);
+    let to = (index + 3).min(file_lines.len());
+    let snippet = file_lines[from..to]
+        .iter()
+        .enumerate()
+        .map(|(offset, line)| format!("{}: {}", from + offset + 1, line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some(format!(
+        "類似する箇所 ({}行目付近):\n{}",
+        index + 1,
+        cap_snippet_chars(&snippet, 600)
+    ))
+}
+
 pub(super) fn apply_edit_replace_blocks(
     text: &str,
     blocks: &[(String, String)],
@@ -169,7 +268,13 @@ pub(super) fn apply_edit_replace_blocks(
         }
         let count = updated.matches(search).count();
         if count == 0 {
-            return Err("SEARCH ブロックに一致する文字列が見つかりません".to_string());
+            let base = "SEARCH ブロックに一致する文字列が見つかりません".to_string();
+            return Err(match search_mismatch_hint(&updated, search) {
+                Some(hint) => format!(
+                    "{base}。{hint}\nread_file の内容と完全一致する文字列を search に指定してください。"
+                ),
+                None => base,
+            });
         }
         if count > 1 && !replace_all {
             return Err(format!(
@@ -322,12 +427,52 @@ pub(super) fn replace_line_range(
     Ok(out)
 }
 
+/// expected_text が指定されていれば、置換対象の行範囲の現内容と照合する。
+/// 行番号ズレによる誤編集を防ぐためのガード。
+fn assert_expected_lines_text(
+    text: &str,
+    start_line: usize,
+    end_line: usize,
+    expected: &str,
+) -> Result<(), String> {
+    if expected.trim().is_empty() {
+        return Ok(());
+    }
+    let lines = split_lines_keepends(text);
+    if start_line < 1 || end_line > lines.len().max(1) {
+        return Ok(()); // 範囲エラーは replace_line_range 側で報告する
+    }
+    let actual = lines
+        .get(start_line - 1..end_line)
+        .map(|slice| slice.concat())
+        .unwrap_or_default();
+    let normalize = |value: &str| {
+        value
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_end()
+            .to_string()
+    };
+    if normalize(&actual) != normalize(expected) {
+        return Err(format!(
+            "expected_text が {start_line}〜{end_line} 行目の現内容と一致しません。実際の内容:\n{}\nread_file で行番号を確認し直してください。",
+            cap_snippet_chars(&actual, 600)
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn prepare_edit_lines_text(
     text: &str,
     args: &Value,
 ) -> Result<(String, usize, usize), String> {
     let start_line = usize_arg_any(args, &["start_line", "start"])?.unwrap_or(0);
     let end_line = usize_arg_any(args, &["end_line", "end"])?.unwrap_or(start_line);
+    if let Some(expected) = string_arg_exact(args, "expected_text") {
+        assert_expected_lines_text(text, start_line, end_line, &expected)?;
+    }
     let replacement = replacement_line_text(args);
     let updated = replace_line_range(text, start_line, end_line, &replacement)?;
     if updated == text {
@@ -729,12 +874,31 @@ pub(super) async fn read_file_content(
     Ok(text_from_bytes(&buf, max_chars))
 }
 
+/// open_original_file の解析結果。
+/// `llm_images` が空でなければ、テキストに加えて base64 画像を
+/// tool 結果メッセージとして LLM 入力へ直接添付する。
+pub(super) struct OriginalFileContent {
+    pub text: String,
+    pub llm_images: Vec<String>,
+}
+
+fn direct_image_input_enabled() -> bool {
+    env_flag_enabled("AI_CHAT_DIRECT_IMAGE_INPUT", true)
+}
+
+fn direct_image_max_bytes() -> usize {
+    std::env::var("AI_CHAT_DIRECT_IMAGE_MAX_BYTES")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .unwrap_or(20 * 1024 * 1024)
+}
+
 pub(super) async fn analyze_original_file(
     state: &ApiState,
     inode: &Inode,
     query: &str,
     max_chars: usize,
-) -> Result<String, String> {
+) -> Result<OriginalFileContent, String> {
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
@@ -750,10 +914,31 @@ pub(super) async fn analyze_original_file(
             .first_raw()
             .unwrap_or("image/*")
             .to_string();
+        if direct_image_input_enabled()
+            && bytes.len() <= direct_image_max_bytes()
+            && ollama_chat_model_supports_images(state).await
+        {
+            return Ok(OriginalFileContent {
+                text: format!(
+                    "画像 {name} ({mime}, {size} bytes) をこの tool 結果に直接添付しました。添付画像を自分の目で確認して判断してください。",
+                    name = inode.name,
+                    size = bytes.len(),
+                ),
+                llm_images: vec![BASE64_STANDARD.encode(&bytes)],
+            });
+        }
         let model = resolve_ollama_image_model(state).await?;
-        return analyze_image_with_ollama(state, &model, &bytes, &mime, query).await;
+        let caption = analyze_image_with_ollama(state, &model, &bytes, &mime, query).await?;
+        return Ok(OriginalFileContent {
+            text: caption,
+            llm_images: Vec::new(),
+        });
     }
-    read_text_file_blocking(&path, max_chars)
+    let text = read_text_file_blocking(&path, max_chars)?;
+    Ok(OriginalFileContent {
+        text,
+        llm_images: Vec::new(),
+    })
 }
 
 pub(super) async fn search_files_impl(
@@ -1113,6 +1298,52 @@ beta = 20
                 .unwrap_err()
                 .contains("同じです")
         );
+    }
+
+    #[test]
+    fn search_mismatch_hint_detects_indentation_difference() {
+        let text = "fn main() {\n    let value = 1;\n    println!(\"{value}\");\n}\n";
+        let hint = search_mismatch_hint(text, "let value = 1;\nprintln!(\"{value}\");").unwrap();
+        assert!(hint.contains("空白/インデント"));
+        assert!(hint.contains("    let value = 1;"));
+    }
+
+    #[test]
+    fn search_mismatch_hint_points_to_similar_line() {
+        let text = "alpha\nconst MAX_RETRY_COUNT: usize = 3;\nomega\n";
+        let hint = search_mismatch_hint(text, "const MAX_RETRY_COUNT: usize = 5;");
+        let hint = hint.unwrap();
+        assert!(hint.contains("2行目付近") || hint.contains("MAX_RETRY_COUNT"));
+    }
+
+    #[test]
+    fn edit_replace_missing_match_includes_hint() {
+        let text = "fn main() {\n    let total = 10;\n}\n";
+        let error = prepare_edit_replace_text(
+            text,
+            &json!({"search": "let total = 99;", "replace": "let total = 0;"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("見つかりません"));
+        assert!(error.contains("let total = 10;"));
+    }
+
+    #[test]
+    fn edit_lines_expected_text_guards_line_drift() {
+        let text = "one\ntwo\nthree\n";
+        let ok = prepare_edit_lines_text(
+            text,
+            &json!({"start_line": 2, "end_line": 2, "replacement": "TWO", "expected_text": "two"}),
+        );
+        assert!(ok.is_ok());
+
+        let error = prepare_edit_lines_text(
+            text,
+            &json!({"start_line": 2, "end_line": 2, "replacement": "TWO", "expected_text": "three"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("expected_text"));
+        assert!(error.contains("two"));
     }
 
     #[test]

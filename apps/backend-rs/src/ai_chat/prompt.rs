@@ -146,10 +146,15 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
         );
     }
     if let Some(error) = &result.error {
+        let retryable = result.retryable.unwrap_or(true);
         visible.insert(
             "next_action_instruction".to_string(),
             Value::String(
-                "この Tool error だけで最終回答にしないでください。retryable=true で別 Tool や別引数なら解決できる場合は、次の Tool Call を返してください。同じ Tool を同じ引数で繰り返してはいけません。".to_string(),
+                if retryable {
+                    "この Tool error だけで最終回答にしないでください。retryable=true で別 Tool や別引数なら解決できる場合は、次の Tool Call を返してください。同じ Tool を同じ引数で繰り返してはいけません。".to_string()
+                } else {
+                    "この操作は同じ内容では成功しません(retryable=false)。同じ Tool を同じ引数で再試行せず、別の方法を検討するか、制約をユーザーに日本語で説明してください。".to_string()
+                },
             ),
         );
         if result.tool == "media_search" && is_media_search_metadata_gate_error(error) {
@@ -169,15 +174,40 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
         "pending_operations": ai_visible_items(&ctx.pending_operations, 8),
         "failed_calls": ai_visible_items(&ctx.failed_calls, 12),
     });
+    if !result.llm_images.is_empty() {
+        visible.insert(
+            "attached_images".to_string(),
+            Value::String(format!(
+                "この tool メッセージには画像が {} 件直接添付されています。添付画像を確認して応答してください。",
+                result.llm_images.len()
+            )),
+        );
+    }
+
     let payload = json!({
         "tool_result": Value::Object(visible),
         "workflow_state": workflow_state,
     });
-    tool_message(
+    let mut message = tool_message(
         &result.tool,
         &result.call_id,
         &serde_json::to_string(&payload).unwrap_or_else(|_| result.content.clone()),
-    )
+    );
+    if !result.llm_images.is_empty() {
+        if let Some(map) = message.as_object_mut() {
+            map.insert(
+                "images".to_string(),
+                Value::Array(
+                    result
+                        .llm_images
+                        .iter()
+                        .map(|data| Value::String(data.clone()))
+                        .collect(),
+                ),
+            );
+        }
+    }
+    message
 }
 
 pub(super) fn call_signature(name: &str, arguments: &Value) -> String {
@@ -200,12 +230,15 @@ pub(super) fn system_prompt(tool_defs: &[ToolDef]) -> String {
         - retryable な Tool error の直後に、用件を聞き返すだけの最終回答を出してはいけません。\n\
         - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。\n\
         - edit_file_replace, edit_file_lines, write_file, move_file, delete_file, yt_dlp_download, yt_dlp_download_search, ffmpeg_convert, mcp_call は確認待ち操作を返します。pending_operation が返ったらそこで止めてユーザー確認を待ってください。\n\
+        - edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。\n\
+        - 既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。\n\
         - present_files はユーザーに見せるべきファイルだけに使ってください。\n\
         - 最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは、利用可能なら SearXNG のネット検索 MCP を使ってください。\n\
         - yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。\n\
         - カメラ、場所、撮影日の条件には media_search を使い、登録人物/顔の条件がある場合だけ photo_search を使ってください。\n\
         - 被写体、画像内容、曖昧な写真/画像検索だけなら media_search や photo_search ではなく search_rag または search_files を使ってください。media_search がこの理由で失敗したら search_rag で同じ検索語を再試行してください。\n\
         - 画像添付がある場合は添付画像の内容を踏まえて応答してください。\n\
+        - 検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。\n\
         - 返答は自然な日本語で簡潔に。\n\
         - Tool の詳細な引数仕様は native tools schema として別途渡されています。\n\
         - 利用可能な tools: {tool_names}"

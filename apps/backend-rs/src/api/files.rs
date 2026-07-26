@@ -771,6 +771,25 @@ pub async fn get_file_content_impl(
     }
 }
 
+/// Formats whose container is a plain ZIP (comics, painting apps, design apps, iWork).
+fn is_zip_container(filename: &str) -> bool {
+    [
+        ".zip",
+        ".osz",
+        ".cbz",
+        ".kra",
+        ".ora",
+        ".sketch",
+        ".xd",
+        ".procreate",
+        ".pages",
+        ".numbers",
+        ".key",
+    ]
+    .iter()
+    .any(|ext| filename.ends_with(ext))
+}
+
 pub async fn list_archive_contents(
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
@@ -805,7 +824,7 @@ pub async fn list_archive_contents(
         let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
         let mut entries = Vec::new();
 
-        if filename.ends_with(".zip") || filename.ends_with(".osz") {
+        if is_zip_container(&filename) {
             let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
             for i in 0..archive.len() {
                 let file = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -854,7 +873,7 @@ pub async fn list_archive_contents(
                     last_modified: Some(header.last_modified.to_string()),
                 });
             }
-        } else if filename.ends_with(".rar") {
+        } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
             // unrar::Archive::new expects a reference
             let archive = unrar::Archive::new(&path)
                 .open_for_listing()
@@ -869,7 +888,7 @@ pub async fn list_archive_contents(
                     last_modified: None,
                 });
             }
-        } else if filename.ends_with(".7z") {
+        } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
             let reader = sevenz_rust::SevenZReader::open(&path, sevenz_rust::Password::empty())
                 .map_err(|e| e.to_string())?;
             let archive = reader.archive();
@@ -2566,7 +2585,7 @@ pub async fn get_archive_file_content(
     let res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         let file = std::fs::File::open(&physical_path).map_err(|e| e.to_string())?;
 
-        if filename.ends_with(".zip") || filename.ends_with(".osz") {
+        if is_zip_container(&filename) {
             let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
             let mut entry = match archive.by_name(&target_path) {
                 Ok(e) => e,
@@ -2580,7 +2599,7 @@ pub async fn get_archive_file_content(
                 .read_to_end(&mut buf)
                 .map_err(|e: std::io::Error| e.to_string())?;
             Ok(buf)
-        } else if filename.ends_with(".7z") {
+        } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
             let mut buf = Vec::new();
             let mut reader =
                 sevenz_rust::SevenZReader::open(&physical_path, sevenz_rust::Password::empty())
@@ -2598,6 +2617,28 @@ pub async fn get_archive_file_content(
                 })
                 .map_err(|e| e.to_string())?;
             Ok(buf)
+        } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
+            let mut archive = unrar::Archive::new(&physical_path)
+                .open_for_processing()
+                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+            loop {
+                let header = match archive
+                    .read_header()
+                    .map_err(|e: unrar::error::UnrarError| e.to_string())?
+                {
+                    Some(h) => h,
+                    None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
+                };
+                if header.entry().filename.to_string_lossy() == target_path {
+                    let (data, _rest) = header
+                        .read()
+                        .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+                    return Ok(data);
+                }
+                archive = header
+                    .skip()
+                    .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+            }
         } else {
             Err("Archive extraction not supported for this format".to_string())
         }

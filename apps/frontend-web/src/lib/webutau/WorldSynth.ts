@@ -136,7 +136,9 @@ export class WorldSynth {
         return { spectrogram, fftSize, specSize };
     }
 
-    analyzeAperiodicity(xF64: Float64Array, fs: number, temporalPositions: Float64Array, f0: Float64Array, threshold: number = 0.85) {
+    // threshold 0.85 (WORLD default) makes D4C flag synthetic voices like
+    // Adachi Rei's い-row samples as all-noise (hoarse output); 0.2 is safe.
+    analyzeAperiodicity(xF64: Float64Array, fs: number, temporalPositions: Float64Array, f0: Float64Array, threshold: number = 0.2) {
         if (!this.module || !this.module.HEAPF64) throw new Error("WorldSynth not ready");
 
         const xLength = xF64.length;

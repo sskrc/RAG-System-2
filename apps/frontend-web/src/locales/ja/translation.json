@@ -525,6 +525,90 @@
             "vocaloidLoading": "VOCALOID プレビューを準備中...",
             "synthesizing": "歌声を合成中...",
             "tracks": "トラック"
+        },
+        "comic": {
+            "noPages": "アーカイブ内に画像が見つかりませんでした",
+            "toggleSpread": "見開き切替",
+            "readingDirection": "読む方向 (右→左 / 左→右)",
+            "thumbnails": "サムネイル一覧",
+            "nextPage": "次のページ",
+            "prevPage": "前のページ"
+        },
+        "subtitle": {
+            "noCues": "字幕キューが見つかりませんでした",
+            "title": "字幕 / 歌詞",
+            "stats": "{{count}} キュー / {{duration}}"
+        },
+        "embedded": {
+            "noPreviewFound": "プレビュー画像が見つかりませんでした",
+            "flattenedPreview": "統合プレビュー"
+        },
+        "tracker": {
+            "decodeError": "モジュールのデコードに失敗しました ({{type}})",
+            "moduleFile": "トラッカーモジュール",
+            "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
+            "songMessage": "ソングメッセージ"
+        },
+        "email": {
+            "noSubject": "(件名なし)",
+            "messageCount": "{{count}} 件のメッセージ",
+            "emptyMailbox": "メッセージが見つかりませんでした",
+            "backToList": "メッセージ一覧へ戻る",
+            "from": "差出人",
+            "to": "宛先",
+            "cc": "CC",
+            "date": "日時",
+            "emptyBody": "(本文なし)"
+        },
+        "calendar": {
+            "eventCount": "{{count}} 件の予定",
+            "recurring": "繰り返し",
+            "noEvents": "予定が見つかりませんでした"
+        },
+        "vcard": {
+            "noName": "(名前なし)",
+            "noContacts": "連絡先が見つかりませんでした"
+        },
+        "certificate": {
+            "parseError": "証明書を解析できませんでした",
+            "expired": "期限切れ",
+            "notYetValid": "有効期間前",
+            "subject": "サブジェクト",
+            "issuer": "発行者",
+            "serial": "シリアル番号",
+            "validFrom": "有効期間 (開始)",
+            "validTo": "有効期間 (終了)",
+            "signatureAlgorithm": "署名アルゴリズム",
+            "publicKey": "公開鍵",
+            "extensions": "拡張"
+        },
+        "parquet": {
+            "stats": "{{rows}} 行 × {{cols}} 列"
+        },
+        "jsonl": {
+            "noRecords": "JSON レコードが見つかりませんでした",
+            "truncated": "先頭 {{max}} 行のみ表示 (全 {{total}} 行)",
+            "invalidLines": "{{count}} 行をパースできませんでした"
+        },
+        "graphviz": {
+            "renderError": "DOT のレンダリングに失敗しました"
+        },
+        "asciidoc": {
+            "renderError": "AsciiDoc のレンダリングに失敗しました"
+        },
+        "vox": {
+            "stats": "{{voxels}} ボクセル / {{models}} モデル"
+        },
+        "dxf": {
+            "entityCount": "{{value}} エンティティ"
+        },
+        "ai": {
+            "legacyFormat": "この .ai ファイルは PDF 互換データを含んでいないため表示できません"
+        },
+        "playlist": {
+            "parseError": "プレイリストを解析できませんでした",
+            "stats": "{{count}} トラック ({{playable}} 再生可能)",
+            "empty": "トラックが見つかりませんでした"
         }
     },
     "photos": {

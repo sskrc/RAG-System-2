@@ -15,6 +15,26 @@ pub(super) fn env_flag_enabled(name: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
+/// 同じ引数で再試行しても成功しない(権限・仕様上の制約による)エラーかどうか。
+/// retryable=false として LLM に伝え、無駄な再試行ループを防ぐ。
+pub(super) fn error_is_permanent(error: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "write access denied",
+        "forbidden",
+        "permission denied",
+        "cannot delete root",
+        "cannot move root",
+        "Unknown tool",
+        "unsupported operation kind",
+        "unsupported edit operation kind",
+        "上限は",
+        "テキスト編集できません",
+        "UTF-8 テキストではありません",
+        "これ以上同じ引数では実行しません",
+    ];
+    MARKERS.iter().any(|marker| error.contains(marker))
+}
+
 pub(super) fn trim_text(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();

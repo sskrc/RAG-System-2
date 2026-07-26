@@ -5,7 +5,6 @@ pub(super) async fn apply_text_edit(
     uid: u32,
     target: &str,
     content: String,
-    overwrite: bool,
 ) -> Result<Value, String> {
     let inode = resolve_inode_by_path(state, target, uid).await?;
     if inode.kind == FileKind::Directory {
@@ -17,17 +16,14 @@ pub(super) async fn apply_text_edit(
     let Some(uuid) = inode.file_uuid.as_deref() else {
         return Err("file_uuid is missing".to_string());
     };
-    let updated = if overwrite {
-        state
-            .metadata
-            .replace_file_contents(inode.id, content.as_bytes())
-            .map_err(|e| e.to_string())?
-    } else {
-        state
-            .metadata
-            .replace_file_contents(inode.id, content.as_bytes())
-            .map_err(|e| e.to_string())?
-    };
+    let normalized_target = normalize_virtual_path(target);
+    let backup_path = backup_inode_file(state, inode.as_ref(), &normalized_target, "edit")?;
+    let updated = state
+        .metadata
+        .replace_file_contents(inode.id, content.as_bytes())
+        .map_err(|e| e.to_string())?;
+    // 直後の連続編集が read の再実行なしで通るように、新内容のハッシュを記録する
+    record_file_read(uid, &normalized_target, &sha256_text(&content));
     let _ = state
         .editor_collab
         .sync_from_disk(state, uuid, "save")
@@ -43,6 +39,7 @@ pub(super) async fn apply_text_edit(
         "target": {"path": target},
         "uuid": uuid,
         "ino": updated.id,
+        "backup_path": backup_path,
     }))
 }
 
@@ -160,6 +157,7 @@ pub(super) async fn execute_move_file(
         old_name: inode.name.clone(),
         new_name: final_name.clone(),
     });
+    forget_file_read(uid, &normalize_virtual_path(target));
     Ok(json!({
         "status": "executed",
         "action": "move_file",
@@ -182,6 +180,9 @@ pub(super) async fn execute_delete_file(
     if !check_writable(state, &inode_arc, uid) {
         return Err("forbidden".to_string());
     }
+    let normalized_target = normalize_virtual_path(target);
+    let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
+    forget_file_read(uid, &normalized_target);
     delete_recursive(state, inode_arc.id)
         .await
         .map_err(|e| e.to_string())?;
@@ -204,6 +205,10 @@ pub(super) async fn execute_delete_file(
         "status": "executed",
         "action": "delete_file",
         "target": {"path": target},
+        "backup": {
+            "backed_up": backup.backed_up,
+            "skipped": backup.skipped,
+        },
     }))
 }
 
@@ -656,7 +661,7 @@ pub(super) async fn execute_edit_operation(
             let content = read_edit_text_for_inode(state, inode.as_ref())?;
             assert_expected_hash(&content, expected_sha256)?;
             let (new_content, replacement_count) = prepare_edit_replace_text(&content, args)?;
-            apply_text_edit(state, uid, target, new_content, true).await?;
+            apply_text_edit(state, uid, target, new_content).await?;
             Ok(json!({
                 "status": "executed",
                 "action": "edit_file_replace",
@@ -671,7 +676,7 @@ pub(super) async fn execute_edit_operation(
             let content = read_edit_text_for_inode(state, inode.as_ref())?;
             assert_expected_hash(&content, expected_sha256)?;
             let (new_content, start_line, end_line) = prepare_edit_lines_text(&content, args)?;
-            apply_text_edit(state, uid, target, new_content, true).await?;
+            apply_text_edit(state, uid, target, new_content).await?;
             Ok(json!({
                 "status": "executed",
                 "action": "edit_file_lines",
@@ -685,7 +690,7 @@ pub(super) async fn execute_edit_operation(
                 .or_else(|| field_str_any(args, &["filename", "name"]))
                 .ok_or_else(|| "target is required".to_string())?;
             let content = field_str_any(args, &["content", "new_content", "text"]).unwrap_or("");
-            let overwrite = as_bool(args.get("overwrite")).unwrap_or(true);
+            let overwrite = as_bool(args.get("overwrite")).unwrap_or(false);
             let normalized = normalize_virtual_path(target);
             let existing = match resolve_inode_by_path(state, &normalized, uid).await {
                 Ok(inode) => Some(inode),
@@ -714,7 +719,7 @@ pub(super) async fn execute_edit_operation(
                 }
                 let old_text = read_edit_text_for_inode(state, existing.as_ref())?;
                 assert_expected_hash(&old_text, expected_sha256)?;
-                apply_text_edit(state, uid, &normalized, content.to_string(), overwrite).await?;
+                apply_text_edit(state, uid, &normalized, content.to_string()).await?;
             } else {
                 let (parent_path, name) = virtual_parent_and_name(&normalized);
                 let parent = resolve_inode_by_path(state, &parent_path, uid).await?;
@@ -746,6 +751,8 @@ pub(super) async fn execute_edit_operation(
                         parent_ino: parent.id,
                         name: inode.name.clone(),
                     });
+                // 作成した内容は AI が既知なので、続けて編集できるように read 記録を残す
+                record_file_read(uid, &normalized, &sha256_text(content));
                 return Ok(json!({
                     "status": "executed",
                     "action": "write_file",

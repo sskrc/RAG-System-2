@@ -525,6 +525,90 @@
             "vocaloidLoading": "Preparing VOCALOID preview...",
             "synthesizing": "Synthesizing...",
             "tracks": "Tracks"
+        },
+        "comic": {
+            "noPages": "No images were found inside the archive",
+            "toggleSpread": "Toggle two-page spread",
+            "readingDirection": "Reading direction (RTL / LTR)",
+            "thumbnails": "Thumbnail grid",
+            "nextPage": "Next page",
+            "prevPage": "Previous page"
+        },
+        "subtitle": {
+            "noCues": "No subtitle cues were found",
+            "title": "Subtitles / Lyrics",
+            "stats": "{{count}} cues / {{duration}}"
+        },
+        "embedded": {
+            "noPreviewFound": "No embedded preview image was found",
+            "flattenedPreview": "Flattened preview"
+        },
+        "tracker": {
+            "decodeError": "Failed to decode the module ({{type}})",
+            "moduleFile": "Tracker module",
+            "position": "Order {{order}} / Pattern {{pattern}} / Row {{row}}",
+            "songMessage": "Song message"
+        },
+        "email": {
+            "noSubject": "(no subject)",
+            "messageCount": "{{count}} messages",
+            "emptyMailbox": "No messages were found",
+            "backToList": "Back to message list",
+            "from": "From",
+            "to": "To",
+            "cc": "CC",
+            "date": "Date",
+            "emptyBody": "(empty body)"
+        },
+        "calendar": {
+            "eventCount": "{{count}} events",
+            "recurring": "Recurring",
+            "noEvents": "No events were found"
+        },
+        "vcard": {
+            "noName": "(no name)",
+            "noContacts": "No contacts were found"
+        },
+        "certificate": {
+            "parseError": "Failed to parse the certificate",
+            "expired": "Expired",
+            "notYetValid": "Not yet valid",
+            "subject": "Subject",
+            "issuer": "Issuer",
+            "serial": "Serial number",
+            "validFrom": "Valid from",
+            "validTo": "Valid until",
+            "signatureAlgorithm": "Signature algorithm",
+            "publicKey": "Public key",
+            "extensions": "Extensions"
+        },
+        "parquet": {
+            "stats": "{{rows}} rows × {{cols}} columns"
+        },
+        "jsonl": {
+            "noRecords": "No JSON records were found",
+            "truncated": "Showing first {{max}} lines (of {{total}})",
+            "invalidLines": "{{count}} lines could not be parsed"
+        },
+        "graphviz": {
+            "renderError": "Failed to render DOT"
+        },
+        "asciidoc": {
+            "renderError": "Failed to render AsciiDoc"
+        },
+        "vox": {
+            "stats": "{{voxels}} voxels / {{models}} models"
+        },
+        "dxf": {
+            "entityCount": "{{value}} entities"
+        },
+        "ai": {
+            "legacyFormat": "This .ai file does not contain PDF-compatible data and cannot be displayed"
+        },
+        "playlist": {
+            "parseError": "Failed to parse the playlist",
+            "stats": "{{count}} tracks ({{playable}} playable)",
+            "empty": "No tracks were found"
         }
     },
     "photos": {

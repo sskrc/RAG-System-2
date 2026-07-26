@@ -12,7 +12,9 @@ import XbmPreview from '../Viewers/Image/XbmPreview';
 import DdsPreview from '../Viewers/Image/DdsPreview';
 import TgaPreview from '../Viewers/Image/TgaPreview';
 import GeoMapPreview from '../Viewers/Specialized/GeoMapPreview';
-import { isImageFile, is3DFile, isGCodeFile, isAudioFile, isBrowserPlayableAudio, isVideoFile, isBrowserPlayableVideo, isWebmAudioOnly, isTextFile, isPsdFile, isXcfFile, isSidebarPreviewSupported, isBrowserViewableImage, isUrlFile, isX3dFile, isXbmFile, isDdsFile, isTgaFile, isEpubFile, isGeoMapFile } from '../../../utils/fileUtils';
+import { isImageFile, is3DFile, isGCodeFile, isAudioFile, isBrowserPlayableAudio, isVideoFile, isBrowserPlayableVideo, isWebmAudioOnly, isTextFile, isPsdFile, isXcfFile, isSidebarPreviewSupported, isBrowserViewableImage, isUrlFile, isX3dFile, isXbmFile, isDdsFile, isTgaFile, isEpubFile, isGeoMapFile, isComicArchiveFile, isEmbeddedPreviewFile } from '../../../utils/fileUtils';
+import ComicViewer from '../Viewers/Specialized/ComicViewer';
+import EmbeddedImagePreview from '../Viewers/Image/EmbeddedImagePreview';
 
 interface SidebarPreviewProps {
     file: Inode;
@@ -186,6 +188,22 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                 ) : isUrlFile(file.name) && file.file_uuid ? (
                     <div style={{ width: '100%' }}>
                         <UrlPreview
+                            fileUuid={file.file_uuid!}
+                            filename={file.name}
+                            compact
+                        />
+                    </div>
+                ) : isComicArchiveFile(file.name) && file.file_uuid ? (
+                    <div style={{ width: '100%', height: '320px', borderRadius: '8px', overflow: 'hidden' }}>
+                        <ComicViewer
+                            fileUuid={file.file_uuid!}
+                            filename={file.name}
+                            compact
+                        />
+                    </div>
+                ) : isEmbeddedPreviewFile(file.name) && file.file_uuid ? (
+                    <div style={{ width: '100%', height: '260px', borderRadius: '8px', overflow: 'hidden' }}>
+                        <EmbeddedImagePreview
                             fileUuid={file.file_uuid!}
                             filename={file.name}
                             compact

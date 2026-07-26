@@ -22,6 +22,10 @@ import { isUnityFile, isShaderFile, isVectorFile, isVolumeFile, isCadFile, isUIF
 import NetronPreview from '../Specialized/NetronPreview';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
+import SubtitlePreview from './SubtitlePreview';
+import JsonlPreview from './JsonlPreview';
+import GraphvizPreview from './GraphvizPreview';
+import AsciidocPreview from './AsciidocPreview';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
 
@@ -124,7 +128,18 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             'json5': 'json',
             'eps': 'postscript',
             'toon': 'plaintext',
-            'list': 'plaintext'
+            'list': 'plaintext',
+            'jsonl': 'plaintext',
+            'ndjson': 'plaintext',
+            'dot': 'plaintext',
+            'gv': 'plaintext',
+            'adoc': 'plaintext',
+            'asciidoc': 'plaintext',
+            'srt': 'plaintext',
+            'vtt': 'plaintext',
+            'ass': 'plaintext',
+            'ssa': 'plaintext',
+            'lrc': 'plaintext'
         };
 
         const lang = langMap[extension];
@@ -150,7 +165,11 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isHtml = ['html', 'htm', 'mhtml'].includes(extension);
     const isMarkdown = MARKDOWN_EXTENSIONS.has(extension);
     const isTsx = ['tsx', 'jsx'].includes(extension);
-    const isCsv = extension === 'csv' || (value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
+    const isSubtitle = ['srt', 'vtt', 'ass', 'ssa', 'lrc'].includes(extension);
+    const isJsonl = ['jsonl', 'ndjson'].includes(extension);
+    const isDot = ['dot', 'gv'].includes(extension);
+    const isAdoc = ['adoc', 'asciidoc'].includes(extension);
+    const isCsv = extension === 'csv' || (!isSubtitle && !isJsonl && !isDot && !isAdoc && value.includes(',') && value.split('\n')[0].includes(',') && !value.trim().startsWith('{'));
     const isLatex = extension === 'tex';
     const isDiffLike = extension === 'diff' || extension === 'patch';
 
@@ -219,7 +238,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isDwi = isDwiFile(filename);
     const isOsu = isOsuFile(filename);
     const isModel = isModelFile(filename);
-    const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
+    const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);
 
     const tsxPreviewContent = useMemo(() => {
@@ -519,6 +538,14 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         <LatexPreview value={value} />
     ) : isDiffLike ? (
         <DiffPreview value={value} />
+    ) : isSubtitle ? (
+        <SubtitlePreview value={value} filename={filename} />
+    ) : isJsonl ? (
+        <JsonlPreview value={value} />
+    ) : isDot ? (
+        <GraphvizPreview value={value} />
+    ) : isAdoc ? (
+        <AsciidocPreview value={value} />
     ) : isCsv ? (
         <div style={{ height: '100%', overflow: 'auto', background: '#fff', padding: '16px' }}>
             <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px', color: '#333' }}>

@@ -216,6 +216,23 @@ pub(super) async fn ensure_ollama_model_available(
     }
 }
 
+/// チャットループのモデル自体が画像入力に対応しているか。
+/// 対応していれば tool 結果に画像を直接添付できる。
+pub(super) async fn ollama_chat_model_supports_images(state: &ApiState) -> bool {
+    let cfg = resolve_state_config(state);
+    let chat_model = cfg.chat_model.trim();
+    if chat_model.is_empty() {
+        return false;
+    }
+    match ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await {
+        Ok(show) => ollama_show_response_supports_images(&show),
+        Err(error) => {
+            eprintln!("Ollama chat model vision check failed for {chat_model}: {error}");
+            false
+        }
+    }
+}
+
 pub(super) async fn resolve_ollama_image_model(state: &ApiState) -> Result<String, String> {
     let cfg = resolve_state_config(state);
     let chat_model = cfg.chat_model.trim();

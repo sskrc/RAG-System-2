@@ -262,6 +262,11 @@ pub(super) async fn run_chat_request(
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
                     let tool_returned_error = result.error.is_some();
+                    if let Some(error) = result.error.as_deref() {
+                        if error_is_permanent(error) {
+                            result.retryable = Some(false);
+                        }
+                    }
                     if tool_returned_error {
                         let failure_count =
                             ctx.failed_signatures.entry(signature.clone()).or_insert(0);
@@ -277,6 +282,8 @@ pub(super) async fn run_chat_request(
                         }));
                     }
                     if let Some(pending) = result.pending_operation.clone() {
+                        // 承認時はサーバー側に登録した内容だけを実行する
+                        register_pending_operation(&pending, uid);
                         ctx.pending_operations.push(pending.clone());
                         result.pending_operation = Some(pending.clone());
                         let event = result.clone().into_event();
@@ -329,7 +336,11 @@ pub(super) async fn run_chat_request(
                     loop_messages.push(tool_message);
                 }
                 Err(error) => {
+                    let permanent = error_is_permanent(&error);
                     let mut result = ToolResult::err(&call.name, &call.id, step, error);
+                    if permanent {
+                        result.retryable = Some(false);
+                    }
                     if let Some(error) = result.error.as_deref() {
                         if let Some(hint) = tool_error_hint(&call.name, error) {
                             result.detail = Some(hint);
@@ -788,16 +799,36 @@ pub async fn execute_operation(
     Json(payload): Json<ExecuteOperationRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    let operation = payload.operation;
-    let (status, result) = match execute_pending_operation(&state, uid, &operation).await {
+    // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
+    // 実行内容はサーバー側に登録済みのものを使う(改変防止)。
+    let operation_id = field_str(&payload.operation, "operation_id")
+        .unwrap_or("")
+        .to_string();
+    let stored = match take_pending_operation(&operation_id, uid) {
+        Ok(stored) => stored,
+        Err(error) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "detail": error,
+                    "status": "error",
+                })),
+            );
+        }
+    };
+    let (status, result) = match execute_pending_operation(&state, uid, &stored).await {
         Ok(value) => (StatusCode::OK, value),
-        Err(error) => (
-            StatusCode::BAD_REQUEST,
-            json!({
-                "detail": error,
-                "status": "error",
-            }),
-        ),
+        Err(error) => {
+            // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
+            restore_pending_operation(stored, uid);
+            (
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "detail": error,
+                    "status": "error",
+                }),
+            )
+        }
     };
     (status, Json(result))
 }

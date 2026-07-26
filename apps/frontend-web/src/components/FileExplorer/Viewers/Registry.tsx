@@ -59,6 +59,18 @@ const MusicXmlViewer = React.lazy(() => import('./Specialized/MusicXmlViewer'));
 const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
 const EpubPreview = React.lazy(() => import('./Specialized/EpubPreview'));
 const GeoMapPreview = React.lazy(() => import('./Specialized/GeoMapPreview'));
+const ComicViewer = React.lazy(() => import('./Specialized/ComicViewer'));
+const EmbeddedImagePreview = React.lazy(() => import('./Image/EmbeddedImagePreview'));
+const SwfPreview = React.lazy(() => import('./Specialized/SwfPreview'));
+const TrackerPlayer = React.lazy(() => import('./Audio/TrackerPlayer'));
+const EmailPreview = React.lazy(() => import('./Specialized/EmailPreview'));
+const CalendarContactPreview = React.lazy(() => import('./Specialized/CalendarContactPreview'));
+const CertificatePreview = React.lazy(() => import('./Specialized/CertificatePreview'));
+const ParquetPreview = React.lazy(() => import('./Code/ParquetPreview'));
+const VoxPreview = React.lazy(() => import('./Specialized/VoxPreview'));
+const DxfPreview = React.lazy(() => import('./Specialized/DxfPreview'));
+const AiPdfPreview = React.lazy(() => import('./Specialized/AiPdfPreview'));
+const PlaylistPreview = React.lazy(() => import('./Specialized/PlaylistPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -118,6 +130,141 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'comic',
+        test: (name) => utils.isComicArchiveFile(name),
+        component: ComicViewer,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'embedded-image',
+        test: (name) => utils.isEmbeddedPreviewFile(name),
+        component: EmbeddedImagePreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'swf',
+        test: (name) => utils.isSwfFile(name),
+        component: SwfPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'tracker',
+        test: (name) => utils.isTrackerAudioFile(name),
+        component: TrackerPlayer,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'email',
+        test: (name) => utils.isEmailFile(name),
+        component: EmailPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'calendar-contact',
+        test: (name) => utils.isCalendarFile(name) || utils.isVCardFile(name),
+        component: CalendarContactPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'certificate',
+        test: (name) => utils.isCertificateFile(name),
+        component: CertificatePreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'parquet',
+        test: (name) => utils.isParquetFile(name),
+        component: ParquetPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            fileSizeBytes: c.metadata?.size,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'vox',
+        test: (name) => utils.isVoxFile(name),
+        component: VoxPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'dxf',
+        test: (name) => utils.isDxfFile(name),
+        component: DxfPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'ai-pdf',
+        test: (name) => utils.isAiFile(name),
+        component: AiPdfPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'playlist',
+        test: (name) => utils.isPlaylistFile(name),
+        component: PlaylistPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            parentIno: c.file?.parent_id,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath,
+            shareParentUuid: c.shareParentUuid
         })
     },
     {
