@@ -7,6 +7,7 @@ import { WorldSynth } from '../../../../lib/webutau/WorldSynth';
 import { Voicebank } from '../../../../lib/webutau/Voicebank';
 import { TrackPlayer } from '../../../../lib/webutau/TrackPlayer';
 import type { RenderedNote } from '../../../../lib/webutau/TrackPlayer';
+import { lyricToMorae, moraVowelFallback } from '../../../../lib/webutau/LyricConverter';
 import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
@@ -128,6 +129,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     const trackPlayerRef = useRef<TrackPlayer | null>(null);
     const tempoMapRef = useRef<TempoMap | null>(null);
     const noteTimesRef = useRef<NoteTime[][]>([]);
+    const prevVowelsRef = useRef<(string | null)[][]>([]);
     const renderedNotesRef = useRef<Map<string, RenderedEntry>>(new Map());
     const activeSourcesRef = useRef<{ trackIndex: number; node: AudioBufferSourceNode }[]>([]);
     const isPlayingRef = useRef(false);
@@ -194,6 +196,20 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         end: tempoMap.tickToSec(note.tickOff),
                     }))
                 );
+
+                // Per note: the sustained vowel of the previous note's last mora,
+                // so that elongation lyrics ("ー") continue it (chains included).
+                prevVowelsRef.current = data.project.tracks.map(track => {
+                    let lastVowel: string | null = null;
+                    return track.notes.map(note => {
+                        const context = lastVowel;
+                        const { morae } = lyricToMorae(note.lyric, lastVowel);
+                        if (morae.length > 0) {
+                            lastVowel = moraVowelFallback(morae[morae.length - 1]);
+                        }
+                        return context;
+                    });
+                });
 
                 let projectDuration = 0;
                 let firstNoteTimeSec = Infinity;
@@ -336,6 +352,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                         lyric: note.lyric,
                         note: note.key,
                         lengthMs: (times.end - times.start) * 1000,
+                        prevVowel: prevVowelsRef.current[task.trackIndex]?.[task.noteIndex] ?? null,
                     });
                     if (result === 'rest') entry = 'rest';
                     else if (result) entry = result;

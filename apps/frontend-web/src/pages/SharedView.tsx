@@ -157,6 +157,16 @@ const SharedView: React.FC = () => {
     const dragUploadDepthRef = useRef(0);
     const isMobile = useIsMobile(900);
 
+    useEffect(() => {
+        document.documentElement.lang = i18n.language || 'en';
+    }, [i18n.language]);
+
+    useEffect(() => {
+        const baseTitle = instanceName.trim() || 'RAG-System';
+        const shareName = info?.name?.trim() || '';
+        document.title = shareName ? `${shareName} | ${baseTitle}` : baseTitle;
+    }, [info?.name, instanceName]);
+
     const setCurrentDirectory = useCallback((path: string, uuid?: string | null) => {
         const normalizedUuid = uuid?.trim() || '';
         directoryUuidByPathRef.current.set(path, normalizedUuid);
@@ -206,7 +216,6 @@ const SharedView: React.FC = () => {
             }
             if (name) {
                 setInstanceName(name);
-                document.title = name;
             }
         } catch {
             // Keep default ('ja') when endpoint is unavailable.

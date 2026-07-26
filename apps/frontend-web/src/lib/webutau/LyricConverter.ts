@@ -20,7 +20,9 @@ const romajiListByLength = [...romajiToKanaMap.keys()]
 
 const VOWEL_KANA: Record<string, string> = { a: 'あ', i: 'い', u: 'う', e: 'え', o: 'お' };
 const SMALL_KANA = 'ぁぃぅぇぉゃゅょゎ';
-const REST_LYRICS = new Set(['', 'r', 'rest', 'br', 'sil', 'pau', 'ap', 'sp', '息', '-', '−']);
+const REST_LYRICS = new Set(['', 'r', 'rest', 'br', 'sil', 'pau', 'ap', 'sp', '息']);
+// A lone elongation mark continues the previous note's vowel
+const EXTEND_LYRICS = new Set(['ー', '-', '−', '+']);
 
 export interface LyricMorae {
     morae: string[];
@@ -49,16 +51,17 @@ export function moraVowelFallback(mora: string): string | null {
     return vowelKanaOf(mora);
 }
 
-function splitKana(text: string): string[] {
+function splitKana(text: string, prevVowel: string | null = null): string[] {
     const morae: string[] = [];
     let i = 0;
     while (i < text.length) {
         const c = text[i];
         if (c === 'っ') { i++; continue; } // geminate: shortening handled implicitly
         if (c === 'ー') {
-            const prev = morae[morae.length - 1];
-            const vowel = prev ? vowelKanaOf(prev) : null;
-            if (vowel) morae.push(vowel);
+            // After a mora, "ー" just sustains it (the renderer stretches the
+            // vowel anyway). At the head of a lyric it continues the previous
+            // note's vowel.
+            if (morae.length === 0 && prevVowel) morae.push(prevVowel);
             i++;
             continue;
         }
@@ -246,8 +249,12 @@ export function englishWordToMorae(word: string): string[] {
 
 // ---------------------------------------------------------------------------
 
-/** Main entry: converts a note lyric into singable CV morae. */
-export function lyricToMorae(lyric: string): LyricMorae {
+/**
+ * Main entry: converts a note lyric into singable CV morae.
+ * `prevVowel` is the sustained vowel kana of the previous note's last mora;
+ * elongation lyrics ("ー", "-") continue it.
+ */
+export function lyricToMorae(lyric: string, prevVowel: string | null = null): LyricMorae {
     let text = (lyric ?? '').trim();
 
     // VCV style "a あ" / "* あ": take the body after the last space
@@ -260,10 +267,16 @@ export function lyricToMorae(lyric: string): LyricMorae {
 
     if (REST_LYRICS.has(text.toLowerCase())) return { morae: [], isRest: true };
 
+    if ([...text].every(c => EXTEND_LYRICS.has(c))) {
+        return prevVowel
+            ? { morae: [prevVowel], isRest: false }
+            : { morae: [], isRest: true };
+    }
+
     // Kana (possibly with suffix decorations): keep only kana characters
     if ([...text].some(isHiraganaChar)) {
         const kanaOnly = [...text].filter(isHiraganaChar).join('');
-        const morae = splitKana(kanaOnly).filter(m => kanaSet.has(m) || m === 'ん');
+        const morae = splitKana(kanaOnly, prevVowel).filter(m => kanaSet.has(m) || m === 'ん');
         return { morae, isRest: morae.length === 0 };
     }
 

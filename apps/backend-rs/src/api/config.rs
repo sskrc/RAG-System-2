@@ -116,7 +116,7 @@ fn app_config_from_env() -> AppConfig {
     app
 }
 
-fn resolve_app_config(state: &ApiState) -> AppConfig {
+pub(crate) fn resolve_app_config(state: &ApiState) -> AppConfig {
     let mut app = app_config_from_env();
     if let Ok(Some(cfg)) = state.config_store.load() {
         apply_config_to_app(&mut app, cfg);

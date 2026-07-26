@@ -156,7 +156,9 @@ fn ldconfig_has_library(library_name: &str) -> bool {
 }
 
 fn ldconfig_has_any_library(library_names: &[&str]) -> bool {
-    library_names.iter().any(|library_name| ldconfig_has_library(library_name))
+    library_names
+        .iter()
+        .any(|library_name| ldconfig_has_library(library_name))
 }
 
 fn nvidia_available() -> bool {
@@ -211,12 +213,9 @@ fn sysfs_class_has_intel_device(class_dir: &str) -> bool {
 fn openvino_accelerator_available() -> bool {
     let render_nodes_present = std::fs::read_dir("/dev/dri")
         .map(|entries| {
-            entries.flatten().any(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("renderD")
-            })
+            entries
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
         })
         .unwrap_or(false);
     if render_nodes_present && sysfs_class_has_intel_device("/sys/class/drm") {
@@ -528,8 +527,9 @@ fn collect_component_candidates(
     };
 
     // An explicit binary path from the environment always ranks first.
-    if let Some(direct_path) = env_path(bin_env).filter(|path| path.is_file()).and_then(|path| {
-        match kind {
+    if let Some(direct_path) = env_path(bin_env)
+        .filter(|path| path.is_file())
+        .and_then(|path| match kind {
             NativeBinaryKind::LlamaEmbedding => {
                 let filename = path
                     .file_name()
@@ -542,8 +542,8 @@ fn collect_component_candidates(
                 }
             }
             _ => Some(path),
-        }
-    }) {
+        })
+    {
         let root = direct_path
             .parent()
             .map(Path::to_path_buf)
@@ -627,10 +627,7 @@ fn run_probe_command(
         // Probes must not overwrite the backend state recorded by real runs.
         .env_remove("GGML_BACKEND_STATE_DIR");
 
-    if matches!(
-        selection.component.as_str(),
-        "llama.cpp"
-    ) {
+    if matches!(selection.component.as_str(), "llama.cpp") {
         if let Some(library_path) = llama_runtime_library_path(selection) {
             let ld_library_path = match std::env::var("LD_LIBRARY_PATH")
                 .ok()
@@ -674,7 +671,10 @@ fn run_probe_command(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("probe timed out after {}s", PROBE_TIMEOUT.as_secs()));
+                    return Err(format!(
+                        "probe timed out after {}s",
+                        PROBE_TIMEOUT.as_secs()
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -735,9 +735,7 @@ fn probe_requirement_met(
         )),
         // `--list-devices` output is authoritative: when it ran and reported
         // no device for the bundle's backend, the backend is unusable here.
-        None if ran_list_devices => Err(format!(
-            "probe listed no usable {expected} device"
-        )),
+        None if ran_list_devices => Err(format!("probe listed no usable {expected} device")),
         // The binary started but printed no backend marker (e.g. statically
         // linked builds only initialize the GPU at model load). Fall back to
         // the cheap hardware heuristics.
@@ -754,9 +752,7 @@ fn probe_requirement_met(
             if plausible {
                 Ok(())
             } else {
-                Err(format!(
-                    "probe output showed no usable {expected} device"
-                ))
+                Err(format!("probe output showed no usable {expected} device"))
             }
         }
     }

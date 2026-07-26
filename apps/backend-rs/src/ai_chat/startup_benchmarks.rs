@@ -793,7 +793,10 @@ async fn wait_for_ai_worker_ready(
         return Err("Internal API token is empty".to_string());
     }
 
-    let status_url = format!("{}/api/ai/status", base_url);
+    // ensure_loaded=true asks the worker to actually load its models and
+    // report verified devices; plain status polls leave them unloaded so the
+    // worker can keep VRAM free between requests.
+    let status_url = format!("{}/api/ai/status?ensure_loaded=true", base_url);
     let started = Instant::now();
     let deadline = started + timeout;
     let mut last_error: Option<String> = None;
@@ -948,7 +951,10 @@ async fn run_embedding_benchmark(
         duration_ms,
         Some(format!("unique sentence {} (2nd request)", unique_sentence)),
     );
-    result.backend = report.device.clone().or_else(|| embedding_backend_label(config));
+    result.backend = report
+        .device
+        .clone()
+        .or_else(|| embedding_backend_label(config));
     result.binary = report
         .selection
         .as_ref()
@@ -1291,10 +1297,8 @@ async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<Benchm
             String::from_utf8_lossy(&output.stderr)
         );
         let _ = fs::remove_dir_all(&workspace).await;
-        let mut result = result_from_duration(
-            duration_ms,
-            Some("benchmarks/transcript.mp3".to_string()),
-        );
+        let mut result =
+            result_from_duration(duration_ms, Some("benchmarks/transcript.mp3".to_string()));
         result.backend = if config.no_gpu {
             Some("cpu".to_string())
         } else {

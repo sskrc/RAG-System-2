@@ -1,6 +1,7 @@
-# AI Worker Tool Reference
+# AI チャット Tool リファレンス
 
-このドキュメントは、AI worker のエージェントループから呼び出せる既存 Tool と、その機能をまとめたものです。
+このドキュメントは、AI チャットのエージェントループから呼び出せる Tool と、その機能をまとめたものです。
+AI 機能全体 (RAG インデックス・OCR・文字起こし・写真 AI) の概要は [ai-features.md](ai-features.md) を参照してください。
 
 実装の主な参照先:
 

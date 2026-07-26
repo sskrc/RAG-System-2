@@ -187,6 +187,25 @@ const isTranscriptEdgeSegment = (index: number, total: number) => {
     return index < transcriptEdgeSegmentWindow || index >= total - transcriptEdgeSegmentWindow;
 };
 
+const getTranscriptActiveIndex = (segments: TranscriptSegment[], currentTime: number) => {
+    if (segments.length === 0) return -1;
+    if (!Number.isFinite(currentTime)) return 0;
+
+    // When there is a gap between chunks, keep the previous line active until
+    // the midpoint between adjacent segments so scrubbing does not jump back
+    // to the first line immediately.
+    for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        const nextSegment = segments[index + 1];
+        if (!nextSegment) return index;
+
+        const transitionPoint = (segment.end + nextSegment.start) / 2;
+        if (currentTime <= transitionPoint) return index;
+    }
+
+    return segments.length - 1;
+};
+
 const scrollTranscriptSegmentToUpperThird = (container: HTMLElement, element: HTMLElement) => {
     const containerRect = container.getBoundingClientRect();
     const elementRect = element.getBoundingClientRect();
@@ -442,10 +461,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         const scrollContainer = transcriptScrollRef.current;
         if (!activeElement || !scrollContainer) return;
 
-        const activeIndex = segments.findIndex((segment) => currentTime >= segment.start && currentTime < segment.end);
-        const resolvedIndex = activeIndex >= 0
-            ? activeIndex
-            : (currentTime >= segments[segments.length - 1].end ? segments.length - 1 : 0);
+        const resolvedIndex = getTranscriptActiveIndex(segments, currentTime);
         if (resolvedIndex < 0) return;
         if (previousActiveIndexRef.current === resolvedIndex) return;
         previousActiveIndexRef.current = resolvedIndex;
@@ -464,10 +480,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     }, [currentTime, open, segments]);
 
     const activeIndex = useMemo(() => {
-        if (segments.length === 0) return -1;
-        const hitIndex = segments.findIndex((segment) => currentTime >= segment.start && currentTime < segment.end);
-        if (hitIndex >= 0) return hitIndex;
-        return currentTime >= segments[segments.length - 1].end ? segments.length - 1 : 0;
+        return getTranscriptActiveIndex(segments, currentTime);
     }, [currentTime, segments]);
 
     if (!open) return null;

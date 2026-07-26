@@ -1450,7 +1450,8 @@ pub async fn benchmark_image_upscale(
     let native_model_name = image_upscale_native_model_name(model_id)
         .ok_or_else(|| "Unsupported image upscale model".to_string())?;
     let config = build_runtime_config();
-    let workspace = std::env::temp_dir().join(format!("rag-startup-image-upscale-{}", Uuid::new_v4()));
+    let workspace =
+        std::env::temp_dir().join(format!("rag-startup-image-upscale-{}", Uuid::new_v4()));
     fs::create_dir_all(&workspace)
         .await
         .map_err(|error| format!("failed to create temp directory: {error}"))?;
@@ -1593,11 +1594,8 @@ pub async fn benchmark_image_upscale(
     Ok(ImageUpscaleBenchmarkResult {
         duration_ms,
         detail: Some(format!(
-            "{} · model {} · tile_size={} · device={}",
-            source_label,
-            model_id,
-            completed_tile_size,
-            device_mode_label(completed_device)
+            "{} · model {} · tile_size={}",
+            source_label, model_id, completed_tile_size
         )),
         backend: Some(device_mode_label(completed_device).to_string()),
         binary: Some(config.binary.clone()),

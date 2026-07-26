@@ -6,6 +6,8 @@ export interface NoteRequest {
     lyric: string;
     note: number;
     lengthMs: number;
+    /** Sustained vowel of the previous note's last mora ("ー" lyrics continue it) */
+    prevVowel?: string | null;
 }
 
 /**
@@ -122,10 +124,10 @@ export class TrackPlayer {
     }
 
     async renderNote(req: NoteRequest): Promise<RenderResult> {
-        const renderKey = `${req.lyric}_${req.note}_${Math.round(req.lengthMs)}`;
+        const renderKey = `${req.lyric}|${req.prevVowel ?? ''}_${req.note}_${Math.round(req.lengthMs)}`;
         if (this.renderCache.has(renderKey)) return this.renderCache.get(renderKey)!;
 
-        const { morae, isRest } = lyricToMorae(req.lyric);
+        const { morae, isRest } = lyricToMorae(req.lyric, req.prevVowel ?? null);
         if (isRest) return 'rest';
         if (morae.length === 0 || req.lengthMs < 15) return null;
 

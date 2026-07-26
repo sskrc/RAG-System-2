@@ -634,7 +634,10 @@ pub async fn start_api_server(
         )
         // Public: tells the frontend which WOPISrc to hand to Collabora
         // (an internal callback URL independent of the public host name).
-        .route("/api/v1/public/wopi/src/:identifier", get(wopi::get_wopi_src))
+        .route(
+            "/api/v1/public/wopi/src/:identifier",
+            get(wopi::get_wopi_src),
+        )
         // Shares (Public) - These bypass auth_middleware completely
         .merge(crate::google_oauth::callback_router())
         .merge(config::public_router().with_state(state.clone()))

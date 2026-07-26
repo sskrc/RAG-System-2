@@ -287,7 +287,8 @@ const BenchmarkCard: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {items.length > 0 ? items.map((item, idx) => {
                     const palette = getServicePalette(getBenchmarkState(item));
-                    const devicePalette = item.backend ? getBenchmarkDevicePalette(item.backend) : null;
+                    const shouldShowDevice = item.key !== 'image_upscale' && !!item.backend;
+                    const devicePalette = shouldShowDevice && item.backend ? getBenchmarkDevicePalette(item.backend) : null;
                     const benchmarkPerformance = describeBenchmarkPerformance(item);
                     return (
                         <motion.div
@@ -334,7 +335,7 @@ const BenchmarkCard: React.FC<{
                                     {describeBenchmarkStatus(item)}
                                 </span>
                             </div>
-                            {item.backend && (
+                            {shouldShowDevice && item.backend && (
                                 <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
                                     <span
                                         title={item.backend}

@@ -361,6 +361,271 @@ pub struct PublicShareInfo {
     pub allow_photo_mode: bool,
 }
 
+fn escape_html(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn request_origin(headers: &axum::http::HeaderMap) -> String {
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .or_else(|| headers.get("X-Forwarded-Proto"))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("http");
+
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get("X-Forwarded-Host"))
+        .or_else(|| headers.get(axum::http::header::HOST))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("127.0.0.1:3000");
+
+    format!("{scheme}://{host}")
+}
+
+fn absolute_url(origin: &str, path: &str) -> String {
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return path.to_string();
+    }
+
+    format!("{}{}", origin.trim_end_matches('/'), path)
+}
+
+fn share_kind_label(info: &PublicShareInfo, language: &str) -> &'static str {
+    let is_ja = language.to_lowercase().starts_with("ja");
+    match (info.allow_photo_mode, info.is_dir, is_ja) {
+        (true, true, true) => "写真ギャラリー",
+        (true, true, false) => "Photo gallery",
+        (_, true, true) => "共有フォルダ",
+        (_, true, false) => "Shared folder",
+        (_, false, true) => "共有ファイル",
+        (_, false, false) => "Shared file",
+    }
+}
+
+fn share_description(info: &PublicShareInfo, language: &str) -> String {
+    let name = info.name.trim();
+    let label = share_kind_label(info, language);
+    if name.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label}: {name}")
+    }
+}
+
+fn share_title(info: &PublicShareInfo, instance_name: &str) -> String {
+    let name = info.name.trim();
+    let instance = instance_name.trim();
+    match (!name.is_empty(), !instance.is_empty()) {
+        (true, true) => format!("{name} | {instance}"),
+        (true, false) => name.to_string(),
+        (false, true) => instance.to_string(),
+        (false, false) => "Share".to_string(),
+    }
+}
+
+fn share_og_image_url(origin: &str, info: &PublicShareInfo) -> String {
+    if !info.has_password {
+        if let Some(preview_url) = info
+            .preview_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return absolute_url(origin, preview_url);
+        }
+    }
+
+    absolute_url(origin, "/api/v1/public/branding/icon-512x512.png")
+}
+
+fn replace_first_title_tag(html: &str, title: &str) -> String {
+    let escaped_title = escape_html(title);
+    if let Some(title_start) = html.find("<title>") {
+        if let Some(title_end_rel) = html[title_start..].find("</title>") {
+            let title_end = title_start + title_end_rel + "</title>".len();
+            let mut updated = String::with_capacity(html.len() + escaped_title.len());
+            updated.push_str(&html[..title_start]);
+            updated.push_str("<title>");
+            updated.push_str(&escaped_title);
+            updated.push_str("</title>");
+            updated.push_str(&html[title_end..]);
+            return updated;
+        }
+    }
+
+    if let Some(head_start) = html.find("<head>") {
+        let insertion = format!("<title>{}</title>", escaped_title);
+        let head_end = head_start + "<head>".len();
+        let mut updated = String::with_capacity(html.len() + insertion.len());
+        updated.push_str(&html[..head_end]);
+        updated.push_str(&insertion);
+        updated.push_str(&html[head_end..]);
+        return updated;
+    }
+
+    html.to_string()
+}
+
+fn inject_into_head(html: &str, injection: &str) -> String {
+    if let Some(head_end) = html.find("</head>") {
+        let mut updated = String::with_capacity(html.len() + injection.len());
+        updated.push_str(&html[..head_end]);
+        updated.push_str(injection);
+        updated.push_str(&html[head_end..]);
+        return updated;
+    }
+
+    let mut updated = String::with_capacity(html.len() + injection.len());
+    updated.push_str(html);
+    updated.push_str(injection);
+    updated
+}
+
+fn apply_html_lang(html: &str, language: &str) -> String {
+    let lang = if language.to_lowercase().starts_with("ja") {
+        "ja"
+    } else {
+        "en"
+    };
+
+    if html.contains("<html lang=") {
+        return html.to_string();
+    }
+
+    html.replacen("<html>", &format!("<html lang=\"{lang}\">"), 1)
+}
+
+fn build_share_page_html(
+    base_html: &str,
+    language: &str,
+    instance_name: &str,
+    title: &str,
+    description: &str,
+    canonical_url: &str,
+    image_url: &str,
+) -> String {
+    let html = apply_html_lang(base_html, language);
+    let html = replace_first_title_tag(&html, title);
+    let locale = if language.to_lowercase().starts_with("ja") {
+        "ja_JP"
+    } else {
+        "en_US"
+    };
+
+    let escaped_title = escape_html(title);
+    let escaped_description = escape_html(description);
+    let escaped_instance_name = escape_html(instance_name);
+    let escaped_canonical_url = escape_html(canonical_url);
+    let escaped_image_url = escape_html(image_url);
+    let escaped_image_alt = escape_html(title);
+    let meta = format!(
+        r#"
+    <meta name="description" content="{escaped_description}" />
+    <link rel="canonical" href="{escaped_canonical_url}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="{escaped_instance_name}" />
+    <meta property="og:title" content="{escaped_title}" />
+    <meta property="og:description" content="{escaped_description}" />
+    <meta property="og:url" content="{escaped_canonical_url}" />
+    <meta property="og:image" content="{escaped_image_url}" />
+    <meta property="og:image:alt" content="{escaped_image_alt}" />
+    <meta property="og:locale" content="{locale}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{escaped_title}" />
+    <meta name="twitter:description" content="{escaped_description}" />
+    <meta name="twitter:image" content="{escaped_image_url}" />
+"#
+    );
+
+    inject_into_head(&html, &meta)
+}
+
+fn load_frontend_index_html() -> Result<String, std::io::Error> {
+    const CANDIDATES: [&str; 5] = [
+        "../frontend-web/dist/index.html",
+        "../../frontend-web/dist/index.html",
+        "../../../frontend-web/dist/index.html",
+        "apps/frontend-web/dist/index.html",
+        "/opt/rag-system/apps/frontend-web/dist/index.html",
+    ];
+
+    let mut last_error = None;
+    for candidate in CANDIDATES {
+        match std::fs::read_to_string(candidate) {
+            Ok(html) => return Ok(html),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                last_error = Some(err);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "frontend dist index.html not found",
+        )
+    }))
+}
+
+fn build_public_share_info(
+    token: &str,
+    share: &Share,
+    inode: &crate::common::inode::Inode,
+) -> PublicShareInfo {
+    let mime_type = if inode.kind == crate::common::inode::FileKind::Directory {
+        None
+    } else {
+        Some(
+            mime_guess::from_path(&inode.name)
+                .first_or_octet_stream()
+                .to_string(),
+        )
+    };
+
+    PublicShareInfo {
+        name: inode.name.clone(),
+        is_dir: inode.kind == crate::common::inode::FileKind::Directory,
+        size: inode.size,
+        mtime: inode
+            .mtime
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+        file_uuid: inode.file_uuid.clone(),
+        preview_url: if inode.kind == crate::common::inode::FileKind::Directory {
+            None
+        } else {
+            inode
+                .file_uuid
+                .as_ref()
+                .map(|uuid| public_share_preview_url(token, uuid))
+        },
+        has_password: share.password_hash.is_some(),
+        expires_at: share.expires_at,
+        mime_type,
+        allow_write: share.allow_write,
+        allow_photo_mode: share.allow_photo_mode,
+    }
+}
+
 fn is_share_valid(share: &Share) -> Result<(), (StatusCode, String)> {
     if let Some(exp) = share.expires_at {
         let now = std::time::SystemTime::now()
@@ -599,40 +864,68 @@ pub async fn get_public_share_info(
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, inode) = load_public_share(&state, &token, None)?;
     let inode = inode_for_response(&state, &inode);
-    let mime_type = if inode.kind == crate::common::inode::FileKind::Directory {
-        None
-    } else {
-        Some(
-            mime_guess::from_path(&inode.name)
-                .first_or_octet_stream()
-                .to_string(),
-        )
+    Ok(Json(build_public_share_info(&token, &share, &inode)))
+}
+
+pub async fn serve_public_share_page(
+    State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
+    Path(path): Path<String>,
+) -> impl IntoResponse {
+    let token = path
+        .split('/')
+        .find(|segment| !segment.is_empty())
+        .unwrap_or("");
+    if token.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
+    let (share, inode) = match load_public_share(&state, token, None) {
+        Ok(value) => value,
+        Err((status, message)) => return (status, message).into_response(),
+    };
+    let inode = inode_for_response(&state, &inode);
+    let info = build_public_share_info(token, &share, &inode);
+
+    let app_config = crate::api::config::resolve_app_config(&state);
+    let instance_name = app_config.instance_name.trim().to_string();
+    let default_language = app_config.default_language.trim().to_string();
+    let origin = request_origin(&headers);
+    let title = share_title(&info, &instance_name);
+    let description = share_description(&info, &default_language);
+    let canonical_url = format!("{}/share/{}", origin.trim_end_matches('/'), token);
+    let image_url = share_og_image_url(&origin, &info);
+
+    let base_html = match load_frontend_index_html() {
+        Ok(html) => html,
+        Err(err) => {
+            eprintln!(
+                "Failed to load frontend index.html for shared page: {}",
+                err
+            );
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Frontend assets are not built",
+            )
+                .into_response();
+        }
     };
 
-    Ok(Json(PublicShareInfo {
-        name: inode.name.clone(),
-        is_dir: inode.kind == crate::common::inode::FileKind::Directory,
-        size: inode.size,
-        mtime: inode
-            .mtime
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs(),
-        file_uuid: inode.file_uuid.clone(),
-        preview_url: if inode.kind == crate::common::inode::FileKind::Directory {
-            None
-        } else {
-            inode
-                .file_uuid
-                .as_ref()
-                .map(|uuid| public_share_preview_url(&token, uuid))
-        },
-        has_password: share.password_hash.is_some(),
-        expires_at: share.expires_at,
-        mime_type,
-        allow_write: share.allow_write,
-        allow_photo_mode: share.allow_photo_mode,
-    }))
+    let html = build_share_page_html(
+        &base_html,
+        &default_language,
+        &instance_name,
+        &title,
+        &description,
+        &canonical_url,
+        &image_url,
+    );
+
+    axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .body(axum::body::Body::from(html))
+        .unwrap()
 }
 
 // Router combining these standard routes
@@ -648,6 +941,7 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
 
 pub fn public_router() -> Router<Arc<ApiState>> {
     Router::new()
+        .route("/share/*path", get(serve_public_share_page))
         .route(
             "/api/v1/public/shares/:token/info",
             get(get_public_share_info),

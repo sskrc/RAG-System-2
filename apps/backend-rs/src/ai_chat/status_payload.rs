@@ -324,7 +324,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
             .as_ref()
             .map(|selection| selection.backend.clone())
     })
-        .unwrap_or_else(|| "unknown".to_string());
+    .unwrap_or_else(|| "unknown".to_string());
     let whisper_selection = native_binaries::resolve_whisper_binary();
     let whisper_backend = crate::common::backend_runtime::selected_backend_label_from_env(
         "WHISPER_CPP_BACKEND_STATE_DIR",

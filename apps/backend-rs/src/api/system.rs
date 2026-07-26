@@ -641,8 +641,9 @@ mod tests {
 
         assert_eq!(ws_origin.as_deref(), Some("wss://example.com:8443"));
         assert!(!rebuilt.contains("app_ws_origin"));
-        assert!(rebuilt
-            .contains("WOPISrc=http%3A%2F%2Fhost.docker.internal%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc"));
+        assert!(rebuilt.contains(
+            "WOPISrc=http%3A%2F%2Fhost.docker.internal%3A28080%2Fapi%2Fwopi%2Ffiles%2Fabc"
+        ));
         assert!(rebuilt.contains("access_token=tok"));
         assert!(rebuilt.contains("lang=ja"));
     }

@@ -75,13 +75,13 @@ pub fn selected_backend_label_from_state_dir(state_dir: &Path) -> Option<String>
             .unwrap_or(true)
     });
     entries.sort_by_key(|(_, priority, _)| *priority);
-    entries
-        .into_iter()
-        .next()
-        .map(|(_, _, label)| label)
+    entries.into_iter().next().map(|(_, _, label)| label)
 }
 
-pub fn write_launcher_selection(state_dir: &Path, selection: &LauncherSelection) -> Result<(), String> {
+pub fn write_launcher_selection(
+    state_dir: &Path,
+    selection: &LauncherSelection,
+) -> Result<(), String> {
     fs::create_dir_all(state_dir)
         .map_err(|error| format!("failed to create {}: {error}", state_dir.display()))?;
     let path = state_dir.join(LAUNCHER_SELECTION_FILE);
@@ -96,7 +96,10 @@ pub fn launcher_selection_from_state_dir(state_dir: &Path) -> Option<LauncherSel
     serde_json::from_str(&raw).ok()
 }
 
-pub fn launcher_selection_from_env(primary: &str, fallback: Option<&str>) -> Option<LauncherSelection> {
+pub fn launcher_selection_from_env(
+    primary: &str,
+    fallback: Option<&str>,
+) -> Option<LauncherSelection> {
     let state_dir = state_dir_from_env(primary, fallback)?;
     launcher_selection_from_state_dir(&state_dir)
 }
@@ -299,7 +302,8 @@ mod tests {
 
     #[test]
     fn backend_label_detected_from_list_devices_output() {
-        let output = "Available devices:\n  OPENVINO0: OpenVINO Runtime (32012 MiB, 32012 MiB free)";
+        let output =
+            "Available devices:\n  OPENVINO0: OpenVINO Runtime (32012 MiB, 32012 MiB free)";
         assert_eq!(
             backend_label_from_process_output(output),
             Some("openvino".to_string())

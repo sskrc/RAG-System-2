@@ -20,8 +20,8 @@ use std::{
 };
 use tokio::sync::{broadcast, Mutex, RwLock};
 use yrs::{
-    updates::decoder::Decode, updates::encoder::Encode, Doc, GetString, ReadTxn, StateVector,
-    Text, Transact, Update,
+    updates::decoder::Decode, updates::encoder::Encode, Doc, GetString, ReadTxn, StateVector, Text,
+    Transact, Update,
 };
 
 const COLLAB_TEXT_NAME: &str = "monaco";
@@ -74,8 +74,12 @@ pub struct CollabSaveRequest {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum CollabClientWsMessage {
-    DocUpdate { updates: Vec<String> },
-    AwarenessUpdate { update: String },
+    DocUpdate {
+        updates: Vec<String>,
+    },
+    AwarenessUpdate {
+        update: String,
+    },
     /// Explicit resync request; the server replies with a fresh snapshot.
     Sync,
 }
@@ -887,7 +891,10 @@ mod tests {
 
     #[test]
     fn diff_splice_basic() {
-        assert_eq!(diff_splice("hello world", "hello brave world"), (6, 0, "brave "));
+        assert_eq!(
+            diff_splice("hello world", "hello brave world"),
+            (6, 0, "brave ")
+        );
         assert_eq!(diff_splice("hello brave world", "hello world"), (6, 6, ""));
         assert_eq!(diff_splice("abc", "abc"), (3, 0, ""));
         assert_eq!(diff_splice("", "abc"), (0, 0, "abc"));
@@ -949,7 +956,8 @@ mod tests {
             let update = base64::engine::general_purpose::STANDARD
                 .decode(&snapshot.update)
                 .unwrap();
-            txn.apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+            txn.apply_update(Update::decode_v1(&update).unwrap())
+                .unwrap();
         }
         let before = doc.transact().state_vector();
         {
@@ -958,7 +966,10 @@ mod tests {
         }
         let client_update = doc.transact().encode_state_as_update_v1(&before);
         let encoded = base64::engine::general_purpose::STANDARD.encode(client_update);
-        session.apply_doc_updates("c1", vec![encoded]).await.unwrap();
+        session
+            .apply_doc_updates("c1", vec![encoded])
+            .await
+            .unwrap();
 
         {
             let inner = session.inner.lock().await;
@@ -973,7 +984,9 @@ mod tests {
         }
 
         // External change merges as a splice instead of resetting the doc.
-        session.sync_disk_content("hello brave world".to_string()).await;
+        session
+            .sync_disk_content("hello brave world".to_string())
+            .await;
         {
             let inner = session.inner.lock().await;
             assert_eq!(inner.current_text(), "hello brave world");

@@ -3201,7 +3201,14 @@ write_caddyfile() {
 EOF
 )"
   else
-    frontend_handle="$(cat <<'EOF'
+    frontend_handle="$(cat <<EOF
+    handle /share* {
+        reverse_proxy 127.0.0.1:${FS_API_PORT} {
+            header_up X-Forwarded-Proto ${app_scheme}
+            header_up X-Forwarded-Host ${app_hostport}
+        }
+    }
+
     handle {
         root * /opt/rag-system/apps/frontend-web/dist
         try_files {path} /index.html
