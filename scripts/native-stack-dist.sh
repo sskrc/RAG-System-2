@@ -59,6 +59,13 @@ PY
 
 file_sha256() { sha256sum "$1" | awk '{print $1}'; }
 
+curl_fetch() {
+  # 非 TTY (セットアップログ経由) では進捗メーターを出さない
+  local -a opts=(-fL --retry 3)
+  [[ -t 2 ]] || opts+=(--no-progress-meter)
+  curl "${opts[@]}" "$@"
+}
+
 verify_sha256() {
   local path="$1" expected="$2" actual
   actual="$(file_sha256 "$path")"
@@ -291,7 +298,7 @@ download_asset() {
     "https://api.github.com/repos/$repo/releases/tags/$tag" |
     python3 -c "import json,sys; a=[x for x in json.load(sys.stdin)['assets'] if x['name']=='$name']; print(a[0]['id'] if a else '')")"
   [[ -n "$asset_id" ]] || die "リリース $tag にアセット $name が見つかりません"
-  curl -fL --retry 3 "${auth[@]}" -H "Accept: application/octet-stream" \
+  curl_fetch "${auth[@]}" -H "Accept: application/octet-stream" \
     -o "$out" "https://api.github.com/repos/$repo/releases/assets/$asset_id"
 }
 
@@ -380,7 +387,7 @@ cmd_models() {
     log "モデルをダウンロード中: $path"
     mkdir -p "$(dirname "$dest")"
     tmp="$dest.downloading"
-    curl -fL --retry 3 -o "$tmp" "$url"
+    curl_fetch -o "$tmp" "$url"
     verify_sha256 "$tmp" "$sha256"
     mv "$tmp" "$dest"
     log "モデル取得完了: $path"
