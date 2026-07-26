@@ -25,6 +25,7 @@ import { useUser } from '../UserContext';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
 import BenchmarkCard from './BenchmarkCard';
+import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
 const formatBytes = (bytes: number) => {
     if (bytes === 0) return '0 B';
@@ -586,62 +587,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return `${Math.round(durationMs).toLocaleString()} ms`;
     };
 
-    const describeBenchmarkPerformance = (entry?: StartupBenchmarkItem) => {
-        if (!entry) {
-            return undefined;
-        }
-
-        let score: 0 | 1 | 2 | 3 | undefined;
-
-        if (entry.key === 'rag_embedding' && typeof entry.duration_ms === 'number') {
-            const durationMs = entry.duration_ms;
-            if (durationMs <= 30) {
-                score = 3;
-            } else if (durationMs <= 70) {
-                score = 2;
-            } else if (durationMs <= 160) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'ollama' && typeof entry.metric_value === 'number') {
-            const tokensPerSec = entry.metric_value;
-            if (tokensPerSec >= 100) {
-                score = 3;
-            } else if (tokensPerSec >= 50) {
-                score = 2;
-            } else if (tokensPerSec >= 30) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'image_upscale' && typeof entry.duration_ms === 'number') {
-            if (entry.duration_ms <= 2_000) {
-                score = 3;
-            } else if (entry.duration_ms <= 5_000) {
-                score = 2;
-            } else if (entry.duration_ms <= 12_000) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'whisper' && typeof entry.duration_ms === 'number') {
-            if (entry.duration_ms <= 15_000) {
-                score = 3;
-            } else if (entry.duration_ms <= 30_000) {
-                score = 2;
-            } else if (entry.duration_ms <= 90_000) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else {
-            return undefined;
-        }
-
-        return { score };
-    };
-
     const describeServiceState = (state: ServiceState) => {
         switch (state) {
             case 'operational':
@@ -699,8 +644,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     ? t('dashboard.benchmarks.error')
                     : startupBenchmarkOverallStatus || t('dashboard.benchmarks.pending');
     const startupBenchmarkCompleted = startupBenchmarkItems.filter((item) => (item.status || '').trim().toLowerCase() === 'operational').length;
-    const benchmarkPerformanceColors = ['#f87171', '#f59e0b', '#84cc16', '#22c55e'] as const;
-
     const serviceTopologyRoot: ServiceTopologyNode = {
         key: 'core-api',
         name: t('dashboard.services.coreApiRust'),
@@ -783,6 +726,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             },
         ],
     };
+    const showLegacyBenchmarks = false;
 
     const renderTopologyNode = (node: ServiceTopologyNode, depth = 0): React.ReactNode => {
         const palette = getServicePalette(node.state);
@@ -1335,7 +1279,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    {false && (
+                    {showLegacyBenchmarks && (
                     <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
                         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                             <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1494,7 +1438,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             gap: '4px',
                                                             width: '160px',
                                                         }}>
-                                                            {benchmarkPerformanceColors.map((color, tierIdx) => {
+                                                            {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
                                                                 const active = benchmarkPerformance.score === tierIdx;
                                                                 return (
                                                                     <span
@@ -1504,7 +1448,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                             height: '8px',
                                                                             borderRadius: tierIdx === 0
                                                                                 ? '999px 0 0 999px'
-                                                                                : tierIdx === benchmarkPerformanceColors.length - 1
+                                                                                : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
                                                                                     ? '0 999px 999px 0'
                                                                                     : '0',
                                                                             background: active

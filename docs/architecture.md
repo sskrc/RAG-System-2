@@ -57,6 +57,7 @@ Redis のタスクキュー (`tasks:<type>`) とファイルシステムイベ�
 ### 4. ネイティブバイナリ管理
 
 [apps/backend-rs/src/common/native_binaries.rs](../apps/backend-rs/src/common/native_binaries.rs) が `native-stack/` 配下のプレビルドバイナリを GPU に合わせて選択します。
+`native-stack/` 自体は git 管理外で、GitHub Releases + Hugging Face から取得します ([native-stack-distribution.md](native-stack-distribution.md) 参照)。
 
 - **whisper.cpp** (`whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
 - **llama.cpp** (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)

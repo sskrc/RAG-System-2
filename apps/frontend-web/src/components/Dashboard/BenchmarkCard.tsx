@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Activity, Cpu, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
 type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
 
@@ -125,7 +126,6 @@ const BenchmarkCard: React.FC<{
 }> = ({ items, overallLabel, completedCount }) => {
     const { t } = useTranslation();
     const isMobile = useIsMobile();
-    const benchmarkPerformanceColors = ['#f87171', '#f59e0b', '#84cc16', '#22c55e'] as const;
     const benchmarkPerformanceLabels = [
         t('dashboard.benchmarks.performance.slow'),
         t('dashboard.benchmarks.performance.normal'),
@@ -177,62 +177,6 @@ const BenchmarkCard: React.FC<{
     const formatBenchmarkDuration = (durationMs?: number) => {
         if (typeof durationMs !== 'number') return '...';
         return `${Math.round(durationMs).toLocaleString()} ms`;
-    };
-
-    const describeBenchmarkPerformance = (entry?: BenchmarkItem) => {
-        if (!entry) {
-            return undefined;
-        }
-
-        let score: 0 | 1 | 2 | 3 | undefined;
-
-        if (entry.key === 'rag_embedding' && typeof entry.duration_ms === 'number') {
-            const durationMs = entry.duration_ms;
-            if (durationMs <= 30) {
-                score = 3;
-            } else if (durationMs <= 70) {
-                score = 2;
-            } else if (durationMs <= 160) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'ollama' && typeof entry.metric_value === 'number') {
-            const tokensPerSec = entry.metric_value;
-            if (tokensPerSec >= 100) {
-                score = 3;
-            } else if (tokensPerSec >= 50) {
-                score = 2;
-            } else if (tokensPerSec >= 30) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'image_upscale' && typeof entry.duration_ms === 'number') {
-            if (entry.duration_ms <= 2_000) {
-                score = 3;
-            } else if (entry.duration_ms <= 5_000) {
-                score = 2;
-            } else if (entry.duration_ms <= 12_000) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else if (entry.key === 'whisper' && typeof entry.duration_ms === 'number') {
-            if (entry.duration_ms <= 15_000) {
-                score = 3;
-            } else if (entry.duration_ms <= 30_000) {
-                score = 2;
-            } else if (entry.duration_ms <= 90_000) {
-                score = 1;
-            } else {
-                score = 0;
-            }
-        } else {
-            return undefined;
-        }
-
-        return { score };
     };
 
     return (
@@ -458,7 +402,7 @@ const BenchmarkCard: React.FC<{
                                             width: '100%',
                                         }}
                                     >
-                                        {benchmarkPerformanceColors.map((color, tierIdx) => {
+                                        {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
                                             const active = benchmarkPerformance.score === tierIdx;
                                             return (
                                                 <span
@@ -470,7 +414,7 @@ const BenchmarkCard: React.FC<{
                                                         height: '8px',
                                                         borderRadius: tierIdx === 0
                                                             ? '999px 0 0 999px'
-                                                            : tierIdx === benchmarkPerformanceColors.length - 1
+                                                            : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
                                                                 ? '0 999px 999px 0'
                                                                 : '0',
                                                         cursor: 'help',

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "repo": "sskrc/RAG-System-2",
+  "release_tag": "native-stack-20260726",
+  "archives": [
+    {
+      "name": "native-src.tar.gz",
+      "size": 19160138,
+      "sha256": "24409c952a6df98ab249cf59f2d327396e07e5b6bb0484539349ca1407e1b942",
+      "target": "native",
+      "parts": []
+    },
+    {
+      "name": "prebuilt-binaries.tar.gz",
+      "size": 1978635866,
+      "sha256": "798aab7c479b890dbb972ed6c7c7e4fd17d1c9ddddad8acb9f684c0ee32dbbac",
+      "target": "prebuilt-binaries",
+      "parts": []
+    }
+  ],
+  "models": [
+    {
+      "path": "native/whisper.cpp/models/ggml-large-v3-turbo.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
+      "size": 1624555275,
+      "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
+    },
+    {
+      "path": "native/llama.cpp/models/bge-m3-q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/bge-m3-Q8_0-GGUF/resolve/main/bge-m3-q8_0.gguf",
+      "size": 634553760,
+      "sha256": "aa473d51f451a22f0fcf39ba3330c14bed38a385712b1113440f69df4047a173"
+    }
+  ]
+}

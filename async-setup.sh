@@ -386,6 +386,12 @@ require_tools() {
   command -v curl >/dev/null 2>&1 || die "curl command not found."
 }
 
+ensure_native_stack_assets() {
+  # native-stack (プレビルドバイナリ + モデル) は git 管理外。無ければ
+  # GitHub Releases / Hugging Face から取得する。存在すれば何もしない。
+  "$SCRIPT_DIR/scripts/native-stack-dist.sh" ensure
+}
+
 source_config() {
   # shellcheck disable=SC1090
   source "$CONFIG_FILE"
@@ -1031,6 +1037,8 @@ build_and_push_payload_archive() {
     --exclude='*/native-stack/work' \
     --exclude='native-stack/build' \
     --exclude='*/native-stack/build' \
+    --exclude='native-stack/dist' \
+    --exclude='*/native-stack/dist' \
     --exclude='.pnpm-store' \
     --exclude='node_modules' \
     --exclude='target' \
@@ -3816,6 +3824,7 @@ main() {
   run_timed_step "Validating setup inputs" ensure_config
   run_timed_step "Checking required tools" require_tools
   run_timed_step "Loading configuration" source_config
+  run_timed_step "Ensuring native-stack assets" ensure_native_stack_assets
   run_timed_step "Persisting generated secrets" persist_generated_secrets
   run_timed_step "Launching or reusing LXD container" launch_container
   run_timed_step "Configuring LXD data mount" configure_lxd_data_mount
