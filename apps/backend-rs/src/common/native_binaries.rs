@@ -176,6 +176,61 @@ fn nvidia_available() -> bool {
     (device_nodes && libraries_present) || command_succeeds("nvidia-smi", &["-L"])
 }
 
+/// Minimum GPU compute capability a CUDA toolkit generation can still emit
+/// kernels for. CUDA 13 dropped Maxwell/Pascal/Volta (< 7.5): those bundles
+/// enumerate devices fine but abort with "no kernel image is available" on the
+/// first kernel launch, so `--list-devices` alone cannot reject them.
+fn cuda_bundle_min_compute_cap(path: &str) -> Option<f32> {
+    let lowered = path.to_ascii_lowercase();
+    if lowered.contains("cuda13") {
+        Some(7.5)
+    } else if lowered.contains("cuda12") {
+        Some(5.0)
+    } else {
+        None
+    }
+}
+
+fn parse_compute_caps(output: &str) -> Vec<f32> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().parse::<f32>().ok())
+        .collect()
+}
+
+fn nvidia_max_compute_cap() -> Option<f32> {
+    static CACHE: OnceLock<Option<f32>> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let output = Command::new("nvidia-smi")
+            .args(["--query-gpu=compute_cap", "--format=csv,noheader"])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())?;
+        parse_compute_caps(&String::from_utf8_lossy(&output.stdout))
+            .into_iter()
+            .reduce(f32::max)
+    })
+}
+
+/// Rejects a CUDA bundle whose toolkit no longer supports any GPU on this
+/// machine. Returns `None` (no rejection) when the requirement is met or when
+/// the compute capability cannot be determined.
+fn cuda_compute_cap_rejection(selection: &NativeBinarySelection) -> Option<String> {
+    if selection.backend != "cuda" {
+        return None;
+    }
+    let required = cuda_bundle_min_compute_cap(&selection.executable_path.to_string_lossy())?;
+    let available = nvidia_max_compute_cap()?;
+    if available < required {
+        Some(format!(
+            "bundle needs GPU compute capability >= {required} but the best available is \
+             {available}; device enumeration would succeed but kernels cannot run"
+        ))
+    } else {
+        None
+    }
+}
+
 fn vulkan_available() -> bool {
     command_succeeds("vulkaninfo", &["--summary"])
         || (ldconfig_has_library("libvulkan.so.1")
@@ -762,6 +817,15 @@ fn probe_selection_uncached(
     kind: NativeBinaryKind,
     selection: &NativeBinarySelection,
 ) -> ProbeResult {
+    if let Some(reason) = cuda_compute_cap_rejection(selection) {
+        return ProbeResult {
+            ok: false,
+            device: None,
+            devices: Vec::new(),
+            detail: Some(reason),
+        };
+    }
+
     let arg_sets: &[&[&str]] = match kind {
         // --list-devices initializes the ggml backends and reports the devices
         // the bundle can actually use on this machine.
@@ -1196,5 +1260,35 @@ mod tests {
             "/opt/rag-system/native-stack/prebuilt-binaries/whisper.cpp-rocm/v1.8.4/rocm-gfx120X/whisper-cli",
         );
         assert_eq!(backend_from_path(path), "hip");
+    }
+
+    #[test]
+    fn cuda_bundle_min_compute_cap_matches_toolkit_generations() {
+        assert_eq!(
+            cuda_bundle_min_compute_cap(
+                "/opt/rag-system/native-stack/prebuilt-binaries/llama.cpp/b10087/cuda13.2/llama-server"
+            ),
+            Some(7.5)
+        );
+        assert_eq!(
+            cuda_bundle_min_compute_cap("/opt/native/whisper.cpp/cuda12.4/whisper-cli"),
+            Some(5.0)
+        );
+        assert_eq!(
+            cuda_bundle_min_compute_cap("/opt/native/llama.cpp/b10087/vulkan/llama-server"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_compute_caps_reads_nvidia_smi_csv_output() {
+        // GTX 1070 + Tesla P40 style output; the max (6.1) is still below the
+        // CUDA 13 floor of 7.5, so cuda13.x bundles must be rejected.
+        let caps = parse_compute_caps("6.1\n6.1\n");
+        assert_eq!(caps, vec![6.1, 6.1]);
+        assert!(caps.into_iter().reduce(f32::max).unwrap() < 7.5);
+
+        assert_eq!(parse_compute_caps(""), Vec::<f32>::new());
+        assert_eq!(parse_compute_caps(" 7.5 \n8.9\n"), vec![7.5, 8.9]);
     }
 }
