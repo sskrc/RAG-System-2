@@ -516,6 +516,8 @@ PY
   : "${PHOTO_VIDEO_ANALYSIS_ENABLED:=true}"
   : "${FS_ALLOW_SHARING:=true}"
   : "${FS_ALLOW_PUBLISHING:=true}"
+  : "${FS_SMB_ENABLED:=false}"
+  : "${FS_SMB_SHARE_NAME:=rag}"
   : "${FS_DEFAULT_LANGUAGE:=ja}"
   : "${FS_OIDC_ADMIN_ROLES:=RAG-Admin}"
   : "${FS_COLLABORA_INTERNAL_URL:=http://127.0.0.1:${APP_SERVICE_PORT}}"
@@ -921,6 +923,8 @@ PHOTO_SIMILARITY_DETECTION_ENABLED=${PHOTO_SIMILARITY_DETECTION_ENABLED@Q}
 PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
 FS_ALLOW_SHARING=${FS_ALLOW_SHARING@Q}
 FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
+FS_SMB_ENABLED=${FS_SMB_ENABLED@Q}
+FS_SMB_SHARE_NAME=${FS_SMB_SHARE_NAME@Q}
 FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
 FS_OIDC_ADMIN_ROLES=${FS_OIDC_ADMIN_ROLES@Q}
 FS_COLLABORA_INTERNAL_URL=${FS_COLLABORA_INTERNAL_URL@Q}
@@ -1544,7 +1548,7 @@ install_base_packages() {
     nodejs npm \
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg yt-dlp exiftool imagemagick poppler-utils libreoffice unoconv \
-    fuse3 sssd sssd-ldap ldap-utils caddy tmux \
+    fuse3 sssd sssd-ldap ldap-utils caddy tmux samba \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }
 
@@ -2204,6 +2208,8 @@ PHOTO_SIMILARITY_DETECTION_ENABLED=${PHOTO_SIMILARITY_DETECTION_ENABLED@Q}
 PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
 FS_ALLOW_SHARING=${FS_ALLOW_SHARING@Q}
 FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
+FS_SMB_ENABLED=${FS_SMB_ENABLED@Q}
+FS_SMB_SHARE_NAME=${FS_SMB_SHARE_NAME@Q}
 FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
 RAG_NATIVE_STACK_ROOT=${RAG_NATIVE_STACK_ROOT@Q}
 RAG_NATIVE_SOURCE_ROOT=${RAG_NATIVE_SOURCE_ROOT@Q}
@@ -2406,6 +2412,55 @@ EOF
   sss_cache -E >/dev/null 2>&1 || true
   systemctl restart sssd
   systemctl reset-failed sssd-nss.socket >/dev/null 2>&1 || true
+}
+
+configure_samba() {
+  if [[ "${FS_SMB_ENABLED:-false}" != "true" ]]; then
+    log "SMB share disabled (FS_SMB_ENABLED=${FS_SMB_ENABLED:-false})"
+    systemctl disable --now smbd nmbd >/dev/null 2>&1 || true
+    return 0
+  fi
+  log "Configuring Samba share [${FS_SMB_SHARE_NAME}] on ${FS_MOUNT_POINT}"
+  mkdir -p "$FS_MOUNT_POINT"
+  # SMB auth is NTLMv2 challenge-response, so smbd needs its own copy of each
+  # password (tdbsam). The backend keeps that copy in sync with Authentik:
+  # it runs smbpasswd whenever a user's plaintext password passes WebDAV
+  # Basic auth or the settings-page "enable SMB" dialog. Unix identity
+  # (uid/gid) resolves through SSSD, same as the rest of the system.
+  cat >/etc/samba/smb.conf <<EOF
+[global]
+    server role = standalone server
+    server string = ${FS_INSTANCE_NAME}
+    server min protocol = SMB3
+    smb encrypt = desired
+    ntlm auth = ntlmv2-only
+    smb ports = 445
+    disable netbios = yes
+    map to guest = Never
+    restrict anonymous = 2
+    passdb backend = tdbsam
+    unix password sync = no
+    obey pam restrictions = no
+    load printers = no
+    printing = bsd
+    printcap name = /dev/null
+    disable spoolss = yes
+    # The share sits on the backend's FUSE mount, which the Web UI and AI
+    # workers modify concurrently. Disable SMB client-side caching so their
+    # writes stay visible to SMB clients immediately.
+    kernel oplocks = no
+    oplocks = no
+    level2 oplocks = no
+    smb2 leases = no
+
+[${FS_SMB_SHARE_NAME}]
+    path = ${FS_MOUNT_POINT}
+    browseable = yes
+    read only = no
+EOF
+  systemctl disable --now nmbd >/dev/null 2>&1 || true
+  systemctl enable smbd >/dev/null 2>&1 || true
+  systemctl restart smbd
 }
 
 build_backend() {
@@ -3518,6 +3573,7 @@ workers_container() {
   run_timed_step "Writing backend environment" write_backend_env
   run_timed_step "Writing AI worker environment" write_ai_env
   run_timed_step "Writing Caddy configuration" write_caddyfile
+  run_timed_step "Configuring Samba" configure_samba
   run_timed_step "Writing systemd services" write_systemd_services
   run_timed_step "Quieting container units" quiet_container_units
 }
@@ -3558,6 +3614,13 @@ configure_lxd_proxies() {
   lxc config device remove "$LXD_CONTAINER_NAME" rag_auth_custom >/dev/null 2>&1 || true
   upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT"
   upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT"
+  # SMB clients (Windows in particular) only speak port 445, so the host
+  # forwards it 1:1 when the share is enabled.
+  if [[ "${FS_SMB_ENABLED:-false}" == "true" ]]; then
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_smb "$PUBLIC_BIND_ADDRESS" 445 445
+  else
+    lxc config device remove "$LXD_CONTAINER_NAME" rag_smb >/dev/null 2>&1 || true
+  fi
 }
 
 run_install_bootstrap() {

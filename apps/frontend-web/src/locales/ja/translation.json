@@ -1196,6 +1196,20 @@
             "description": "Webフロントと同じアカウントで使えるDAV対応URLです。",
             "url_label": "URL"
         },
+        "smb": {
+            "title": "SMB / ネットワーク共有",
+            "description": "ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。",
+            "description_ready": "Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。Authentikでパスワードを変更した場合は再同期してください。",
+            "address_label": "共有パス",
+            "enable_button": "SMBアクセスを有効化",
+            "resync_button": "パスワードを再同期",
+            "modal_title": "SMBアクセスを有効化",
+            "modal_description": "ログインパスワードを確認するとSMB共有に同じユーザー名とパスワードでアクセスできるようになります。",
+            "password_placeholder": "ログインパスワード",
+            "enable_confirm": "有効化",
+            "invalid_password": "パスワードが正しくありません。",
+            "enable_failed": "SMBアクセスの有効化に失敗しました。"
+        },
         "security_auth_title": "セキュリティと認証",
         "auth_enabled": "認証を有効化 (OIDC)",
         "auth_enabled_desc": "Authentik によるシングルサインオンを使用します。無効時はローカルの非rootユーザーとして扱われます。",

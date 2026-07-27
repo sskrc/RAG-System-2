@@ -37,6 +37,7 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 | shares / pages | 共有リンク (内部 + 公開 API)、Web 公開ページ |
 | wopi | Collabora Online 連携 (WOPI プロトコル + `cool.html` プロキシ) |
 | webdav | `/dav` — WebDAV アクセス (Basic 認証 → Authentik LDAP) |
+| smb | SMB 資格情報の Samba 同期と有効化 API (`FS_SMB_ENABLED`、[sharing.md](sharing.md) 参照) |
 | auth / config / system / tasks / logs | OIDC ログイン、システム設定、統計、タスクキュー、ログ (それぞれ SSE 対応) |
 
 ### 3. バックグラウンドワーカー
@@ -82,6 +83,7 @@ ffmpeg / ffprobe / exiftool / ImageMagick / pdftotext / soffice / yt-dlp はシ�
 
 - **Web UI**: Authentik への OIDC ログイン。セッションは暗号化された Cookie に保存し、管理者権限は OIDC のロールクレームから判定します
 - **WebDAV**: Basic 認証を Authentik の LDAP アウトポストへの bind で検証します
+- **SMB** (`FS_SMB_ENABLED=true` 時): NTLMv2 は事前共有ハッシュが必要なため、backend が WebDAV 認証成功時と設定ページの有効化ダイアログで `smbpasswd` により Samba (tdbsam) へ同期します。ユーザー名・パスワードは Web と同一です
 - **POSIX マッピング**: SSSD が Authentik LDAP を参照し、FUSE / API が使う Linux UID/GID を Authentik ユーザーに対応付けます ([sssd-config/](../sssd-config/))
 - **認証無効時** (`auth_enabled=false`): 全リクエストが固定 UID (デフォルト 1000) として扱われます
 

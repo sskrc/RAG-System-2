@@ -29,6 +29,7 @@ pub mod media_meta;
 pub mod pages;
 pub mod photos;
 pub mod shares;
+pub mod smb;
 pub mod system;
 pub mod tasks;
 pub mod upload;
@@ -541,6 +542,8 @@ pub async fn start_api_server(
         )
         .route("/api/v1/internal/logs/events", get(logs::stream_logs))
         .route("/api/v1/internal/user/info", get(get_user_info))
+        .route("/api/v1/internal/smb/status", get(smb::get_status))
+        .route("/api/v1/internal/smb/enable", post(smb::enable))
         .route(
             "/api/v1/internal/system/stats",
             get(system::get_system_stats),
@@ -854,7 +857,7 @@ fn uid_from_ldap_entry(attrs: &std::collections::HashMap<String, Vec<String>>) -
         .and_then(|value| value.parse::<u32>().ok())
 }
 
-fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Option<u32> {
+pub(crate) fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Option<u32> {
     if username.trim().is_empty() || password.is_empty() {
         return None;
     }
@@ -994,7 +997,13 @@ pub async fn auth_middleware(
     if path.starts_with("/dav") {
         if let Some((username, password)) = parse_basic_auth(req.headers()) {
             let auth_result = tokio::task::spawn_blocking(move || {
-                authenticate_webdav_with_authentik(&username, &password)
+                let uid = authenticate_webdav_with_authentik(&username, &password);
+                if uid.is_some() {
+                    // Authentik just verified this plaintext; mirror it into
+                    // Samba so the same credentials keep working over SMB.
+                    smb::sync_after_webdav_auth(&username, &password);
+                }
+                uid
             })
             .await
             .ok()

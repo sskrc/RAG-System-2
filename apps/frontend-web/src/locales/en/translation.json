@@ -1196,6 +1196,20 @@
             "description": "Use the same account as the web frontend in any DAV-compatible app to sync and edit files.",
             "url_label": "URL"
         },
+        "smb": {
+            "title": "SMB / Network Share",
+            "description": "Confirm your login password once to access the SMB share with the same username and password.",
+            "description_ready": "Access the SMB share with the same username and password as the web frontend. Re-sync after changing your password in Authentik.",
+            "address_label": "Share path",
+            "enable_button": "Enable SMB access",
+            "resync_button": "Re-sync password",
+            "modal_title": "Enable SMB access",
+            "modal_description": "Confirming your login password lets you access the SMB share with the same username and password.",
+            "password_placeholder": "Login password",
+            "enable_confirm": "Enable",
+            "invalid_password": "Incorrect password.",
+            "enable_failed": "Failed to enable SMB access."
+        },
         "security_auth_title": "Security & Authentication",
         "auth_enabled": "Enable Authentication (OIDC)",
         "auth_enabled_desc": "Use Authentik for Single Sign-On. If disabled, requests run as a local non-root user.",

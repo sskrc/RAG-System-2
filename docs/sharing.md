@@ -34,6 +34,20 @@
 
 `/dav` で WebDAV アクセスを提供します。認証は HTTP Basic で、Authentik の LDAP アウトポストへの bind により検証されます。OS のネットワークドライブとしてマウントして利用できます。
 
+## SMB (ネットワーク共有)
+
+`FS_SMB_ENABLED=true` にすると、コンテナ内の Samba が FUSE マウント (`FS_MOUNT_POINT`) を `\\<ホスト>\<FS_SMB_SHARE_NAME>` (既定: `rag`) として公開し、ホストの 445 番ポートが LXD proxy で転送されます。ユーザー名・パスワードは Web フロントと同一です。
+
+**仕組み**: SMB2/3 の認証 (NTLMv2) はチャレンジレスポンス方式のため、smbd は Authentik にパスワード検証を委譲できず、NT ハッシュを自前 (tdbsam) に持つ必要があります。そこで backend が平文パスワードを検証できる唯一のタイミング — WebDAV Basic 認証の成功時、および設定ページの「SMB アクセスを有効化」ダイアログ — に `smbpasswd` で Samba へ同期します (実装: [apps/backend-rs/src/api/smb.rs](../apps/backend-rs/src/api/smb.rs))。uid/gid の解決は SSSD 経由なので、FUSE の権限モデルは WebDAV と同一に効きます。
+
+利用手順と注意点:
+
+- 初回は設定ページの「SMB アクセスを有効化」でログインパスワードを一度入力するか、WebDAV で一度認証すると使えるようになります
+- **Authentik でパスワードを変更すると Samba 側が古くなり SMB ログインが失敗します**。Web UI / WebDAV で再認証すれば自動で再同期されます
+- Authentik でユーザーを削除しても Samba の passdb エントリは残ります。完全に無効化するにはコンテナ内で `pdbedit -x -u <user>` を実行してください
+- プロトコルは SMB3 以上・NTLMv2 のみに制限しています。それでも NT ハッシュはパスワード等価なので、445 番ポートは信頼できるネットワーク (LAN / Tailscale) にのみ公開してください
+- Web UI や AI ワーカーとの同時アクセスに備え、oplock / SMB2 リースは無効化しています
+
 ## テキストの共同編集
 
 テキストファイルは **Yjs (CRDT)** ベースのリアルタイム共同編集に対応しています (実装: [apps/backend-rs/src/api/editor_collab.rs](../apps/backend-rs/src/api/editor_collab.rs)、フロントは Monaco Editor)。

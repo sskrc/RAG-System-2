@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, Image as ImageIcon, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import i18n from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
+import EnableSmbModal from './EnableSmbModal';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
@@ -60,6 +61,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [photoSettingsSaving, setPhotoSettingsSaving] = useState(false);
   const [photoSettingsError, setPhotoSettingsError] = useState<string | null>(null);
   const [davCopiedAt, setDavCopiedAt] = useState(0);
+  const [smbStatus, setSmbStatus] = useState<{ enabled: boolean; username?: string; provisioned?: boolean; share?: string } | null>(null);
+  const [smbModalOpen, setSmbModalOpen] = useState(false);
+  const [smbCopiedAt, setSmbCopiedAt] = useState(0);
 
   const isMobile = useIsMobile();
   const cardPadding = isMobile ? '16px' : '24px';
@@ -104,6 +108,25 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     return () => window.clearTimeout(timer);
   }, [davCopiedAt]);
 
+  useEffect(() => {
+    if (!smbCopiedAt) return;
+    const timer = window.setTimeout(() => setSmbCopiedAt(0), 1800);
+    return () => window.clearTimeout(timer);
+  }, [smbCopiedAt]);
+
+  const refreshSmbStatus = React.useCallback(async () => {
+    try {
+      const { data } = await axios.get('/api/fs/smb/status');
+      setSmbStatus(data);
+    } catch {
+      setSmbStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSmbStatus();
+  }, [refreshSmbStatus]);
+
   const handleLanguageChange = (lng: string) => {
     setPersonalLang(lng);
     i18n.changeLanguage(lng);
@@ -113,6 +136,15 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     const copied = await copyTextToClipboard(davUrl);
     if (copied) {
       setDavCopiedAt(Date.now());
+    }
+  };
+
+  const smbSharePath = `\\\\${typeof window !== 'undefined' ? window.location.hostname : 'server'}\\${smbStatus?.share || 'rag'}`;
+
+  const handleCopySmbPath = async () => {
+    const copied = await copyTextToClipboard(smbSharePath);
+    if (copied) {
+      setSmbCopiedAt(Date.now());
     }
   };
 
@@ -398,6 +430,67 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </div>
         </section>
 
+        {smbStatus?.enabled && (
+          <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexDirection: isMobile ? 'column' : 'row' }}>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <HardDrive size={20} /> {t('settings.smb.title', 'SMB / ネットワーク共有')}
+                </h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0, lineHeight: 1.6 }}>
+                  {smbStatus.provisioned
+                    ? t('settings.smb.description_ready', 'Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。Authentikでパスワードを変更した場合は再同期してください。')
+                    : t('settings.smb.description', 'ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。')}
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: '12px' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: '12px', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                  {t('settings.smb.address_label', '共有パス')}
+                </div>
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-color)',
+                    background: 'rgba(255,255,255,0.05)',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    fontSize: '13px',
+                    lineHeight: 1.5,
+                    wordBreak: 'break-all',
+                    userSelect: 'all',
+                  }}
+                >
+                  {smbSharePath}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopySmbPath}
+                className="ui-secondary-action"
+                style={{ minWidth: isMobile ? '100%' : '140px', justifyContent: 'center' }}
+              >
+                {smbCopiedAt ? <Check size={16} /> : <Copy size={16} />}
+                {smbCopiedAt ? t('common.copied', 'Copied!') : t('common.copy', 'Copy')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSmbModalOpen(true)}
+                className="ui-secondary-action"
+                style={{ minWidth: isMobile ? '100%' : '200px', justifyContent: 'center' }}
+              >
+                <HardDrive size={16} />
+                {smbStatus.provisioned
+                  ? t('settings.smb.resync_button', 'パスワードを再同期')
+                  : t('settings.smb.enable_button', 'SMBアクセスを有効化')}
+              </button>
+            </div>
+          </section>
+        )}
+
         <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
           <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
@@ -678,6 +771,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           }}
         />
       )}
+
+      <EnableSmbModal
+        isOpen={smbModalOpen}
+        onClose={() => setSmbModalOpen(false)}
+        username={smbStatus?.username || user?.username || ''}
+        onEnabled={() => void refreshSmbStatus()}
+      />
 
       {status?.type === 'error' && !user?.is_admin && (
         <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444' }}>
