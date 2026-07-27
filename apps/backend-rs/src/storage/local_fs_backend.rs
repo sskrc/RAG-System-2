@@ -14,6 +14,26 @@ use std::os::unix::fs::PermissionsExt;
 
 const WEB_DAV_XATTR_PREFIX: &str = "user.webdav.prop.";
 
+/// Reject file/directory names that could escape the intended parent directory
+/// when joined onto a filesystem path. A valid name is a single path component:
+/// no separators, no `.`/`..`, no NUL, and not an absolute path (which
+/// `Path::join` would treat as a full replacement of the base).
+fn validate_component_name(name: &str) -> BackendResult<()> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+    {
+        return Err(format!("Invalid name '{}': not a safe path component", name).into());
+    }
+    if Path::new(name).components().count() != 1 {
+        return Err(format!("Invalid name '{}': not a single path component", name).into());
+    }
+    Ok(())
+}
+
 pub struct LocalFSBackend {
     root_path: PathBuf,
     // Transient cache to resolve Inode -> Path
@@ -68,6 +88,30 @@ impl LocalFSBackend {
         }
         let cache = self.ino_to_path.lock().unwrap();
         cache.get(&ino).cloned()
+    }
+
+    /// Validate `name` and join it to `parent_path`, guaranteeing the result
+    /// stays inside the backend root. Defense in depth on top of API-boundary
+    /// checks: even a malformed/absolute/`..` name cannot escape the root.
+    fn safe_child_path(&self, parent_path: &Path, name: &str) -> BackendResult<PathBuf> {
+        validate_component_name(name)?;
+        // The parent must already resolve under the (canonical) root; assert the
+        // joined path is still contained.
+        let root = self
+            .root_path
+            .canonicalize()
+            .unwrap_or_else(|_| self.root_path.clone());
+        let canonical_parent = parent_path
+            .canonicalize()
+            .map_err(|e| format!("Cannot resolve parent path: {}", e))?;
+        if !canonical_parent.starts_with(&root) {
+            return Err("Parent directory escapes storage root".into());
+        }
+        let dest_path = canonical_parent.join(name);
+        if !dest_path.starts_with(&root) {
+            return Err("Resolved path escapes storage root".into());
+        }
+        Ok(dest_path)
     }
 
     fn path_for_inode(&self, inode: &Inode) -> Option<PathBuf> {
@@ -539,7 +583,7 @@ impl StorageBackend for LocalFSBackend {
             return Err("Parent is not a directory".into());
         }
 
-        let dest_path = parent_path.join(name);
+        let dest_path = self.safe_child_path(&parent_path, name)?;
         if dest_path.exists() {
             return Err(format!("'{}' already exists", name).into());
         }
@@ -575,7 +619,7 @@ impl StorageBackend for LocalFSBackend {
             return Err("Parent is not a directory".into());
         }
 
-        let dest_path = parent_path.join(name);
+        let dest_path = self.safe_child_path(&parent_path, name)?;
         if dest_path.exists() {
             return Err(format!("'{}' already exists", name).into());
         }

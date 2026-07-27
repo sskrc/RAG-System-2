@@ -1,5 +1,95 @@
 use super::*;
 
+fn sanitize_filename_piece(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.' | '(' | ')') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches(|ch: char| ch == '.' || ch == ' ' || ch == '_');
+    if trimmed.is_empty() {
+        "upscaled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn image_upscale_model_slug(model_id: &str) -> String {
+    let raw = model_id.rsplit('/').next().unwrap_or(model_id);
+    sanitize_filename_piece(&raw.to_ascii_lowercase())
+}
+
+pub(super) fn image_upscale_output_filename(source_name: &str, model_id: &str) -> String {
+    let source_stem = FsPath::new(source_name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(sanitize_filename_piece)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or_else(|| "upscaled".to_string());
+    let request_nonce = Uuid::new_v4().simple().to_string();
+    format!(
+        "{}__upscaled-{}-{}.png",
+        source_stem,
+        image_upscale_model_slug(model_id),
+        &request_nonce[..8]
+    )
+}
+
+pub(super) async fn resolve_image_upscale_source(
+    state: &Arc<ApiState>,
+    uid: u32,
+    args: &Value,
+) -> Result<(Arc<Inode>, String, String), String> {
+    let source = field_str_any(args, &["source", "source_uuid", "uuid", "path", "file", "target"])
+        .ok_or_else(|| "source is required".to_string())?
+        .trim()
+        .to_string();
+    if source.is_empty() {
+        return Err("source is required".to_string());
+    }
+
+    if let Some(uuid) = source.strip_prefix("uuid:") {
+        let source_uuid = uuid.trim();
+        if source_uuid.is_empty() {
+            return Err("Source UUID is required".to_string());
+        }
+        let inode = match state.metadata.get_inode_by_uuid(source_uuid) {
+            Ok(Some(inode)) => inode,
+            Ok(None) => return Err("Source file not found".to_string()),
+            Err(e) => return Err(e.to_string()),
+        };
+        if !check_visible(state, &inode, uid) {
+            return Err("Read access denied".to_string());
+        }
+        let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+            .unwrap_or_else(|_| inode.name.clone());
+        return Ok((inode, source_uuid.to_string(), source_path));
+    }
+
+    if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(&source) {
+        if !check_visible(state, &inode, uid) {
+            return Err("Read access denied".to_string());
+        }
+        let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+            .unwrap_or_else(|_| inode.name.clone());
+        return Ok((inode, source.clone(), source_path));
+    }
+
+    let inode = resolve_inode_by_path(state, &source, uid).await?;
+    if inode.kind == FileKind::Directory {
+        return Err("source is a directory".to_string());
+    }
+    let Some(source_uuid) = inode.file_uuid.clone() else {
+        return Err("source file_uuid is missing".to_string());
+    };
+    let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+        .unwrap_or_else(|_| source.clone());
+    Ok((inode, source_uuid, source_path))
+}
+
 pub(super) async fn dispatch_tool(
     state: &Arc<ApiState>,
     uid: u32,
@@ -369,10 +459,28 @@ pub(super) async fn dispatch_tool(
             )
             .await
         }
-        "media_search" => media_search_impl(state, uid, &call.arguments, &call.id, step).await,
-        "photo_search" => photo_search_impl(state, uid, &call.arguments, &call.id, step).await,
-        "photo_people" => photo_people_impl(state, uid, &call.arguments, &call.id, step).await,
+        "media_search" => {
+            if !photo_explorer_enabled(state) {
+                return Err("Photo Explorer is disabled".to_string());
+            }
+            media_search_impl(state, uid, &call.arguments, &call.id, step).await
+        }
+        "photo_search" => {
+            if !photo_explorer_enabled(state) {
+                return Err("Photo Explorer is disabled".to_string());
+            }
+            photo_search_impl(state, uid, &call.arguments, &call.id, step).await
+        }
+        "photo_people" => {
+            if !photo_explorer_enabled(state) {
+                return Err("Photo Explorer is disabled".to_string());
+            }
+            photo_people_impl(state, uid, &call.arguments, &call.id, step).await
+        }
         "ffmpeg_convert" => {
+            if !media_conversion_enabled(state) {
+                return Err("Media conversion is disabled".to_string());
+            }
             let sources = {
                 let mut out = parse_source_values(call.arguments.get("source"));
                 out.extend(parse_source_values(call.arguments.get("sources")));
@@ -425,6 +533,85 @@ pub(super) async fn dispatch_tool(
             Ok(ToolResult::pending(
                 &call.name, &call.id, step, summary, pending,
             ))
+        }
+        "image_upscale" => {
+            if !image_upscale_enabled(state) {
+                return Err("Image upscaling is disabled".to_string());
+            }
+
+            let model_id = field_str_any(&call.arguments, &["model_id", "model"])
+                .map(str::to_string)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| crate::common::image_upscale::default_image_upscale_model_id().to_string());
+            if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
+                return Err("Unsupported image upscale model".to_string());
+            }
+
+            let save_to_storage = as_bool(
+                call.arguments
+                    .get("save_to_storage")
+                    .or_else(|| call.arguments.get("saveToStorage")),
+            )
+            .unwrap_or(true);
+            let (inode, source_uuid, source_path) =
+                resolve_image_upscale_source(state, uid, &call.arguments).await?;
+            let source_name = inode.name.clone();
+            let source_ext = crate::common::media_types::extension_lower(&source_name);
+            if source_ext
+                .as_deref()
+                .map(crate::common::image_upscale::is_image_upscale_supported_extension)
+                != Some(true)
+            {
+                return Err("Unsupported image file for high resolution".to_string());
+            }
+
+            let parent_ino = inode.parent_id;
+            if save_to_storage {
+                let parent = match state.metadata.get_inode(parent_ino) {
+                    Ok(Some(parent)) => parent,
+                    Ok(None) => return Err("Output directory not found".to_string()),
+                    Err(e) => return Err(e.to_string()),
+                };
+                if parent.kind != FileKind::Directory {
+                    return Err("Output destination is not a directory".to_string());
+                }
+                if !check_writable(state, &parent, uid) {
+                    return Err("Write access denied".to_string());
+                }
+            }
+
+            let scale = crate::common::image_upscale::image_upscale_model_spec(&model_id)
+                .map(|spec| spec.scale);
+            let pending_args = json!({
+                "source": format!("uuid:{source_uuid}"),
+                "source_uuid": source_uuid.clone(),
+                "model_id": model_id.clone(),
+                "save_to_storage": save_to_storage,
+            });
+            let summary = format!(
+                "画像高解像度化を開始します: {} / model={} / save_to_storage={}",
+                source_name, model_id, save_to_storage
+            );
+            let pending = pending_operation(
+                "image_upscale",
+                pending_args,
+                source_path.clone(),
+                source_name.clone(),
+                summary.clone(),
+                "画像高解像度化は確認待ち操作です。",
+            );
+            let mut result =
+                ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
+            result.summary = Some(summary);
+            result.source_uuid = Some(source_uuid);
+            result.source_path = Some(source_path);
+            result.source_label = Some(source_name);
+            result.model_id = Some(model_id);
+            result.scale = scale;
+            result.save_to_storage = Some(save_to_storage);
+            result.target_format =
+                Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string());
+            Ok(result)
         }
         "present_files" => {
             let mut paths = Vec::new();
@@ -1090,12 +1277,17 @@ async fn yt_dlp_fetch_info(source: &str) -> Result<Value, String> {
     }
     if is_http_url_like(source) {
         validate_public_http_url(source).await?;
+    } else if source.starts_with('-') {
+        // Never let a value be interpreted as a yt-dlp option flag.
+        return Err("invalid source".to_string());
     }
     let output = run_ytdlp_command(&[
         "--dump-single-json",
         "--no-playlist",
         "--no-warnings",
         "--skip-download",
+        // End-of-options: everything after is treated as a positional URL/term.
+        "--",
         source,
     ])
     .await?;
@@ -1305,6 +1497,8 @@ pub(super) async fn yt_dlp_search_impl(
         &playlist_end,
         "--no-playlist",
         "--no-warnings",
+        // End-of-options: the search expression is a positional argument.
+        "--",
         &search,
     ])
     .await?;

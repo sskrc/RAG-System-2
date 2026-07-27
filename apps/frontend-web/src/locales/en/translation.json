@@ -623,7 +623,22 @@
         "calendar": {
             "previousMonth": "Previous month",
             "nextMonth": "Next month",
+            "previous": "Previous",
+            "next": "Next",
+            "zoomOut": "Wider range",
             "today": "Today"
+        },
+        "searchPlaceholderAi": "AI search — press Enter",
+        "mapFilter": {
+            "button": "Filter by map area",
+            "placeholder": "Location (pick on map)",
+            "title": "Select map area",
+            "hint": "Pan and zoom the map, then apply the visible area.",
+            "apply": "Use visible area",
+            "applyCount": "{{count}} photos",
+            "areaCount": "{{count}} photos in this area",
+            "clear": "Clear area",
+            "active": "Map area filter active"
         },
         "loading": {
             "roots": "Loading roots...",
@@ -632,8 +647,17 @@
         "tabs": {
             "timeline": "Timeline",
             "people": "People",
+            "places": "Places",
             "search": "Search",
             "similar": "Similar"
+        },
+        "places": {
+            "title": "Places",
+            "count": "{{count}} places",
+            "geoCount": "{{count}} photos on map",
+            "back": "Back to places",
+            "loadMore": "Load more",
+            "empty": "No photos with location info yet"
         },
         "roots": {
             "all": "All roots",
@@ -645,7 +669,8 @@
             "peopleCandidates": "People matches",
             "selectedPeople": "{{count}} people",
             "matchAny": "Any (OR)",
-            "matchAll": "All together (AND)"
+            "matchAll": "All together (AND)",
+            "aiToggle": "AI semantic search"
         },
         "buttons": {
             "refresh": "Refresh",
@@ -743,6 +768,8 @@
             "loadPeople": "Failed to load people",
             "loadSimilarGroups": "Failed to load similar photos",
             "loadAssets": "Failed to load photo assets",
+            "loadPlaces": "Failed to load places",
+            "semanticSearch": "AI search failed",
             "addRoot": "Failed to add photo root",
             "scanRoot": "Failed to scan photo root",
             "loadDetail": "Failed to load photo detail",
@@ -1077,6 +1104,10 @@
                     "body": "Convert saved audio, video, and image files with ffmpeg while progress is shown in the UI."
                 },
                 {
+                    "title": "Image Upscaling",
+                    "body": "Upscale images while showing progress in the UI."
+                },
+                {
                     "title": "Attachments",
                     "body": "Images, PDFs, Office documents, and text files can be sent with your message."
                 }
@@ -1098,6 +1129,9 @@
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",
             "ffmpegStarting": "Starting ffmpeg job...",
+            "imageUpscaleStarting": "Starting image upscaling...",
+            "imageUpscaleRunning": "Running image upscaling...",
+            "imageUpscaleJob": "Image upscaling job",
             "completed": "Completed",
             "failed": "Failed",
             "ffmpegJob": "Conversion job",
@@ -1140,6 +1174,9 @@
             "temporaryDownload": "Temporary download only",
             "jobId": "job_id",
             "jobDetails": "Job details",
+            "model": "Model",
+            "scale": "Scale",
+            "outputFilename": "Output filename",
             "download": "Download",
             "images": "Image results",
             "imageFallback": "Image result"

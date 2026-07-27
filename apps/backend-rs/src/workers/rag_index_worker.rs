@@ -263,6 +263,7 @@ struct RemoteFlags {
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
+    default_language: String,
 }
 
 impl Default for RemoteFlags {
@@ -275,6 +276,7 @@ impl Default for RemoteFlags {
             ollama_base_url: DEFAULT_OLLAMA_BASE_URL.to_string(),
             ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
             ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
+            default_language: "ja".to_string(),
         }
     }
 }
@@ -763,18 +765,33 @@ async fn select_caption_model(
     }
 }
 
+fn language_is_japanese(language: &str) -> bool {
+    language.trim().to_ascii_lowercase().starts_with("ja")
+}
+
+fn build_image_caption_prompt(language: &str, context: &str) -> String {
+    let context = trim_text_for_prompt(context, 400);
+    if language_is_japanese(language) {
+        format!(
+            "あなたは非公開RAGのために画像を索引化しています。見えている事実だけを述べ、足りない情報は推測しないでください。出力は必ず日本語で、以下を簡潔にまとめてください。\n1) 全体説明\n2) 重要な可視テキスト\n3) 検索に役立つ物体やUI要素\n4) この画像を探す人が使いそうな検索キーワード(5〜10個。同義語・言い換え・上位概念を含める)\n\nファイル情報: {context}"
+        )
+    } else {
+        format!(
+            "You are indexing an image for a private RAG system. State only what is visible and do not guess missing information. Respond in English and cover the following concisely:\n1) Overall description\n2) Important visible text\n3) Objects or UI elements useful for search\n4) 5-10 search keywords someone might use to find this image (include synonyms, paraphrases, and broader terms)\n\nFile info: {context}"
+        )
+    }
+}
+
 async fn analyze_image_with_ollama(
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
     bytes: &[u8],
     context: &str,
+    language: &str,
 ) -> Result<String, String> {
     ensure_ollama_model_available(client, base_url, model).await?;
-    let prompt = format!(
-        "あなたは非公開RAGのために画像を索引化しています。見えている事実だけを述べ、足りない情報は推測しないでください。出力は必ず日本語で、1) 全体説明 2) 重要な可視テキスト 3) 検索に役立つ物体やUI要素 を簡潔にまとめてください。\n\nファイル情報: {}",
-        trim_text_for_prompt(context, 400)
-    );
+    let prompt = build_image_caption_prompt(language, context);
     let image_b64 = BASE64_STANDARD.encode(bytes);
     let body = json!({
         "model": model,
@@ -828,7 +845,7 @@ async fn analyze_image_with_ollama(
     if !thinking.is_empty() {
         return Ok(thinking);
     }
-    Ok("画像の解析結果を取得できませんでした。".to_string())
+    Err("ollama vision response contained no caption text".to_string())
 }
 
 async fn fetch_index_image_bytes(
@@ -1215,6 +1232,7 @@ async fn build_image_units(
             model,
             caption_payload,
             &analysis_context,
+            &remote_flags.default_language,
         )
         .await
         {
@@ -1313,6 +1331,18 @@ async fn build_image_units(
         ocr_warnings.push(warning);
     }
 
+    let japanese_output = language_is_japanese(&remote_flags.default_language);
+    let caption_heading = if japanese_output {
+        "## 画像キャプション"
+    } else {
+        "## Image Caption"
+    };
+    let ocr_heading = if japanese_output {
+        "## OCR内容"
+    } else {
+        "## OCR Text"
+    };
+
     if !caption_text.is_empty() {
         let mut metadata = Map::new();
         metadata.insert(
@@ -1352,7 +1382,7 @@ async fn build_image_units(
             unit_type: "image_caption".to_string(),
             modality: "image".to_string(),
             source_text: caption_text.clone(),
-            display_text: format!("## 画像キャプション\n{caption_text}"),
+            display_text: format!("{caption_heading}\n{caption_text}"),
             summary: normalize_whitespace(&caption_text)
                 .chars()
                 .take(500)
@@ -1413,7 +1443,7 @@ async fn build_image_units(
                 unit_type: "image_ocr".to_string(),
                 modality: "image".to_string(),
                 source_text: chunk.clone(),
-                display_text: format!("## OCR内容\n{chunk}"),
+                display_text: format!("{ocr_heading}\n{chunk}"),
                 summary: normalize_whitespace(&chunk)
                     .chars()
                     .take(500)
@@ -2696,6 +2726,14 @@ async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> R
             .filter(|value| !value.is_empty())
         {
             flags.ollama_vision_model = model.to_string();
+        }
+        if let Some(language) = value
+            .get("default_language")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            flags.default_language = language.to_string();
         }
     }
     flags

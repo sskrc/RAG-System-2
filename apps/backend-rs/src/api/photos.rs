@@ -10,8 +10,8 @@ use crate::config_store::ConfigStore;
 use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
-    PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert, PhotoIndexResult, PhotoPerson,
-    PhotoRoot, PhotoSimilarityGroup,
+    PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert, PhotoGpsBounds,
+    PhotoIndexResult, PhotoPerson, PhotoRoot, PhotoSimilarityGroup,
 };
 use axum::{
     body::Body,
@@ -100,6 +100,36 @@ pub struct PhotoCameraOptionResponse {
 }
 
 #[derive(Debug, Serialize)]
+pub struct PhotoPlaceOptionResponse {
+    pub key: String,
+    pub label: String,
+    pub asset_count: i64,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub cover: Option<PhotoAssetResponse>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoGeoAssetResponse {
+    pub id: i64,
+    pub lat: f64,
+    pub lon: f64,
+    pub media_type: String,
+    pub captured_at: Option<String>,
+    pub place_label: Option<String>,
+    pub thumbnail_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoPlacesResponse {
+    pub places: Vec<PhotoPlaceOptionResponse>,
+    pub geo_assets: Vec<PhotoGeoAssetResponse>,
+    pub geo_asset_total: i64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct PhotoClusterFaceResponse {
     pub face: PhotoAssetFace,
     pub asset: PhotoAssetResponse,
@@ -123,6 +153,7 @@ pub struct SearchPhotosRequest {
     #[serde(default)]
     pub places: Vec<String>,
     pub place_match: Option<String>,
+    pub gps_bounds: Option<GpsBoundsRequest>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     #[serde(default)]
@@ -143,6 +174,43 @@ pub struct PhotoSearchResponse {
     pub assets: Vec<PhotoAssetResponse>,
     pub resolved_people: Vec<PhotoPerson>,
     pub cluster_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct GpsBoundsRequest {
+    pub min_lat: f64,
+    pub max_lat: f64,
+    pub min_lon: f64,
+    pub max_lon: f64,
+}
+
+impl From<GpsBoundsRequest> for PhotoGpsBounds {
+    fn from(value: GpsBoundsRequest) -> Self {
+        let (min_lat, max_lat) = if value.min_lat <= value.max_lat {
+            (value.min_lat, value.max_lat)
+        } else {
+            (value.max_lat, value.min_lat)
+        };
+        PhotoGpsBounds {
+            min_lat: min_lat.clamp(-90.0, 90.0),
+            max_lat: max_lat.clamp(-90.0, 90.0),
+            // Longitude order is preserved: min > max means the area crosses
+            // the antimeridian.
+            min_lon: value.min_lon.clamp(-180.0, 180.0),
+            max_lon: value.max_lon.clamp(-180.0, 180.0),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SemanticSearchPhotosRequest {
+    pub query: String,
+    pub limit: Option<usize>,
+    pub camera: Option<String>,
+    pub place: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub gps_bounds: Option<GpsBoundsRequest>,
 }
 
 #[derive(Debug, Serialize)]
@@ -644,6 +712,7 @@ pub async fn list_assets(
         place: query.place,
         places: Vec::new(),
         place_match_all: false,
+        gps_bounds: None,
         date_from: query.date_from,
         date_to: query.date_to,
         dir_prefixes: query
@@ -954,6 +1023,7 @@ pub async fn search_assets(
         place: payload.place,
         places: payload.places,
         place_match_all: is_match_all(payload.place_match.as_deref()),
+        gps_bounds: payload.gps_bounds.map(PhotoGpsBounds::from),
         date_from: payload.date_from,
         date_to: payload.date_to,
         dir_prefixes: payload.dir_prefixes,
@@ -983,6 +1053,137 @@ pub async fn search_assets(
         }),
     )
         .into_response()
+}
+
+fn semantic_filters_match(asset: &PhotoAsset, payload: &SemanticSearchPhotosRequest) -> bool {
+    if let Some(camera) = payload
+        .camera
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let haystack = [
+            asset.camera_make.as_deref(),
+            asset.camera_model.as_deref(),
+            asset.lens_model.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+        if !haystack.contains(&camera.to_lowercase()) {
+            return false;
+        }
+    }
+    if let Some(place) = payload
+        .place
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let haystack = [asset.place_label.as_deref(), Some(asset.virtual_path.as_str())]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if !haystack.contains(&place.to_lowercase()) {
+            return false;
+        }
+    }
+    if let Some(date_from) = payload
+        .date_from
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        match asset.captured_at.as_deref() {
+            Some(captured) if captured >= date_from => {}
+            _ => return false,
+        }
+    }
+    if let Some(date_to) = payload
+        .date_to
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        match asset.captured_at.as_deref() {
+            // captured_at is a full timestamp; compare on the date prefix so
+            // photos taken during the last day stay included.
+            Some(captured) if captured.get(..10).unwrap_or(captured) <= date_to => {}
+            _ => return false,
+        }
+    }
+    if let Some(bounds) = payload.gps_bounds.map(PhotoGpsBounds::from) {
+        let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) else {
+            return false;
+        };
+        if lat < bounds.min_lat || lat > bounds.max_lat {
+            return false;
+        }
+        let lon_ok = if bounds.min_lon <= bounds.max_lon {
+            lon >= bounds.min_lon && lon <= bounds.max_lon
+        } else {
+            lon >= bounds.min_lon || lon <= bounds.max_lon
+        };
+        if !lon_ok {
+            return false;
+        }
+    }
+    true
+}
+
+pub async fn semantic_search_assets(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<SemanticSearchPhotosRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let query = payload.query.trim().to_string();
+    if query.is_empty() {
+        return (StatusCode::BAD_REQUEST, "query is required").into_response();
+    }
+    let limit = payload.limit.unwrap_or(30).clamp(1, 60);
+
+    // Over-fetch: RAG hits include non-photo files that map to no asset.
+    let uuids =
+        match crate::ai_chat::rag_search_photo_uuids(&state, uid, &query, limit.saturating_mul(3))
+            .await
+        {
+            Ok(uuids) => uuids,
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        };
+
+    let mut seen = HashSet::new();
+    let mut assets = Vec::new();
+    'outer: for uuid in uuids {
+        let found = state
+            .photo_store
+            .list_assets_by_file_uuid(&uuid)
+            .unwrap_or_default();
+        for asset in found {
+            if !seen.insert(asset.id) {
+                continue;
+            }
+            if !asset_visible_in_photo_index(&state, &asset, uid) {
+                continue;
+            }
+            if !semantic_filters_match(&asset, &payload) {
+                continue;
+            }
+            assets.push(asset_response(asset));
+            if assets.len() >= limit {
+                break 'outer;
+            }
+        }
+    }
+
+    (StatusCode::OK, Json(PhotoAssetListResponse { assets })).into_response()
 }
 
 pub async fn list_people(
@@ -1124,6 +1325,146 @@ pub async fn list_camera_options(
     });
 
     (StatusCode::OK, Json(responses)).into_response()
+}
+
+const MAX_GEO_ASSETS: usize = 20_000;
+
+pub async fn list_place_options(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
+        Ok(assets) => assets,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    struct PlaceAccumulator {
+        label: String,
+        asset_count: i64,
+        lat_sum: f64,
+        lon_sum: f64,
+        gps_count: i64,
+        date_from: Option<String>,
+        date_to: Option<String>,
+        cover: PhotoAsset,
+        cover_time: (String, i64),
+    }
+
+    fn asset_sort_time(asset: &PhotoAsset) -> (String, i64) {
+        (
+            asset.captured_at.clone().unwrap_or_default(),
+            asset.modified_at.unwrap_or(0),
+        )
+    }
+
+    let mut places: BTreeMap<String, PlaceAccumulator> = BTreeMap::new();
+    let mut geo_assets: Vec<PhotoGeoAssetResponse> = Vec::new();
+    let mut geo_asset_total: i64 = 0;
+
+    for asset in assets {
+        if !asset_visible_in_photo_index(&state, &asset, uid) {
+            continue;
+        }
+
+        if let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) {
+            if lat.is_finite() && lon.is_finite() {
+                geo_asset_total += 1;
+                if geo_assets.len() < MAX_GEO_ASSETS {
+                    geo_assets.push(PhotoGeoAssetResponse {
+                        id: asset.id,
+                        lat,
+                        lon,
+                        media_type: asset.media_type.clone(),
+                        captured_at: asset.captured_at.clone(),
+                        place_label: asset.place_label.clone(),
+                        thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+                    });
+                }
+            }
+        }
+
+        let Some(label) = normalize_camera_text(asset.place_label.as_deref()) else {
+            continue;
+        };
+        let key = label.to_lowercase();
+        let captured = asset.captured_at.clone().filter(|value| !value.is_empty());
+        let time = asset_sort_time(&asset);
+        let entry = places.entry(key).or_insert_with(|| PlaceAccumulator {
+            label: label.clone(),
+            asset_count: 0,
+            lat_sum: 0.0,
+            lon_sum: 0.0,
+            gps_count: 0,
+            date_from: None,
+            date_to: None,
+            cover: asset.clone(),
+            cover_time: time.clone(),
+        });
+        entry.asset_count += 1;
+        if let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) {
+            if lat.is_finite() && lon.is_finite() {
+                entry.lat_sum += lat;
+                entry.lon_sum += lon;
+                entry.gps_count += 1;
+            }
+        }
+        if let Some(captured) = captured {
+            if entry
+                .date_from
+                .as_deref()
+                .map(|current| captured.as_str() < current)
+                .unwrap_or(true)
+            {
+                entry.date_from = Some(captured.clone());
+            }
+            if entry
+                .date_to
+                .as_deref()
+                .map(|current| captured.as_str() > current)
+                .unwrap_or(true)
+            {
+                entry.date_to = Some(captured);
+            }
+        }
+        if time > entry.cover_time {
+            entry.cover_time = time;
+            entry.cover = asset;
+        }
+    }
+
+    let mut responses = places
+        .into_iter()
+        .map(|(key, entry)| PhotoPlaceOptionResponse {
+            key,
+            label: entry.label,
+            asset_count: entry.asset_count,
+            lat: (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64),
+            lon: (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64),
+            date_from: entry.date_from,
+            date_to: entry.date_to,
+            cover: Some(asset_response(entry.cover)),
+        })
+        .collect::<Vec<_>>();
+    responses.sort_by(|left, right| {
+        right
+            .asset_count
+            .cmp(&left.asset_count)
+            .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
+    });
+
+    (
+        StatusCode::OK,
+        Json(PhotoPlacesResponse {
+            places: responses,
+            geo_assets,
+            geo_asset_total,
+        }),
+    )
+        .into_response()
 }
 
 pub async fn get_index_settings(
@@ -2061,6 +2402,7 @@ fn cluster_has_visible_assets(state: &super::ApiState, cluster_id: i64, uid: u32
         place: None,
         places: Vec::new(),
         place_match_all: false,
+        gps_bounds: None,
         date_from: None,
         date_to: None,
         dir_prefixes: Vec::new(),
@@ -2094,6 +2436,7 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
         place: None,
         places: Vec::new(),
         place_match_all: false,
+        gps_bounds: None,
         date_from: None,
         date_to: None,
         dir_prefixes: Vec::new(),

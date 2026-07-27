@@ -623,7 +623,22 @@
         "calendar": {
             "previousMonth": "前の月",
             "nextMonth": "次の月",
+            "previous": "前へ",
+            "next": "次へ",
+            "zoomOut": "表示範囲を広げる",
             "today": "今日"
+        },
+        "searchPlaceholderAi": "AI検索 — Enterで検索",
+        "mapFilter": {
+            "button": "地図で範囲を指定",
+            "placeholder": "場所(地図で指定)",
+            "title": "地図で範囲を選択",
+            "hint": "地図を動かして表示範囲を合わせ、適用してください。",
+            "apply": "この表示範囲で絞り込む",
+            "applyCount": "{{count}}枚",
+            "areaCount": "この範囲に{{count}}枚",
+            "clear": "範囲をクリア",
+            "active": "地図範囲で絞り込み中"
         },
         "loading": {
             "roots": "ルートを読み込み中...",
@@ -632,8 +647,17 @@
         "tabs": {
             "timeline": "タイムライン",
             "people": "人物",
+            "places": "場所",
             "search": "検索",
             "similar": "類似"
+        },
+        "places": {
+            "title": "場所",
+            "count": "{{count}}件の場所",
+            "geoCount": "地図上に{{count}}枚",
+            "back": "場所一覧に戻る",
+            "loadMore": "さらに読み込む",
+            "empty": "位置情報のある写真がまだありません"
         },
         "roots": {
             "all": "すべてのルート",
@@ -645,7 +669,8 @@
             "peopleCandidates": "人物候補",
             "selectedPeople": "{{count}}人を選択",
             "matchAny": "いずれか (OR)",
-            "matchAll": "全員が同時 (AND)"
+            "matchAll": "全員が同時 (AND)",
+            "aiToggle": "AI検索(意味検索)"
         },
         "buttons": {
             "refresh": "更新",
@@ -743,6 +768,8 @@
             "loadPeople": "人物の読み込みに失敗しました",
             "loadSimilarGroups": "類似写真の読み込みに失敗しました",
             "loadAssets": "写真アセットの読み込みに失敗しました",
+            "loadPlaces": "場所の読み込みに失敗しました",
+            "semanticSearch": "AI検索に失敗しました",
             "addRoot": "写真ルートの追加に失敗しました",
             "scanRoot": "写真ルートのスキャンに失敗しました",
             "loadDetail": "写真の詳細読み込みに失敗しました",
@@ -1077,6 +1104,10 @@
                     "body": "保存済みの音声・動画・画像をffmpegで変換し、進捗を画面に表示できます。"
                 },
                 {
+                    "title": "画像高解像度化",
+                    "body": "画像を高解像度化し、進捗を画面に表示できます。"
+                },
+                {
                     "title": "添付ファイル",
                     "body": "画像、PDF、Office文書、テキストファイルをメッセージと一緒に読み込めます。"
                 }
@@ -1098,6 +1129,9 @@
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",
             "ffmpegStarting": "ffmpegジョブを開始中...",
+            "imageUpscaleStarting": "画像高解像度化を開始中...",
+            "imageUpscaleRunning": "画像高解像度化を実行中...",
+            "imageUpscaleJob": "画像高解像度化ジョブ",
             "completed": "完了",
             "failed": "失敗",
             "ffmpegJob": "変換ジョブ",
@@ -1140,6 +1174,9 @@
             "temporaryDownload": "一時ダウンロードのみ",
             "jobId": "job_id",
             "jobDetails": "ジョブ詳細",
+            "model": "モデル",
+            "scale": "倍率",
+            "outputFilename": "出力ファイル名",
             "download": "ダウンロード",
             "images": "画像結果",
             "imageFallback": "画像結果"

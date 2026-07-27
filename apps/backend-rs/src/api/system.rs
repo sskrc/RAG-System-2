@@ -214,8 +214,20 @@ pub async fn proxy_collabora_cool_html(
         format!("{}://{}", public_socket_scheme, forwarded_host(&headers))
     });
 
+    // Certificate verification for the internal Collabora link stays on by
+    // default. It can be relaxed only when the operator explicitly opts in
+    // (e.g. a self-signed cert on a trusted localhost link) via
+    // FS_COLLABORA_ACCEPT_INVALID_CERTS=1.
+    let accept_invalid_certs = matches!(
+        std::env::var("FS_COLLABORA_ACCEPT_INVALID_CERTS")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    );
     let client = match reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
+        .danger_accept_invalid_certs(accept_invalid_certs)
         .connect_timeout(std::time::Duration::from_secs(3))
         .timeout(std::time::Duration::from_secs(10))
         .build()

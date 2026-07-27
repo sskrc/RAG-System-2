@@ -303,6 +303,104 @@ pub(super) async fn execute_ffmpeg_operation(
     }))
 }
 
+pub(super) async fn execute_image_upscale_operation(
+    state: &Arc<ApiState>,
+    uid: u32,
+    operation: &Value,
+) -> Result<Value, String> {
+    if !image_upscale_enabled(state) {
+        return Err("Image upscaling is disabled".to_string());
+    }
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let model_id = field_str_any(args, &["model_id", "model"])
+        .map(str::to_string)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| {
+            crate::common::image_upscale::default_image_upscale_model_id().to_string()
+        });
+    if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
+        return Err("Unsupported image upscale model".to_string());
+    }
+    let save_to_storage = as_bool(
+        args.get("save_to_storage")
+            .or_else(|| args.get("saveToStorage")),
+    )
+    .unwrap_or(true);
+
+    let (inode, source_uuid, source_path) = resolve_image_upscale_source(state, uid, args).await?;
+    let source_name = inode.name.clone();
+    let source_ext = crate::common::media_types::extension_lower(&source_name);
+    if source_ext
+        .as_deref()
+        .map(crate::common::image_upscale::is_image_upscale_supported_extension)
+        != Some(true)
+    {
+        return Err("Unsupported image file for high resolution".to_string());
+    }
+
+    let parent_ino = inode.parent_id;
+    if save_to_storage {
+        let parent = match state.metadata.get_inode(parent_ino) {
+            Ok(Some(parent)) => parent,
+            Ok(None) => return Err("Output directory not found".to_string()),
+            Err(e) => return Err(e.to_string()),
+        };
+        if parent.kind != FileKind::Directory {
+            return Err("Output destination is not a directory".to_string());
+        }
+        if !check_writable(state, &parent, uid) {
+            return Err("Write access denied".to_string());
+        }
+    }
+
+    let physical_source_path = state
+        .storage
+        .get_read_path(&source_uuid)
+        .or_else(|| state.metadata.get_local_path(inode.id))
+        .ok_or_else(|| "Physical file not found".to_string())?;
+
+    let output_filename = image_upscale_output_filename(&source_name, &model_id);
+    let user_default_gid = crate::api::upload::resolve_user_default_gid(uid);
+    let params = crate::image_upscale_worker::ImageUpscaleStartJobParams {
+        source: format!("uuid:{source_uuid}"),
+        source_uuid: source_uuid.clone(),
+        source_label: source_name.clone(),
+        source_name: source_name.clone(),
+        source_ino: inode.id,
+        source_path: physical_source_path,
+        target_path: std::path::PathBuf::new(),
+        parent_ino,
+        uid,
+        uid_is_admin: state.is_admin_uid(uid),
+        user_default_gid,
+        model_id: model_id.clone(),
+        save_to_storage,
+        output_filename,
+    };
+    let response = state
+        .image_upscale_manager
+        .start_job(params)
+        .map_err(|error| format!("Failed to start image upscale job: {error}"))?;
+
+    Ok(json!({
+        "status": "executed",
+        "action": "image_upscale",
+        "image_upscale_jobs": [{
+            "job_id": response.job_id,
+            "source": source_path,
+            "source_uuid": response.source_uuid,
+            "source_label": response.source_label,
+            "model_id": response.model_id,
+            "scale": response.scale,
+            "save_to_storage": response.save_to_storage,
+            "output_filename": response.output_filename,
+            "status_url": response.status_url,
+            "download_url": response.download_url,
+            "events_url": response.events_url,
+        }],
+    }))
+}
+
 async fn resolve_ytdlp_destination(
     state: &Arc<ApiState>,
     uid: u32,
@@ -497,6 +595,9 @@ pub(super) async fn execute_yt_dlp_operation(
                 ytdlp_args.extend(["--merge-output-format".to_string(), target_format_l.clone()]);
             }
         }
+        // End-of-options separator so a `-`-leading target cannot be parsed as
+        // a yt-dlp option flag (config-location/exec/output injection).
+        ytdlp_args.push("--".to_string());
         ytdlp_args.push(target.clone());
         let output = run_ytdlp_command(&ytdlp_args).await?;
         if !output.status.success() {
@@ -784,6 +885,7 @@ pub(super) async fn execute_pending_operation(
             execute_edit_operation(state, uid, operation).await
         }
         "ffmpeg_convert" => execute_ffmpeg_operation(state, uid, operation).await,
+        "image_upscale" => execute_image_upscale_operation(state, uid, operation).await,
         "yt_dlp_download" | "yt_dlp_download_search" => {
             execute_yt_dlp_operation(state, uid, operation).await
         }

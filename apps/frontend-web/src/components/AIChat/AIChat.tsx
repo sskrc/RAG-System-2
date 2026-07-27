@@ -5,6 +5,8 @@ import { Send, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, 
 import { motion, AnimatePresence } from 'framer-motion';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useConversion } from '../../contexts/ConversionContext';
+import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
+import { useConfig } from '../../contexts/ConfigContext';
 import { getStatusString } from '../../services/ConversionService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
@@ -112,6 +114,9 @@ interface ToolTraceItem {
     source_uuid?: string;
     source_path?: string;
     source_label?: string;
+    model_id?: string;
+    scale?: number;
+    output_filename?: string;
     target_format?: string;
     save_to_storage?: boolean;
     status_url?: string;
@@ -370,6 +375,9 @@ type PersistedToolTraceItem = {
     source_uuid?: string;
     source_path?: string;
     source_label?: string;
+    model_id?: string;
+    scale?: number;
+    output_filename?: string;
     target_format?: string;
     save_to_storage?: boolean;
     status_url?: string;
@@ -422,7 +430,7 @@ const sanitizeHistoryJob = (job: Record<string, any>, aggressive: boolean): Pers
 
 const sanitizeHistoryPendingArguments = (operation: Record<string, any>, aggressive: boolean): Record<string, unknown> | undefined => {
     const kind = String(operation.kind || '');
-    if (!kind.startsWith('yt_dlp') && kind !== 'ffmpeg_convert') return undefined;
+    if (!kind.startsWith('yt_dlp') && kind !== 'ffmpeg_convert' && kind !== 'image_upscale') return undefined;
 
     const rawArguments = operation.arguments && typeof operation.arguments === 'object'
         ? operation.arguments as Record<string, any>
@@ -511,6 +519,9 @@ const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boolean): Pe
     source_uuid: persistHistoryText(trace.source_uuid, aggressive, 128),
     source_path: persistHistoryText(trace.source_path, aggressive, 256),
     source_label: persistHistoryText(trace.source_label, aggressive, 256),
+    model_id: persistHistoryText(trace.model_id, aggressive, 256),
+    scale: typeof trace.scale === 'number' ? trace.scale : undefined,
+    output_filename: persistHistoryText(trace.output_filename, aggressive, 256),
     target_format: persistHistoryText(trace.target_format, aggressive, 64),
     save_to_storage: typeof trace.save_to_storage === 'boolean' ? trace.save_to_storage : undefined,
     status_url: persistHistoryText(trace.status_url, aggressive, 256),
@@ -669,6 +680,8 @@ const messageHasTimelineActivity = (message: Message) => (
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
     const { t } = useTranslation();
     const { registerJob, jobs: conversionJobs } = useConversion();
+    const { config: shellConfig } = useConfig();
+    const { jobs: imageUpscaleJobs, registerJob: registerImageUpscaleJob } = useImageUpscale();
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
@@ -774,6 +787,40 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         messagesRef.current = messages;
     }, [messages]);
 
+    const registerImageUpscaleJobs = useCallback((messagesToScan: Message[]) => {
+        messagesToScan.forEach((message) => {
+            if (message.role !== 'assistant' || !message.toolTrace) return;
+            message.toolTrace.forEach((trace) => {
+                if (trace.type !== 'tool_result' || trace.tool !== 'image_upscale' || !trace.job_id) return;
+                const imageUpscaleJobId = String(trace.job_id || '').trim();
+                if (!imageUpscaleJobId || registeredAiJobIdsRef.current.has(imageUpscaleJobId)) return;
+                registeredAiJobIdsRef.current.add(imageUpscaleJobId);
+                registerImageUpscaleJob({
+                    id: imageUpscaleJobId,
+                    source: String(trace.source_path || trace.source_uuid || trace.source_label || ''),
+                    source_uuid: trace.source_uuid,
+                    source_label: trace.source_label,
+                    target: String(trace.output_filename || trace.source_label || ''),
+                    status: 'Pending',
+                    progress: 0,
+                    created_at: Date.now() / 1000,
+                    model_id: String(trace.model_id || ''),
+                    scale: typeof trace.scale === 'number' ? trace.scale : 0,
+                    output_uuid: null,
+                    output_filename: trace.output_filename || null,
+                    parent_ino: null,
+                    save_to_storage: typeof trace.save_to_storage === 'boolean' ? trace.save_to_storage : true,
+                    downloaded: false,
+                    download_url: trace.download_url,
+                    status_url: trace.status_url,
+                    events_url: undefined,
+                    stage: 'queued',
+                    stage_detail: 'waiting for worker',
+                });
+            });
+        });
+    }, [registerImageUpscaleJob]);
+
     useEffect(() => {
         const requestId = historyRestoreRequestSeqRef.current + 1;
         historyRestoreRequestSeqRef.current = requestId;
@@ -808,6 +855,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
                 historyHydratedRef.current = true;
                 lastPersistedHistoryPayloadRef.current = raw;
+                registerImageUpscaleJobs(restoredMessages);
                 if (restoredMessages.length > 0) {
                     setMessages(restoredMessages);
                 } else {
@@ -827,7 +875,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [registerImageUpscaleJobs]);
 
     useEffect(() => {
         if (!historyHydratedRef.current) return;
@@ -906,6 +954,36 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             });
         });
     }, [registerJob]);
+
+    const registerAiImageUpscaleJobs = useCallback((jobs: Array<Record<string, any>> = []) => {
+        jobs.forEach((job) => {
+            const jobId = String(job.job_id || job.id || '').trim();
+            if (!jobId || registeredAiJobIdsRef.current.has(jobId)) return;
+            registeredAiJobIdsRef.current.add(jobId);
+            registerImageUpscaleJob({
+                id: jobId,
+                source: String(job.source || job.source_uuid || job.source_label || ''),
+                source_uuid: job.source_uuid || undefined,
+                source_label: job.source_label || undefined,
+                target: String(job.output_filename || job.source_label || ''),
+                status: 'Pending',
+                progress: 0,
+                created_at: Date.now() / 1000,
+                model_id: String(job.model_id || ''),
+                scale: typeof job.scale === 'number' ? job.scale : 0,
+                output_uuid: null,
+                output_filename: job.output_filename || null,
+                parent_ino: null,
+                save_to_storage: typeof job.save_to_storage === 'boolean' ? job.save_to_storage : true,
+                downloaded: false,
+                download_url: job.download_url,
+                status_url: job.status_url,
+                events_url: job.events_url,
+                stage: 'queued',
+                stage_detail: 'waiting for worker',
+            });
+        });
+    }, [registerImageUpscaleJob]);
 
     const updateLastAssistantMessage = (updater: (message: Message) => Message) => {
         setMessages((prev) => {
@@ -1015,6 +1093,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 source_uuid: parsed.source_uuid,
                 source_path: parsed.source_path,
                 source_label: parsed.source_label,
+                model_id: parsed.model_id,
+                scale: typeof parsed.scale === 'number' ? parsed.scale : undefined,
+                output_filename: parsed.output_filename,
                 target_format: parsed.target_format,
                 save_to_storage: typeof parsed.save_to_storage === 'boolean' ? parsed.save_to_storage : undefined,
                 status_url: parsed.status_url,
@@ -1064,6 +1145,34 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             });
             if (parsed.type === 'tool_result' && parsed.tool === 'ffmpeg_convert' && Array.isArray(parsed.jobs)) {
                 registerFfmpegJobs(parsed.jobs);
+            }
+            if (parsed.type === 'tool_result' && parsed.tool === 'image_upscale' && parsed.job_id) {
+                const imageUpscaleJobId = String(parsed.job_id || '').trim();
+                if (imageUpscaleJobId && !registeredAiJobIdsRef.current.has(imageUpscaleJobId)) {
+                    registeredAiJobIdsRef.current.add(imageUpscaleJobId);
+                    registerImageUpscaleJob({
+                        id: imageUpscaleJobId,
+                        source: String(parsed.source_path || parsed.source_uuid || parsed.source_label || ''),
+                        source_uuid: parsed.source_uuid || undefined,
+                        source_label: parsed.source_label || undefined,
+                        target: String(parsed.output_filename || parsed.source_label || ''),
+                        status: 'Pending',
+                        progress: 0,
+                        created_at: Date.now() / 1000,
+                        model_id: String(parsed.model_id || ''),
+                        scale: typeof parsed.scale === 'number' ? parsed.scale : 0,
+                        output_uuid: null,
+                        output_filename: parsed.output_filename || null,
+                        parent_ino: null,
+                        save_to_storage: typeof parsed.save_to_storage === 'boolean' ? parsed.save_to_storage : true,
+                        downloaded: false,
+                        download_url: parsed.download_url,
+                        status_url: parsed.status_url,
+                        events_url: undefined,
+                        stage: 'queued',
+                        stage_detail: 'waiting for worker',
+                    });
+                }
             }
             if (Array.isArray(parsed.presented_files) && parsed.presented_files.length > 0) {
                 updateLastAssistantMessage((message) => ({
@@ -1226,8 +1335,28 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             if (resultJobs.length > 0) {
                 registerFfmpegJobs(resultJobs);
             }
+            const resultImageUpscaleJobs = Array.isArray(result.image_upscale_jobs)
+                ? result.image_upscale_jobs
+                : Array.isArray(operationResult.image_upscale_jobs)
+                    ? operationResult.image_upscale_jobs
+                    : [];
+            if (resultImageUpscaleJobs.length > 0) {
+                registerAiImageUpscaleJobs(resultImageUpscaleJobs);
+            }
+            const firstImageUpscaleJob = resultImageUpscaleJobs[0] as Record<string, any> | undefined;
             updateToolTraceAt(messageIndex, traceIndex, (trace) => ({
                 ...trace,
+                ...(firstImageUpscaleJob ? {
+                    job_id: String(firstImageUpscaleJob.job_id || firstImageUpscaleJob.id || '') || trace.job_id,
+                    model_id: firstImageUpscaleJob.model_id || trace.model_id,
+                    scale: typeof firstImageUpscaleJob.scale === 'number' ? firstImageUpscaleJob.scale : trace.scale,
+                    output_filename: firstImageUpscaleJob.output_filename || trace.output_filename,
+                    save_to_storage: typeof firstImageUpscaleJob.save_to_storage === 'boolean'
+                        ? firstImageUpscaleJob.save_to_storage
+                        : trace.save_to_storage,
+                    status_url: firstImageUpscaleJob.status_url || trace.status_url,
+                    download_url: firstImageUpscaleJob.download_url || trace.download_url,
+                } : {}),
                 operation_status: 'executed',
                 operation_result: operationResult,
                 operation_summary: typeof result.context === 'string' ? result.context : undefined,
@@ -2247,6 +2376,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const renderCapabilityGuide = () => {
         if (!guideOpen) return null;
         const sections = t('chat.capabilities.sections', { returnObjects: true }) as Array<{ title: string; body: string }>;
+        const visibility = [
+            true,
+            true,
+            true,
+            true,
+            shellConfig?.media_conversion_enabled !== false,
+            shellConfig?.image_upscale_enabled !== false,
+            true,
+        ];
+        const visibleSections = Array.isArray(sections)
+            ? sections.filter((_, index) => visibility[index] ?? true)
+            : [];
+        if (visibleSections.length === 0) return null;
         return (
             <div
                 style={{
@@ -2259,7 +2401,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     gap: '12px',
                 }}
             >
-                {Array.isArray(sections) && sections.map((section) => (
+                {visibleSections.map((section) => (
                     <div key={section.title} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', minWidth: 0 }}>
                         <Sparkles size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: '3px' }} />
                         <div style={{ minWidth: 0 }}>
@@ -2356,31 +2498,63 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         };
 
         const renderInlineProgress = (trace: ToolTraceItem) => {
-            const mediaTool = trace.tool.startsWith('yt_dlp') || trace.tool.startsWith('ffmpeg');
+            const imageUpscaleTool = trace.tool === 'image_upscale';
+            const mediaTool = trace.tool.startsWith('yt_dlp') || trace.tool.startsWith('ffmpeg') || imageUpscaleTool;
             if (!mediaTool) return null;
-            const isRunning = trace.type === 'tool_start';
-            if (isRunning && trace.call_id && settledCallIds.has(trace.call_id)) return null;
-            const isError = trace.type === 'tool_error';
-            const percent = isRunning ? 35 : 100;
+            // 未承認の pending 操作は承認カード側で状態を表すため、進捗バーは出さない
+            if (trace.pending_operation) return null;
+            const trackedImageUpscaleJob = imageUpscaleTool && trace.job_id
+                ? imageUpscaleJobs.find((item) => item.id === trace.job_id)
+                : undefined;
+            const trackedImageUpscaleStatus = trackedImageUpscaleJob ? getStatusString(trackedImageUpscaleJob.status) : undefined;
+            const trackedImageUpscaleDetail = trackedImageUpscaleJob?.stage_detail || trackedImageUpscaleJob?.stage || undefined;
+            const isImageUpscaleRunning = imageUpscaleTool
+                && (
+                    trace.type === 'tool_start'
+                    || trackedImageUpscaleStatus === 'Pending'
+                    || trackedImageUpscaleStatus === 'Running'
+                );
+            const isRunning = trace.type === 'tool_start'
+                || (imageUpscaleTool && isImageUpscaleRunning);
+            if (trace.type === 'tool_start' && trace.call_id && settledCallIds.has(trace.call_id)) return null;
+            const isError = trace.type === 'tool_error'
+                || (imageUpscaleTool && trackedImageUpscaleStatus === 'Failed');
+            const isCompleted = imageUpscaleTool
+                ? trackedImageUpscaleStatus === 'Completed'
+                : trace.type === 'tool_result';
+            const percent = imageUpscaleTool
+                ? Math.max(0, Math.min(100, trackedImageUpscaleJob?.progress ?? (isRunning ? 35 : 100)))
+                : (isRunning ? 35 : 100);
+            const progressLabel = imageUpscaleTool
+                ? (isRunning
+                    ? t('chat.progress.imageUpscaleStarting')
+                    : isError
+                        ? t('chat.progress.failed')
+                        : isCompleted
+                            ? t('chat.progress.completed')
+                            : t('chat.progress.imageUpscaleRunning'))
+                : (isRunning
+                    ? t(trace.tool.startsWith('yt_dlp') ? 'chat.progress.ytdlpRunning' : 'chat.progress.ffmpegStarting')
+                    : isError
+                        ? t('chat.progress.failed')
+                        : t('chat.progress.completed'));
             return (
                 <div style={{ marginTop: '8px' }}>
                     <div className="ai-tool-progress-track">
                         <div
-                            className={isRunning ? 'ai-tool-progress-bar is-indeterminate' : ''}
+                            className={isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''}
                             style={{
-                                width: isRunning ? '45%' : `${percent}%`,
+                                width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%`,
                                 height: '100%',
                                 borderRadius: '999px',
-                                background: isError ? '#f87171' : trace.type === 'tool_result' ? '#34d399' : '#60a5fa',
+                                background: isError ? '#f87171' : isCompleted ? '#34d399' : '#60a5fa',
                             }}
                         />
                     </div>
                     <div style={{ marginTop: '4px', color: 'var(--text-muted)' }}>
-                        {isRunning
-                            ? t(trace.tool.startsWith('yt_dlp') ? 'chat.progress.ytdlpRunning' : 'chat.progress.ffmpegStarting')
-                            : isError
-                                ? t('chat.progress.failed')
-                                : t('chat.progress.completed')}
+                        {imageUpscaleTool && trackedImageUpscaleDetail
+                            ? trackedImageUpscaleDetail
+                            : progressLabel}
                     </div>
                 </div>
             );
@@ -2695,8 +2869,27 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
                                 </div>
                             )}
-                            {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean') && (
+                            {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
                                 <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '3px', color: 'var(--text-muted)' }}>
+                                    {trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                            <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                                {t('chat.progress.imageUpscaleJob')}
+                                            </div>
+                                            {trace.job_id && (
+                                                <div>{t('chat.toolTrace.jobId')}: {trace.job_id}</div>
+                                            )}
+                                            {trace.model_id && (
+                                                <div>{t('chat.toolTrace.model')}: {trace.model_id}</div>
+                                            )}
+                                            {typeof trace.scale === 'number' && (
+                                                <div>{t('chat.toolTrace.scale')}: {trace.scale}x</div>
+                                            )}
+                                            {trace.output_filename && (
+                                                <div>{t('chat.toolTrace.outputFilename')}: {trace.output_filename}</div>
+                                            )}
+                                        </div>
+                                    )}
                                     {(trace.source_path || trace.source_label) && (
                                         <div>{t('chat.toolTrace.sourceFile')}: {trace.source_path || trace.source_label}</div>
                                     )}

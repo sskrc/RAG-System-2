@@ -654,11 +654,10 @@ fn ensure_share_cookie(
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
 
-    let has_cookie = cookies
-        .split(';')
-        .map(|c| c.trim())
-        .any(|c| c.starts_with(&cookie_name) && c.contains("verified"));
-    if has_cookie {
+    let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
+        .map(|value| crate::common::util::verify_access_token(token, value))
+        .unwrap_or(false);
+    if verified {
         Ok(())
     } else {
         Err((
@@ -1865,6 +1864,7 @@ pub async fn list_public_photo_assets(
             place: query.place,
             places: Vec::new(),
             place_match_all: false,
+            gps_bounds: None,
             date_from: query.date_from,
             date_to: query.date_to,
             dir_prefixes: query
@@ -2073,6 +2073,7 @@ pub async fn search_public_photo_assets(
             place: payload.place,
             places: payload.places,
             place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
+            gps_bounds: None,
             date_from: payload.date_from,
             date_to: payload.date_to,
             dir_prefixes: payload.dir_prefixes,
@@ -2448,15 +2449,16 @@ pub async fn verify_public_share(
 
     if let Some(hash) = share.password_hash {
         let provided = payload.password.unwrap_or_default();
-        if crate::common::util::hash_password(&provided) != hash {
+        if !crate::common::util::verify_password(&provided, &hash) {
             return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()));
         }
     }
 
-    // Set a specialized cookie for this share
+    // Set a specialized cookie for this share. The value is an HMAC bound to the
+    // token, so it cannot be forged by anyone who only knows the (public) token.
     use axum_extra::extract::cookie::{Cookie, SameSite};
     let cookie_name = format!("share_{}", token);
-    let cookie_val = "verified".to_string(); // In a real system, sign this
+    let cookie_val = crate::common::util::sign_access_token(&token);
 
     let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")

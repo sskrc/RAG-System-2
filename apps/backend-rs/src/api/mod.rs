@@ -140,6 +140,30 @@ fn queue_rag_index_for_renamed_inode(state: Arc<ApiState>, ino: u64) {
     });
 }
 
+/// Build the CORS layer from an explicit allowlist instead of reflecting any
+/// origin. `FS_CORS_ALLOWED_ORIGINS` is a comma-separated list of origins
+/// (e.g. `https://app.example.com`). When unset, no cross-origin requests are
+/// permitted (same-origin only), which is the correct default for a same-origin
+/// SPA deployment. Credentials are never allowed cross-origin.
+fn build_cors_layer() -> tower_http::cors::CorsLayer {
+    use tower_http::cors::{Any, CorsLayer};
+    let base = CorsLayer::new()
+        .allow_methods(Any)
+        .allow_headers(Any);
+    let origins: Vec<axum::http::HeaderValue> = std::env::var("FS_CORS_ALLOWED_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<axum::http::HeaderValue>().ok())
+        .collect();
+    if origins.is_empty() {
+        base
+    } else {
+        base.allow_origin(origins)
+    }
+}
+
 fn no_auth_uid() -> u32 {
     std::env::var("FS_NO_AUTH_UID")
         .ok()
@@ -354,6 +378,14 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/photos/cameras",
             get(photos::list_camera_options),
+        )
+        .route(
+            "/api/v1/internal/photos/places",
+            get(photos::list_place_options),
+        )
+        .route(
+            "/api/v1/internal/photos/semantic-search",
+            post(photos::semantic_search_assets),
         )
         .route(
             "/api/v1/internal/photos/directories",
@@ -645,7 +677,7 @@ pub async fn start_api_server(
         .merge(shares::public_router().with_state(state.clone()))
         .merge(pages::public_router().with_state(state.clone()))
         .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
-        .layer(tower_http::cors::CorsLayer::permissive())
+        .layer(build_cors_layer())
         .layer(axum::middleware::from_fn(webdav_options_middleware))
         .with_state(state);
 
@@ -881,13 +913,25 @@ pub async fn auth_middleware(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
-    let auth_enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|c| c.auth_enabled)
-        .unwrap_or(false);
+    // Fail closed on config-load errors: a failure to read the config must never
+    // silently degrade the whole API to unauthenticated access. An explicit
+    // `auth_enabled = false` (or a not-yet-configured store) still enables the
+    // intended single-user no-auth mode.
+    let auth_enabled = match state.config_store.load() {
+        Ok(Some(config)) => config.auth_enabled.unwrap_or(false),
+        Ok(None) => false,
+        Err(error) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "ERROR",
+                    "source": "API",
+                    "message": format!("auth config load failed; failing closed: {error}"),
+                })
+            );
+            true
+        }
+    };
 
     // Internal token shortcut (for worker / trusted backend callers)
     if let Some(expected) = &state.internal_token {

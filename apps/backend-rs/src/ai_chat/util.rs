@@ -24,6 +24,11 @@ pub(super) fn error_is_permanent(error: &str) -> bool {
         "permission denied",
         "cannot delete root",
         "cannot move root",
+        "Media conversion is disabled",
+        "Image upscaling is disabled",
+        "Photo Explorer is disabled",
+        "Unsupported image upscale model",
+        "Unsupported image file for high resolution",
         "Unknown tool",
         "unsupported operation kind",
         "unsupported edit operation kind",
@@ -57,6 +62,11 @@ pub(super) fn build_ytdlp_search_source(
     let search_source = search_source
         .map(normalize_whitespace)
         .filter(|value| !value.is_empty());
+
+    // A source/search expression must never look like a yt-dlp option flag.
+    if search_source.as_deref().is_some_and(|s| s.starts_with('-')) {
+        return Err("invalid search_source".to_string());
+    }
 
     match search_source {
         Some(source) if is_http_url_like(&source) => {

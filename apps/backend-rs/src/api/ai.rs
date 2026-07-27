@@ -270,6 +270,7 @@ pub async fn proxy_image_upscale_start(
         target_path: PathBuf::new(),
         parent_ino,
         uid,
+        uid_is_admin: state.is_admin_uid(uid),
         user_default_gid,
         model_id: model_id.clone(),
         save_to_storage,
@@ -286,7 +287,12 @@ pub async fn proxy_image_upscale_start(
     }
 }
 
+fn image_upscale_job_accessible(state: &ApiState, job: &ImageUpscaleJob, uid: u32) -> bool {
+    state.is_admin_uid(uid) || job.user_id == Some(uid)
+}
+
 pub async fn proxy_image_upscale_job(
+    headers: HeaderMap,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -294,18 +300,32 @@ pub async fn proxy_image_upscale_job(
         return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
     }
 
+    let uid = extract_uid(&headers);
     match state.image_upscale_manager.get_job(&job_id) {
-        Some(job) => Json(job).into_response(),
-        None => (StatusCode::NOT_FOUND, "Job not found").into_response(),
+        Some(job) if image_upscale_job_accessible(&state, &job, uid) => {
+            Json(job).into_response()
+        }
+        _ => (StatusCode::NOT_FOUND, "Job not found").into_response(),
     }
 }
 
 pub async fn proxy_image_upscale_job_events(
+    headers: HeaderMap,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
         return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let accessible = state
+        .image_upscale_manager
+        .get_job(&job_id)
+        .map(|job| image_upscale_job_accessible(&state, &job, uid))
+        .unwrap_or(false);
+    if !accessible {
+        return (StatusCode::NOT_FOUND, "Job not found").into_response();
     }
 
     let Some(rx) = state.image_upscale_manager.subscribe_job(&job_id) else {
@@ -328,11 +348,22 @@ pub async fn proxy_image_upscale_job_events(
 }
 
 pub async fn proxy_image_upscale_cancel(
+    headers: HeaderMap,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     if !image_upscale_enabled(&state) {
         return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let accessible = state
+        .image_upscale_manager
+        .get_job(&job_id)
+        .map(|job| image_upscale_job_accessible(&state, &job, uid))
+        .unwrap_or(false);
+    if !accessible {
+        return (StatusCode::NOT_FOUND, "Job not found").into_response();
     }
 
     state.image_upscale_manager.cancel_job(&job_id);
@@ -340,6 +371,7 @@ pub async fn proxy_image_upscale_cancel(
 }
 
 pub async fn proxy_image_upscale_download(
+    headers: HeaderMap,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -347,9 +379,13 @@ pub async fn proxy_image_upscale_download(
         return (StatusCode::FORBIDDEN, "Image upscaling is disabled").into_response();
     }
 
+    let uid = extract_uid(&headers);
     let Some(job) = state.image_upscale_manager.get_job(&job_id) else {
         return (StatusCode::NOT_FOUND, "Job not found").into_response();
     };
+    if !image_upscale_job_accessible(&state, &job, uid) {
+        return (StatusCode::NOT_FOUND, "Job not found").into_response();
+    }
     if !matches!(job.status, ImageUpscaleJobStatus::Completed) {
         return (StatusCode::BAD_REQUEST, "Job not completed").into_response();
     }

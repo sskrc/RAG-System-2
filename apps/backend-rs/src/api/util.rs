@@ -12,17 +12,36 @@ pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
 pub fn is_physical_storage(inode: &crate::common::inode::Inode) -> bool {
     if let Some(uuid) = &inode.file_uuid {
         // Physical storage UUIDs are purely numeric (inodes)
-        return uuid.chars().all(|c| c.is_digit(10));
+        return !uuid.is_empty() && uuid.chars().all(|c| c.is_ascii_digit());
     }
     false
+}
+
+/// Whether physical-storage inodes bypass per-user ACLs. Enumerable numeric
+/// inode UUIDs mean this bypass allows cross-user access, so it must be opted
+/// into explicitly for single-tenant / shared-backend deployments. Defaults to
+/// off (fail closed) — set `FS_PHYSICAL_STORAGE_ACL_BYPASS=1` to enable.
+fn physical_storage_acl_bypass_enabled() -> bool {
+    use std::sync::OnceLock;
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        matches!(
+            std::env::var("FS_PHYSICAL_STORAGE_ACL_BYPASS")
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
 }
 
 pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
     if state.is_admin_uid(uid) {
         return true;
     }
-    // Bypass ACL for physical storage
-    if is_physical_storage(inode) {
+    // Bypass ACL for physical storage only when explicitly enabled (single-tenant).
+    if physical_storage_acl_bypass_enabled() && is_physical_storage(inode) {
         return true;
     }
     // Simple owner/ACL check for read visibility
@@ -50,8 +69,8 @@ pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid
     if state.is_admin_uid(uid) {
         return true;
     }
-    // Bypass ACL for physical storage
-    if is_physical_storage(inode) {
+    // Bypass ACL for physical storage only when explicitly enabled (single-tenant).
+    if physical_storage_acl_bypass_enabled() && is_physical_storage(inode) {
         return true;
     }
     // Owner check for Unix write bit

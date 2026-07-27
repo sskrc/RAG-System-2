@@ -1,8 +1,24 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
+/// Upper bound on how many bytes a read-style AI tool will pull into memory
+/// before truncation. Prevents a (possibly injection-driven) request to read a
+/// multi-gigabyte file from exhausting backend memory.
+pub(super) fn read_tool_max_file_bytes() -> u64 {
+    std::env::var("AI_READ_TOOL_MAX_FILE_BYTES")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(16 * 1024 * 1024)
+}
+
 pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    use std::io::Read;
+    let cap = read_tool_max_file_bytes();
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    // Read at most `cap` bytes; a larger file is silently truncated for reading.
+    file.take(cap).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     Ok(text_from_bytes(&bytes, max_chars))
 }
 
@@ -866,9 +882,11 @@ pub(super) async fn read_file_content(
     if is_text_extension(&ext) || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
         return read_text_file_blocking(&path, max_chars);
     }
-    let mut file = fs::File::open(&path).await.map_err(|e| e.to_string())?;
+    let file = fs::File::open(&path).await.map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf)
+    // Bound the in-memory read to avoid OOM on very large files.
+    file.take(read_tool_max_file_bytes())
+        .read_to_end(&mut buf)
         .await
         .map_err(|e| e.to_string())?;
     Ok(text_from_bytes(&buf, max_chars))

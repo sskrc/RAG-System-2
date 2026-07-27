@@ -178,14 +178,20 @@ fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value
 }
 
 pub async fn post_rich_metadata(
+    headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
     let mut inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
+
+    if !super::util::check_writable(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
 
     let existing_rich_metadata =
         strip_rich_metadata_ocr(parse_json_string(inode.rich_metadata.as_ref()));
@@ -199,10 +205,12 @@ pub async fn post_rich_metadata(
 }
 
 pub async fn post_transcription(
+    headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
     let Some(normalized_payload) = extract_transcription_payload(Some(&payload)) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -215,6 +223,10 @@ pub async fn post_transcription(
         Ok(Some(i)) => (*i).clone(),
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
+
+    if !super::util::check_writable(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
 
     match state
         .media_metadata_store

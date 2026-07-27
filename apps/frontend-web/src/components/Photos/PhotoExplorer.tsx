@@ -14,9 +14,11 @@ import {
   GitMerge,
   Layers,
   Loader2,
+  MapPin,
   Menu,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   User,
   Users,
@@ -25,43 +27,13 @@ import {
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { Inode } from '../../types';
+import { SmartThumbnailImage, assetThumbnailUrl, galleryThumbnailUrl, readError } from './photoShared';
+import type { PhotoAsset } from './photoShared';
+import PlacesView from './PlacesView';
+import MapAreaPicker from './MapAreaPicker';
+import type { GpsBoundsValue } from './MapAreaPicker';
 
-type PhotoTab = 'timeline' | 'people' | 'search' | 'similar';
-
-interface PhotoAsset {
-  id: number;
-  root_id: number;
-  file_uuid: string;
-  ino: number;
-  virtual_path: string;
-  filename: string;
-  media_type: 'image' | 'video' | string;
-  mime?: string | null;
-  extension: string;
-  size: number;
-  width?: number | null;
-  height?: number | null;
-  duration_ms?: number | null;
-  captured_at?: string | null;
-  modified_at?: number | null;
-  gps_lat?: number | null;
-  gps_lon?: number | null;
-  place_label?: string | null;
-  camera_make?: string | null;
-  camera_model?: string | null;
-  lens_model?: string | null;
-  has_faces?: boolean;
-  face_count?: number;
-  photo_index_status?: string;
-  last_error?: string | null;
-  derivative_status?: string;
-  derivative_error?: string | null;
-  derivative_updated_at?: number | null;
-  thumbnail_url?: string;
-  content_url?: string;
-  preview_url?: string;
-  share_path?: string;
-}
+type PhotoTab = 'timeline' | 'people' | 'search' | 'similar' | 'places';
 
 interface PhotoFace {
   id: number;
@@ -208,108 +180,18 @@ interface PhotoExplorerProps {
   shareToken?: string;
 }
 
-type ErrorLike = {
-  response?: {
-    data?: unknown;
-  };
-  message?: unknown;
-};
-
-const readError = (e: unknown, fallback: string) => {
-  const error = e as ErrorLike;
-  const data = error?.response?.data;
-  if (typeof data === 'string') return data;
-  if (typeof data === 'object' && data !== null) {
-    const body = data as { error?: unknown; detail?: unknown };
-    if (typeof body.error === 'string') return body.error;
-    if (typeof body.detail === 'string') return body.detail;
-  }
-  return typeof error?.message === 'string' ? error.message : fallback;
-};
-
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const GALLERY_ZOOM_MIN = 0.2;
 const GALLERY_ZOOM_MAX = 2.05;
 const GALLERY_WHEEL_ZOOM_SENSITIVITY = 0.0012;
 
-const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
-
-const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
-  if (asset.thumbnail_url) return asset.thumbnail_url;
-  if (asset.file_uuid) return `/api/fs/files/${asset.file_uuid}/thumbnail`;
-  if (asset.preview_url) return asset.preview_url;
-  return '';
-};
+const PHOTO_PAGE_SIZE = 200;
+const SEMANTIC_SEARCH_LIMIT = 30;
 
 const previewPosterUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
 
-const galleryThumbnailUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
-
 const faceThumbnailUrlById = (faceId: number, apiBase: string) => `${apiBase}/faces/${faceId}/thumbnail`;
-
-const SmartThumbnailImage: React.FC<{
-  src: string;
-  fallbackSrc?: string | null;
-  alt?: string;
-  className?: string;
-  style?: React.CSSProperties;
-  fallback?: React.ReactNode;
-  onLoad?: React.ReactEventHandler<HTMLImageElement>;
-  onError?: React.ReactEventHandler<HTMLImageElement>;
-}> = ({ src, fallbackSrc, alt = '', className, style, fallback = null, onLoad, onError }) => {
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const [shouldLoad, setShouldLoad] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [usingFallbackSrc, setUsingFallbackSrc] = useState(false);
-  const activeSrc = usingFallbackSrc && fallbackSrc ? fallbackSrc : src;
-
-  useEffect(() => {
-    setShouldLoad(false);
-    setFailed(false);
-    setUsingFallbackSrc(false);
-    const node = imgRef.current;
-    if (!node || !src) return undefined;
-    if (typeof IntersectionObserver === 'undefined') {
-      setShouldLoad(true);
-      return undefined;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoad(true);
-          observer.disconnect();
-        }
-      },
-      { root: null, rootMargin: SMART_THUMBNAIL_ROOT_MARGIN, threshold: 0 },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [src, fallbackSrc]);
-
-  if (!src) return <>{fallback}</>;
-  if (failed) return <>{fallback}</>;
-
-  return (
-    <img
-      ref={imgRef}
-      src={shouldLoad ? activeSrc : undefined}
-      alt={alt}
-      className={className}
-      onLoad={onLoad}
-      onError={(event) => {
-        if (!usingFallbackSrc && fallbackSrc && fallbackSrc !== src) {
-          setUsingFallbackSrc(true);
-          return;
-        }
-        setFailed(true);
-        onError?.(event);
-      }}
-      style={style}
-    />
-  );
-};
 
 const formatLocalizedDate = (
   value: Date,
@@ -369,7 +251,7 @@ const calendarDaysForMonth = (viewDate: Date) => {
 interface AssetFilterSnapshot {
   query: string;
   camera: string;
-  place: string;
+  gpsBounds: GpsBoundsValue | null;
   dateFrom: string;
   dateTo: string;
   selectedClusterId: number | '';
@@ -406,14 +288,18 @@ const assetMatchesLocalFilters = (asset: PhotoAsset, filters: AssetFilterSnapsho
     if (!cameraText.includes(camera)) return false;
   }
 
-  const place = filters.place.trim().toLowerCase();
-  if (place) {
-    const placeText = [asset.place_label, asset.virtual_path].filter(Boolean).join(' ').toLowerCase();
-    if (!placeText.includes(place)) return false;
-  }
-
   if (filters.dateFrom && (!asset.captured_at || asset.captured_at.slice(0, 10) < filters.dateFrom)) return false;
   if (filters.dateTo && (!asset.captured_at || asset.captured_at.slice(0, 10) > filters.dateTo)) return false;
+
+  if (filters.gpsBounds) {
+    const { min_lat, max_lat, min_lon, max_lon } = filters.gpsBounds;
+    if (typeof asset.gps_lat !== 'number' || typeof asset.gps_lon !== 'number') return false;
+    if (asset.gps_lat < min_lat || asset.gps_lat > max_lat) return false;
+    const lonOk = min_lon <= max_lon
+      ? asset.gps_lon >= min_lon && asset.gps_lon <= max_lon
+      : asset.gps_lon >= min_lon || asset.gps_lon <= max_lon;
+    if (!lonOk) return false;
+  }
 
   return true;
 };
@@ -460,7 +346,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [cameraOptions, setCameraOptions] = useState<PhotoCameraOption[]>([]);
   const [cameraInputFocused, setCameraInputFocused] = useState(false);
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
-  const [place, setPlace] = useState('');
+  const [gpsBounds, setGpsBounds] = useState<GpsBoundsValue | null>(null);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [aiSearch, setAiSearch] = useState(true);
+  const [aiQuery, setAiQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedPersonIds, setSelectedPersonIds] = useState<number[]>([]);
@@ -474,6 +363,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [personMergeTargetId, setPersonMergeTargetId] = useState<number | null>(null);
   const [personMergeSearch, setPersonMergeSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingMoreAssets, setLoadingMoreAssets] = useState(false);
+  const [hasMoreAssets, setHasMoreAssets] = useState(false);
   const [loadingPersonAssets, setLoadingPersonAssets] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<PhotoAssetDetail | null>(null);
@@ -486,6 +377,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [galleryZoom, setGalleryZoom] = useState(1);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
+  const assetsLengthRef = useRef(0);
+  const hasMoreAssetsRef = useRef(false);
+  const loadMoreLockRef = useRef(false);
+  const lastAssetsKeyRef = useRef<string | null>(null);
   const cameraOptionsRequestIdRef = useRef(0);
   const personPickerRef = useRef<HTMLDivElement | null>(null);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
@@ -533,32 +428,93 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     }
   }, [apiBasePath]);
 
-  const loadAssets = useCallback(async () => {
+  const buildAssetSearchPayload = useCallback(() => {
+    const payload: Record<string, unknown> = { limit: PHOTO_PAGE_SIZE };
+    if (tab === 'search') {
+      if (!aiSearch && query.trim()) payload.query = query.trim();
+      if (camera.trim()) payload.camera = camera.trim();
+      if (gpsBounds) payload.gps_bounds = gpsBounds;
+      if (dateFrom) payload.date_from = dateFrom;
+      if (dateTo) payload.date_to = dateTo;
+      if (selectedPersonIds.length > 0) {
+        payload.person_ids = selectedPersonIds;
+        payload.person_match = personMatch;
+      }
+      if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
+    }
+    return payload;
+  }, [aiSearch, camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
+
+  const buildSemanticSearchPayload = useCallback(() => {
+    const payload: Record<string, unknown> = { query: aiQuery.trim(), limit: SEMANTIC_SEARCH_LIMIT };
+    if (camera.trim()) payload.camera = camera.trim();
+    if (gpsBounds) payload.gps_bounds = gpsBounds;
+    if (dateFrom) payload.date_from = dateFrom;
+    if (dateTo) payload.date_to = dateTo;
+    return payload;
+  }, [aiQuery, camera, dateFrom, dateTo, gpsBounds]);
+
+  const loadAssets = useCallback(async (force = false) => {
+    const semantic = tab === 'search' && aiSearch && aiQuery.trim().length > 0;
+    const payload = semantic ? buildSemanticSearchPayload() : buildAssetSearchPayload();
+    // Re-renders retrigger this loader (e.g. while typing in AI mode); skip
+    // the request when nothing about it changed.
+    const requestKey = JSON.stringify({ semantic, payload });
+    if (!force && lastAssetsKeyRef.current === requestKey) return;
+    lastAssetsKeyRef.current = requestKey;
     setLoading(true);
     setError(null);
     try {
-      const payload: Record<string, unknown> = { limit: 300 };
-      if (tab === 'search') {
-        if (query.trim()) payload.query = query.trim();
-        if (camera.trim()) payload.camera = camera.trim();
-        if (place.trim()) payload.place = place.trim();
-        if (dateFrom) payload.date_from = dateFrom;
-        if (dateTo) payload.date_to = dateTo;
-        if (selectedPersonIds.length > 0) {
-          payload.person_ids = selectedPersonIds;
-          payload.person_match = personMatch;
-        }
-        if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
+      if (semantic) {
+        const { data } = await axios.post<{ assets?: PhotoAsset[] }>(`${apiBasePath}/semantic-search`, payload);
+        const batch = Array.isArray(data?.assets) ? data.assets : [];
+        setAssets(batch);
+        setHasMoreAssets(false);
+        setSearchPeopleCandidates([]);
+      } else {
+        const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
+        const batch = Array.isArray(data?.assets) ? data.assets : [];
+        setAssets(batch);
+        setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
+        setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
       }
-      const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
-      setAssets(Array.isArray(data?.assets) ? data.assets : []);
-      setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
     } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
+      lastAssetsKeyRef.current = null;
+      setError(readError(
+        e,
+        semantic
+          ? t('photos.errors.semanticSearch', 'AI search failed')
+          : t('photos.errors.loadAssets', 'Failed to load photo assets'),
+      ));
     } finally {
       setLoading(false);
     }
-  }, [apiBasePath, camera, dateFrom, dateTo, personMatch, place, query, selectedClusterId, selectedPersonIds, tab, t]);
+  }, [aiQuery, aiSearch, apiBasePath, buildAssetSearchPayload, buildSemanticSearchPayload, tab, t]);
+
+  const loadMoreAssets = useCallback(async () => {
+    if (loadMoreLockRef.current || !hasMoreAssetsRef.current) return;
+    loadMoreLockRef.current = true;
+    setLoadingMoreAssets(true);
+    try {
+      const payload = buildAssetSearchPayload();
+      payload.offset = assetsLengthRef.current;
+      const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
+      const batch = Array.isArray(data?.assets) ? data.assets : [];
+      setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
+      if (batch.length > 0) {
+        setAssets((prev) => {
+          const seen = new Set(prev.map((asset) => asset.id));
+          const fresh = batch.filter((asset) => !seen.has(asset.id));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      }
+    } catch (e: unknown) {
+      setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
+    } finally {
+      setLoadingMoreAssets(false);
+      loadMoreLockRef.current = false;
+    }
+  }, [apiBasePath, buildAssetSearchPayload, t]);
 
   const loadPersonAssets = useCallback(async (personId: number) => {
     setLoadingPersonAssets(true);
@@ -593,6 +549,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   }, [apiBasePath, t]);
 
   useEffect(() => {
+    assetsLengthRef.current = assets.length;
+  }, [assets]);
+
+  useEffect(() => {
+    hasMoreAssetsRef.current = hasMoreAssets;
+  }, [hasMoreAssets]);
+
+  useEffect(() => {
     loadPeopleAndClusters();
     loadSimilarity();
     loadCameraOptions();
@@ -600,8 +564,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   useEffect(() => {
     if (activePersonId !== null || activeClusterId !== null) return;
+    if (tab === 'places') return;
     loadAssets();
-  }, [activeClusterId, activePersonId, loadAssets]);
+  }, [activeClusterId, activePersonId, loadAssets, tab]);
 
   useEffect(() => {
     if (activePersonId !== null) {
@@ -831,7 +796,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       setSimilarGroups((prev) => prev.map(removeDeleted).filter((group) => group.items.length >= 2));
       setDuplicateDeleteGroup(null);
       setDuplicateKeepIds([]);
-      await Promise.all([loadAssets(), loadSimilarity(), loadPeopleAndClusters()]);
+      await Promise.all([loadAssets(true), loadSimilarity(), loadPeopleAndClusters()]);
       setSimilarGroups((prev) => prev.map(removeDeleted).filter((group) => group.items.length >= 2));
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.deleteDuplicates', 'Failed to delete duplicate photos')));
@@ -942,13 +907,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   }, [personPickerOpen]);
 
   const assetFilterSnapshot = useMemo<AssetFilterSnapshot>(() => ({
-    query: tab === 'search' ? query : '',
+    query: tab === 'search' && !aiSearch ? query : '',
     camera: tab === 'search' ? camera : '',
-    place: tab === 'search' ? place : '',
+    gpsBounds: tab === 'search' ? gpsBounds : null,
     dateFrom: tab === 'search' ? dateFrom : '',
     dateTo: tab === 'search' ? dateTo : '',
     selectedClusterId: tab === 'search' ? selectedClusterId : '',
-  }), [camera, dateFrom, dateTo, place, query, selectedClusterId, tab]);
+  }), [aiSearch, camera, dateFrom, dateTo, gpsBounds, query, selectedClusterId, tab]);
 
   const photoEventQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -1056,7 +1021,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
     if (needsPeople) void loadPeopleAndClusters();
     if (needsSimilarity) void loadSimilarity();
-    if (needsAssetsReload && activePersonId === null && activeClusterId === null) void loadAssets();
+    if (needsAssetsReload && activePersonId === null && activeClusterId === null) void loadAssets(true);
     if (needsFocusedAssetsReload) {
       if (activePersonId !== null) void loadPersonAssets(activePersonId);
       if (activeClusterId !== null) void loadClusterAssets(activeClusterId);
@@ -1145,9 +1110,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   const isInteractiveGalleryTarget = useCallback((target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
-    if (target.closest('input, textarea, select, a, [contenteditable="true"], [role="button"]')) return true;
-    const button = target.closest('button');
-    return Boolean(button && !button.hasAttribute('data-photo-gallery-item'));
+    // Gallery tiles carry role="button" for accessibility but are the zoomable
+    // surface itself — exempt them so pinch / Ctrl+wheel over a photo zooms the
+    // grid. Controls layered on top of tiles (e.g. the preview-retry button)
+    // stay interactive.
+    return Boolean(
+      target.closest(
+        'input, textarea, select, a, [contenteditable="true"], button:not([data-photo-gallery-item]), [role="button"]:not([data-photo-gallery-item])',
+      ),
+    );
   }, []);
 
   const buildGalleryAnchor = useCallback((clientX: number, clientY: number): GalleryZoomAnchor | null => {
@@ -1426,7 +1397,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       key={id}
       onClick={() => setTab(id)}
       className={tab === id ? 'ui-primary-action' : 'ui-secondary-action'}
-      style={{ justifyContent: 'center', minHeight: '38px' }}
+      style={{
+        justifyContent: 'center',
+        minHeight: isMobile ? '34px' : '38px',
+        ...(isMobile ? { flex: '0 0 auto', padding: '6px 12px', fontSize: '12px', whiteSpace: 'nowrap' as const } : {}),
+      }}
     >
       {icon}
       {label}
@@ -1569,7 +1544,52 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '10px', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} className="glass-input" style={{ paddingLeft: '36px' }} placeholder={t('photos.searchPlaceholder', 'Search photos')} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && aiSearch) {
+                e.preventDefault();
+                setAiQuery(query.trim());
+              }
+            }}
+            className="glass-input"
+            style={{ paddingLeft: '36px', paddingRight: '62px' }}
+            placeholder={aiSearch
+              ? t('photos.searchPlaceholderAi', 'AI search — press Enter')
+              : t('photos.searchPlaceholder', 'Search photos')}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setAiSearch((prev) => !prev);
+              setAiQuery('');
+            }}
+            aria-pressed={aiSearch}
+            aria-label={t('photos.search.aiToggle', 'AI semantic search')}
+            title={t('photos.search.aiToggle', 'AI semantic search')}
+            style={{
+              position: 'absolute',
+              right: 6,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              minHeight: '30px',
+              padding: '0 9px',
+              borderRadius: '6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '11px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              border: aiSearch ? '1px solid rgba(129,140,248,0.9)' : '1px solid var(--border-color)',
+              background: aiSearch ? 'rgba(129,140,248,0.22)' : 'rgba(255,255,255,0.04)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <Sparkles size={12} />
+            AI
+          </button>
         </div>
         <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
           <button
@@ -1826,13 +1846,40 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             </div>
           )}
         </div>
-        <input value={place} onChange={(e) => setPlace(e.target.value)} className="glass-input" placeholder={t('photos.placePlaceholder', 'Place')} />
+        <button
+          type="button"
+          onClick={() => setMapPickerOpen(true)}
+          aria-pressed={!!gpsBounds}
+          title={gpsBounds
+            ? `${t('photos.mapFilter.active', 'Map area filter active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
+            : t('photos.mapFilter.button', 'Filter by map area')}
+          className="glass-input"
+          style={{
+            minHeight: '43px',
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            cursor: 'pointer',
+            textAlign: 'left',
+            border: gpsBounds ? '1px solid rgba(129,140,248,0.9)' : undefined,
+            background: gpsBounds ? 'rgba(129,140,248,0.16)' : undefined,
+            color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
+          }}
+        >
+          <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'rgba(165,180,252,0.95)' : 'var(--text-muted)' }} />
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {gpsBounds
+              ? t('photos.mapFilter.active', 'Map area filter active')
+              : t('photos.mapFilter.placeholder', 'Location (pick on map)')}
+          </span>
+        </button>
         <PhotoDatePicker value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: '8px' }}>
           <PhotoDatePicker value={dateTo} onChange={setDateTo} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || place || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
+          {(query || aiQuery || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
             <button
-              onClick={() => { setQuery(''); setCamera(''); setPlace(''); setDateFrom(''); setDateTo(''); setSelectedPersonIds([]); setPersonMatch('any'); setSelectedClusterId(''); }}
+              onClick={() => { setQuery(''); setAiQuery(''); setCamera(''); setGpsBounds(null); setDateFrom(''); setDateTo(''); setSelectedPersonIds([]); setPersonMatch('any'); setSelectedClusterId(''); }}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
               title={t('photos.buttons.clearFilters', 'Clear filters')}
@@ -2073,9 +2120,27 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(120px, 1fr))', gap: '8px', marginBottom: '14px' }}>
+        <div
+          style={isMobile
+            ? {
+              display: 'flex',
+              gap: '6px',
+              overflowX: 'auto',
+              marginBottom: '12px',
+              paddingBottom: '2px',
+              WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'none',
+            }
+            : {
+              display: 'grid',
+              gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 5}, minmax(110px, 1fr))`,
+              gap: '8px',
+              marginBottom: '14px',
+            }}
+        >
           {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
           {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
+          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
           {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
           {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
         </div>
@@ -2087,13 +2152,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         )}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 12px 12px' : '0 20px 20px' }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 0 12px' : '0 20px 20px' }}>
         <main
           ref={galleryScrollRef}
           style={{
             overflow: 'auto',
             minWidth: 0,
-            paddingRight: isMobile ? 0 : '2px',
+            // On mobile the horizontal inset lives on this scroll container so
+            // the photo grids can bleed edge-to-edge with negative margins
+            // without producing horizontal overflow.
+            padding: isMobile ? '0 12px' : undefined,
+            paddingRight: isMobile ? undefined : '2px',
             touchAction: 'pan-y',
           }}
         >
@@ -2105,8 +2174,43 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             ) : groupedAssets.length === 0 ? (
               <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                {timelineAssets.map((asset) => assetTile(asset, timelineAssets))}
+              <div style={{ display: 'flex', flexDirection: 'column', margin: isMobile ? '0 -12px' : undefined }}>
+                {groupedAssets.map(([label, items]) => (
+                  <section key={label}>
+                    <div
+                      style={{
+                        position: 'sticky',
+                        // Stick 2px above the scrollport edge: sticky +
+                        // backdrop-filter rounds fractionally in Chromium and
+                        // otherwise leaves a slit where photos peek through.
+                        top: '-2px',
+                        zIndex: 30,
+                        display: 'flex',
+                        alignItems: 'baseline',
+                        gap: '8px',
+                        padding: isMobile ? '11px 12px 7px' : '11px 6px 7px',
+                        background: 'rgba(8, 10, 16, 0.94)',
+                        backdropFilter: 'blur(10px)',
+                        WebkitBackdropFilter: 'blur(10px)',
+                      }}
+                    >
+                      <span style={{ fontSize: '13.5px', fontWeight: 800 }}>{label}</span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        {t('photos.counts.items', { count: items.length, defaultValue: '{{count}} items' })}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
+                      {items.map((asset) => assetTile(asset, timelineAssets))}
+                    </div>
+                  </section>
+                ))}
+                <InfiniteScrollSentinel
+                  active={hasMoreAssets && !loading}
+                  loading={loadingMoreAssets}
+                  itemCount={assets.length}
+                  rootRef={galleryScrollRef}
+                  onLoadMore={() => void loadMoreAssets()}
+                />
               </div>
             )
           )}
@@ -2135,9 +2239,18 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               {loading && assets.length === 0 ? (
                 <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
-                  {assets.map((asset) => assetTile(asset, assets))}
-                </div>
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap, margin: isMobile ? '0 -12px' : undefined }}>
+                    {assets.map((asset) => assetTile(asset, assets))}
+                  </div>
+                  <InfiniteScrollSentinel
+                    active={hasMoreAssets && !loading}
+                    loading={loadingMoreAssets}
+                    itemCount={assets.length}
+                    rootRef={galleryScrollRef}
+                    onLoadMore={() => void loadMoreAssets()}
+                  />
+                </>
               )}
             </div>
           )}
@@ -2257,9 +2370,35 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               {similarGroups.length === 0 && <EmptyState icon={<Layers size={42} />} label={t('photos.empty.noSimilar', 'No similar groups')} />}
             </div>
           )}
+
+          {tab === 'places' && !isSharedGallery && (
+            <PlacesView
+              apiBasePath={apiBasePath}
+              isMobile={isMobile}
+              gridColumns={photoGridColumns}
+              gridGap={photoGridGap}
+              onOpenAsset={openFullPreview}
+            />
+          )}
         </main>
 
       </div>
+
+      <MapAreaPicker
+        isOpen={mapPickerOpen}
+        bounds={gpsBounds}
+        isMobile={isMobile}
+        apiBasePath={apiBasePath}
+        onApply={(next) => {
+          setGpsBounds(next);
+          setMapPickerOpen(false);
+        }}
+        onClear={() => {
+          setGpsBounds(null);
+          setMapPickerOpen(false);
+        }}
+        onClose={() => setMapPickerOpen(false)}
+      />
 
       <DuplicateDeleteModal
         isOpen={!!duplicateDeleteGroup}
@@ -2273,6 +2412,57 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       />
 
       {previewOverlay}
+    </div>
+  );
+};
+
+const InfiniteScrollSentinel: React.FC<{
+  active: boolean;
+  loading: boolean;
+  itemCount: number;
+  rootRef: React.RefObject<HTMLElement | null>;
+  onLoadMore: () => void;
+}> = ({ active, loading, itemCount, rootRef, onLoadMore }) => {
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const onLoadMoreRef = useRef(onLoadMore);
+
+  useEffect(() => {
+    onLoadMoreRef.current = onLoadMore;
+  }, [onLoadMore]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const node = nodeRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMoreRef.current();
+        }
+      },
+      // Reconnect whenever itemCount changes so a sentinel that stays inside
+      // the margin after an append immediately triggers the next page.
+      { root: rootRef.current ?? null, rootMargin: '900px 0px', threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [active, itemCount, rootRef]);
+
+  if (!active && !loading) return null;
+
+  return (
+    <div
+      ref={nodeRef}
+      style={{
+        minHeight: '1px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: loading ? '18px 0' : 0,
+        color: 'var(--text-muted)',
+      }}
+    >
+      {loading && <Loader2 size={18} className="animate-spin" />}
     </div>
   );
 };
@@ -2296,6 +2486,7 @@ const PhotoDatePicker: React.FC<{
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'days' | 'months' | 'years'>('days');
   const [viewDate, setViewDate] = useState(() => {
     const selected = parseDateInputValue(value) ?? new Date();
     return new Date(selected.getFullYear(), selected.getMonth(), 1);
@@ -2312,6 +2503,7 @@ const PhotoDatePicker: React.FC<{
     if (!open) return;
     const selected = parseDateInputValue(value) ?? new Date();
     setViewDate(new Date(selected.getFullYear(), selected.getMonth(), 1));
+    setViewMode('days');
   }, [open, value]);
 
   useEffect(() => {
@@ -2345,6 +2537,28 @@ const PhotoDatePicker: React.FC<{
     if (isDisabled(key)) return;
     onChange(key);
     setOpen(false);
+  };
+
+  const monthOptions = useMemo(
+    () => Array.from({ length: 12 }, (_, month) => ({
+      month,
+      label: formatLocalizedDate(new Date(2024, month, 1), locale, { month: 'short' }),
+    })),
+    [locale],
+  );
+  const yearGridStart = viewDate.getFullYear() - (((viewDate.getFullYear() % 12) + 12) % 12);
+  const yearOptions = Array.from({ length: 12 }, (_, index) => yearGridStart + index);
+  const headerLabel = viewMode === 'days'
+    ? monthLabel
+    : viewMode === 'months'
+      ? formatLocalizedDate(viewDate, locale, { year: 'numeric' })
+      : `${yearGridStart} – ${yearGridStart + 11}`;
+  const stepView = (direction: -1 | 1) => {
+    setViewDate((prev) => {
+      if (viewMode === 'days') return addCalendarMonths(prev, direction);
+      if (viewMode === 'months') return new Date(prev.getFullYear() + direction, prev.getMonth(), 1);
+      return new Date(prev.getFullYear() + direction * 12, prev.getMonth(), 1);
+    });
   };
 
   return (
@@ -2390,70 +2604,167 @@ const PhotoDatePicker: React.FC<{
           <div style={{ display: 'grid', gridTemplateColumns: '34px 1fr 34px', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
             <button
               type="button"
-              onClick={() => setViewDate((prev) => addCalendarMonths(prev, -1))}
+              onClick={() => stepView(-1)}
               className="glass"
-              aria-label={t('photos.calendar.previousMonth', 'Previous month')}
-              title={t('photos.calendar.previousMonth', 'Previous month')}
+              aria-label={t('photos.calendar.previous', 'Previous')}
+              title={t('photos.calendar.previous', 'Previous')}
               style={{ height: '32px', border: '1px solid rgba(255,255,255,0.10)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronLeft size={16} />
             </button>
-            <div style={{ textAlign: 'center', fontSize: '13px', fontWeight: 800, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {monthLabel}
-            </div>
             <button
               type="button"
-              onClick={() => setViewDate((prev) => addCalendarMonths(prev, 1))}
+              onClick={() => setViewMode((mode) => (mode === 'days' ? 'months' : 'years'))}
+              disabled={viewMode === 'years'}
+              aria-label={t('photos.calendar.zoomOut', 'Wider range')}
+              title={viewMode === 'years' ? undefined : t('photos.calendar.zoomOut', 'Wider range')}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                textAlign: 'center',
+                fontSize: '13px',
+                fontWeight: 800,
+                color: 'var(--text-primary)',
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                cursor: viewMode === 'years' ? 'default' : 'pointer',
+                padding: '6px 2px',
+                borderRadius: '7px',
+              }}
+            >
+              {headerLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepView(1)}
               className="glass"
-              aria-label={t('photos.calendar.nextMonth', 'Next month')}
-              title={t('photos.calendar.nextMonth', 'Next month')}
+              aria-label={t('photos.calendar.next', 'Next')}
+              title={t('photos.calendar.next', 'Next')}
               style={{ height: '32px', border: '1px solid rgba(255,255,255,0.10)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronRight size={16} />
             </button>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', marginBottom: '4px' }}>
-            {weekdayLabels.map((label, index) => (
-              <div key={`${label}-${index}`} style={{ height: '22px', display: 'grid', placeItems: 'center', color: 'var(--text-muted)', fontSize: '11px', fontWeight: 700 }}>
-                {label}
+          {viewMode === 'days' && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', marginBottom: '4px' }}>
+                {weekdayLabels.map((label, index) => (
+                  <div key={`${label}-${index}`} style={{ height: '22px', display: 'grid', placeItems: 'center', color: 'var(--text-muted)', fontSize: '11px', fontWeight: 700 }}>
+                    {label}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
-            {days.map(({ date, key, inMonth }) => {
-              const selected = key === selectedKey;
-              const today = key === todayKey;
-              const disabled = isDisabled(key);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="photo-calendar-day"
-                  disabled={disabled}
-                  onClick={() => selectDate(key)}
-                  aria-label={formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' })}
-                  style={{
-                    height: '32px',
-                    border: selected
-                      ? '1px solid rgba(129,140,248,0.95)'
-                      : today
-                        ? '1px solid rgba(255,255,255,0.35)'
-                        : '1px solid transparent',
-                    borderRadius: '7px',
-                    background: selected ? 'rgba(129,140,248,0.28)' : 'transparent',
-                    color: disabled ? 'rgba(255,255,255,0.22)' : inMonth ? 'var(--text-primary)' : 'rgba(255,255,255,0.36)',
-                    cursor: disabled ? 'not-allowed' : 'pointer',
-                    fontSize: '12px',
-                    fontWeight: selected ? 800 : 600,
-                  }}
-                >
-                  {date.getDate()}
-                </button>
-              );
-            })}
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
+                {days.map(({ date, key, inMonth }) => {
+                  const selected = key === selectedKey;
+                  const today = key === todayKey;
+                  const disabled = isDisabled(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className="photo-calendar-day"
+                      disabled={disabled}
+                      onClick={() => selectDate(key)}
+                      aria-label={formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' })}
+                      style={{
+                        height: '32px',
+                        border: selected
+                          ? '1px solid rgba(129,140,248,0.95)'
+                          : today
+                            ? '1px solid rgba(255,255,255,0.35)'
+                            : '1px solid transparent',
+                        borderRadius: '7px',
+                        background: selected ? 'rgba(129,140,248,0.28)' : 'transparent',
+                        color: disabled ? 'rgba(255,255,255,0.22)' : inMonth ? 'var(--text-primary)' : 'rgba(255,255,255,0.36)',
+                        cursor: disabled ? 'not-allowed' : 'pointer',
+                        fontSize: '12px',
+                        fontWeight: selected ? 800 : 600,
+                      }}
+                    >
+                      {date.getDate()}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {viewMode === 'months' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+              {monthOptions.map(({ month, label }) => {
+                const current = viewDate.getMonth() === month;
+                const selectedMonth = selectedDate
+                  && selectedDate.getFullYear() === viewDate.getFullYear()
+                  && selectedDate.getMonth() === month;
+                return (
+                  <button
+                    key={month}
+                    type="button"
+                    onClick={() => {
+                      setViewDate((prev) => new Date(prev.getFullYear(), month, 1));
+                      setViewMode('days');
+                    }}
+                    style={{
+                      height: '40px',
+                      border: selectedMonth
+                        ? '1px solid rgba(129,140,248,0.95)'
+                        : current
+                          ? '1px solid rgba(255,255,255,0.35)'
+                          : '1px solid transparent',
+                      borderRadius: '7px',
+                      background: selectedMonth ? 'rgba(129,140,248,0.28)' : 'transparent',
+                      color: 'var(--text-primary)',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: selectedMonth ? 800 : 600,
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {viewMode === 'years' && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '5px' }}>
+              {yearOptions.map((year) => {
+                const current = viewDate.getFullYear() === year;
+                const selectedYear = selectedDate?.getFullYear() === year;
+                return (
+                  <button
+                    key={year}
+                    type="button"
+                    onClick={() => {
+                      setViewDate((prev) => new Date(year, prev.getMonth(), 1));
+                      setViewMode('months');
+                    }}
+                    style={{
+                      height: '40px',
+                      border: selectedYear
+                        ? '1px solid rgba(129,140,248,0.95)'
+                        : current
+                          ? '1px solid rgba(255,255,255,0.35)'
+                          : '1px solid transparent',
+                      borderRadius: '7px',
+                      background: selectedYear ? 'rgba(129,140,248,0.28)' : 'transparent',
+                      color: 'var(--text-primary)',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: selectedYear ? 800 : 600,
+                    }}
+                  >
+                    {year}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginTop: '10px' }}>
             <button

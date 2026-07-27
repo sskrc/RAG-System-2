@@ -36,7 +36,10 @@ use uuid::Uuid;
 
 use crate::api::files::delete_recursive;
 
-const DEFAULT_AGENT_MAX_STEPS: usize = 0;
+// Non-zero default so a looping or injection-driven model cannot run the
+// tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set
+// it to 0 to explicitly opt into an unbounded loop).
+const DEFAULT_AGENT_MAX_STEPS: usize = 40;
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
@@ -126,6 +129,7 @@ enum ToolKind {
     PhotoSearch,
     PhotoPeople,
     FfmpegConvert,
+    ImageUpscale,
     PresentFiles,
     McpSearxngWebSearch,
 }
@@ -172,6 +176,12 @@ struct ToolResult {
     source_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_filename: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target_format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,6 +236,9 @@ impl ToolResult {
             source_uuid: None,
             source_path: None,
             source_label: None,
+            model_id: None,
+            scale: None,
+            output_filename: None,
             target_format: None,
             save_to_storage: None,
             status_url: None,
@@ -309,6 +322,7 @@ mod ollama;
 mod operations;
 mod prompt;
 mod rag_search;
+pub(crate) use rag_search::rag_search_photo_uuids;
 mod runtime;
 mod safety;
 mod schema;

@@ -223,6 +223,7 @@ pub struct PhotoAssetQuery {
     pub place: Option<String>,
     pub places: Vec<String>,
     pub place_match_all: bool,
+    pub gps_bounds: Option<PhotoGpsBounds>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub dir_prefixes: Vec<String>,
@@ -233,6 +234,14 @@ pub struct PhotoAssetQuery {
     pub index_uid: Option<u32>,
     pub limit: i64,
     pub offset: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PhotoGpsBounds {
+    pub min_lat: f64,
+    pub max_lat: f64,
+    pub min_lon: f64,
+    pub max_lon: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -1312,6 +1321,22 @@ impl PhotoStore {
             query.place_match_all,
             &["place_label", "virtual_path"],
         );
+
+        if let Some(bounds) = query.gps_bounds {
+            sql.push_str(
+                " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND gps_lat >= ? AND gps_lat <= ?",
+            );
+            params.push(Box::new(bounds.min_lat));
+            params.push(Box::new(bounds.max_lat));
+            if bounds.min_lon <= bounds.max_lon {
+                sql.push_str(" AND gps_lon >= ? AND gps_lon <= ?");
+            } else {
+                // The selected area crosses the antimeridian.
+                sql.push_str(" AND (gps_lon >= ? OR gps_lon <= ?)");
+            }
+            params.push(Box::new(bounds.min_lon));
+            params.push(Box::new(bounds.max_lon));
+        }
 
         let dir_prefixes = normalize_dir_prefixes(query.dir_prefixes);
         if !dir_prefixes.is_empty() && !dir_prefixes.iter().any(|prefix| prefix == "/") {

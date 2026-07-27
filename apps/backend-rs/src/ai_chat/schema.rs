@@ -23,8 +23,12 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
     })
 }
 
-pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
-    vec![
+pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
+    let photo_tools_enabled = photo_explorer_enabled(state);
+    let media_conversion_tools_enabled = media_conversion_enabled(state);
+    let image_upscale_tools_enabled = image_upscale_enabled(state);
+
+    let mut tools = vec![
         tool_def_schema(
             "search_rag",
             "RAG/本文/画像内容/OCR/被写体など曖昧な内容検索をします。人物名や『写っている画像』のような依頼にも使います。ファイル名や path だけを探す場合は search_files を使ってください。",
@@ -242,7 +246,10 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
             ToolKind::YtDlpDownloadSearch,
             None,
         ),
-        tool_def_schema(
+        ];
+
+    if photo_tools_enabled {
+        tools.push(tool_def_schema(
             "media_search",
             "画像・動画の共通RDBメタデータ検索です。カメラ、場所、撮影日などのメディアメタデータ条件が明示された場合だけ使えます。被写体・画像内容・曖昧な写真検索だけなら search_rag または search_files を使ってください。登録人物/顔には photo_search を使ってください。",
             object_schema(
@@ -271,8 +278,8 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
             ),
             ToolKind::MediaSearch,
             None,
-        ),
-        tool_def_schema(
+        ));
+        tools.push(tool_def_schema(
             "photo_search",
             "Photo Explorer の登録人物/顔を条件に画像・動画を検索します。顔DBが必要なので person または people は必須です。被写体の見た目だけを探す場合は search_rag を使ってください。",
             object_schema(
@@ -307,8 +314,8 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
             ),
             ToolKind::PhotoSearch,
             None,
-        ),
-        tool_def_schema(
+        ));
+        tools.push(tool_def_schema(
             "photo_people",
             "Photo Explorer に登録済みの人物/顔の名前候補を確認します。photo_search の person/people 条件に渡す名前を確認したい場合だけ使ってください。",
             object_schema(
@@ -321,8 +328,11 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
             ),
             ToolKind::PhotoPeople,
             None,
-        ),
-        tool_def_schema(
+        ));
+    }
+
+    if media_conversion_tools_enabled {
+        tools.push(tool_def_schema(
             "ffmpeg_convert",
             "ffmpeg 変換の確認待ち操作を作成します。",
             object_schema(
@@ -336,29 +346,51 @@ pub(super) fn base_tool_definitions() -> Vec<ToolDef> {
             ),
             ToolKind::FfmpegConvert,
             None,
-        ),
-        tool_def_schema(
-            "present_files",
-            "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
+        ));
+    }
+
+    if image_upscale_tools_enabled {
+        tools.push(tool_def_schema(
+            "image_upscale",
+            "画像高解像度化の確認待ち操作を作成します。source には uuid:... 形式の UUID か / から始まるファイル path を指定してください。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
             object_schema(
                 json!({
+                    "source": {"type": "string"},
+                    "source_uuid": {"type": "string"},
                     "path": {"type": "string"},
-                    "paths": {"type": "array", "items": {"type": "string"}},
-                    "target": {"type": "string"},
-                    "targets": {"type": "array", "items": {"type": "string"}},
-                    "note": {"type": "string"},
-                    "description": {"type": "string"},
+                    "model_id": {"type": "string"},
+                    "save_to_storage": {"type": "boolean"},
                 }),
-                &[],
+                &["source"],
             ),
-            ToolKind::PresentFiles,
+            ToolKind::ImageUpscale,
             None,
+        ));
+    }
+
+    tools.push(tool_def_schema(
+        "present_files",
+        "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
+        object_schema(
+            json!({
+                "path": {"type": "string"},
+                "paths": {"type": "array", "items": {"type": "string"}},
+                "target": {"type": "string"},
+                "targets": {"type": "array", "items": {"type": "string"}},
+                "note": {"type": "string"},
+                "description": {"type": "string"},
+            }),
+            &[],
         ),
-    ]
+        ToolKind::PresentFiles,
+        None,
+    ));
+
+    tools
 }
 
 pub(super) async fn build_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
-    let mut tools = base_tool_definitions();
+    let mut tools = base_tool_definitions(state);
     if searxng_mcp_enabled() {
         tools.push(searxng_tool_definition());
     }

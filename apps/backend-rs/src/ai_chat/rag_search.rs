@@ -133,6 +133,26 @@ pub(super) async fn rag_search_impl(
     Ok(result)
 }
 
+/// Runs the same RAG pipeline as the `search_rag` chat tool (people-name
+/// expansion included) and returns the ranked file UUIDs, so callers such as
+/// the photo explorer can map hits back to their own asset records.
+pub(crate) async fn rag_search_photo_uuids(
+    state: &Arc<ApiState>,
+    uid: u32,
+    query: &str,
+    max_files: usize,
+) -> Result<Vec<String>, String> {
+    let (expanded, _people) = expand_photo_people_query(state, uid, query);
+    let top_k = max_files.saturating_mul(2).clamp(10, 160);
+    let profile = build_query_profile(&expanded, top_k);
+    let result = search_units(state, uid, &expanded, top_k, Some(profile)).await?;
+    Ok(result
+        .files
+        .iter()
+        .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
+        .collect())
+}
+
 async fn search_units(
     state: &Arc<ApiState>,
     uid: u32,
@@ -1196,6 +1216,7 @@ fn photo_person_has_visible_assets(
             place: None,
             places: Vec::new(),
             place_match_all: false,
+            gps_bounds: None,
             date_from: None,
             date_to: None,
             dir_prefixes: Vec::new(),

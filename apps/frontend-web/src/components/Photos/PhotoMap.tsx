@@ -1,0 +1,173 @@
+import React, { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+export interface PhotoGeoAsset {
+  id: number;
+  lat: number;
+  lon: number;
+  media_type: string;
+  captured_at?: string | null;
+  place_label?: string | null;
+  thumbnail_url: string;
+}
+
+const CLUSTER_CELL_PX = 88;
+const MARKER_SIZE = 54;
+
+interface ClusterBucket {
+  latSum: number;
+  lonSum: number;
+  items: PhotoGeoAsset[];
+}
+
+const PHOTO_MAP_STYLES = `
+.photo-map-container { width: 100%; height: 100%; background: #0b0d16; outline: none; }
+.photo-map-container .leaflet-tile-pane { filter: brightness(0.78) saturate(0.72) contrast(1.02); }
+.photo-map-container .leaflet-control-attribution { background: rgba(11,13,22,0.72); color: rgba(255,255,255,0.55); }
+.photo-map-container .leaflet-control-attribution a { color: rgba(147,197,253,0.85); }
+.photo-map-container .leaflet-control-zoom a {
+  background: rgba(21,24,35,0.92); color: #fff; border-color: rgba(255,255,255,0.14);
+}
+.photo-map-container .leaflet-control-zoom a:hover { background: rgba(40,45,64,0.95); }
+.photo-map-marker-wrap { background: transparent; border: none; }
+.photo-map-marker {
+  position: relative; width: ${MARKER_SIZE}px; height: ${MARKER_SIZE}px; border-radius: 12px;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.45); border: 2px solid rgba(255,255,255,0.92);
+  background: #1b1e2b; cursor: pointer; transition: transform 0.12s ease; box-sizing: border-box;
+}
+.photo-map-marker:hover { transform: scale(1.07); z-index: 10; }
+.photo-map-marker img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
+.photo-map-marker-count {
+  position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 5px;
+  border-radius: 999px; background: #4f6ef7; color: #fff; font-size: 11px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid rgba(11,13,22,0.9); box-sizing: border-box;
+}
+`;
+
+function renderClusters(
+  map: L.Map,
+  layer: L.LayerGroup,
+  points: PhotoGeoAsset[],
+  onOpenAssetRef: React.MutableRefObject<(assetId: number) => void>,
+) {
+  layer.clearLayers();
+  if (points.length === 0) return;
+
+  const zoom = map.getZoom();
+  const bounds = map.getBounds().pad(0.35);
+  const buckets = new Map<string, ClusterBucket>();
+  for (const point of points) {
+    if (!bounds.contains([point.lat, point.lon])) continue;
+    const projected = map.project([point.lat, point.lon], zoom);
+    const key = `${Math.floor(projected.x / CLUSTER_CELL_PX)}:${Math.floor(projected.y / CLUSTER_CELL_PX)}`;
+    const bucket = buckets.get(key) ?? { latSum: 0, lonSum: 0, items: [] };
+    bucket.latSum += point.lat;
+    bucket.lonSum += point.lon;
+    bucket.items.push(point);
+    buckets.set(key, bucket);
+  }
+
+  for (const bucket of buckets.values()) {
+    const count = bucket.items.length;
+    const center: [number, number] = [bucket.latSum / count, bucket.lonSum / count];
+    const representative = bucket.items[0];
+    const badge = count > 1
+      ? `<span class="photo-map-marker-count">${count > 999 ? '999+' : count}</span>`
+      : '';
+    const icon = L.divIcon({
+      className: 'photo-map-marker-wrap',
+      html: `<div class="photo-map-marker"><img src="${representative.thumbnail_url}" alt="" loading="lazy" onerror="this.style.display='none'" />${badge}</div>`,
+      iconSize: [MARKER_SIZE, MARKER_SIZE],
+      iconAnchor: [MARKER_SIZE / 2, MARKER_SIZE / 2],
+    });
+    const marker = L.marker(center, { icon });
+    marker.on('click', () => {
+      if (count === 1 || map.getZoom() >= 18) {
+        onOpenAssetRef.current(representative.id);
+        return;
+      }
+      const clusterBounds = L.latLngBounds(
+        bucket.items.map((item) => [item.lat, item.lon] as [number, number]),
+      );
+      const targetZoom = map.getBoundsZoom(clusterBounds.pad(0.25));
+      if (targetZoom <= map.getZoom()) {
+        map.setView(clusterBounds.getCenter(), Math.min(map.getZoom() + 2, 19));
+      } else {
+        map.fitBounds(clusterBounds.pad(0.25), { maxZoom: 19 });
+      }
+    });
+    marker.addTo(layer);
+  }
+}
+
+const PhotoMap: React.FC<{
+  points: PhotoGeoAsset[];
+  onOpenAsset: (assetId: number) => void;
+}> = ({ points, onOpenAsset }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const pointsRef = useRef(points);
+  const onOpenAssetRef = useRef(onOpenAsset);
+  const fittedRef = useRef(false);
+
+  useEffect(() => {
+    onOpenAssetRef.current = onOpenAsset;
+  }, [onOpenAsset]);
+
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || mapRef.current) return undefined;
+
+    const map = L.map(node, { zoomControl: true, worldCopyJump: true, minZoom: 2 });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    map.setView([20, 0], 2);
+    const markerLayer = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    markerLayerRef.current = markerLayer;
+
+    const refresh = () => renderClusters(map, markerLayer, pointsRef.current, onOpenAssetRef);
+    map.on('moveend', refresh);
+    map.on('zoomend', refresh);
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => map.invalidateSize())
+      : null;
+    resizeObserver?.observe(node);
+
+    return () => {
+      resizeObserver?.disconnect();
+      map.off();
+      map.remove();
+      mapRef.current = null;
+      markerLayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    pointsRef.current = points;
+    const map = mapRef.current;
+    const layer = markerLayerRef.current;
+    if (!map || !layer) return;
+    if (!fittedRef.current && points.length > 0) {
+      fittedRef.current = true;
+      const bounds = L.latLngBounds(points.map((point) => [point.lat, point.lon] as [number, number]));
+      map.fitBounds(bounds.pad(0.2), { maxZoom: 12 });
+    }
+    renderClusters(map, layer, points, onOpenAssetRef);
+  }, [points]);
+
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <style>{PHOTO_MAP_STYLES}</style>
+      <div ref={containerRef} className="photo-map-container" />
+    </div>
+  );
+};
+
+export default PhotoMap;

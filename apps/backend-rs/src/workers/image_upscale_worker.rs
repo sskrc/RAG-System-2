@@ -141,6 +141,7 @@ pub struct ImageUpscaleStartJobParams {
     pub target_path: PathBuf,
     pub parent_ino: u64,
     pub uid: u32,
+    pub uid_is_admin: bool,
     pub user_default_gid: u32,
     pub model_id: String,
     pub save_to_storage: bool,
@@ -1108,6 +1109,21 @@ impl ImageUpscaleManager {
             };
             if parent.kind != FileKind::Directory {
                 let message = "Output destination is not a directory".to_string();
+                let _ = update_job_snapshot(&jobs, &job_id, |job| {
+                    job.status = ImageUpscaleJobStatus::Failed(message.clone());
+                    job.progress = 100.0;
+                    job.stage = Some("failed".to_string());
+                    job.stage_detail = Some(message.clone());
+                });
+                return;
+            }
+            // Re-check write permission at import time: the ACL may have been
+            // revoked between job start and completion.
+            if !params.uid_is_admin
+                && !crate::api::util::is_physical_storage(&parent)
+                && !parent.can_write(params.uid, params.user_default_gid)
+            {
+                let message = "Write access denied".to_string();
                 let _ = update_job_snapshot(&jobs, &job_id, |job| {
                     job.status = ImageUpscaleJobStatus::Failed(message.clone());
                     job.progress = 100.0;

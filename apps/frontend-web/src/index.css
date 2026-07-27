@@ -765,7 +765,10 @@ body {
     height: var(--app-viewport-height);
   }
 
-  main {
+  /* Scoped to the app shell's <main>: PhotoExplorer uses <main> as its
+     gallery scroll container, and a forced top padding there pushes sticky
+     date headers below the scrollport edge. */
+  .app-main {
     padding: 16px !important;
     max-width: none !important;
   }

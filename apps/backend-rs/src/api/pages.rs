@@ -478,13 +478,14 @@ pub async fn verify_public_page(
 
     if let Some(hash) = page.password_hash {
         let provided = payload.password.unwrap_or_default();
-        if crate::common::util::hash_password(&provided) != hash {
+        if !crate::common::util::verify_password(&provided, &hash) {
             return (StatusCode::UNAUTHORIZED, "Invalid password").into_response();
         }
     }
 
     let cookie_name = format!("page_{}", slug);
-    let cookie = Cookie::build((cookie_name, "verified".to_string()))
+    let cookie_val = crate::common::util::sign_access_token(&slug);
+    let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
@@ -520,12 +521,11 @@ fn ensure_page_authorized(
             .and_then(|h| h.to_str().ok())
             .unwrap_or("");
 
-        let has_cookie = cookies
-            .split(';')
-            .map(|c| c.trim())
-            .any(|c| c.starts_with(&cookie_name) && c.contains("verified"));
+        let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
+            .map(|value| crate::common::util::verify_access_token(slug, value))
+            .unwrap_or(false);
 
-        if !has_cookie {
+        if !verified {
             return Err((
                 StatusCode::UNAUTHORIZED,
                 "Password verification required".to_string(),

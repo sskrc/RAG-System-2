@@ -66,10 +66,13 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
             if (!cancelled) setIframeUrl('');
         });
 
-        // Collabora Online postMessage API
+        // Collabora Online postMessage API. The Collabora iframe is served from
+        // our own origin (collaboraUrl = window.location.origin), so only accept
+        // messages from that origin and ignore anything from other windows.
         const handleMessage = (e: MessageEvent) => {
-            // Collabora might send messages from different origins depending on setup
-            // For now we trust messages that look like Collabora events
+            if (e.origin !== window.location.origin) {
+                return;
+            }
             try {
                 const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
 

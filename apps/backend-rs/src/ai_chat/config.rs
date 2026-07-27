@@ -44,6 +44,36 @@ pub(super) fn resolve_state_config(state: &ApiState) -> OllamaConfig {
     ollama_config(state)
 }
 
+fn resolve_config_bool<F>(state: &ApiState, getter: F, default: bool) -> bool
+where
+    F: Fn(&crate::common::config::Config) -> Option<bool>,
+{
+    state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| getter(&cfg))
+        .or_else(|| {
+            crate::common::config::Config::load_from_env()
+                .ok()
+                .and_then(|cfg| getter(&cfg))
+        })
+        .unwrap_or(default)
+}
+
+pub(super) fn media_conversion_enabled(state: &ApiState) -> bool {
+    resolve_config_bool(state, |cfg| cfg.media_conversion_enabled, true)
+}
+
+pub(super) fn image_upscale_enabled(state: &ApiState) -> bool {
+    resolve_config_bool(state, |cfg| cfg.image_upscale_enabled, true)
+}
+
+pub(super) fn photo_explorer_enabled(state: &ApiState) -> bool {
+    resolve_config_bool(state, |cfg| cfg.photo_explorer_enabled, true)
+}
+
 fn ollama_chat_num_ctx() -> usize {
     let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
     let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);

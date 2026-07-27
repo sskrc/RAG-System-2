@@ -502,26 +502,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return [runtime, executionProvider, device, status].filter(Boolean).join(' · ');
     };
 
-    const getOcrState = (entry?: AiWorkerOcrStatus): ServiceState => {
-        if (!entry) return 'not_monitored';
-        const provider = (entry.provider || '').trim().toLowerCase();
-        const status = (entry.status || '').trim().toLowerCase();
-        if (provider === 'disabled' || status === 'disabled') return 'not_configured';
-        if (entry.error || status === 'error' || status.startsWith('http_')) return 'down';
-        if (entry.loaded === true || status === 'ready' || status === 'operational') return 'operational';
-        if (status === 'unloaded') return 'not_monitored';
-        return 'warning';
-    };
-
-    const getFaceState = (entry?: AiWorkerFaceStatus): ServiceState => {
-        if (!entry) return 'not_monitored';
-        const provider = (entry.provider || entry.backend || '').trim().toLowerCase();
-        if (provider === 'disabled') return 'not_configured';
-        if (entry.error) return 'down';
-        if (entry.loaded === true) return 'operational';
-        return 'not_monitored';
-    };
-
     const getAiWorkerState = (entry?: AiWorkerStatus): ServiceState => {
         if (!entry) return 'not_monitored';
         const status = (entry.status || '').trim().toLowerCase();
@@ -697,32 +677,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 important: true,
                 error: serviceStatus.aiWorkerError,
                 dependency: true,
-                children: [
-                    {
-                        key: 'ocr',
-                        name: t('dashboard.overview.ocr'),
-                        state: getOcrState(aiWorkerOcrStatus),
-                        detail: describeOcr(aiWorkerOcrStatus),
-                        dependency: true,
-                        chips: [
-                            aiWorkerOcrStatus?.configured_device && aiWorkerOcrStatus.configured_device !== 'none' ? `cfg ${aiWorkerOcrStatus.configured_device}` : null,
-                            aiWorkerOcrStatus?.actual_device && aiWorkerOcrStatus.actual_device !== 'none' ? `actual ${aiWorkerOcrStatus.actual_device}` : null,
-                            aiWorkerOcrStatus?.supported_devices?.length ? aiWorkerOcrStatus.supported_devices.join('/') : null,
-                        ].filter(Boolean) as string[],
-                    },
-                    {
-                        key: 'face',
-                        name: t('dashboard.overview.face'),
-                        state: getFaceState(aiWorkerFaceStatus),
-                        detail: describeFace(aiWorkerFaceStatus),
-                        dependency: true,
-                        chips: [
-                            aiWorkerFaceStatus?.execution_provider || aiWorkerFaceStatus?.execution_providers?.[0] || null,
-                            aiWorkerFaceStatus?.device && aiWorkerFaceStatus.device !== 'none' ? aiWorkerFaceStatus.device : null,
-                            typeof aiWorkerFaceStatus?.det_size === 'number' ? `${aiWorkerFaceStatus.det_size}px` : null,
-                        ].filter(Boolean) as string[],
-                    },
-                ],
             },
         ],
     };
