@@ -518,6 +518,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const previewNode = isHtml ? (
         <iframe
             title={t('preview.htmlPreview', { defaultValue: 'HTML Preview' })}
+            // Preview untrusted HTML in an opaque-origin sandbox: scripts may run
+            // for fidelity, but without `allow-same-origin` they cannot touch the
+            // app's cookies/localStorage or make authenticated same-origin requests.
+            sandbox="allow-scripts allow-popups"
             srcDoc={value}
             style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
         />
@@ -537,6 +541,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     ) : isTsx ? (
         <iframe
             title={t('preview.tsxPreview', { defaultValue: 'TSX Preview' })}
+            sandbox="allow-scripts allow-popups"
             srcDoc={tsxPreviewContent}
             style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
         />

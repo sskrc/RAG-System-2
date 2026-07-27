@@ -96,6 +96,10 @@ export interface PreviewPhotoFace {
     effective_cluster_key?: string | null;
     cluster_key?: string | null;
     frame_ms?: number | null;
+    bbox_x?: number | null;
+    bbox_y?: number | null;
+    bbox_w?: number | null;
+    bbox_h?: number | null;
     confidence?: number | null;
     manual_status?: string;
 }
@@ -149,6 +153,7 @@ interface MediaInfoSheetProps {
     richMetadata?: RichMetadata;
     photoDetail?: PreviewPhotoDetail | null;
     faceThumbnailUrl?: (faceId: number) => string;
+    onFaceSelect?: (face: PreviewPhotoFace) => void;
 }
 
 const faceThumbnailUrlById = (faceId: number) => `/api/fs/photos/faces/${faceId}/thumbnail`;
@@ -424,12 +429,22 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
     );
 };
 
-const PersonFaceChip: React.FC<{ name: string; thumbnailUrl: string }> = ({ name, thumbnailUrl }) => {
+const PersonFaceChip: React.FC<{
+    name: string;
+    thumbnailUrl: string;
+    onSelect?: () => void;
+    selectLabel?: string;
+}> = ({ name, thumbnailUrl, onSelect, selectLabel }) => {
     const [failed, setFailed] = useState(false);
 
     return (
-        <div
+        <button
+            type="button"
             title={name}
+            onClick={onSelect}
+            disabled={!onSelect}
+            aria-label={selectLabel || name}
+            className="media-info-person-chip no-preview-zoom"
             style={{
                 width: '76px',
                 minWidth: 0,
@@ -437,6 +452,14 @@ const PersonFaceChip: React.FC<{ name: string; thumbnailUrl: string }> = ({ name
                 flexDirection: 'column',
                 alignItems: 'center',
                 gap: '7px',
+                margin: 0,
+                padding: '4px',
+                border: 'none',
+                borderRadius: '14px',
+                background: 'transparent',
+                color: 'inherit',
+                appearance: 'none',
+                cursor: onSelect ? 'pointer' : 'default',
             }}
         >
             <span style={{
@@ -476,7 +499,7 @@ const PersonFaceChip: React.FC<{ name: string; thumbnailUrl: string }> = ({ name
             }}>
                 {name}
             </span>
-        </div>
+        </button>
     );
 };
 
@@ -488,11 +511,17 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     richMetadata,
     photoDetail,
     faceThumbnailUrl,
+    onFaceSelect,
 }) => {
     const { t } = useTranslation();
 
     const asset = photoDetail?.asset;
-    const faces = useMemo(() => photoDetail?.faces ?? [], [photoDetail?.faces]);
+    const faces = useMemo(
+        () => (photoDetail?.faces ?? []).filter(
+            (face) => face.manual_status !== 'not_a_face' && face.manual_status !== 'ignored',
+        ),
+        [photoDetail?.faces],
+    );
     const isVideo = (metadata.mediaType || asset?.media_type || '').toLowerCase() === 'video';
 
     const rich = richMetadata && typeof richMetadata === 'object' ? richMetadata : {};
@@ -597,11 +626,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     const peopleFaces = useMemo(() => {
         const unknownPerson = t('preview.mediaInfo.unknownPerson', 'Unknown');
         return faces.map((face) => ({
-            id: face.id,
+            face,
             name: asText(face.person_name) || unknownPerson,
         }));
     }, [faces, t]);
-    const faceTotal = photoDetail?.faces.length || asset?.face_count || peopleFaces.length;
+    const faceTotal = peopleFaces.length || asset?.face_count || 0;
 
     const hasOverview = Boolean(capturedAt || modifiedAt || camera || formatBadge || summaryPieces.length > 0);
     const hasPhotoMeta = Boolean(lensModel || iso || aperture || exposure || focalLength || orientation);
@@ -870,9 +899,14 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         }}>
                             {peopleFaces.map((face) => (
                                 <PersonFaceChip
-                                    key={face.id}
+                                    key={face.face.id}
                                     name={face.name}
-                                    thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(face.id)}
+                                    thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(face.face.id)}
+                                    onSelect={onFaceSelect ? () => onFaceSelect(face.face) : undefined}
+                                    selectLabel={t(
+                                        'preview.mediaInfo.jumpToPerson',
+                                        { name: face.name, defaultValue: 'Show {{name}} in the preview' },
+                                    )}
                                 />
                             ))}
                         </div>

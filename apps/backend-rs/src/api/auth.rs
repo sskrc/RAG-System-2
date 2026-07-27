@@ -93,10 +93,26 @@ fn sanitize_return_to(value: Option<&str>) -> String {
     value.to_string()
 }
 
+/// Whether auth cookies carry the `Secure` attribute. Defaults to true so the
+/// bearer session cookie is never transmitted over plaintext HTTP; set
+/// `FS_COOKIE_SECURE=false` only for local HTTP development.
+pub fn cookie_secure() -> bool {
+    std::env::var("FS_COOKIE_SECURE")
+        .ok()
+        .map(|v| {
+            !matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+        })
+        .unwrap_or(true)
+}
+
 fn build_logout_cookie(name: &'static str) -> Cookie<'static> {
     Cookie::build((name, ""))
         .path("/")
         .http_only(true)
+        .secure(cookie_secure())
         .same_site(SameSite::Lax)
         .build()
 }
@@ -299,6 +315,7 @@ pub async fn login_handler(
             Cookie::build((COOKIE_CSRF_NAME, csrf_token.secret().to_string()))
                 .path("/")
                 .http_only(true)
+                .secure(cookie_secure())
                 .same_site(SameSite::Lax)
                 .build(),
         )
@@ -306,6 +323,7 @@ pub async fn login_handler(
             Cookie::build((COOKIE_NONCE_NAME, nonce.secret().to_string()))
                 .path("/")
                 .http_only(true)
+                .secure(cookie_secure())
                 .same_site(SameSite::Lax)
                 .build(),
         )
@@ -313,6 +331,7 @@ pub async fn login_handler(
             Cookie::build((COOKIE_RETURN_TO_NAME, return_to))
                 .path("/")
                 .http_only(true)
+                .secure(cookie_secure())
                 .same_site(SameSite::Lax)
                 .build(),
         );
@@ -393,7 +412,10 @@ pub async fn callback_handler(
         .get(COOKIE_NONCE_NAME)
         .ok_or((StatusCode::BAD_REQUEST, "Missing Nonce cookie".to_string()))?;
 
-    if query.state != csrf_cookie.value() {
+    if !crate::common::util::constant_time_eq(
+        query.state.as_bytes(),
+        csrf_cookie.value().as_bytes(),
+    ) {
         return Err((StatusCode::BAD_REQUEST, "CSRF token mismatch".to_string()));
     }
 
@@ -475,17 +497,25 @@ pub async fn callback_handler(
         )
         .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
 
-    // Extract user information
+    // Extract the login identity. We map to a host uid by name, so the claim used
+    // here MUST be the immutable, unique account identifier the directory (authentik
+    // LDAP outpost) syncs to the host username — i.e. `preferred_username`.
+    //
+    // We deliberately do NOT fall back to `name` (display name) or `email`: those
+    // are user-mutable / non-unique, so accepting them would let a low-privileged
+    // account rename itself to a privileged user's login name and inherit that
+    // uid's files and permissions. If `preferred_username` is absent, the IdP is
+    // misconfigured for this integration and we refuse the login.
+    //
+    // Complete fix (follow-up): bind identity to the immutable `sub` via a
+    // persistent sub→uid mapping rather than any name-shaped claim.
     let username = if let Some(u) = claims.preferred_username() {
         u.to_string()
-    } else if let Some(n) = claims.name().and_then(|name| name.get(None)) {
-        n.to_string()
-    } else if let Some(e) = claims.email() {
-        e.to_string()
     } else {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
-            "No suitable username found in ID token".to_string(),
+            "ID token has no preferred_username claim; refusing to map identity by a mutable claim"
+                .to_string(),
         ));
     };
 
@@ -502,9 +532,7 @@ pub async fn callback_handler(
     };
 
     let oidc_admin = has_oidc_admin_role(id_token.to_string().as_str());
-    if oidc_admin {
-        state.api_state.remember_oidc_admin_uid(uid);
-    }
+    state.api_state.set_oidc_admin_uid(uid, oidc_admin);
 
     println!(
         "Successful login for user '{}' (UID: {}, oidc_admin: {})",
@@ -527,6 +555,7 @@ pub async fn callback_handler(
             Cookie::build((COOKIE_SESSION_NAME, encode_session_value(uid, oidc_admin)))
                 .path("/")
                 .http_only(true)
+                .secure(cookie_secure())
                 .same_site(SameSite::Lax)
                 .build(),
         )
@@ -534,6 +563,7 @@ pub async fn callback_handler(
             Cookie::build((COOKIE_ID_TOKEN_NAME, id_token.to_string()))
                 .path("/")
                 .http_only(true)
+                .secure(cookie_secure())
                 .same_site(SameSite::Lax)
                 .build(),
         );

@@ -97,7 +97,7 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
 
         layoutNodes(result);
         return result;
-    }, [value, filename]);
+    }, [value, filename, t]);
 
     const edges = useMemo(() => {
         const e: { x1: number, y1: number, x2: number, y2: number }[] = [];

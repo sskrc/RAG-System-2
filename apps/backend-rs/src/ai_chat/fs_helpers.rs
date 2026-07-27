@@ -551,6 +551,20 @@ pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String
         return Ok(());
     }
 
+    // Restrict to the standard web ports. This is defense-in-depth against SSRF:
+    // the IP blocklist below can be bypassed by DNS rebinding or an HTTP redirect
+    // that yt-dlp re-resolves/follows without re-validation, but internal targets
+    // worth probing (Redis 6379, Qdrant 6333, Elasticsearch 9200, metadata APIs on
+    // 8080, …) live on non-standard ports, which we refuse here. Full protection
+    // still requires network-level egress filtering around the yt-dlp process.
+    if let Some(explicit_port) = parsed.port() {
+        if !matches!(explicit_port, 80 | 443) {
+            return Err(
+                "yt-dlp URL には標準ポート(80/443)以外を指定できません".to_string(),
+            );
+        }
+    }
+
     let host = parsed
         .host_str()
         .ok_or_else(|| "yt-dlp URL は http/https の完全な URL にしてください".to_string())?;

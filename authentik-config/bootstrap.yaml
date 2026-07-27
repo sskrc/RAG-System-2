@@ -18,6 +18,10 @@ authentik:
     bind_password: "${LDAP_BIND_PASSWORD}"
     server: "${LDAP_SERVER:-localhost}"
     port: 389
+    # StartTLS is off because this client binds to the outpost over loopback
+    # (LDAP_SERVER=localhost). If LDAP_SERVER is changed to a remote host, enable
+    # start_tls (and use a validated certificate) so the bind password is not sent
+    # in cleartext across the network.
     start_tls: false
 
     # User settings

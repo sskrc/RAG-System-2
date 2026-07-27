@@ -190,6 +190,36 @@ pub(super) fn verify_read_before_edit(
     Ok(())
 }
 
+/// Require that a destructive op (delete/move) target a file the model has
+/// actually read this session. Unlike `verify_read_before_edit` this does not
+/// hash-compare, so it also applies to binary files; callers skip directories
+/// (which cannot be `read_file`'d). Gated by the same `AI_EDIT_REQUIRE_READ`
+/// flag so prompt-injection can't delete/move files the model never inspected.
+pub(super) fn verify_read_before_destructive(
+    uid: u32,
+    path: &str,
+    action: &str,
+) -> Result<(), String> {
+    if !edit_require_read_enabled() {
+        return Ok(());
+    }
+    let key = (uid, normalize_virtual_path(path));
+    let store = read_store()
+        .lock()
+        .map_err(|_| "read record store is unavailable".to_string())?;
+    let seen = store
+        .get(&key)
+        .map(|record| record.recorded_at.elapsed() < read_record_ttl())
+        .unwrap_or(false);
+    if !seen {
+        return Err(format!(
+            "{action} の前に read_file で {} を読んでください。未読のまま {action} は提案できません。",
+            key.1
+        ));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // 編集・削除前バックアップ
 //

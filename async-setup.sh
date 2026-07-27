@@ -2172,7 +2172,13 @@ PY
 
 write_backend_env() {
   log "Writing Backend environment"
+  # Auth cookies (session/CSRF/nonce) get the Secure attribute only on HTTPS.
+  # Over plain HTTP browsers drop Secure cookies, which breaks the OIDC
+  # round-trip with "Missing CSRF cookie". Derive the default from the public
+  # URL scheme; respect an explicit override if the operator set one.
+  : "${FS_COOKIE_SECURE:=$(case "$APP_PUBLIC_URL" in https://*) echo true ;; *) echo false ;; esac)}"
   cat >/etc/rag-system/backend.env <<EOF
+FS_COOKIE_SECURE=${FS_COOKIE_SECURE@Q}
 RAG_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
 FS_INSTANCE_NAME=${FS_INSTANCE_NAME@Q}
 FS_API_PORT=${FS_API_PORT@Q}

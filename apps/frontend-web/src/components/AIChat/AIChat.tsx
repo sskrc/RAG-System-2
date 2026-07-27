@@ -8,6 +8,7 @@ import { useConversion } from '../../contexts/ConversionContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { getStatusString } from '../../services/ConversionService';
+import { getJobStatus as getImageUpscaleJobStatus } from '../../services/ImageUpscaleService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -795,28 +796,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 const imageUpscaleJobId = String(trace.job_id || '').trim();
                 if (!imageUpscaleJobId || registeredAiJobIdsRef.current.has(imageUpscaleJobId)) return;
                 registeredAiJobIdsRef.current.add(imageUpscaleJobId);
-                registerImageUpscaleJob({
-                    id: imageUpscaleJobId,
-                    source: String(trace.source_path || trace.source_uuid || trace.source_label || ''),
-                    source_uuid: trace.source_uuid,
-                    source_label: trace.source_label,
-                    target: String(trace.output_filename || trace.source_label || ''),
-                    status: 'Pending',
-                    progress: 0,
-                    created_at: Date.now() / 1000,
-                    model_id: String(trace.model_id || ''),
-                    scale: typeof trace.scale === 'number' ? trace.scale : 0,
-                    output_uuid: null,
-                    output_filename: trace.output_filename || null,
-                    parent_ino: null,
-                    save_to_storage: typeof trace.save_to_storage === 'boolean' ? trace.save_to_storage : true,
-                    downloaded: false,
-                    download_url: trace.download_url,
-                    status_url: trace.status_url,
-                    events_url: undefined,
-                    stage: 'queued',
-                    stage_detail: 'waiting for worker',
-                });
+                // 復元したジョブを盲目的に Pending で登録すると、完了済みジョブの
+                // 自動ダウンロードがリロードのたびに再実行されたり、サーバーから
+                // 消えたジョブを永久にポーリングし続けたりするため、サーバーの
+                // 現在状態を確認してから登録する。404 (期限切れ・再起動) なら追跡しない。
+                void getImageUpscaleJobStatus(imageUpscaleJobId)
+                    .then((current) => {
+                        registerImageUpscaleJob({
+                            source_uuid: trace.source_uuid,
+                            source_label: trace.source_label,
+                            download_url: trace.download_url,
+                            status_url: trace.status_url,
+                            ...current,
+                            id: imageUpscaleJobId,
+                            downloaded: getStatusString(current.status) === 'Completed',
+                        });
+                    })
+                    .catch(() => {
+                        // ジョブがもう存在しない — トレース側は完了表示にフォールバックする
+                    });
             });
         });
     }, [registerImageUpscaleJob]);
@@ -2519,8 +2517,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             if (trace.type === 'tool_start' && trace.call_id && settledCallIds.has(trace.call_id)) return null;
             const isError = trace.type === 'tool_error'
                 || (imageUpscaleTool && trackedImageUpscaleStatus === 'Failed');
+            // 追跡中のジョブが無い tool_result (パネルからクリア済み・ジョブ期限切れ)
+            // は完了扱いにする。さもないと「実行中」表示に退行する。
             const isCompleted = imageUpscaleTool
-                ? trackedImageUpscaleStatus === 'Completed'
+                ? (trackedImageUpscaleStatus === 'Completed'
+                    || (trace.type === 'tool_result' && !trackedImageUpscaleJob))
                 : trace.type === 'tool_result';
             const percent = imageUpscaleTool
                 ? Math.max(0, Math.min(100, trackedImageUpscaleJob?.progress ?? (isRunning ? 35 : 100)))

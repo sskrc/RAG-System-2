@@ -391,6 +391,13 @@ pub(super) async fn dispatch_tool(
         "move_file" => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
+            // Resolve first so existence/permission are enforced at proposal time,
+            // then require the model to have read the source (files only; dirs
+            // can't be read_file'd) before proposing a destructive move.
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind != FileKind::Directory {
+                verify_read_before_destructive(uid, target, "移動/リネーム")?;
+            }
             let (_, name) = virtual_parent_and_name(target);
             let summary = format!("{target} を移動/リネームします。");
             let pending = pending_operation(
@@ -408,6 +415,13 @@ pub(super) async fn dispatch_tool(
         "delete_file" => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
+            // Resolve first (existence/permission), then require a prior read for
+            // file targets so the model can't propose deleting something it never
+            // inspected. Directories are exempt (they can't be read_file'd).
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind != FileKind::Directory {
+                verify_read_before_destructive(uid, target, "削除")?;
+            }
             let (_, name) = virtual_parent_and_name(target);
             let summary = format!("{target} を削除します。");
             let pending = pending_operation(

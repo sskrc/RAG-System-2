@@ -477,10 +477,20 @@ pub async fn verify_public_page(
     }
 
     if let Some(hash) = page.password_hash {
+        let rl_key = format!("page:{slug}");
+        if let Some(retry) = crate::common::util::password_rate_limited(&rl_key) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("Too many attempts. Retry in {retry}s."),
+            )
+                .into_response();
+        }
         let provided = payload.password.unwrap_or_default();
         if !crate::common::util::verify_password(&provided, &hash) {
+            crate::common::util::note_failed_password(&rl_key);
             return (StatusCode::UNAUTHORIZED, "Invalid password").into_response();
         }
+        crate::common::util::clear_password_attempts(&rl_key);
     }
 
     let cookie_name = format!("page_{}", slug);
@@ -488,6 +498,7 @@ pub async fn verify_public_page(
     let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")
         .http_only(true)
+        .secure(crate::api::auth::cookie_secure())
         .same_site(SameSite::Lax)
         .build();
 

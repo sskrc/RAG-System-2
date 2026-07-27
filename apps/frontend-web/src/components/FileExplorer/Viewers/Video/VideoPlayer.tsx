@@ -19,6 +19,10 @@ interface VideoPlayerProps {
     isPreview?: boolean;
     onLoadOriginal?: () => void;
     deferOriginalLoad?: boolean;
+    seekRequest?: {
+        requestId: number;
+        seconds: number;
+    } | null;
 }
 
 type FullscreenTarget = HTMLDivElement & {
@@ -49,6 +53,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     isPreview = false,
     onLoadOriginal,
     deferOriginalLoad = false,
+    seekRequest,
 }) => {
     const { t } = useTranslation();
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -236,6 +241,28 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             video.removeEventListener('durationchange', onDurationChange);
         };
     }, []);
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video || !seekRequest) return undefined;
+
+        const seek = () => {
+            const nextTime = Math.max(0, seekRequest.seconds);
+            video.currentTime = Number.isFinite(video.duration)
+                ? Math.min(nextTime, video.duration)
+                : nextTime;
+            setCurrentTime(video.currentTime);
+            setControlsVisible(true);
+        };
+
+        if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            seek();
+            return undefined;
+        }
+
+        video.addEventListener('loadedmetadata', seek, { once: true });
+        return () => video.removeEventListener('loadedmetadata', seek);
+    }, [seekRequest]);
 
     useEffect(() => {
         const updateFullscreenState = () => {

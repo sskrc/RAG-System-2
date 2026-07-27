@@ -16,7 +16,8 @@ use uuid::Uuid;
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::photo_store::{
-    PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoPerson, PhotoRoot, PhotoSimilarityGroup,
+    PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson, PhotoRoot,
+    PhotoSimilarityGroup,
 };
 
 static PUBLIC_PHOTO_SCANS: OnceLock<Mutex<HashSet<i64>>> = OnceLock::new();
@@ -2073,7 +2074,7 @@ pub async fn search_public_photo_assets(
             place: payload.place,
             places: payload.places,
             place_match_all: crate::api::photos::is_match_all(payload.place_match.as_deref()),
-            gps_bounds: None,
+            gps_bounds: payload.gps_bounds.map(PhotoGpsBounds::from),
             date_from: payload.date_from,
             date_to: payload.date_to,
             dir_prefixes: payload.dir_prefixes,
@@ -2448,10 +2449,19 @@ pub async fn verify_public_share(
     is_share_valid(&share)?;
 
     if let Some(hash) = share.password_hash {
+        let rl_key = format!("share:{token}");
+        if let Some(retry) = crate::common::util::password_rate_limited(&rl_key) {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("Too many attempts. Retry in {retry}s."),
+            ));
+        }
         let provided = payload.password.unwrap_or_default();
         if !crate::common::util::verify_password(&provided, &hash) {
+            crate::common::util::note_failed_password(&rl_key);
             return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()));
         }
+        crate::common::util::clear_password_attempts(&rl_key);
     }
 
     // Set a specialized cookie for this share. The value is an HMAC bound to the
@@ -2463,6 +2473,7 @@ pub async fn verify_public_share(
     let cookie = Cookie::build((cookie_name, cookie_val))
         .path("/")
         .http_only(true)
+        .secure(crate::api::auth::cookie_secure())
         .same_site(SameSite::Lax)
         .build();
 

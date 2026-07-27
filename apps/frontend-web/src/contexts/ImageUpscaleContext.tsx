@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useCallback, useRef, useState, type ReactNode } from 'react';
+import axios from 'axios';
 import {
     startImageUpscale,
     getJobStatus,
@@ -111,6 +112,14 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
             const updatedJob = await getJobStatus(jobId);
             setJobs(prev => prev.map(job => job.id === jobId ? mergeImageUpscaleJob(job, updatedJob) : job));
         } catch (err) {
+            if (axios.isAxiosError(err) && err.response?.status === 404) {
+                // ジョブがサーバーから消えている (保持期限切れ・再起動)。
+                // 終端状態に落とさないと 1 秒ごとのポーリングが永久に続く。
+                setJobs(prev => prev.map(job => job.id === jobId
+                    ? { ...job, status: { Failed: 'job no longer exists' }, downloaded: true }
+                    : job));
+                return;
+            }
             console.error(`Failed to poll image upscale job ${jobId}`, err);
         }
     }, []);

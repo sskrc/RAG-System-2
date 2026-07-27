@@ -59,7 +59,20 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         };
 
         const escapeHtml = (s: string) =>
-            s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            s
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+
+        // Only allow safe link schemes; reject javascript:/data:/etc. The input is
+        // already HTML-escaped at this point, so we normalise before testing.
+        const sanitizeUrl = (rawUrl: string): string => {
+            const url = rawUrl.trim();
+            const probe = url.replace(/&amp;/g, '&');
+            return /^(https?:\/\/|mailto:|\/|#)/i.test(probe) ? url : '#';
+        };
 
         const escapeInline = (s: string) => escapeHtml(s.trim());
         const renderTabular = (body: string) => {
@@ -114,8 +127,12 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         html = html.replace(/\\texttt\{([^}]*)\}/g, '<code>$1</code>');
         html = html.replace(/\\LaTeX(?:\{\})?/g, 'LaTeX');
         html = html.replace(/\\TeX(?:\{\})?/g, 'TeX');
-        html = html.replace(/\\href\{([^}]*)\}\{([^}]*)\}/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$2</a>');
-        html = html.replace(/\\url\{([^}]*)\}/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+        html = html.replace(/\\href\{([^}]*)\}\{([^}]*)\}/g, (_m, url, text) =>
+            `<a href="${sanitizeUrl(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`);
+        html = html.replace(/\\url\{([^}]*)\}/g, (_m, url) => {
+            const safe = sanitizeUrl(url);
+            return `<a href="${safe}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+        });
 
         html = html.replace(/\\begin\{itemize\}/g, '<ul>');
         html = html.replace(/\\end\{itemize\}/g, '</ul>');

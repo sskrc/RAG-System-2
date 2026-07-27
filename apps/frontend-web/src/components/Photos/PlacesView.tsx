@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
@@ -67,6 +67,7 @@ const PlacesView: React.FC<{
   const [placeLoading, setPlaceLoading] = useState(false);
   const [placeLoadingMore, setPlaceLoadingMore] = useState(false);
   const [placeHasMore, setPlaceHasMore] = useState(false);
+  const placeRequestSeqRef = useRef(0);
 
   const places = useMemo(() => data?.places ?? [], [data]);
   const geoAssets = useMemo(() => data?.geo_assets ?? [], [data]);
@@ -92,6 +93,8 @@ const PlacesView: React.FC<{
   }, [apiBasePath, t]);
 
   useEffect(() => {
+    // 場所が切り替わったら、前の場所宛ての「もっと読み込む」応答を無効化する
+    placeRequestSeqRef.current += 1;
     if (!activePlace) {
       setPlaceAssets([]);
       setPlaceHasMore(false);
@@ -125,12 +128,14 @@ const PlacesView: React.FC<{
   const loadMorePlaceAssets = useCallback(async () => {
     if (!activePlace || placeLoadingMore) return;
     setPlaceLoadingMore(true);
+    const requestId = placeRequestSeqRef.current;
     try {
       const { data: response } = await axios.post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
         places: [activePlace.label],
         limit: PLACE_PAGE_SIZE,
         offset: placeAssets.length,
       });
+      if (requestId !== placeRequestSeqRef.current) return;
       const batch = Array.isArray(response?.assets) ? response.assets : [];
       setPlaceHasMore(batch.length >= PLACE_PAGE_SIZE);
       if (batch.length > 0) {
@@ -141,6 +146,7 @@ const PlacesView: React.FC<{
         });
       }
     } catch (e: unknown) {
+      if (requestId !== placeRequestSeqRef.current) return;
       setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
     } finally {
       setPlaceLoadingMore(false);

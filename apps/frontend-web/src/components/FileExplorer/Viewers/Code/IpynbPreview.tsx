@@ -128,6 +128,36 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
     return null;
 };
 
+// Notebook HTML outputs are untrusted (they come from the .ipynb file, which may
+// be shared/uploaded by anyone). Render them in a sandboxed iframe WITHOUT
+// `allow-scripts`, so inline scripts and event handlers cannot execute. We keep
+// `allow-same-origin` (but not scripts) purely so the parent can read the body
+// height and auto-size the frame — with no `allow-scripts` this grants no code
+// execution.
+const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
+    const iframeRef = React.useRef<HTMLIFrameElement>(null);
+    const [height, setHeight] = React.useState(0);
+    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:2px 0;font-family:system-ui,sans-serif;font-size:13px;color:#222;background:#fff;}table{border-collapse:collapse;}img{max-width:100%;}</style></head><body>${html}</body></html>`;
+    const handleLoad = () => {
+        try {
+            const body = iframeRef.current?.contentDocument?.body;
+            if (body) setHeight(body.scrollHeight);
+        } catch {
+            /* opaque origin / access denied — leave default height */
+        }
+    };
+    return (
+        <iframe
+            ref={iframeRef}
+            title="notebook-output"
+            sandbox="allow-same-origin"
+            srcDoc={srcDoc}
+            onLoad={handleLoad}
+            style={{ width: '100%', height: height ? `${height + 4}px` : '60px', border: 'none', margin: '8px 0', background: '#fff' }}
+        />
+    );
+};
+
 const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
     const outputType = output.output_type;
 
@@ -145,7 +175,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
 
         if (data['text/html']) {
             const html = Array.isArray(data['text/html']) ? data['text/html'].join('') : data['text/html'];
-            return <div dangerouslySetInnerHTML={{ __html: html }} style={{ margin: '8px 0' }} />;
+            return <SafeHtmlOutput html={html} />;
         }
 
         if (data['image/png']) {

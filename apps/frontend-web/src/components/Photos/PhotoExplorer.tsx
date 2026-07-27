@@ -348,7 +348,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [personPickerOpen, setPersonPickerOpen] = useState(false);
   const [gpsBounds, setGpsBounds] = useState<GpsBoundsValue | null>(null);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
-  const [aiSearch, setAiSearch] = useState(true);
+  // 共有ギャラリーにはセマンティック検索の API ルートが無いため、AI 検索は
+  // 所有者ビュー限定 (共有側は従来のテキスト検索のみ)。
+  const [aiSearch, setAiSearch] = useState(!isSharedGallery);
   const [aiQuery, setAiQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -381,6 +383,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const hasMoreAssetsRef = useRef(false);
   const loadMoreLockRef = useRef(false);
   const lastAssetsKeyRef = useRef<string | null>(null);
+  const assetsRequestSeqRef = useRef(0);
   const cameraOptionsRequestIdRef = useRef(0);
   const personPickerRef = useRef<HTMLDivElement | null>(null);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
@@ -451,8 +454,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     if (gpsBounds) payload.gps_bounds = gpsBounds;
     if (dateFrom) payload.date_from = dateFrom;
     if (dateTo) payload.date_to = dateTo;
+    if (selectedPersonIds.length > 0) {
+      payload.person_ids = selectedPersonIds;
+      payload.person_match = personMatch;
+    }
+    if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
     return payload;
-  }, [aiQuery, camera, dateFrom, dateTo, gpsBounds]);
+  }, [aiQuery, camera, dateFrom, dateTo, gpsBounds, personMatch, selectedClusterId, selectedPersonIds]);
 
   const loadAssets = useCallback(async (force = false) => {
     const semantic = tab === 'search' && aiSearch && aiQuery.trim().length > 0;
@@ -462,23 +470,30 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     const requestKey = JSON.stringify({ semantic, payload });
     if (!force && lastAssetsKeyRef.current === requestKey) return;
     lastAssetsKeyRef.current = requestKey;
+    // 応答の順序は保証されない。遅れて届いた古い応答が新しい結果を
+    // 上書きしないよう、最新リクエストの応答だけを反映する。
+    const requestId = ++assetsRequestSeqRef.current;
+    const isStale = () => requestId !== assetsRequestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       if (semantic) {
         const { data } = await axios.post<{ assets?: PhotoAsset[] }>(`${apiBasePath}/semantic-search`, payload);
+        if (isStale()) return;
         const batch = Array.isArray(data?.assets) ? data.assets : [];
         setAssets(batch);
         setHasMoreAssets(false);
         setSearchPeopleCandidates([]);
       } else {
         const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
+        if (isStale()) return;
         const batch = Array.isArray(data?.assets) ? data.assets : [];
         setAssets(batch);
         setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
         setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
       }
     } catch (e: unknown) {
+      if (isStale()) return;
       lastAssetsKeyRef.current = null;
       setError(readError(
         e,
@@ -487,7 +502,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           : t('photos.errors.loadAssets', 'Failed to load photo assets'),
       ));
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [aiQuery, aiSearch, apiBasePath, buildAssetSearchPayload, buildSemanticSearchPayload, tab, t]);
 
@@ -495,10 +510,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     if (loadMoreLockRef.current || !hasMoreAssetsRef.current) return;
     loadMoreLockRef.current = true;
     setLoadingMoreAssets(true);
+    // ページ要求中にフィルタが変わって loadAssets が走ったら、この応答は
+    // 旧フィルタの結果なので捨てる。
+    const requestId = assetsRequestSeqRef.current;
     try {
       const payload = buildAssetSearchPayload();
       payload.offset = assetsLengthRef.current;
       const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
+      if (requestId !== assetsRequestSeqRef.current) return;
       const batch = Array.isArray(data?.assets) ? data.assets : [];
       setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
       if (batch.length > 0) {
@@ -509,6 +528,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         });
       }
     } catch (e: unknown) {
+      if (requestId !== assetsRequestSeqRef.current) return;
       setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
     } finally {
       setLoadingMoreAssets(false);
@@ -1554,12 +1574,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               }
             }}
             className="glass-input"
-            style={{ paddingLeft: '36px', paddingRight: '62px' }}
+            style={{ paddingLeft: '36px', paddingRight: isSharedGallery ? undefined : '62px' }}
             placeholder={aiSearch
               ? t('photos.searchPlaceholderAi', 'AI search — press Enter')
               : t('photos.searchPlaceholder', 'Search photos')}
           />
-          <button
+          {!isSharedGallery && <button
             type="button"
             onClick={() => {
               setAiSearch((prev) => !prev);
@@ -1589,7 +1609,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           >
             <Sparkles size={12} />
             AI
-          </button>
+          </button>}
         </div>
         <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
           <button

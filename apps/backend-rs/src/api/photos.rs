@@ -211,6 +211,11 @@ pub struct SemanticSearchPhotosRequest {
     pub date_from: Option<String>,
     pub date_to: Option<String>,
     pub gps_bounds: Option<GpsBoundsRequest>,
+    #[serde(default)]
+    pub person_ids: Vec<i64>,
+    pub person_match: Option<String>,
+    #[serde(default)]
+    pub cluster_ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1082,12 +1087,15 @@ fn semantic_filters_match(asset: &PhotoAsset, payload: &SemanticSearchPhotosRequ
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        let haystack = [asset.place_label.as_deref(), Some(asset.virtual_path.as_str())]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
+        let haystack = [
+            asset.place_label.as_deref(),
+            Some(asset.virtual_path.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
         if !haystack.contains(&place.to_lowercase()) {
             return false;
         }
@@ -1135,6 +1143,51 @@ fn semantic_filters_match(asset: &PhotoAsset, payload: &SemanticSearchPhotosRequ
     true
 }
 
+fn requested_ids_match(requested: &[i64], available: &HashSet<i64>, require_all: bool) -> bool {
+    if requested.is_empty() {
+        return true;
+    }
+    if require_all {
+        requested.iter().all(|id| available.contains(id))
+    } else {
+        requested.iter().any(|id| available.contains(id))
+    }
+}
+
+fn semantic_people_filters_match(
+    state: &super::ApiState,
+    asset_id: i64,
+    payload: &SemanticSearchPhotosRequest,
+) -> Result<bool, String> {
+    if payload.person_ids.is_empty() && payload.cluster_ids.is_empty() {
+        return Ok(true);
+    }
+
+    let faces = state
+        .photo_store
+        .list_asset_faces(asset_id)
+        .map_err(|error| error.to_string())?;
+    let visible_faces = faces
+        .iter()
+        .filter(|face| face.manual_status != "not_a_face" && face.manual_status != "ignored");
+    let mut person_ids = HashSet::new();
+    let mut cluster_ids = HashSet::new();
+    for face in visible_faces {
+        if let Some(person_id) = face.person_id {
+            person_ids.insert(person_id);
+        }
+        if let Some(cluster_id) = face.effective_cluster_id.or(face.cluster_id) {
+            cluster_ids.insert(cluster_id);
+        }
+    }
+
+    Ok(requested_ids_match(
+        &payload.person_ids,
+        &person_ids,
+        is_match_all(payload.person_match.as_deref()),
+    ) && requested_ids_match(&payload.cluster_ids, &cluster_ids, false))
+}
+
 pub async fn semantic_search_assets(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
@@ -1175,6 +1228,11 @@ pub async fn semantic_search_assets(
             }
             if !semantic_filters_match(&asset, &payload) {
                 continue;
+            }
+            match semantic_people_filters_match(&state, asset.id, &payload) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
             }
             assets.push(asset_response(asset));
             if assets.len() >= limit {
@@ -3872,10 +3930,23 @@ fn ensure_internal_request(
 mod tests {
     use super::{
         build_legacy_image_preview_args, photo_preview_content_type, photo_preview_extension,
-        resolve_preview_range, serve_preview_file, video_preview_encoder_quality,
-        video_preview_fps_filter, video_preview_scale_filter, PreviewRange, VideoPreviewEncoder,
+        requested_ids_match, resolve_preview_range, serve_preview_file,
+        video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
+        PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+    use std::collections::HashSet;
+
+    #[test]
+    fn semantic_id_filters_support_any_and_all_matching() {
+        let available = HashSet::from([10, 20]);
+
+        assert!(requested_ids_match(&[], &available, false));
+        assert!(requested_ids_match(&[20, 30], &available, false));
+        assert!(!requested_ids_match(&[30, 40], &available, false));
+        assert!(requested_ids_match(&[10, 20], &available, true));
+        assert!(!requested_ids_match(&[10, 30], &available, true));
+    }
 
     #[test]
     fn video_previews_use_webm() {

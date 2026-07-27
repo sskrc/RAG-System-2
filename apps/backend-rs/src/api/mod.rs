@@ -64,9 +64,17 @@ pub struct ApiState {
 }
 
 impl ApiState {
-    pub fn remember_oidc_admin_uid(&self, uid: u32) {
+    /// Track OIDC-derived admin status for `uid` based on the *current* session's
+    /// claim. This is authoritative per call: passing `is_admin = false` revokes a
+    /// previously-remembered admin, so a downgrade in the IdP takes effect on the
+    /// user's next login/session instead of persisting for the life of the process.
+    pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool) {
         if let Ok(mut admin_uids) = self.oidc_admin_uids.write() {
-            admin_uids.insert(uid);
+            if is_admin {
+                admin_uids.insert(uid);
+            } else {
+                admin_uids.remove(&uid);
+            }
         }
     }
 
@@ -957,6 +965,24 @@ pub async fn auth_middleware(
     }
 
     if !auth_enabled {
+        // Running unauthenticated is a deliberate single-user mode, but it is also
+        // what a misconfigured deployment falls into. Warn loudly (once) so an
+        // operator who did not intend this notices instead of silently serving the
+        // whole API as `no_auth_uid()`.
+        static WARN_NO_AUTH: std::sync::Once = std::sync::Once::new();
+        WARN_NO_AUTH.call_once(|| {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "WARN",
+                    "source": "API",
+                    "message": format!(
+                        "authentication is DISABLED; serving all requests as uid={} without credentials. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended.",
+                        no_auth_uid()
+                    ),
+                })
+            );
+        });
         if let Ok(header_val) = axum::http::HeaderValue::from_str(&no_auth_uid().to_string()) {
             req.headers_mut().insert("X-User-ID", header_val);
         }
@@ -993,9 +1019,9 @@ pub async fn auth_middleware(
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
     if let Some(cookie) = jar.get(auth::COOKIE_SESSION_NAME) {
         if let Some(session) = auth::decode_session_value(cookie.value()) {
-            if session.oidc_admin {
-                state.remember_oidc_admin_uid(session.uid);
-            }
+            // Authoritatively reconcile admin status with this session's claim so a
+            // revoked admin is downgraded rather than retaining stale privileges.
+            state.set_oidc_admin_uid(session.uid, session.oidc_admin);
 
             if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
                 req.headers_mut().insert("X-User-ID", header_val);

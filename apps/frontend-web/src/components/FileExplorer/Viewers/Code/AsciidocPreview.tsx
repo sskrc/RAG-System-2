@@ -72,14 +72,18 @@ const AsciidocPreview: React.FC<AsciidocPreviewProps> = ({ value }) => {
         );
     }
 
+    // AsciiDoc `safe: 'secure'` blocks the worst macros, but passthrough blocks
+    // (`+++...+++`, `pass:[]`) can still emit raw HTML. Render inside a sandboxed
+    // iframe WITHOUT `allow-scripts` so any smuggled markup cannot execute.
+    const srcDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:clamp(16px,4vw,32px);background:#fff;color:#333;line-height:1.6;font-family:system-ui,sans-serif;}.doc-body{max-width:800px;margin:0 auto;}img{max-width:100%;}table{border-collapse:collapse;}</style></head><body><div class="doc-body">${html}</div></body></html>`;
+
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#fff', color: '#333', lineHeight: 1.6, padding: 'clamp(16px, 4vw, 32px)' }}>
-            <div
-                className="markdown-preview"
-                style={{ maxWidth: '800px', margin: '0 auto' }}
-                dangerouslySetInnerHTML={{ __html: html }}
-            />
-        </div>
+        <iframe
+            title="asciidoc-preview"
+            sandbox=""
+            srcDoc={srcDoc}
+            style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
+        />
     );
 };
 

@@ -993,6 +993,26 @@ body {
   min-height: 0;
 }
 
+.media-info-person-chip {
+  transition: background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.media-info-person-chip:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  transform: translateY(-1px);
+}
+
+.media-info-person-chip:not(:disabled):active {
+  background: rgba(99, 102, 241, 0.16) !important;
+  transform: scale(0.97);
+}
+
+.media-info-person-chip:not(:disabled):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .full-preview-card--inline-media {
   border-radius: 0;
   background: rgba(6, 8, 12, 0.9);
