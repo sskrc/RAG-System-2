@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText } from 'lucide-react';
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2 } from 'lucide-react';
 import PreviewSourceMenu from '../Common/PreviewSourceMenu';
 import TranscriptPanel from '../Common/TranscriptPanel';
 
@@ -15,9 +16,12 @@ interface VideoPlayerProps {
     initialVolume?: number;
     storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
     sourceUrl?: string;
+    originalSourceUrl?: string;
     posterUrl?: string;
     isPreview?: boolean;
     onLoadOriginal?: () => void;
+    onOriginalLoadError?: () => void;
+    loadOriginalRequested?: boolean;
     deferOriginalLoad?: boolean;
     seekRequest?: {
         requestId: number;
@@ -49,14 +53,19 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     initialVolume = 1.0,
     storageMode,
     sourceUrl,
+    originalSourceUrl,
     posterUrl,
     isPreview = false,
     onLoadOriginal,
+    onOriginalLoadError,
+    loadOriginalRequested = false,
     deferOriginalLoad = false,
     seekRequest,
 }) => {
     const { t } = useTranslation();
     const videoRef = useRef<HTMLVideoElement>(null);
+    const previewVideoRef = useRef<HTMLVideoElement>(null);
+    const originalVideoRef = useRef<HTMLVideoElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
     const [playing, setPlaying] = useState(false);
     const [volume, setVolume] = useState(initialVolume);
@@ -66,8 +75,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [duration, setDuration] = useState(0);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isNarrowLayout, setIsNarrowLayout] = useState(false);
+    const [activeSource, setActiveSource] = useState<'preview' | 'original'>(() => sourceUrl ? 'preview' : 'original');
     const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const onPlayStateChangeRef = useRef(onPlayStateChange);
+    const activeSourceRef = useRef<'preview' | 'original'>(sourceUrl ? 'preview' : 'original');
+    const originalActivationInProgressRef = useRef(false);
 
     const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
 
@@ -138,6 +150,25 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return `/api/fs/files/${fileUuid}${type === 'thumbnail' ? '/thumbnail' : ''}`;
     };
 
+    const previewContentUrl = sourceUrl?.trim() || '';
+    const resolvedOriginalContentUrl = originalSourceUrl?.trim() || (!sourceUrl ? resolveUrl('content') : '');
+
+    useEffect(() => {
+        const nextSource: 'preview' | 'original' = previewContentUrl ? 'preview' : 'original';
+        activeSourceRef.current = nextSource;
+        setActiveSource(nextSource);
+        videoRef.current = nextSource === 'preview' ? previewVideoRef.current : originalVideoRef.current;
+        originalActivationInProgressRef.current = false;
+        setPlaying(false);
+        setCurrentTime(0);
+        setDuration(0);
+    }, [fileUuid, previewContentUrl, resolvedOriginalContentUrl, shareToken]);
+
+    useEffect(() => {
+        activeSourceRef.current = activeSource;
+        videoRef.current = activeSource === 'preview' ? previewVideoRef.current : originalVideoRef.current;
+    }, [activeSource]);
+
     const togglePlay = () => {
         if (!videoRef.current) return;
         if (videoRef.current.paused) {
@@ -195,10 +226,75 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setCurrentTime(nextTime);
     };
 
-    const contentUrl = resolveUrl('content');
     const handleVideoError = () => {
-        if (isPreview) {
+        if (previewContentUrl && onLoadOriginal && !loadOriginalRequested) {
             onLoadOriginal?.();
+        }
+    };
+
+    const syncPlaybackState = (nextPlaying: boolean) => {
+        setPlaying(nextPlaying);
+        onPlayStateChangeRef.current?.(nextPlaying);
+    };
+
+    const isOriginalSourceRequested = Boolean(loadOriginalRequested && previewContentUrl && resolvedOriginalContentUrl);
+
+    const activateOriginalSource = async () => {
+        if (!originalVideoRef.current || originalActivationInProgressRef.current || activeSourceRef.current === 'original') {
+            return;
+        }
+
+        const previewVideo = previewVideoRef.current;
+        const originalVideo = originalVideoRef.current;
+        if (!originalVideo) return;
+
+        originalActivationInProgressRef.current = true;
+        setControlsVisible(true);
+        clearControlsTimer();
+
+        try {
+            const nextTime = previewVideo?.currentTime ?? currentTime;
+            const wasPlaying = previewVideo ? !previewVideo.paused : playing;
+            const nextVolume = previewVideo?.volume ?? volume;
+            const nextMuted = previewVideo?.muted ?? nextVolume === 0;
+            const nextRate = previewVideo?.playbackRate ?? 1;
+
+            try {
+                originalVideo.currentTime = Number.isFinite(originalVideo.duration)
+                    ? Math.min(nextTime, originalVideo.duration)
+                    : nextTime;
+            } catch {
+                // Best effort; some browsers need a metadata tick before seeking.
+            }
+            originalVideo.playbackRate = nextRate;
+            originalVideo.volume = nextVolume;
+            originalVideo.muted = true;
+
+            if (wasPlaying) {
+                try {
+                    await originalVideo.play();
+                } catch (error) {
+                    originalActivationInProgressRef.current = false;
+                    onOriginalLoadError?.();
+                    return;
+                }
+            }
+
+            if (previewVideo && !previewVideo.paused) {
+                previewVideo.pause();
+            }
+
+            originalVideo.muted = nextMuted;
+            activeSourceRef.current = 'original';
+            setActiveSource('original');
+            videoRef.current = originalVideo;
+            setCurrentTime(originalVideo.currentTime || nextTime);
+            if (Number.isFinite(originalVideo.duration)) {
+                setDuration(originalVideo.duration);
+            }
+            syncPlaybackState(wasPlaying);
+        } finally {
+            originalActivationInProgressRef.current = false;
         }
     };
 
@@ -208,7 +304,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     useEffect(() => {
         clearControlsTimer();
-    }, [fileUuid, shareToken, sourceUrl]);
+    }, [activeSource, fileUuid, loadOriginalRequested, originalSourceUrl, shareToken, sourceUrl]);
 
     useEffect(() => () => {
         clearControlsTimer();
@@ -217,14 +313,16 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     useEffect(() => {
         const video = videoRef.current;
         if (!video) return;
+        const source = activeSourceRef.current;
 
         const onPlay = () => {
-            setPlaying(true);
-            onPlayStateChangeRef.current?.(true);
+            if (source !== activeSourceRef.current) return;
+            syncPlaybackState(true);
         };
         const onPause = () => {
-            setPlaying(false);
-            onPlayStateChangeRef.current?.(false);
+            if (source !== activeSourceRef.current) return;
+            if (source === 'preview' && originalActivationInProgressRef.current) return;
+            syncPlaybackState(false);
         };
         const onTimeUpdate = () => setCurrentTime(video.currentTime);
         const onDurationChange = () => setDuration(video.duration);
@@ -240,7 +338,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             video.removeEventListener('timeupdate', onTimeUpdate);
             video.removeEventListener('durationchange', onDurationChange);
         };
-    }, []);
+    }, [activeSource]);
 
     useEffect(() => {
         const video = videoRef.current;
@@ -262,7 +360,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         video.addEventListener('loadedmetadata', seek, { once: true });
         return () => video.removeEventListener('loadedmetadata', seek);
-    }, [seekRequest]);
+    }, [activeSource, seekRequest]);
 
     useEffect(() => {
         const updateFullscreenState = () => {
@@ -319,19 +417,94 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onTouchStart={showControls}
             style={{ width: '100%', height: '100%', position: 'relative', background: '#000', overflow: 'hidden' }}
         >
-            <PreviewSourceMenu visible={isPreview && Boolean(onLoadOriginal)} onLoadOriginal={onLoadOriginal || (() => {})} />
-
-            <video
-                ref={videoRef}
-                src={contentUrl || undefined}
-                poster={resolveUrl('thumbnail')}
-                playsInline
-                preload="metadata"
-                onClick={togglePlay}
-                onError={handleVideoError}
-                title={filename}
-                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            <PreviewSourceMenu
+                visible={isPreview && Boolean(onLoadOriginal) && !loadOriginalRequested}
+                onLoadOriginal={onLoadOriginal || (() => {})}
             />
+
+            <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+                {previewContentUrl ? (
+                    <video
+                        ref={previewVideoRef}
+                        src={previewContentUrl || undefined}
+                        poster={resolveUrl('thumbnail')}
+                        playsInline
+                        preload="metadata"
+                        muted={volume === 0}
+                        onClick={togglePlay}
+                        onError={handleVideoError}
+                        title={filename}
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'contain',
+                            opacity: activeSource === 'preview' ? 1 : 0,
+                            transition: 'opacity 180ms ease',
+                            pointerEvents: activeSource === 'preview' ? 'auto' : 'none',
+                        }}
+                    />
+                ) : null}
+
+                {(isOriginalSourceRequested || !previewContentUrl || activeSource === 'original') && (
+                    <video
+                        ref={originalVideoRef}
+                        src={resolvedOriginalContentUrl || undefined}
+                        poster={resolveUrl('thumbnail')}
+                        playsInline
+                        preload={isOriginalSourceRequested || !previewContentUrl ? 'auto' : 'metadata'}
+                        muted={volume === 0 || activeSource !== 'original'}
+                        onClick={togglePlay}
+                        onCanPlay={() => {
+                            if (isOriginalSourceRequested && activeSourceRef.current !== 'original') {
+                                void activateOriginalSource();
+                            }
+                        }}
+                        onError={() => {
+                            if (isOriginalSourceRequested) {
+                                onOriginalLoadError?.();
+                            }
+                        }}
+                        title={filename}
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'contain',
+                            opacity: activeSource === 'original' ? 1 : 0,
+                            transition: 'opacity 180ms ease',
+                            pointerEvents: activeSource === 'original' ? 'auto' : 'none',
+                        }}
+                    />
+                )}
+
+                {isOriginalSourceRequested && activeSource !== 'original' && (
+                    <div
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'rgba(0, 0, 0, 0.36)',
+                            backdropFilter: 'blur(2px)',
+                            pointerEvents: 'none',
+                            zIndex: 2,
+                        }}
+                        >
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', color: '#fff' }}>
+                            <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.1, ease: 'linear' }}>
+                                <Loader2 size={28} />
+                            </motion.div>
+                            <span style={{ fontSize: '12px', letterSpacing: '0.02em', color: 'rgba(255,255,255,0.78)' }}>
+                                {t('preview.loadingOriginal', 'Loading original')}
+                            </span>
+                        </div>
+                    </div>
+                )}
+            </div>
 
             {/* Controls Overlay */}
             <div style={{

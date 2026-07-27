@@ -488,7 +488,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
         if (isStale()) return;
         const batch = Array.isArray(data?.assets) ? data.assets : [];
-        setAssets(batch);
+        // Re-sort locally on the same captured_at/modified_at fallback the
+        // date labels use, so timeline grouping stays monotonic even when
+        // server and client disagree on timezone interpretation.
+        setAssets(sortPhotoAssets(batch));
         setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
         setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
       }
@@ -524,7 +527,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         setAssets((prev) => {
           const seen = new Set(prev.map((asset) => asset.id));
           const fresh = batch.filter((asset) => !seen.has(asset.id));
-          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          return fresh.length > 0 ? sortPhotoAssets([...prev, ...fresh]) : prev;
         });
       }
     } catch (e: unknown) {

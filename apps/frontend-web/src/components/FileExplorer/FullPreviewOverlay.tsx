@@ -154,6 +154,22 @@ const clampImageOffset = (offset: ZoomPoint, zoom: number, container: ZoomSize, 
     return { x, y };
 };
 
+const sourceSwapScale = (from: ZoomSize | null, to: ZoomSize | null) => {
+    if (!from || !to || from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) {
+        return 1;
+    }
+
+    const widthScale = from.width / to.width;
+    const heightScale = from.height / to.height;
+    if (!Number.isFinite(widthScale) || !Number.isFinite(heightScale)) {
+        return 1;
+    }
+
+    return Math.abs(widthScale - heightScale) < 0.05
+        ? widthScale
+        : (widthScale + heightScale) / 2;
+};
+
 const arePointsClose = (left: ZoomPoint, right: ZoomPoint) => (
     Math.abs(left.x - right.x) < 0.5 && Math.abs(left.y - right.y) < 0.5
 );
@@ -534,10 +550,13 @@ const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefined): Oc
 };
 
 interface ZoomablePreviewImageProps {
-    src?: string | null;
+    sourceKey: string;
+    previewSrc?: string | null;
+    originalSrc?: string | null;
+    loadOriginalRequested?: boolean;
     alt: string;
-    isPreviewSource?: boolean;
     onLoadOriginal?: () => void;
+    onOriginalLoadError?: () => void;
     ocrMetadata?: PreviewOcrMetadata | null;
     ocrMetadataStatus?: OcrMetadataStatus;
     onRequestOcrMetadata?: () => void;
@@ -545,10 +564,13 @@ interface ZoomablePreviewImageProps {
 }
 
 const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
-    src,
+    sourceKey,
+    previewSrc,
+    originalSrc,
+    loadOriginalRequested = false,
     alt,
-    isPreviewSource = false,
     onLoadOriginal,
+    onOriginalLoadError,
     ocrMetadata,
     ocrMetadataStatus = 'idle',
     onRequestOcrMetadata,
@@ -570,9 +592,12 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
     const [naturalSize, setNaturalSize] = useState<ZoomSize | null>(null);
     const [containerSize, setContainerSize] = useState<ZoomSize | null>(null);
+    const [displaySrc, setDisplaySrc] = useState<string | null>(previewSrc ?? originalSrc ?? null);
     const [zoom, setZoom] = useState(1);
     const [offset, setOffset] = useState<ZoomPoint>({ x: 0, y: 0 });
     const [imageLoaded, setImageLoaded] = useState(false);
+    const [isOriginalLoading, setIsOriginalLoading] = useState(false);
+    const [isSourceSwapping, setIsSourceSwapping] = useState(false);
     const [isMouseDragging, setIsMouseDragging] = useState(false);
     const [ocrSelectionActive, setOcrSelectionActive] = useState(false);
     const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
@@ -623,15 +648,26 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     }, []);
 
     useEffect(() => {
+        zoomRef.current = 1;
+        offsetRef.current = { x: 0, y: 0 };
+        naturalSizeRef.current = null;
+        hasUserInteractedRef.current = false;
+        setNaturalSize(null);
+        setZoom(1);
+        setOffset({ x: 0, y: 0 });
+        setImageLoaded(false);
+        setIsOriginalLoading(false);
+        setIsSourceSwapping(false);
         setOcrSelectionActive(false);
         setSelectedRegionId(null);
         setCopyState('idle');
+        setDisplaySrc(previewSrc ?? originalSrc ?? null);
         pendingOcrSelectionPointRef.current = null;
-    }, [src]);
+    }, [originalSrc, previewSrc, sourceKey]);
 
     useEffect(() => {
         clearLongPressTimer();
-    }, [clearLongPressTimer, src]);
+    }, [clearLongPressTimer, sourceKey]);
 
     useEffect(() => {
         if (copyState === 'idle') return undefined;
@@ -873,7 +909,83 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         naturalSizeRef.current = nextNaturalSize;
         setNaturalSize(nextNaturalSize);
         setImageLoaded(true);
-    }, [src]);
+    }, [displaySrc]);
+
+    useEffect(() => {
+        if (!loadOriginalRequested || !previewSrc || !originalSrc) {
+            if (!loadOriginalRequested) {
+                setIsOriginalLoading(false);
+                setIsSourceSwapping(false);
+            }
+            return undefined;
+        }
+
+        if (displaySrc === originalSrc || isOriginalLoading || isSourceSwapping) {
+            return undefined;
+        }
+
+        let cancelled = false;
+        const preloadImage = new Image();
+        setIsOriginalLoading(true);
+
+        preloadImage.onload = () => {
+            if (cancelled) return;
+
+            const nextNaturalSize = {
+                width: preloadImage.naturalWidth,
+                height: preloadImage.naturalHeight,
+            };
+            const previousNaturalSize = naturalSizeRef.current;
+            const nextZoom = previousNaturalSize
+                ? zoomRef.current * sourceSwapScale(previousNaturalSize, nextNaturalSize)
+                : zoomRef.current;
+            const nextOffset = containerSizeRef.current
+                ? clampImageOffset(offsetRef.current, nextZoom, containerSizeRef.current, nextNaturalSize)
+                : offsetRef.current;
+
+            zoomRef.current = nextZoom;
+            offsetRef.current = nextOffset;
+            naturalSizeRef.current = nextNaturalSize;
+            setZoom(nextZoom);
+            setOffset(nextOffset);
+            setNaturalSize(nextNaturalSize);
+            setDisplaySrc(originalSrc);
+            setIsOriginalLoading(false);
+            setIsSourceSwapping(false);
+            setImageLoaded(true);
+        };
+
+        preloadImage.onerror = () => {
+            if (cancelled) return;
+            setIsOriginalLoading(false);
+            setIsSourceSwapping(false);
+            setImageLoaded(true);
+            onOriginalLoadError?.();
+        };
+
+        preloadImage.src = originalSrc;
+
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        displaySrc,
+        isOriginalLoading,
+        isSourceSwapping,
+        loadOriginalRequested,
+        onOriginalLoadError,
+        originalSrc,
+        previewSrc,
+    ]);
+
+    useEffect(() => {
+        if (loadOriginalRequested) return;
+        if (!previewSrc) return;
+        if (displaySrc === previewSrc) return;
+        setDisplaySrc(previewSrc);
+        setImageLoaded(false);
+        setIsSourceSwapping(false);
+    }, [displaySrc, loadOriginalRequested, previewSrc]);
 
     useLayoutEffect(() => {
         if (!containerSize || !naturalSize) return;
@@ -1430,7 +1542,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 cursor,
             }}
         >
-            {!imageLoaded && (
+            {(!imageLoaded || isOriginalLoading || isSourceSwapping) && (
                 <div
                     style={{
                         position: 'absolute',
@@ -1439,6 +1551,9 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         alignItems: 'center',
                         justifyContent: 'center',
                         color: 'var(--text-muted)',
+                        background: 'rgba(0, 0, 0, 0.34)',
+                        backdropFilter: 'blur(2px)',
+                        zIndex: 3,
                         pointerEvents: 'none',
                     }}
                 >
@@ -1449,7 +1564,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             )}
             <img
                 ref={imageRef}
-                src={src ?? undefined}
+                src={displaySrc ?? undefined}
                 alt={alt}
                 draggable={false}
                 onLoad={(event) => {
@@ -1459,10 +1574,19 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     naturalSizeRef.current = nextNaturalSize;
                     setNaturalSize(nextNaturalSize);
                     setImageLoaded(true);
+                    if (displaySrc === originalSrc) {
+                        setIsSourceSwapping(false);
+                    }
                 }}
                 onError={() => {
-                    if (isPreviewSource && onLoadOriginal) {
+                    if (displaySrc === previewSrc && onLoadOriginal) {
                         onLoadOriginal();
+                        return;
+                    }
+                    if (displaySrc === originalSrc) {
+                        setIsOriginalLoading(false);
+                        setIsSourceSwapping(false);
+                        onOriginalLoadError?.();
                         return;
                     }
                     setImageLoaded(true);
@@ -2269,13 +2393,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const canLoadOriginalPreview = isVideoFile(actualFilename) || isBrowserViewableImage(actualFilename);
     const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
     const showPreviewSourceMenu = previewSourceVisible && canLoadOriginalPreview;
-    const previewSourceUrl = previewSourceVisible ? photoPreviewUrl || undefined : undefined;
+    const previewSourceUrl = photoPreviewUrl || undefined;
     const imageFallbackUrl = (((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
         ? resolveUrl('thumbnail')
         : resolveUrl('content'));
-    const imagePreviewUrl = previewSourceVisible && previewSourceUrl
-        ? previewSourceUrl
-        : imageFallbackUrl;
+    const imagePreviewUrl = photoPreviewUrl || undefined;
     const richMetadataSize = asFiniteNumber(finalRichMetadata?.size) ?? asFiniteNumber(finalRichMetadata?.format?.size);
     useEffect(() => {
         if (finalRichMetadata?.archive_type === 'gerber') {
@@ -2301,9 +2423,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         shareSubPath,
         storageMode: file?.storage_mode,
         sourceUrl: previewSourceUrl,
+        originalSourceUrl: resolveUrl('content'),
         posterUrl: photoPreviewPosterUrl || undefined,
         isPreview: showPreviewSourceMenu,
         onLoadOriginal: handleLoadOriginalPreview,
+        onOriginalLoadError: () => setShowOriginalPreview(false),
+        loadOriginalRequested: showOriginalPreview,
         deferOriginalLoad: false,
         onPlayStateChange: handlePreviewVideoPlayStateChange,
         seekRequest: videoSeekRequest,
@@ -2794,11 +2919,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 )
                                             ) : (
                                                 <ZoomablePreviewImage
-                                                    key={`${actualFileUuid}:${imagePreviewUrl}`}
-                                                    src={imagePreviewUrl}
+                                                    key={actualFileUuid}
+                                                    sourceKey={actualFileUuid}
+                                                    previewSrc={imagePreviewUrl}
+                                                    originalSrc={imageFallbackUrl}
+                                                    loadOriginalRequested={showOriginalPreview}
                                                     alt={actualFilename}
-                                                    isPreviewSource={previewSourceVisible}
                                                     onLoadOriginal={handleLoadOriginalPreview}
+                                                    onOriginalLoadError={() => setShowOriginalPreview(false)}
                                                     ocrMetadata={finalOcrMetadata}
                                                     ocrMetadataStatus={localOcrMetadataStatus}
                                                     onRequestOcrMetadata={requestOcrMetadata}
@@ -2859,6 +2987,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     photoPreviewPosterUrl,
                                                     isPreview: previewSourceVisible,
                                                     onLoadOriginalPreview: handleLoadOriginalPreview,
+                                                    loadOriginalRequested: showOriginalPreview,
+                                                    originalSourceUrl: resolveUrl('content'),
+                                                    onOriginalLoadError: () => setShowOriginalPreview(false),
                                                     deferOriginalLoad: false,
                                                 });
                                                 return (
@@ -2974,11 +3105,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 return (
                                                     <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', position: 'relative' }}>
                                                         <ZoomablePreviewImage
-                                                            key={`${actualFileUuid}:${imagePreviewUrl}`}
-                                                            src={imagePreviewUrl}
+                                                            key={actualFileUuid}
+                                                            sourceKey={actualFileUuid}
+                                                            previewSrc={imagePreviewUrl}
+                                                            originalSrc={imageFallbackUrl}
+                                                            loadOriginalRequested={showOriginalPreview}
                                                             alt={actualFilename}
-                                                            isPreviewSource={previewSourceVisible}
                                                             onLoadOriginal={handleLoadOriginalPreview}
+                                                            onOriginalLoadError={() => setShowOriginalPreview(false)}
                                                             ocrMetadata={finalOcrMetadata}
                                                             ocrMetadataStatus={localOcrMetadataStatus}
                                                             onRequestOcrMetadata={requestOcrMetadata}

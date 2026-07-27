@@ -1408,8 +1408,12 @@ impl PhotoStore {
             }
         }
 
+        // Sort by the effective capture time: captured_at when present and
+        // parseable, otherwise modified_at. Sorting the raw string instead
+        // would rank every captured asset above every non-captured one and
+        // break the timeline's date ordering.
         sql.push_str(
-            " ORDER BY COALESCE(captured_at, '') DESC, COALESCE(modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
+            " ORDER BY COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
         );
         params.push(Box::new(query.limit.clamp(1, 500)));
         params.push(Box::new(query.offset.max(0)));

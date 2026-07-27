@@ -1,5 +1,6 @@
 import React from 'react';
 import * as utils from '../../../utils/fileUtils';
+import { buildContentUrl } from './Common/fileUrls';
 
 export interface ViewerProps {
     file?: any;
@@ -485,9 +486,12 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             initialVolume: c.fullscreenVolume,
             storageMode: c.file?.storage_mode,
             sourceUrl: c.isPreview ? c.photoPreviewUrl || undefined : undefined,
+            originalSourceUrl: buildContentUrl(c.actualFileUuid, c.shareToken),
             posterUrl: c.photoPreviewPosterUrl || undefined,
             isPreview: c.isPreview,
             onLoadOriginal: c.onLoadOriginalPreview,
+            onOriginalLoadError: c.onOriginalLoadError,
+            loadOriginalRequested: c.loadOriginalRequested,
             deferOriginalLoad: c.deferOriginalLoad,
         })
     },
