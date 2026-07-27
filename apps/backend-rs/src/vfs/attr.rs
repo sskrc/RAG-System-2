@@ -231,7 +231,7 @@ impl VirtualFS {
             // 基本的に所有者のみが chmod/chown/utimens 可能 (システム管理者は Root)
             if req.uid() != 0
                 && req.uid() != inode.owner_uid
-                && !self.admin_uids.contains(&req.uid())
+                && !self.is_admin_uid(req.uid())
             {
                 if mode.is_some()
                     || uid.is_some()

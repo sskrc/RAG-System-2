@@ -31,7 +31,9 @@ pub struct VirtualFS {
     pub open_files: Mutex<HashMap<u64, OpenedFile>>, // Key: fh
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
     pub next_fh: u64,
-    pub admin_uids: std::collections::HashSet<u32>,
+    // Shared with the API server, which populates it from OIDC session claims.
+    // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
+    pub admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
     pub dedup_sender: std::sync::mpsc::Sender<u64>,
     pub dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
     pub dedup_secure_verify: bool,
@@ -44,7 +46,7 @@ impl VirtualFS {
     pub fn new(
         metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
         metadata_path: PathBuf,
-        admin_uids: Vec<u32>,
+        admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
         dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
         dedup_secure_verify: bool,
         task_queue: Option<Arc<crate::task_queue::TaskQueue>>,
@@ -65,7 +67,7 @@ impl VirtualFS {
             open_files: Mutex::new(HashMap::new()),
             open_dirs: Mutex::new(HashMap::new()),
             next_fh: 1,
-            admin_uids: admin_uids.into_iter().collect(),
+            admin_uids,
             dedup_sender: tx,
             dedup_stats,
             dedup_secure_verify,
@@ -226,10 +228,20 @@ impl VirtualFS {
         }
     }
 
-    /// Check if a node is visible to the user.
+    pub fn is_admin_uid(&self, uid: u32) -> bool {
+        self.admin_uids
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&uid)
+    }
+
     /// Check if a node is visible to the user.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
-        inode.is_visible(uid, &self.admin_uids)
+        let admins = self
+            .admin_uids
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inode.is_visible(uid, &admins)
     }
 
     pub fn check_acl(
@@ -238,7 +250,11 @@ impl VirtualFS {
         uid: u32,
         required: crate::common::inode::Permission,
     ) -> bool {
-        inode.check_acl(uid, required, &self.admin_uids)
+        let admins = self
+            .admin_uids
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inode.check_acl(uid, required, &admins)
     }
 
     /// Calculate the set of users who can see a specific inode (directly).
@@ -481,7 +497,7 @@ mod tests {
         VirtualFS::new(
             routing_store,
             db_path,
-            vec![],
+            Arc::new(std::sync::RwLock::new(Default::default())),
             dedup_stats,
             false,
             None,
@@ -830,7 +846,7 @@ mod tests {
         let vfs = VirtualFS::new(
             routing_store,
             metadata_path,
-            vec![],
+            Arc::new(std::sync::RwLock::new(Default::default())),
             dedup_stats,
             false,
             None,

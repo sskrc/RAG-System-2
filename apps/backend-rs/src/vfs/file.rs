@@ -774,7 +774,7 @@ impl VirtualFS {
         // Sticky bit check
         if (parent_inode.mode & 0o1000) != 0 {
             if let Ok(Some(child_inode)) = self.metadata.get_inode(ino) {
-                let is_admin = req.uid() == 0 || self.admin_uids.contains(&req.uid());
+                let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
                 if !is_admin
                     && req.uid() != parent_inode.owner_uid
                     && req.uid() != child_inode.owner_uid
@@ -900,7 +900,7 @@ impl VirtualFS {
                 if req.uid() != 0
                     && req.uid() != old_parent.owner_uid
                     && req.uid() != child_inode.owner_uid
-                    && !self.admin_uids.contains(&req.uid())
+                    && !self.is_admin_uid(req.uid())
                 {
                     reply.error(libc::EPERM);
                     return;
@@ -973,7 +973,7 @@ impl VirtualFS {
                     if req.uid() != 0
                         && req.uid() != new_parent.owner_uid
                         && req.uid() != existing_inode.owner_uid
-                        && !self.admin_uids.contains(&req.uid())
+                        && !self.is_admin_uid(req.uid())
                     {
                         reply.error(libc::EPERM);
                         // Restore old_parent state

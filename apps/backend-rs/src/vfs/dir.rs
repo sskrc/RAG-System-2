@@ -294,7 +294,7 @@ impl VirtualFS {
                     if req.uid() != 0
                         && req.uid() != parent_inode.owner_uid
                         && req.uid() != child_inode.owner_uid
-                        && !self.admin_uids.contains(&req.uid())
+                        && !self.is_admin_uid(req.uid())
                     {
                         reply.error(libc::EACCES);
                         return;

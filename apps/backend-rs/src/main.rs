@@ -576,8 +576,12 @@ fn main() {
 
     // Admin privileges are now derived from OIDC role claims in auth callback.
     // Static FS_ADMIN_USERS / admin_uids are intentionally disabled.
-    let admin_uids_vec = Vec::new();
-    let admin_uids: std::collections::HashSet<u32> = admin_uids_vec.iter().cloned().collect();
+    let admin_uids: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    // OIDC-derived admin uids, shared between the API server (which populates it
+    // from session claims) and the FUSE layer, so SMB/FUSE access gets the same
+    // admin bypass as the Web API.
+    let oidc_admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>> =
+        Arc::new(std::sync::RwLock::new(std::collections::HashSet::new()));
 
     let dedup_secure_verify = config.dedup_secure_verify.unwrap_or(true);
 
@@ -615,6 +619,7 @@ fn main() {
     let api_photo_store = photo_store.clone();
     let api_task_queue = task_queue.clone();
     let api_admin_uids = admin_uids.clone();
+    let api_oidc_admin_uids = oidc_admin_uids.clone();
     let api_db_type = db_type.clone();
     let api_mount_point = mountpoint.clone();
     let api_conversion_manager = conversion_manager.clone();
@@ -700,6 +705,7 @@ fn main() {
                 api_photo_store,
                 api_task_queue,
                 api_admin_uids,
+                api_oidc_admin_uids,
                 api_db_type,
                 api_mount_point,
                 config.ai_processing_enabled.unwrap_or(false),
@@ -717,7 +723,7 @@ fn main() {
     let fs = VirtualFS::new(
         routing_store,
         runtime_metadata_db,
-        admin_uids_vec,
+        oidc_admin_uids,
         dedup_stats_store,
         dedup_secure_verify,
         Some(task_queue),
@@ -729,10 +735,14 @@ fn main() {
     fuser::mount2(
         fs,
         mountpoint,
+        // No DefaultPermissions: the kernel would enforce the raw 9-bit modes
+        // from getattr, which denies ACL-granted access (e.g. a non-owner with
+        // ACL Write on a 0644 file). Permissions are enforced exclusively in
+        // the FUSE callbacks (lookup/open/access/create/...) via check_acl /
+        // is_visible — the same logic the Web API uses.
         &[
             MountOption::FSName("virtualfs".into()),
             MountOption::AllowOther,
-            MountOption::DefaultPermissions,
         ],
     )
     .unwrap();

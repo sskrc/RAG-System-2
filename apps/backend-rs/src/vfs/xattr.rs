@@ -91,7 +91,7 @@ impl VirtualFS {
         // Special handling for ACL
         if name_str == "system.acl" {
             // Check permission: Admin OR Owner OR ACL_admin
-            let is_admin = req.uid() == 0 || self.admin_uids.contains(&req.uid());
+            let is_admin = req.uid() == 0 || self.is_admin_uid(req.uid());
             let has_acl_admin =
                 self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Admin);
             if !is_admin && inode.owner_uid != req.uid() && !has_acl_admin {
