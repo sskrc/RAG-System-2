@@ -1208,7 +1208,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             const touch = event.touches[0];
             if (touch) {
                 event.preventDefault();
-                event.stopPropagation();
+                // Let the outer preview still observe the gesture so horizontal swipe nav keeps working.
                 startLongPress(touch.clientX, touch.clientY);
             }
         } else {

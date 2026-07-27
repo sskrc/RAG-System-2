@@ -1,0 +1,199 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import '../models/inode.dart';
+
+class ApiException implements Exception {
+  final int? statusCode;
+  final String message;
+
+  ApiException(this.statusCode, this.message);
+
+  bool get isAuthError => statusCode == 401 || statusCode == 403;
+  bool get isConflict => statusCode == 409;
+
+  @override
+  String toString() =>
+      statusCode == null ? message : 'HTTP $statusCode: $message';
+}
+
+/// RAG-System backend-rs のクライアント。
+///
+/// Caddy が公開パス /api/fs/* を内部パス /api/v1/internal/* にリライトするため、
+/// ここではすべて /api/fs/... を叩く。認証は Authentik OIDC で得た
+/// rag_session Cookie を Cookie ヘッダとして毎リクエストに付与する。
+class ApiClient {
+  /// 例: http://100.89.33.65:28080 (末尾スラッシュなし)
+  final String baseUrl;
+
+  /// "rag_session=..." 形式。null なら未認証 (auth 無効サーバー用)。
+  String? sessionCookie;
+
+  late final Dio _dio;
+
+  ApiClient({required this.baseUrl, this.sessionCookie}) {
+    _dio = Dio(BaseOptions(
+      baseUrl: baseUrl,
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(minutes: 2),
+    ));
+    _dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        final cookie = sessionCookie;
+        if (cookie != null && cookie.isNotEmpty) {
+          options.headers[HttpHeaders.cookieHeader] = cookie;
+        }
+        handler.next(options);
+      },
+    ));
+  }
+
+  /// Image.network などにそのまま渡せる認証ヘッダ。
+  Map<String, String> get imageHeaders => {
+        if (sessionCookie != null && sessionCookie!.isNotEmpty)
+          'Cookie': sessionCookie!,
+      };
+
+  Never _convert(DioException e) {
+    final status = e.response?.statusCode;
+    var message = e.message ?? '通信エラー';
+    final data = e.response?.data;
+    if (data is String && data.isNotEmpty) message = data;
+    if (data is Map && data['error'] != null) message = data['error'].toString();
+    throw ApiException(status, message);
+  }
+
+  /// セッションの生存確認を兼ねたユーザー情報取得。
+  Future<Map<String, dynamic>> userInfo() async {
+    try {
+      final res = await _dio.get('/api/fs/user/info');
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  Future<List<Inode>> listChildren(int ino) async {
+    try {
+      final res = await _dio.get('/api/fs/metadata/$ino/children');
+      final data = res.data;
+      final list = data is List
+          ? data
+          : (data is Map ? (data['children'] as List? ?? const []) : const []);
+      return [
+        for (final e in list) Inode.fromJson(Map<String, dynamic>.from(e as Map))
+      ];
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  /// 一括アップロード (小さいファイル向け)。
+  ///
+  /// relPath の中間ディレクトリはサーバー側で自動作成される。
+  /// 既存ファイルがあると HTTP 409 (ApiException.isConflict)。
+  Future<Inode> uploadFile({
+    required int parentId,
+    required String relPath,
+    required String filename,
+    required File file,
+    bool overwrite = false,
+  }) async {
+    // サーバー仕様: parent_id フィールドは file より前に必要
+    final form = FormData();
+    form.fields
+      ..add(MapEntry('parent_id', '$parentId'))
+      ..add(MapEntry('overwrite', overwrite ? 'true' : 'false'))
+      ..add(MapEntry('path', relPath));
+    form.files.add(MapEntry(
+      'file',
+      await MultipartFile.fromFile(file.path, filename: filename),
+    ));
+    try {
+      final res = await _dio.post(
+        '/api/fs/fs/upload',
+        data: form,
+        options: Options(sendTimeout: const Duration(minutes: 30)),
+      );
+      return Inode.fromJson(Map<String, dynamic>.from(res.data as Map));
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  Future<String> uploadInit({
+    required String filename,
+    required int parentId,
+    required String relPath,
+  }) async {
+    try {
+      final res = await _dio.post('/api/fs/fs/upload/init', data: {
+        'filename': filename,
+        'parent_id': parentId,
+        'path': relPath,
+      });
+      return (res.data as Map)['upload_id'] as String;
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  Future<void> uploadChunk(String uploadId, int index, Uint8List bytes) async {
+    try {
+      await _dio.post(
+        '/api/fs/fs/upload/chunk/$uploadId',
+        queryParameters: {'index': index},
+        data: Stream<Uint8List>.fromIterable([bytes]),
+        options: Options(
+          contentType: 'application/octet-stream',
+          headers: {Headers.contentLengthHeader: bytes.length},
+          sendTimeout: const Duration(minutes: 10),
+        ),
+      );
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  Future<Inode> uploadFinish({
+    required String uploadId,
+    required String filename,
+    required int parentId,
+    required int totalChunks,
+    required String relPath,
+    bool overwrite = false,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/fs/fs/upload/finish/$uploadId',
+        data: {
+          'filename': filename,
+          'parent_id': parentId,
+          'total_chunks': totalChunks,
+          'overwrite': overwrite,
+          'path': relPath,
+        },
+        options: Options(receiveTimeout: const Duration(minutes: 10)),
+      );
+      return Inode.fromJson(Map<String, dynamic>.from(res.data as Map));
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
+  /// 指定ディレクトリを写真インデックスのルートとして登録する。
+  Future<Map<String, dynamic>> createPhotoRoot(int rootIno) async {
+    try {
+      final res = await _dio.post('/api/fs/photos/roots', data: {
+        'root_ino': rootIno,
+        'recursive': true,
+        'enabled': true,
+      });
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+}

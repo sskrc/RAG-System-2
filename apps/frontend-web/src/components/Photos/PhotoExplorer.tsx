@@ -317,6 +317,30 @@ const buildGalleryColumns = (baseWidth: number, zoom: number, minWidth: number, 
   return `repeat(auto-fill, minmax(${width}px, 1fr))`;
 };
 
+// FileExplorer の ?file= と同様に、開いている写真を ?photo=<asset id> として
+// URL に反映する (共有ギャラリーでは使わない)。
+const PHOTO_QUERY_PARAM = 'photo';
+
+const getPhotoIdFromUrl = (): number | null => {
+  const raw = new URLSearchParams(window.location.search).get(PHOTO_QUERY_PARAM);
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  return Number(raw);
+};
+
+const setPhotoIdInUrl = (assetId: number | null) => {
+  const url = new URL(window.location.href);
+  if (assetId != null) {
+    url.searchParams.set(PHOTO_QUERY_PARAM, String(assetId));
+  } else {
+    url.searchParams.delete(PHOTO_QUERY_PARAM);
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) {
+    window.history.replaceState(window.history.state, '', next);
+  }
+};
+
 const normalizeWheelDelta = (event: WheelEvent) => {
   if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 24;
   if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
@@ -629,6 +653,54 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     setPreviewItems([]);
     setDetail(null);
   }, []);
+
+  // URL の ?photo= からの復元 (マウント時/popstate 時) に使う
+  const openPhotoById = useCallback(async (assetId: number) => {
+    try {
+      const { data } = await axios.get<PhotoAssetDetail>(`${apiBasePath}/assets/${assetId}`);
+      setDetail(data);
+      setPreviewItems([data.asset]);
+      setPreviewAsset(data.asset);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [apiBasePath]);
+
+  // ?photo= の URL 同期。復元が終わるまでは書き込みを止めて、
+  // マウント直後に previewAsset=null でパラメータを消してしまわないようにする。
+  const photoUrlSyncReady = useRef(isSharedGallery);
+  const previewAssetIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    previewAssetIdRef.current = previewAsset?.id ?? null;
+    if (isSharedGallery || !photoUrlSyncReady.current) return;
+    setPhotoIdInUrl(previewAsset?.id ?? null);
+  }, [previewAsset, isSharedGallery]);
+
+  useEffect(() => {
+    if (isSharedGallery) return;
+
+    const restore = async () => {
+      const assetId = getPhotoIdFromUrl();
+      if (assetId != null && !(await openPhotoById(assetId))) {
+        setPhotoIdInUrl(null);
+      }
+      photoUrlSyncReady.current = true;
+    };
+    void restore();
+
+    const onPopState = () => {
+      const assetId = getPhotoIdFromUrl();
+      if (assetId == null) {
+        if (previewAssetIdRef.current != null) closeFullPreview();
+      } else if (previewAssetIdRef.current !== assetId) {
+        void openPhotoById(assetId);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isSharedGallery, openPhotoById, closeFullPreview]);
 
   const replaceVisibleAsset = useCallback((updated: PhotoAsset) => {
     const replace = (items: PhotoAsset[]) => items.map((item) => (

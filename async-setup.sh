@@ -1032,7 +1032,9 @@ build_and_push_payload_archive() {
 
   log "Packing repository without host directory mounts"
   # Skip local scratch, test, and build artifacts that are not needed inside LXD.
+  # mobile-app is the Flutter client; it is built on dev machines, never inside LXD.
   tar -C "$SCRIPT_DIR" \
+    --exclude='mobile-app' \
     --exclude='*/.git' \
     --exclude='*/.code' \
     --exclude='*/.agent' \

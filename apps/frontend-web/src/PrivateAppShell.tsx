@@ -19,6 +19,15 @@ const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));
 const JobMonitoringWidget = lazy(() => import('./components/JobMonitoringWidget'));
 
+// URL パスの先頭セグメントとタブを対応させる (例: /photos -> photos タブ)。
+// 一致しないパス ('/' を含む) はエクスプローラーにフォールバックする。
+const TAB_KEYS = ['dashboard', 'explorer', 'photos', 'logs', 'chat', 'settings'];
+
+const tabFromLocation = () => {
+  const segment = window.location.pathname.split('/')[1]?.toLowerCase() ?? '';
+  return TAB_KEYS.includes(segment) ? segment : 'explorer';
+};
+
 const isSetupRequiredError = (error: ConfigLoadError | null) => {
   if (!error?.status) return false;
   return (
@@ -51,8 +60,31 @@ const JobMonitoringHost = () => {
 
 const AppContent = () => {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState('explorer');
+  const [activeTab, setActiveTab] = useState(tabFromLocation);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  // タブ切り替えを URL パスに反映する。タブ固有のクエリ (?file=, ?photo= など) は
+  // 切り替え時に持ち越さない。
+  const navigateToTab = useCallback((tab: string, options?: { replace?: boolean }) => {
+    setActiveTab(tab);
+    // 既に同じタブの URL にいる場合はクエリ (?photo= など) を消さないよう触らない
+    if (tabFromLocation() === tab && !options?.replace) return;
+    const path = `/${tab}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (current === path) return;
+    if (options?.replace) {
+      window.history.replaceState(null, '', path);
+    } else {
+      window.history.pushState(null, '', path);
+    }
+  }, []);
+
+  // ブラウザの戻る/進むでタブを追従させる
+  useEffect(() => {
+    const onPopState = () => setActiveTab(tabFromLocation());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const { user, isLoading: isUserLoading, isAuthenticated, isOffline, refreshUser } = useUser();
   const { config, isLoading: isConfigLoading, error: configError, refreshConfig } = useConfig();
 
@@ -124,9 +156,9 @@ const AppContent = () => {
 
   useEffect(() => {
     if (activeTab === 'photos' && config?.photo_explorer_enabled === false) {
-      setActiveTab('explorer');
+      navigateToTab('explorer', { replace: true });
     }
-  }, [activeTab, config?.photo_explorer_enabled]);
+  }, [activeTab, config?.photo_explorer_enabled, navigateToTab]);
 
   if (apiDown) {
     return (
@@ -174,9 +206,9 @@ const AppContent = () => {
       case 'logs':
         return user?.is_admin ? <LogViewer {...commonProps} /> : <FileExplorer {...commonProps} />;
       case 'chat':
-        return config?.ai_processing_enabled ? <ChatInterface onNavigate={setActiveTab} {...commonProps} /> : <FileExplorer {...commonProps} />;
+        return config?.ai_processing_enabled ? <ChatInterface onNavigate={navigateToTab} {...commonProps} /> : <FileExplorer {...commonProps} />;
       case 'settings':
-        return <Settings onConfigChange={refreshConfig} onNavigate={setActiveTab} {...commonProps} />;
+        return <Settings onConfigChange={refreshConfig} onNavigate={navigateToTab} {...commonProps} />;
       default:
         return <FileExplorer {...commonProps} />;
     }
@@ -186,7 +218,7 @@ const AppContent = () => {
     <div className="flex w-full h-full overflow-hidden app-shell">
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateToTab}
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
