@@ -87,6 +87,9 @@ impl ApiState {
                 .read()
                 .map(|admin_uids| admin_uids.contains(&uid))
                 .unwrap_or(false)
+            // NSS group fallback: covers sessions that never carry OIDC claims
+            // (WebDAV), matching the FUSE/SMB layer's admin resolution.
+            || crate::common::admin_groups::resolver().is_admin(uid)
     }
 }
 

@@ -229,19 +229,28 @@ impl VirtualFS {
     }
 
     pub fn is_admin_uid(&self, uid: u32) -> bool {
-        self.admin_uids
+        let in_session_set = self
+            .admin_uids
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&uid)
+            .contains(&uid);
+        // Fall back to NSS group membership so admin works over SMB/FUSE
+        // without requiring a prior Web login to populate the session set.
+        in_session_set || crate::common::admin_groups::resolver().is_admin(uid)
     }
 
     /// Check if a node is visible to the user.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
-        let admins = self
-            .admin_uids
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        inode.is_visible(uid, &admins)
+        {
+            let admins = self
+                .admin_uids
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if inode.is_visible(uid, &admins) {
+                return true;
+            }
+        }
+        crate::common::admin_groups::resolver().is_admin(uid)
     }
 
     pub fn check_acl(
@@ -250,11 +259,16 @@ impl VirtualFS {
         uid: u32,
         required: crate::common::inode::Permission,
     ) -> bool {
-        let admins = self
-            .admin_uids
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        inode.check_acl(uid, required, &admins)
+        {
+            let admins = self
+                .admin_uids
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if inode.check_acl(uid, required, &admins) {
+                return true;
+            }
+        }
+        crate::common::admin_groups::resolver().is_admin(uid)
     }
 
     /// Calculate the set of users who can see a specific inode (directly).

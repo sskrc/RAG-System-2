@@ -40,7 +40,14 @@
 
 **仕組み**: SMB2/3 の認証 (NTLMv2) はチャレンジレスポンス方式のため、smbd は Authentik にパスワード検証を委譲できず、NT ハッシュを自前 (tdbsam) に持つ必要があります。そこで backend が平文パスワードを検証できる唯一のタイミング — WebDAV Basic 認証の成功時、および設定ページの「SMB アクセスを有効化」ダイアログ — に `smbpasswd` で Samba へ同期します (実装: [apps/backend-rs/src/api/smb.rs](../apps/backend-rs/src/api/smb.rs))。uid/gid の解決は SSSD 経由なので、FUSE の権限モデルは WebDAV と同一に効きます。
 
-**権限モデル**: FUSE コールバックが Web API と同一の ACL / 可視性ロジック (`check_acl` / `is_visible`) を接続ユーザーの uid で評価するため、SMB 上の権限・可視性は Web と一致します。カーネルの mode ビット判定 (`DefaultPermissions`) は使いません — 使うと ACL で許可した非所有者アクセスが 0644/0755 の固定 mode で拒否されてしまうためです。OIDC 管理者の特権も API サーバーと共有された動的 admin 集合で FUSE 側に反映されます (集合はログインセッション由来のため、backend 再起動後は一度 Web UI にアクセスするまで SMB 側に管理者特権が付きません)。
+**権限モデル**: FUSE コールバックが Web API と同一の ACL / 可視性ロジック (`check_acl` / `is_visible`) を接続ユーザーの uid で評価するため、SMB 上の権限・可視性は Web と一致します。カーネルの mode ビット判定 (`DefaultPermissions`) は使いません — 使うと ACL で許可した非所有者アクセスが 0644/0755 の固定 mode で拒否されてしまうためです。
+
+管理者特権は 2 経路で解決され、どちらも Authentik のグループが情報源です:
+
+1. Web ログイン時の OIDC ロールクレーム (セッション中は即時反映)
+2. NSS (SSSD → Authentik LDAP) のグループ所属を `FS_OIDC_ADMIN_ROLES` と照合 ([common/admin_groups.rs](../apps/backend-rs/src/common/admin_groups.rs)、60 秒キャッシュ)
+
+経路 2 により、Web ログインなしでも SMB / WebDAV セッションに管理者特権が付きます。Authentik でのグループ変更 (付与・剥奪) は最大 60 秒で反映されます。
 
 利用手順と注意点:
 
