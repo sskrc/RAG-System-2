@@ -1,10 +1,10 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::inode::FileKind;
+use crate::common::inode::{FileKind, StorageMode};
 use crate::common::media_types::media_kind_for_name;
 use crate::common::metadata::MetadataStore;
 use crate::config_store::ConfigStore;
 use crate::media_metadata::{ensure_media_metadata, MediaMetadataStore};
-use crate::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoRoot, PhotoStore};
+use crate::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
 use crate::storage::Storage;
 use crate::task_queue::{Task, TaskQueue};
 use std::sync::Arc;
@@ -134,7 +134,6 @@ async fn process_photo_queue(
                                 &event_tx,
                                 PhotoEvent::PeopleChanged {
                                     asset_id: Some(asset.id),
-                                    root_id: Some(asset.root_id),
                                     person_ids: Vec::new(),
                                     cluster_ids: Vec::new(),
                                     reason: "asset_deleted".to_string(),
@@ -144,7 +143,6 @@ async fn process_photo_queue(
                                 &event_tx,
                                 PhotoEvent::SimilarityChanged {
                                     asset_id: Some(asset.id),
-                                    root_id: Some(asset.root_id),
                                     group_id: None,
                                     status: None,
                                     reason: "asset_deleted".to_string(),
@@ -182,9 +180,11 @@ async fn handle_photo_file_event(
         return Ok(());
     }
 
-    let Some(root) = matching_photo_root(metadata.as_ref(), photo_store.as_ref(), ino)? else {
+    // 写真インデックスの対象はオブジェクトストレージのみ
+    // (FS パススルー / Google Drive のマウントは対象外)。
+    if metadata.get_storage_mode_ino(ino) != StorageMode::Object {
         return Ok(());
-    };
+    }
     let Some(shared_metadata) = ensure_media_metadata(
         media_metadata_store.as_ref(),
         metadata.as_ref(),
@@ -196,10 +196,8 @@ async fn handle_photo_file_event(
         return Ok(());
     };
 
-    let asset = photo_store.upsert_asset(PhotoAssetUpsert::from_media_metadata(
-        root.id,
-        &shared_metadata,
-    ))?;
+    let asset =
+        photo_store.upsert_asset(PhotoAssetUpsert::from_media_metadata(&shared_metadata))?;
     queue_photo_index(
         config_store.as_ref(),
         photo_store.as_ref(),
@@ -224,36 +222,6 @@ fn photo_config_enabled(config_store: &ConfigStore) -> bool {
         .unwrap_or(true)
 }
 
-fn matching_photo_root(
-    metadata: &dyn MetadataStore,
-    photo_store: &PhotoStore,
-    ino: u64,
-) -> Result<Option<PhotoRoot>, Box<dyn std::error::Error + Send + Sync>> {
-    let roots = photo_store.list_roots()?;
-    if roots.is_empty() {
-        return Ok(None);
-    }
-
-    let mut current = Some(ino);
-    while let Some(current_ino) = current {
-        if let Some(root) = roots
-            .iter()
-            .find(|root| root.enabled && root.root_ino == current_ino)
-            .cloned()
-        {
-            return Ok(Some(root));
-        }
-        let Some(inode) = metadata.get_inode(current_ino)? else {
-            break;
-        };
-        if inode.parent_id == current_ino || inode.parent_id == 0 {
-            break;
-        }
-        current = Some(inode.parent_id);
-    }
-    Ok(None)
-}
-
 async fn queue_photo_index(
     config_store: &ConfigStore,
     photo_store: &PhotoStore,
@@ -265,16 +233,15 @@ async fn queue_photo_index(
     }
 
     // Per-user directory/extension rules are display filters, not processing
-    // filters. We still analyze hidden assets under an enabled photo root so
-    // face clusters, duplicate groups, and previews are already populated if
-    // the user later changes the visibility rules.
+    // filters. We still analyze hidden assets so face clusters, duplicate
+    // groups, and previews are already populated if the user later changes
+    // the visibility rules.
     let task_id = uuid::Uuid::new_v4().to_string();
     let task = Task {
         id: task_id.clone(),
         task_type: "photo_index".to_string(),
         payload: serde_json::json!({
             "asset_id": asset.id,
-            "root_id": asset.root_id,
             "uuid": asset.file_uuid,
             "ino": asset.ino,
             "filename": asset.filename,
@@ -328,7 +295,6 @@ fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {
 fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
     PhotoEvent::AssetChanged {
         asset_id: asset.id,
-        root_id: asset.root_id,
         ino: asset.ino,
         file_uuid: asset.file_uuid.clone(),
         virtual_path: asset.virtual_path.clone(),
@@ -341,7 +307,6 @@ fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
 fn photo_asset_deleted_event(asset: &PhotoAsset) -> PhotoEvent {
     PhotoEvent::AssetDeleted {
         asset_id: asset.id,
-        root_id: asset.root_id,
         ino: asset.ino,
         file_uuid: asset.file_uuid.clone(),
         virtual_path: asset.virtual_path.clone(),

@@ -259,6 +259,9 @@ pub async fn start_api_server(
         startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
     });
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    // 写真インデックスが有効なら、オブジェクトストレージ上の全メディアを起動時に
+    // 照合する (イベント駆動の取りこぼし回復。photo root の登録は存在しない)
+    tokio::spawn(photos::run_photo_index_scan(state.clone()));
 
     {
         let watcher_state = state.clone();
@@ -353,6 +356,10 @@ pub async fn start_api_server(
             get(files::get_file_thumbnail),
         )
         .route(
+            "/api/v1/internal/files/:uuid/rotate",
+            post(files::rotate_image_file),
+        )
+        .route(
             "/api/v1/internal/files/:uuid/metadata/rich",
             get(media_meta::get_rich_metadata).post(media_meta::post_rich_metadata),
         )
@@ -371,18 +378,6 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/media-metadata/search",
             post(media_meta::search_media_metadata),
-        )
-        .route(
-            "/api/v1/internal/photos/roots",
-            get(photos::list_roots).post(photos::create_root),
-        )
-        .route(
-            "/api/v1/internal/photos/roots/:id",
-            axum::routing::patch(photos::patch_root).delete(photos::delete_root),
-        )
-        .route(
-            "/api/v1/internal/photos/roots/:id/scan",
-            post(photos::scan_root),
         )
         .route(
             "/api/v1/internal/photos/assets",

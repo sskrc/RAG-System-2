@@ -18,7 +18,6 @@ pub async fn start_photo_similarity_worker(
     println!("Photo similarity worker started, processing one asset at a time...");
     while let Some(job) = queue_rx.recv().await {
         let worker_store = photo_store.clone();
-        let lookup_store = photo_store.clone();
         let asset_id = job.asset_id;
         match tokio::task::spawn_blocking(move || {
             worker_store.refresh_similarity_for_asset_by_id(asset_id)
@@ -30,15 +29,9 @@ pub async fn start_photo_similarity_worker(
                     "Photo similarity worker: refreshed asset {} into group {}",
                     asset_id, group_id
                 );
-                let root_id = lookup_store
-                    .get_asset(asset_id)
-                    .ok()
-                    .flatten()
-                    .map(|asset| asset.root_id);
                 let _ = event_tx.send(FsEvent::PhotoUpdate {
                     event: PhotoEvent::SimilarityChanged {
                         asset_id: Some(asset_id),
-                        root_id,
                         group_id: Some(group_id),
                         status: Some("pending".to_string()),
                         reason: "similarity_refreshed".to_string(),

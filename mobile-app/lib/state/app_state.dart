@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,9 +21,6 @@ class AppState extends ChangeNotifier {
   int? destinationIno;
   String destinationPath = '';
 
-  /// 同期先直下に作るフォルダ名 (この下に 端末名/年/月/ が掘られる)
-  String remoteFolderName = 'PhotoSync';
-  String deviceFolderName = '';
   bool wifiOnly = true;
   bool includeVideos = false;
 
@@ -41,6 +35,10 @@ class AppState extends ChangeNotifier {
   /// Wi-Fi 接続時のバックグラウンド自動同期 (Android のみ)。
   bool autoSync = false;
 
+  /// 自動同期の間隔 (秒)。アプリがフォアグラウンドの間はこの間隔どおりに動く。
+  /// バックグラウンド (Android WorkManager) は OS 制約で 15 分未満にできない。
+  int autoSyncIntervalSeconds = 300;
+
   /// 同期済み写真の端末からの自動削除。デフォルトは削除しない。
   CleanupMode cleanupMode = CleanupMode.none;
   int cleanupKeepDays = 90;
@@ -54,15 +52,13 @@ class AppState extends ChangeNotifier {
     _sessionCookie = _prefs.getString('sessionCookie');
     destinationIno = _prefs.getInt('destinationIno');
     destinationPath = _prefs.getString('destinationPath') ?? '';
-    remoteFolderName = _prefs.getString('remoteFolderName') ?? 'PhotoSync';
-    deviceFolderName =
-        _prefs.getString('deviceFolderName') ?? await _defaultDeviceName();
     wifiOnly = _prefs.getBool('wifiOnly') ?? true;
     includeVideos = _prefs.getBool('includeVideos') ?? false;
     deviceAlbumIds = _prefs.getStringList('deviceAlbumIds') ?? [];
     deviceAlbumsLabel = _prefs.getString('deviceAlbumsLabel') ?? '';
     allowedSsids = _prefs.getStringList('allowedSsids') ?? [];
     autoSync = _prefs.getBool('autoSync') ?? false;
+    autoSyncIntervalSeconds = _prefs.getInt('autoSyncIntervalSeconds') ?? 300;
     cleanupMode = cleanupModeFromName(_prefs.getString('cleanupMode'));
     cleanupKeepDays = _prefs.getInt('cleanupKeepDays') ?? 90;
     cleanupMinFreeGb = _prefs.getInt('cleanupMinFreeGb') ?? 5;
@@ -178,20 +174,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setRemoteFolderName(String name) async {
-    final v = name.trim().replaceAll(RegExp(r'[/\\]'), '_');
-    remoteFolderName = v.isEmpty ? 'PhotoSync' : v;
-    await _prefs.setString('remoteFolderName', remoteFolderName);
-    notifyListeners();
-  }
-
-  Future<void> setDeviceFolderName(String name) async {
-    final v = _sanitizeName(name);
-    deviceFolderName = v;
-    await _prefs.setString('deviceFolderName', v);
-    notifyListeners();
-  }
-
   Future<void> setWifiOnly(bool value) async {
     wifiOnly = value;
     await _prefs.setBool('wifiOnly', value);
@@ -217,9 +199,18 @@ class AppState extends ChangeNotifier {
     autoSync = value;
     await _prefs.setBool('autoSync', value);
     if (value) {
-      await BackgroundSync.enable();
+      await BackgroundSync.enable(intervalSeconds: autoSyncIntervalSeconds);
     } else {
       await BackgroundSync.disable();
+    }
+    notifyListeners();
+  }
+
+  Future<void> setAutoSyncIntervalSeconds(int seconds) async {
+    autoSyncIntervalSeconds = seconds < 10 ? 10 : seconds;
+    await _prefs.setInt('autoSyncIntervalSeconds', autoSyncIntervalSeconds);
+    if (autoSync) {
+      await BackgroundSync.enable(intervalSeconds: autoSyncIntervalSeconds);
     }
     notifyListeners();
   }
@@ -257,21 +248,4 @@ class AppState extends ChangeNotifier {
     return eq < 0 ? cookie : cookie.substring(eq + 1);
   }
 
-  Future<String> _defaultDeviceName() async {
-    try {
-      final plugin = DeviceInfoPlugin();
-      if (Platform.isAndroid) {
-        return _sanitizeName((await plugin.androidInfo).model);
-      }
-      if (Platform.isIOS) {
-        return _sanitizeName((await plugin.iosInfo).name);
-      }
-    } catch (_) {}
-    return 'mobile';
-  }
-
-  static String _sanitizeName(String s) {
-    final t = s.trim().replaceAll(RegExp(r'[/\\:*?"<>|\s]+'), '-');
-    return t.isEmpty ? 'mobile' : t;
-  }
 }

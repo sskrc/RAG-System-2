@@ -825,7 +825,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     };
 
     return (
-        <div className="animate-fade flex flex-col gap-6 overflow-auto" style={{ paddingRight: '8px', minHeight: 'var(--app-viewport-height)' }}>
+        <div
+            className="animate-fade flex flex-col gap-6 overflow-auto"
+            style={{
+                paddingRight: '8px',
+                minHeight: 'var(--app-viewport-height)',
+                minWidth: 0,
+                width: '100%',
+                maxWidth: '100%',
+                overflowX: 'hidden'
+            }}
+        >
             <header>
                 <div className="flex justify-between items-center">
                     <div className="flex items-center gap-4">
@@ -852,13 +862,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 </div>
             </header>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px', minWidth: 0 }}>
                 {mainStats.map((stat, i) => (
                     <motion.div
                         key={i}
                         whileHover={{ y: -4 }}
                         className="glass p-6 flex items-center gap-6"
-                        style={{ minHeight: '100px' }}
+                        style={{ minHeight: '100px', minWidth: 0 }}
                     >
                         <div className="flex items-center justify-center" style={{
                             width: '48px',
@@ -886,8 +896,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '24px', minWidth: 0 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
                     {hasObjectBackend && (
                         <div className="glass" style={{ padding: '24px' }}>
                             <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '20px' }}>{t('dashboard.storagePool.title')}</h3>
@@ -928,9 +938,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                                                 return (
                                                     <div key={i}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', alignItems: 'flex-end' }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                                <div style={{ fontSize: '14px', fontWeight: 500 }}>{pool.path}</div>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', alignItems: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                                                                <div
+                                                                    title={pool.path}
+                                                                    style={{
+                                                                        fontSize: '14px',
+                                                                        fontWeight: 500,
+                                                                        minWidth: 0,
+                                                                        overflow: 'hidden',
+                                                                        textOverflow: 'ellipsis',
+                                                                        whiteSpace: 'nowrap'
+                                                                    }}
+                                                                >
+                                                                    {pool.path}
+                                                                </div>
                                                                 {isFastest && (
                                                                     <div style={{
                                                                         display: 'flex',
@@ -950,7 +972,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                     </div>
                                                                 )}
                                                             </div>
-                                                            <div style={{ textAlign: 'right' }}>
+                                                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
                                                                 <div style={{ fontSize: '13px', fontWeight: 600 }}>{usagePercent}%</div>
                                                                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                                                                     {formatBytes(pool.used_bytes)} / {formatBytes(pool.total_bytes)}
@@ -1138,15 +1160,27 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 borderRadius: '10px',
                                                 display: 'flex',
                                                 justifyContent: 'space-between',
-                                                alignItems: 'center'
+                                                alignItems: 'flex-start',
+                                                gap: '12px',
+                                                flexWrap: 'wrap'
                                             }}
                                         >
-                                            <div>
+                                            <div style={{ minWidth: 0, flex: 1 }}>
                                                 <div style={{ fontSize: '13px', fontWeight: 600 }}>{task.task_type.toUpperCase()}</div>
                                                 <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('dashboard.taskMonitor.id')}: {task.id}</div>
                                             </div>
-                                            <div style={{ textAlign: 'right', fontSize: '12px' }}>
-                                                <div style={{ fontWeight: 500 }}>{t('dashboard.taskMonitor.target')}: {task.payload.path || task.payload.uuid || 'N/A'}</div>
+                                            <div style={{ textAlign: 'right', fontSize: '12px', minWidth: 0, flex: '1 1 220px' }}>
+                                                <div
+                                                    title={task.payload.path || task.payload.uuid || 'N/A'}
+                                                    style={{
+                                                        fontWeight: 500,
+                                                        overflow: 'hidden',
+                                                        textOverflow: 'ellipsis',
+                                                        whiteSpace: 'nowrap'
+                                                    }}
+                                                >
+                                                    {t('dashboard.taskMonitor.target')}: {task.payload.path || task.payload.uuid || 'N/A'}
+                                                </div>
                                                 <div style={{ color: '#fbbf24', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
                                                     <span style={{
                                                         width: '4px',
@@ -1174,7 +1208,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     )}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
                     <div className="glass" style={{ padding: '24px' }}>
                         <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>{t('dashboard.overview.title')}</h3>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>

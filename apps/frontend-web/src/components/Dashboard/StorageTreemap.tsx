@@ -212,7 +212,10 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
             gap: '20px',
             minHeight: isMobile ? '500px' : '700px',
             background: 'rgba(10, 10, 15, 0.95)',
-            color: '#eee'
+            color: '#eee',
+            minWidth: 0,
+            width: '100%',
+            maxWidth: '100%'
         }}>
             <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(0,0,0,0.4)', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.05)' }}>
                 {([data, ...viewStack]).map((node, i) => {

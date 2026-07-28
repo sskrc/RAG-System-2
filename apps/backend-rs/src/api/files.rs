@@ -1421,12 +1421,129 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             std::fs::read(&read_path_buf).ok()?
         };
 
-        let img = image::load_from_memory(&raw_data).ok()?;
+        let mut img = image::load_from_memory(&raw_data).ok()?;
+        if !needs_imagemagick {
+            // The ImageMagick branch above already bakes orientation via -auto-orient;
+            // the `image` crate does not apply EXIF orientation on decode, so do it here.
+            let orientation =
+                crate::common::exif_orientation::read_orientation_numeric(&read_path_buf);
+            img = crate::common::exif_orientation::apply_orientation(img, orientation);
+        }
         let thumb = img.thumbnail(256, 256);
         crate::common::thumbnail::encode_thumbnail_webp_lossy(&thumb)
     })
     .await
     .unwrap_or(None)
+}
+
+#[derive(serde::Deserialize)]
+pub struct RotateFileRequest {
+    pub delta_degrees: i32,
+}
+
+#[derive(serde::Serialize)]
+pub struct RotateFileResponse {
+    pub orientation_degrees: u16,
+    pub rotated_at: i64,
+}
+
+pub async fn rotate_image_file(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<RotateFileRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
+        Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    if !check_writable(&state, &inode, uid) {
+        return (StatusCode::FORBIDDEN, "Write access denied").into_response();
+    }
+
+    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    if !crate::common::media_types::is_exif_rotatable_extension(&ext) {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "This file format does not support EXIF rotation",
+        )
+            .into_response();
+    }
+
+    let Some(read_path) = state.storage.get_read_path(&uuid) else {
+        return (StatusCode::NOT_FOUND, "Original file not found").into_response();
+    };
+
+    let delta_degrees = payload.delta_degrees;
+    let write_result = tokio::task::spawn_blocking(move || {
+        let current = crate::common::exif_orientation::read_orientation_numeric(&read_path);
+        let current_degrees = crate::common::exif_orientation::orientation_to_degrees(current);
+        let new_degrees =
+            crate::common::exif_orientation::normalize_degrees(current_degrees as i32 + delta_degrees);
+        let new_orientation = crate::common::exif_orientation::degrees_to_orientation(new_degrees);
+        crate::common::exif_orientation::write_orientation(&read_path, new_orientation)
+            .map(|()| new_orientation)
+    })
+    .await;
+
+    let new_orientation = match write_result {
+        Ok(Ok(orientation)) => orientation,
+        Ok(Err(e)) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let orientation_string =
+        crate::common::exif_orientation::numeric_to_orientation_string(new_orientation);
+
+    let _ = state
+        .media_metadata_store
+        .update_orientation(&uuid, orientation_string);
+
+    if let Ok(assets) = state.photo_store.list_assets_by_file_uuid(&uuid) {
+        for asset in assets {
+            let _ = state
+                .photo_store
+                .update_asset_orientation(asset.id, orientation_string);
+            super::photos::remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;
+            let _ = super::photos::ensure_cached_photo_preview(
+                &state.storage,
+                state.metadata.as_ref(),
+                &state.config_store,
+                &asset,
+                true,
+            )
+            .await;
+            if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
+                super::photos::emit_photo_asset_changed(&state, &updated, "rotated");
+            }
+        }
+    }
+
+    let _ = crate::workers::thumbnail_worker::generate_for_inode(
+        state.metadata.clone(),
+        state.storage.clone(),
+        inode.id,
+    )
+    .await;
+
+    let rotated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    (
+        StatusCode::OK,
+        Json(RotateFileResponse {
+            orientation_degrees: crate::common::exif_orientation::orientation_to_degrees(
+                new_orientation,
+            ),
+            rotated_at,
+        }),
+    )
+        .into_response()
 }
 
 pub async fn get_file_thumbnail(

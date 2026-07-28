@@ -187,8 +187,10 @@ const formatCoordinate = (value: number | null | undefined) => {
 const normalizeHemisphere = (value: unknown) => {
     const text = asText(value)?.toUpperCase();
     if (!text) return null;
-    if (text.includes('S') || text.includes('W') || text.includes('SOUTH') || text.includes('WEST')) return -1;
-    if (text.includes('N') || text.includes('E') || text.includes('NORTH') || text.includes('EAST')) return 1;
+    for (const token of text.split(/[^A-Z]+/).filter(Boolean)) {
+        if (token === 'S' || token === 'SOUTH' || token === 'W' || token === 'WEST') return -1;
+        if (token === 'N' || token === 'NORTH' || token === 'E' || token === 'EAST') return 1;
+    }
     return null;
 };
 
@@ -616,8 +618,12 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     }
 
     const locationLabel = asset?.place_label || null;
-    const gpsLat = parseCoordinateValue(asset?.gps_lat ?? getTag(['GPSLatitude']), getTag(['GPSLatitudeRef']));
-    const gpsLon = parseCoordinateValue(asset?.gps_lon ?? getTag(['GPSLongitude']), getTag(['GPSLongitudeRef']));
+    const richGpsLat = parseCoordinateValue(getTag(['GPSLatitude']), getTag(['GPSLatitudeRef']));
+    const richGpsLon = parseCoordinateValue(getTag(['GPSLongitude']), getTag(['GPSLongitudeRef']));
+    const assetGpsLat = typeof asset?.gps_lat === 'number' && Number.isFinite(asset.gps_lat) ? asset.gps_lat : null;
+    const assetGpsLon = typeof asset?.gps_lon === 'number' && Number.isFinite(asset.gps_lon) ? asset.gps_lon : null;
+    const gpsLat = richGpsLat ?? assetGpsLat;
+    const gpsLon = richGpsLon ?? assetGpsLon;
     const gpsAlt = asset?.gps_alt ?? asNumber(getTag(['GPSAltitude']));
     const coordinates = gpsLat != null && gpsLon != null
         ? `${formatCoordinate(gpsLat)}, ${formatCoordinate(gpsLon)}`

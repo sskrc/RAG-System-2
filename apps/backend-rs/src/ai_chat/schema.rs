@@ -27,6 +27,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
     let image_upscale_tools_enabled = image_upscale_enabled(state);
+    let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
 
     let mut tools = vec![
         tool_def_schema(
@@ -350,15 +351,21 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     }
 
     if image_upscale_tools_enabled {
+        let image_upscale_description = format!(
+            "画像高解像度化の確認待ち操作を作成します。source には uuid:... 形式の UUID か / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
+            image_upscale_models
+        );
         tools.push(tool_def_schema(
             "image_upscale",
-            "画像高解像度化の確認待ち操作を作成します。source には uuid:... 形式の UUID か / から始まるファイル path を指定してください。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
+            &image_upscale_description,
             object_schema(
                 json!({
                     "source": {"type": "string"},
                     "source_uuid": {"type": "string"},
                     "path": {"type": "string"},
                     "model_id": {"type": "string"},
+                    "output_path": {"type": "string"},
+                    "parent_path": {"type": "string"},
                     "save_to_storage": {"type": "boolean"},
                 }),
                 &["source"],

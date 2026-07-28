@@ -38,15 +38,128 @@ pub(super) fn image_upscale_output_filename(source_name: &str, model_id: &str) -
     )
 }
 
+fn image_upscale_output_filename_from_name(name: &str) -> String {
+    let stem = FsPath::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(sanitize_filename_piece)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or_else(|| "upscaled".to_string());
+    format!("{stem}.png")
+}
+
+fn join_virtual_path(parent: &str, name: &str) -> String {
+    let normalized_parent = normalize_virtual_path(parent);
+    let trimmed_name = name.trim_matches('/');
+    if normalized_parent == "/" {
+        format!("/{}", trimmed_name)
+    } else {
+        format!(
+            "{}/{}",
+            normalized_parent.trim_end_matches('/'),
+            trimmed_name
+        )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct ImageUpscaleOutputDestination {
+    pub parent_ino: u64,
+    pub parent_path: String,
+    pub output_filename: String,
+    pub output_path: String,
+}
+
+pub(super) async fn resolve_image_upscale_output_destination(
+    state: &Arc<ApiState>,
+    uid: u32,
+    default_parent_path: &str,
+    source_name: &str,
+    model_id: &str,
+    args: &Value,
+    save_to_storage: bool,
+) -> Result<ImageUpscaleOutputDestination, String> {
+    let requested_output_path = field_str_any(args, &["output_path"]).unwrap_or("");
+    let requested_parent_path = field_str(args, "parent_path").unwrap_or(default_parent_path);
+    let fallback_parent_path = if requested_parent_path.trim().is_empty() {
+        "/"
+    } else {
+        requested_parent_path
+    };
+
+    if !save_to_storage && !requested_output_path.is_empty() {
+        return Err("output_path は save_to_storage=true のときだけ指定できます".to_string());
+    }
+
+    if !requested_output_path.is_empty() {
+        let normalized_output = normalize_virtual_path(requested_output_path);
+        match resolve_inode_by_path(state, &normalized_output, uid).await {
+            Ok(inode) if inode.kind == FileKind::Directory => {
+                if !check_writable(state, &inode, uid) {
+                    return Err("Write access denied".to_string());
+                }
+                let output_filename = image_upscale_output_filename(source_name, model_id);
+                let output_path = join_virtual_path(&normalized_output, &output_filename);
+                return Ok(ImageUpscaleOutputDestination {
+                    parent_ino: inode.id,
+                    parent_path: normalized_output,
+                    output_filename,
+                    output_path,
+                });
+            }
+            Ok(_) => return Err("Output file already exists".to_string()),
+            Err(_) => {
+                let (parent_path, name) = virtual_parent_and_name(&normalized_output);
+                let parent = resolve_inode_by_path(state, &parent_path, uid).await?;
+                if parent.kind != FileKind::Directory {
+                    return Err("Output destination is not a directory".to_string());
+                }
+                if !check_writable(state, &parent, uid) {
+                    return Err("Write access denied".to_string());
+                }
+                let output_filename = image_upscale_output_filename_from_name(&name);
+                let output_path = join_virtual_path(&parent_path, &output_filename);
+                return Ok(ImageUpscaleOutputDestination {
+                    parent_ino: parent.id,
+                    parent_path,
+                    output_filename,
+                    output_path,
+                });
+            }
+        }
+    }
+
+    let normalized_parent = normalize_virtual_path(fallback_parent_path);
+    let parent = resolve_inode_by_path(state, &normalized_parent, uid).await?;
+    if parent.kind != FileKind::Directory {
+        return Err("Output destination is not a directory".to_string());
+    }
+    if !check_writable(state, &parent, uid) {
+        return Err("Write access denied".to_string());
+    }
+
+    let output_filename = image_upscale_output_filename(source_name, model_id);
+    let output_path = join_virtual_path(&normalized_parent, &output_filename);
+    Ok(ImageUpscaleOutputDestination {
+        parent_ino: parent.id,
+        parent_path: normalized_parent,
+        output_filename,
+        output_path,
+    })
+}
+
 pub(super) async fn resolve_image_upscale_source(
     state: &Arc<ApiState>,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
-    let source = field_str_any(args, &["source", "source_uuid", "uuid", "path", "file", "target"])
-        .ok_or_else(|| "source is required".to_string())?
-        .trim()
-        .to_string();
+    let source = field_str_any(
+        args,
+        &["source", "source_uuid", "uuid", "path", "file", "target"],
+    )
+    .ok_or_else(|| "source is required".to_string())?
+    .trim()
+    .to_string();
     if source.is_empty() {
         return Err("source is required".to_string());
     }
@@ -556,7 +669,9 @@ pub(super) async fn dispatch_tool(
             let model_id = field_str_any(&call.arguments, &["model_id", "model"])
                 .map(str::to_string)
                 .filter(|value| !value.trim().is_empty())
-                .unwrap_or_else(|| crate::common::image_upscale::default_image_upscale_model_id().to_string());
+                .unwrap_or_else(|| {
+                    crate::common::image_upscale::default_image_upscale_model_id().to_string()
+                });
             if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
                 return Err("Unsupported image upscale model".to_string());
             }
@@ -567,6 +682,11 @@ pub(super) async fn dispatch_tool(
                     .or_else(|| call.arguments.get("saveToStorage")),
             )
             .unwrap_or(true);
+            if !save_to_storage && field_str_any(&call.arguments, &["output_path"]).is_some() {
+                return Err(
+                    "output_path は save_to_storage=true のときだけ指定できます".to_string()
+                );
+            }
             let (inode, source_uuid, source_path) =
                 resolve_image_upscale_source(state, uid, &call.arguments).await?;
             let source_name = inode.name.clone();
@@ -579,38 +699,78 @@ pub(super) async fn dispatch_tool(
                 return Err("Unsupported image file for high resolution".to_string());
             }
 
-            let parent_ino = inode.parent_id;
-            if save_to_storage {
-                let parent = match state.metadata.get_inode(parent_ino) {
-                    Ok(Some(parent)) => parent,
-                    Ok(None) => return Err("Output directory not found".to_string()),
-                    Err(e) => return Err(e.to_string()),
-                };
-                if parent.kind != FileKind::Directory {
-                    return Err("Output destination is not a directory".to_string());
-                }
-                if !check_writable(state, &parent, uid) {
-                    return Err("Write access denied".to_string());
-                }
-            }
-
             let scale = crate::common::image_upscale::image_upscale_model_spec(&model_id)
                 .map(|spec| spec.scale);
+            let source_parent_path = virtual_parent_and_name(&source_path).0;
+            let default_parent_path =
+                if selected_parent_path.trim().is_empty() || selected_parent_path.trim() == "/" {
+                    source_parent_path.as_str()
+                } else {
+                    selected_parent_path
+                };
+            if save_to_storage {
+                let destination = resolve_image_upscale_output_destination(
+                    state,
+                    uid,
+                    default_parent_path,
+                    &source_name,
+                    &model_id,
+                    &call.arguments,
+                    true,
+                )
+                .await?;
+                let output_path = destination.output_path.clone();
+                let output_filename = destination.output_filename.clone();
+                let parent_path = destination.parent_path.clone();
+                let pending_args = json!({
+                    "source": format!("uuid:{source_uuid}"),
+                    "source_uuid": source_uuid.clone(),
+                    "model_id": model_id.clone(),
+                    "save_to_storage": true,
+                    "parent_path": parent_path,
+                    "output_path": output_path,
+                });
+                let summary = format!(
+                    "画像高解像度化を開始します: {} / model={} / 保存先={}",
+                    source_name, model_id, output_path
+                );
+                let pending = pending_operation(
+                    "image_upscale",
+                    pending_args,
+                    output_path.clone(),
+                    output_filename.clone(),
+                    summary.clone(),
+                    "画像高解像度化は確認待ち操作です。",
+                );
+                let mut result =
+                    ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
+                result.summary = Some(summary);
+                result.source_uuid = Some(source_uuid);
+                result.source_path = Some(source_path);
+                result.source_label = Some(source_name);
+                result.model_id = Some(model_id);
+                result.scale = scale;
+                result.save_to_storage = Some(true);
+                result.target_format =
+                    Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string());
+                return Ok(result);
+            }
+            let output_filename = image_upscale_output_filename(&source_name, &model_id);
             let pending_args = json!({
                 "source": format!("uuid:{source_uuid}"),
                 "source_uuid": source_uuid.clone(),
                 "model_id": model_id.clone(),
-                "save_to_storage": save_to_storage,
+                "save_to_storage": false,
             });
             let summary = format!(
-                "画像高解像度化を開始します: {} / model={} / save_to_storage={}",
-                source_name, model_id, save_to_storage
+                "画像高解像度化を開始します: {} / model={} / save_to_storage=false / download={}",
+                source_name, model_id, output_filename
             );
             let pending = pending_operation(
                 "image_upscale",
                 pending_args,
-                source_path.clone(),
-                source_name.clone(),
+                output_filename.clone(),
+                output_filename.clone(),
                 summary.clone(),
                 "画像高解像度化は確認待ち操作です。",
             );
@@ -622,7 +782,7 @@ pub(super) async fn dispatch_tool(
             result.source_label = Some(source_name);
             result.model_id = Some(model_id);
             result.scale = scale;
-            result.save_to_storage = Some(save_to_storage);
+            result.save_to_storage = Some(false);
             result.target_format =
                 Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string());
             Ok(result)

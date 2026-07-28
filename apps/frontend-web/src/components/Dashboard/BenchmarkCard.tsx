@@ -187,6 +187,9 @@ const BenchmarkCard: React.FC<{
                 display: 'flex',
                 flexDirection: 'column',
                 gap: isMobile ? '14px' : '16px',
+                minWidth: 0,
+                width: '100%',
+                maxWidth: '100%',
             }}
         >
             <div

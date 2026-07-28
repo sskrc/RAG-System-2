@@ -15,17 +15,31 @@ dependencies:
   path_provider: ^2.1.5
   photo_manager: ^3.6.0
   flutter_inappwebview: ^6.1.5
-  device_info_plus: ^11.2.0
   connectivity_plus: ^6.1.0
   network_info_plus: ^6.1.0
   permission_handler: ^12.0.0
   workmanager: ^0.9.0
   disk_space_2: ^1.0.13
+  flutter_local_notifications: ^22.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon/
+
+# アプリアイコンを Web フロントの favicon (apps/frontend-web/public/default-favicon.svg)
+# と同じ配色/デザインで生成する。favicon を変更したら assets/icon/*.png を再書き出し
+# (headless Chrome でのスクリーンショット等) してから `dart run flutter_launcher_icons` を再実行する。
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "#0f172a"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  remove_alpha_ios: true

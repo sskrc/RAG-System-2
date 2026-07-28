@@ -73,6 +73,14 @@ export const isUpscaleableImageFile = (name: string) => {
     return ['avif', 'bmp', 'heic', 'heif', 'jfif', 'jpeg', 'jpg', 'png', 'tif', 'tiff', 'webp'].includes(ext || '');
 };
 
+// Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
+// with EXIF_ROTATABLE_EXTENSIONS in apps/backend-rs/src/common/media_types.rs.
+export const isExifRotatableImage = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase();
+    return ['jpg', 'jpeg', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif'].includes(ext || '');
+};
+
 export const isXbmFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase();

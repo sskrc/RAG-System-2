@@ -41,7 +41,6 @@ fn emit_asset_changed(
     let _ = event_tx.send(FsEvent::PhotoUpdate {
         event: PhotoEvent::AssetChanged {
             asset_id: asset.id,
-            root_id: asset.root_id,
             ino: asset.ino,
             file_uuid: asset.file_uuid.clone(),
             virtual_path: asset.virtual_path.clone(),

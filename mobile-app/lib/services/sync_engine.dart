@@ -13,8 +13,6 @@ class SyncConfig {
   final String serverUrl;
   final String? sessionCookie;
   final int destinationIno;
-  final String remoteFolderName;
-  final String deviceFolderName;
   final bool includeVideos;
   final List<String> deviceAlbumIds;
   final bool wifiOnly;
@@ -25,8 +23,6 @@ class SyncConfig {
     required this.serverUrl,
     required this.sessionCookie,
     required this.destinationIno,
-    required this.remoteFolderName,
-    required this.deviceFolderName,
     required this.includeVideos,
     required this.deviceAlbumIds,
     required this.wifiOnly,
@@ -46,8 +42,6 @@ class SyncConfig {
       serverUrl: serverUrl,
       sessionCookie: prefs.getString('sessionCookie'),
       destinationIno: destinationIno,
-      remoteFolderName: prefs.getString('remoteFolderName') ?? 'PhotoSync',
-      deviceFolderName: prefs.getString('deviceFolderName') ?? 'mobile',
       includeVideos: prefs.getBool('includeVideos') ?? false,
       deviceAlbumIds: prefs.getStringList('deviceAlbumIds') ?? const [],
       wifiOnly: prefs.getBool('wifiOnly') ?? true,
@@ -84,20 +78,28 @@ class SyncEngine {
 
   /// 同期対象のアルバム一覧を解決する (CleanupService と共通のルール)。
   /// 選択が空なら「すべての写真」だけを返す。
+  /// 撮影日時の古いものから順に返す (`getAssetListPaged` はこの並び順を引き継ぐ)。
   static Future<List<AssetPathEntity>> resolveTargetAlbums({
     required bool includeVideos,
     required List<String> albumIds,
   }) async {
     final type = includeVideos ? RequestType.common : RequestType.image;
+    final filterOption = FilterOptionGroup(
+      orders: const [OrderOption(type: OrderOptionType.createDate, asc: true)],
+    );
     if (albumIds.isEmpty) {
       final paths = await PhotoManager.getAssetPathList(
         onlyAll: true,
         type: type,
+        filterOption: filterOption,
       );
       return paths.isEmpty ? const [] : [paths.first];
     }
     final selected = albumIds.toSet();
-    final paths = await PhotoManager.getAssetPathList(type: type);
+    final paths = await PhotoManager.getAssetPathList(
+      type: type,
+      filterOption: filterOption,
+    );
     return paths.where((p) => selected.contains(p.id)).toList();
   }
 
@@ -106,6 +108,13 @@ class SyncEngine {
       asset.createDateTime.year > 1971
           ? asset.createDateTime
           : asset.modifiedDateTime;
+
+  /// 直近の同期が完了した日時 (一度も同期していなければ null)。
+  static Future<DateTime?> lastSyncAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('lastSyncAt');
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
 
   Future<SyncOutcome> run(
     SyncConfig config, {
@@ -190,18 +199,19 @@ class SyncEngine {
               outcome.processed++;
               continue;
             }
+            final assetDate = effectiveDate(asset);
             try {
               final remotePath = await _uploadAsset(api, config, asset,
                   onName: (name) {
                 outcome.currentName = name;
                 report();
               });
-              await store.markSynced(asset.id, remotePath);
+              await store.markSynced(asset.id, remotePath, assetDate: assetDate);
               outcome.uploaded++;
             } on ApiException catch (e) {
               if (e.isConflict) {
                 // 同名ファイルが既にサーバーにある → 同期済みとみなす
-                await store.markSynced(asset.id, '(既存)');
+                await store.markSynced(asset.id, '(既存)', assetDate: assetDate);
                 outcome.skipped++;
               } else if (e.isAuthError) {
                 await store.flush();
@@ -222,6 +232,8 @@ class SyncEngine {
       }
 
       await store.flush();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('lastSyncAt', DateTime.now().toIso8601String());
       outcome.cancelled = cancelled();
       outcome.currentName = null;
       report();
@@ -248,8 +260,7 @@ class SyncEngine {
     final date = effectiveDate(asset);
     final yyyy = date.year.toString().padLeft(4, '0');
     final mm = date.month.toString().padLeft(2, '0');
-    final relPath =
-        '${config.remoteFolderName}/${config.deviceFolderName}/$yyyy/$mm/$name';
+    final relPath = '$yyyy/$mm/$name';
 
     onName(name);
 

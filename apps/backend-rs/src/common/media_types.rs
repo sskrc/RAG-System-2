@@ -55,6 +55,15 @@ pub const BROWSER_IMAGE_EXTENSIONS: &[&str] =
     &["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "svg"];
 pub const BROWSER_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "ogg", "mov", "mkv"];
 
+/// Formats whose EXIF Orientation tag can be rewritten via exiftool, and for which
+/// the full-preview rotate gesture/buttons are shown.
+pub const EXIF_ROTATABLE_EXTENSIONS: &[&str] =
+    &["jpg", "jpeg", "tif", "tiff", "webp", "png", "heic", "heif"];
+
+pub fn is_exif_rotatable_extension(extension: &str) -> bool {
+    contains_extension(EXIF_ROTATABLE_EXTENSIONS, extension)
+}
+
 #[derive(Debug, Serialize)]
 pub struct MediaCapabilities {
     pub photo: PhotoMediaCapabilities,

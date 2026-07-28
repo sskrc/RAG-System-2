@@ -276,6 +276,11 @@
             "previewBadge": "プレビュー",
             "previewBadgeTooltip": "画質を落としたプレビューです"
         },
+        "rotate": {
+            "left": "左に90°回転",
+            "right": "右に90°回転",
+            "failed": "画像の回転に失敗しました"
+        },
         "mediaInfo": {
             "title": "情報",
             "overview": "概要",
@@ -642,7 +647,6 @@
             "active": "地図範囲で絞り込み中"
         },
         "loading": {
-            "roots": "ルートを読み込み中...",
             "photos": "写真を読み込み中..."
         },
         "tabs": {
@@ -660,12 +664,6 @@
             "loadMore": "さらに読み込む",
             "empty": "位置情報のある写真がまだありません"
         },
-        "roots": {
-            "all": "すべてのルート",
-            "allMedia": "すべてのメディア",
-            "photos": "写真",
-            "videos": "動画"
-        },
         "search": {
             "peopleCandidates": "人物候補",
             "selectedPeople": "{{count}}人を選択",
@@ -675,7 +673,6 @@
         },
         "buttons": {
             "refresh": "更新",
-            "addRoot": "ルートを追加",
             "scan": "スキャン",
             "folders": "フォルダ",
             "clearFilters": "条件をクリア",
@@ -764,15 +761,12 @@
             "noCameraMatches": "一致するカメラがありません"
         },
         "errors": {
-            "loadRoots": "写真ルートの読み込みに失敗しました",
             "loadDirectories": "写真ディレクトリの読み込みに失敗しました",
             "loadPeople": "人物の読み込みに失敗しました",
             "loadSimilarGroups": "類似写真の読み込みに失敗しました",
             "loadAssets": "写真アセットの読み込みに失敗しました",
             "loadPlaces": "場所の読み込みに失敗しました",
             "semanticSearch": "AI検索に失敗しました",
-            "addRoot": "写真ルートの追加に失敗しました",
-            "scanRoot": "写真ルートのスキャンに失敗しました",
             "loadDetail": "写真の詳細読み込みに失敗しました",
             "createPerson": "人物の作成に失敗しました",
             "updatePerson": "人物の更新に失敗しました",

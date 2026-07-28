@@ -9,18 +9,17 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::{Arc, Mutex, OnceLock},
+    sync::Arc,
 };
 use uuid::Uuid;
 
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::photo_store::{
-    PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson, PhotoRoot,
+    PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson,
     PhotoSimilarityGroup,
 };
 
-static PUBLIC_PHOTO_SCANS: OnceLock<Mutex<HashSet<i64>>> = OnceLock::new();
 
 fn sharing_enabled(state: &Arc<ApiState>) -> bool {
     state
@@ -109,12 +108,6 @@ pub async fn create_share(
             "Writable shares and photo mode are only available for directories".to_string(),
         ));
     }
-    let photo_root = if allow_photo_mode {
-        Some(ensure_photo_root_for_inode(&state, &inode, uid)?)
-    } else {
-        None
-    };
-
     let token = Uuid::new_v4().to_string().replace("-", "");
 
     let now = std::time::SystemTime::now()
@@ -135,9 +128,6 @@ pub async fn create_share(
                 && share.allow_write == allow_write
                 && share.allow_photo_mode == allow_photo_mode
             {
-                if let Some(root) = photo_root.clone() {
-                    schedule_public_photo_scan(&state, root, uid);
-                }
                 return Ok(Json(serde_json::json!({
                     "token": share.token,
                     "expires_at": share.expires_at,
@@ -165,10 +155,6 @@ pub async fn create_share(
             format!("Database error: {}", e),
         )
     })?;
-
-    if let Some(root) = photo_root {
-        schedule_public_photo_scan(&state, root, uid);
-    }
 
     Ok(Json(serde_json::json!({
         "token": token,
@@ -815,47 +801,31 @@ fn make_fake_user_headers(headers: &axum::http::HeaderMap, uid: u32) -> axum::ht
     fake_headers
 }
 
-fn ensure_photo_root_for_inode(
-    state: &Arc<ApiState>,
-    inode: &crate::common::inode::Inode,
-    uid: u32,
-) -> Result<PhotoRoot, (StatusCode, String)> {
-    let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| inode.name.clone());
-    state
-        .photo_store
-        .create_or_update_root(
-            inode.id,
-            inode.file_uuid.clone(),
-            virtual_path,
-            true,
-            true,
-            uid,
-        )
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to enable photo mode for share: {}", e),
-            )
-        })
+/// photo root 廃止後の共有スコープ。共有ディレクトリの仮想パスで
+/// グローバル写真インデックスを絞り込む。
+#[derive(Clone)]
+struct SharePhotoScope {
+    virtual_path: String,
 }
 
-fn schedule_public_photo_scan(state: &Arc<ApiState>, root: PhotoRoot, uid: u32) {
-    let scans = PUBLIC_PHOTO_SCANS.get_or_init(|| Mutex::new(HashSet::new()));
-    {
-        let mut active = scans.lock().unwrap();
-        if !active.insert(root.id) {
-            return;
+impl SharePhotoScope {
+    fn contains(&self, asset: &PhotoAsset) -> bool {
+        let root_path = self.virtual_path.trim_end_matches('/');
+        if root_path.is_empty() {
+            return true;
         }
+        asset.virtual_path == root_path
+            || asset.virtual_path.starts_with(&format!("{root_path}/"))
     }
+}
 
-    let scan_state = state.clone();
-    tokio::spawn(async move {
-        crate::api::photos::run_photo_root_scan(scan_state, root.clone(), uid).await;
-        if let Some(scans) = PUBLIC_PHOTO_SCANS.get() {
-            scans.lock().unwrap().remove(&root.id);
-        }
-    });
+fn share_photo_scope_for_inode(
+    state: &Arc<ApiState>,
+    inode: &crate::common::inode::Inode,
+) -> SharePhotoScope {
+    let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+        .unwrap_or_else(|_| format!("/{}", inode.name));
+    SharePhotoScope { virtual_path }
 }
 
 pub async fn get_public_share_info(
@@ -1458,7 +1428,6 @@ pub struct PublicPhotoSimilarityItemResponse {
 #[derive(Serialize)]
 pub struct PublicPhotoSimilarityGroupResponse {
     pub id: i64,
-    pub root_id: i64,
     pub group_key: String,
     pub reason: String,
     pub time_window_seconds: Option<i64>,
@@ -1492,7 +1461,7 @@ fn ensure_photo_share_context(
     state: &Arc<ApiState>,
     token: &str,
     headers: &axum::http::HeaderMap,
-) -> Result<(Share, PhotoRoot), (StatusCode, String)> {
+) -> Result<(Share, SharePhotoScope), (StatusCode, String)> {
     ensure_photo_feature_enabled(state)?;
     let (share, root_inode) = load_public_share(state, token, Some(headers))?;
     if !share.allow_photo_mode {
@@ -1507,29 +1476,11 @@ fn ensure_photo_share_context(
             "Photo mode requires a directory share".to_string(),
         ));
     }
-    let root = ensure_photo_root_for_inode(state, &root_inode, share.created_by)?;
+    let root = share_photo_scope_for_inode(state, &root_inode);
     Ok((share, root))
 }
 
-async fn ensure_public_photo_assets_ready(
-    state: &Arc<ApiState>,
-    root: PhotoRoot,
-    uid: u32,
-) -> PhotoRoot {
-    if root.asset_count > 0 {
-        return root;
-    }
-
-    crate::api::photos::run_photo_root_scan(state.clone(), root.clone(), uid).await;
-    state
-        .photo_store
-        .get_root(root.id)
-        .ok()
-        .flatten()
-        .unwrap_or(root)
-}
-
-fn share_relative_photo_path(root: &PhotoRoot, asset: &PhotoAsset) -> String {
+fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> String {
     let root_path = root.virtual_path.trim_end_matches('/');
     let asset_path = asset.virtual_path.as_str();
     if root_path.is_empty() || root_path == "/" {
@@ -1578,7 +1529,7 @@ fn public_share_preview_url(token: &str, file_uuid: &str) -> String {
 
 fn public_photo_asset_response(
     token: &str,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     asset: PhotoAsset,
 ) -> PublicPhotoAssetResponse {
     let share_path = share_relative_photo_path(root, &asset);
@@ -1594,11 +1545,11 @@ fn public_photo_asset_response(
 
 fn photo_asset_visible_for_share(
     state: &ApiState,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     asset: &PhotoAsset,
     uid: u32,
 ) -> bool {
-    if asset.root_id != root.id {
+    if !root.contains(asset) {
         return false;
     }
     let inode = match state.metadata.get_inode(asset.ino) {
@@ -1614,12 +1565,11 @@ fn photo_asset_visible_for_share(
 
 fn list_share_photo_assets(
     state: &ApiState,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     uid: u32,
     query: PhotoAssetQuery,
 ) -> Result<Vec<PhotoAsset>, (StatusCode, String)> {
     let mut query = query;
-    query.root_id = Some(root.id);
     query.index_uid = Some(uid);
     state
         .photo_store
@@ -1635,7 +1585,7 @@ fn list_share_photo_assets(
 
 fn cluster_visible_for_share(
     state: &ApiState,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     cluster_id: i64,
     uid: u32,
 ) -> bool {
@@ -1653,7 +1603,7 @@ fn cluster_visible_for_share(
     .unwrap_or(false)
 }
 
-fn face_visible_for_share(state: &ApiState, root: &PhotoRoot, face_id: i64, uid: u32) -> bool {
+fn face_visible_for_share(state: &ApiState, root: &SharePhotoScope, face_id: i64, uid: u32) -> bool {
     let face = match state.photo_store.get_face(face_id) {
         Ok(Some(face)) => face,
         _ => return false,
@@ -1666,7 +1616,7 @@ fn face_visible_for_share(state: &ApiState, root: &PhotoRoot, face_id: i64, uid:
 
 fn resolve_public_photo_face_thumbnail_id(
     state: &ApiState,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     face_ref_id: i64,
     uid: u32,
 ) -> Result<Option<i64>, (StatusCode, String)> {
@@ -1722,7 +1672,7 @@ fn resolve_public_photo_face_thumbnail_id(
 
 fn build_share_person_summaries(
     state: &ApiState,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     uid: u32,
 ) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
     let assets = state
@@ -1734,7 +1684,7 @@ fn build_share_person_summaries(
     let mut seen_asset_ids: HashMap<i64, HashSet<i64>> = HashMap::new();
 
     for asset in assets {
-        if asset.root_id != root.id {
+        if !root.contains(&asset) {
             continue;
         }
         if !photo_asset_visible_for_share(state, root, &asset, uid) {
@@ -1803,14 +1753,11 @@ fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSumma
 
 fn public_similarity_group_response(
     token: &str,
-    root: &PhotoRoot,
+    root: &SharePhotoScope,
     group: PhotoSimilarityGroup,
     state: &ApiState,
     uid: u32,
 ) -> Option<PublicPhotoSimilarityGroupResponse> {
-    if group.root_id != root.id {
-        return None;
-    }
     let items = group
         .items
         .into_iter()
@@ -1830,7 +1777,6 @@ fn public_similarity_group_response(
         .or_else(|| items.first().map(|item| item.asset.asset.id));
     Some(PublicPhotoSimilarityGroupResponse {
         id: group.id,
-        root_id: group.root_id,
         group_key: group.group_key,
         reason: group.reason,
         time_window_seconds: group.time_window_seconds,
@@ -1850,13 +1796,11 @@ pub async fn list_public_photo_assets(
     Query(query): Query<crate::api::photos::ListAssetsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let assets = list_share_photo_assets(
         &state,
         &root,
         share.created_by,
         PhotoAssetQuery {
-            root_id: Some(root.id),
             media_type: query.media_type,
             q: query.q,
             camera: query.camera,
@@ -1912,7 +1856,6 @@ pub async fn list_public_photo_camera_options(
     Query(query): Query<crate::api::photos::ListCameraOptionsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let needle = query
         .q
         .as_deref()
@@ -1934,7 +1877,7 @@ pub async fn list_public_photo_camera_options(
 
     let mut options: BTreeMap<String, CameraOptionAccumulator> = BTreeMap::new();
     for asset in assets {
-        if asset.root_id != root.id {
+        if !root.contains(&asset) {
             continue;
         }
         if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
@@ -2045,7 +1988,6 @@ pub async fn search_public_photo_assets(
     Json(payload): Json<crate::api::photos::SearchPhotosRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let summaries = build_share_person_summaries(&state, &root, share.created_by)?;
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
@@ -2065,7 +2007,6 @@ pub async fn search_public_photo_assets(
         &root,
         share.created_by,
         PhotoAssetQuery {
-            root_id: Some(root.id),
             media_type: payload.media_type,
             q: payload.query,
             camera: payload.camera,
@@ -2103,7 +2044,6 @@ pub async fn get_public_photo_asset(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let asset = state
         .photo_store
         .get_asset(asset_id)
@@ -2128,7 +2068,6 @@ pub async fn get_public_photo_asset_by_file_uuid(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let asset = state
         .photo_store
         .list_assets_by_file_uuid(&file_uuid)
@@ -2152,7 +2091,6 @@ pub async fn preview_public_photo_asset(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let asset = state
         .photo_store
         .get_asset(asset_id)
@@ -2175,7 +2113,6 @@ pub async fn get_public_photo_face_thumbnail(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let Some(resolved_face_id) =
         resolve_public_photo_face_thumbnail_id(&state, &root, face_id, share.created_by)?
     else {
@@ -2195,7 +2132,6 @@ pub async fn list_public_photo_people(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let summaries = build_share_person_summaries(&state, &root, share.created_by)?;
     let people = state
         .photo_store
@@ -2218,7 +2154,6 @@ pub async fn list_public_photo_face_clusters(
     Query(query): Query<crate::api::photos::ListAssetsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let clusters = state
         .photo_store
         .list_face_clusters(query.limit.unwrap_or(200), query.offset.unwrap_or(0))
@@ -2236,7 +2171,6 @@ pub async fn list_public_photo_cluster_faces(
     Query(query): Query<crate::api::photos::ListAssetsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     if !cluster_visible_for_share(&state, &root, cluster_id, share.created_by) {
         return Err((StatusCode::NOT_FOUND, "Face cluster not found".to_string()));
     }
@@ -2274,7 +2208,6 @@ pub async fn list_public_photo_similarity_groups(
     Query(query): Query<crate::api::photos::SimilarityQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let root = ensure_public_photo_assets_ready(&state, root, share.created_by).await;
     let groups = state
         .photo_store
         .list_similarity_groups(query.status, query.limit.unwrap_or(50))
@@ -2422,7 +2355,7 @@ pub async fn stream_public_photo_events(
     Query(mut query): Query<crate::api::photos::PhotoEventsQuery>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    query.root_id = Some(root.id);
+    query.dir_prefix = Some(root.virtual_path.clone());
     let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(
         crate::api::photos::stream_photo_events(fake_headers, State(state), Query(query))

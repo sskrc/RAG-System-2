@@ -25,9 +25,27 @@ class SyncScreen extends StatelessWidget {
               title: const Text('同期先'),
               subtitle: Text(
                 hasDestination
-                    ? '${app.destinationPath}/${app.remoteFolderName}/${app.deviceFolderName}/(年)/(月)/'
+                    ? '${app.destinationPath}/(年)/(月)/'
                     : '未設定 — 設定タブから同期先フォルダを選択してください',
               ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: const Text('最終同期'),
+                  subtitle: Text(_dateTimeLabel(sync.lastSyncAt)),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.photo),
+                  title: const Text('同期済みの中で一番新しい撮影日時'),
+                  subtitle: Text(_dateTimeLabel(sync.newestSyncedPhotoDate)),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 8),
@@ -120,6 +138,14 @@ class SyncScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _dateTimeLabel(DateTime? dt) {
+    if (dt == null) return '(まだありません)';
+    final local = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${local.year}/${two(local.month)}/${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
   }
 
   String _phaseLabel(SyncPhase phase) {

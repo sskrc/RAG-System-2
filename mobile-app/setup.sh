@@ -34,6 +34,13 @@ rm -f android/settings.gradle.kts.bak
 sed -i.bak 's|gradle-9[^/]*\.zip|gradle-8.14.3-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
 rm -f android/gradle/wrapper/gradle-wrapper.properties.bak
 
+# flutter_local_notifications (同期中の通知) が要求する core library desugaring を有効化
+sed -i.bak \
+  -e 's|targetCompatibility = JavaVersion.VERSION_17|targetCompatibility = JavaVersion.VERSION_17\n        isCoreLibraryDesugaringEnabled = true|' \
+  -e 's|^flutter {|dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n\nflutter {|' \
+  android/app/build.gradle.kts
+rm -f android/app/build.gradle.kts.bak
+
 # Gradle 8.14 は Java 25 で動かないため、JDK 21 があれば flutter に使わせる
 if ! flutter config --list 2>/dev/null | grep -q 'jdk-dir:.*/' ; then
   jdk21="$(ls -d /usr/lib/jvm/java-21-openjdk-* 2>/dev/null | head -1 || true)"
@@ -60,6 +67,8 @@ perms = [
     'android.permission.ACCESS_MEDIA_LOCATION',
     # Wi-Fi SSID の取得 (同期を許可する Wi-Fi 機能) に必要
     'android.permission.ACCESS_FINE_LOCATION',
+    # 同期中の進捗通知 (Android 13+ はランタイム許可も別途必要)
+    'android.permission.POST_NOTIFICATIONS',
 ]
 inserts = ''.join(
     f'<uses-permission android:name="{p}" />\n    ' for p in perms if p not in text
@@ -94,6 +103,11 @@ else:
 PY
 
 flutter pub get
+
+# アプリアイコンを Web フロントの favicon デザインで生成 (assets/icon/*.png ->
+# android/ios の各解像度)。flutter create で android/ios が再生成された直後に
+# 実行する必要がある。
+dart run flutter_launcher_icons
 
 echo
 echo "セットアップ完了。実行: flutter run (実機/エミュレータを接続して)"

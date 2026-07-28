@@ -11,7 +11,7 @@ use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
     PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert, PhotoGpsBounds,
-    PhotoIndexResult, PhotoPerson, PhotoRoot, PhotoSimilarityGroup,
+    PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
 };
 use axum::{
     body::Body,
@@ -25,32 +25,18 @@ use axum::{
 };
 use futures::stream::Stream;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::Path as FsPath;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tokio::fs::File;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use tokio_util::io::ReaderStream;
 
 #[derive(Debug, Deserialize)]
-pub struct CreatePhotoRootRequest {
-    pub root_ino: Option<u64>,
-    pub root_uuid: Option<String>,
-    pub recursive: Option<bool>,
-    pub enabled: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PatchPhotoRootRequest {
-    pub enabled: Option<bool>,
-    pub recursive: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct ListAssetsQuery {
-    pub root_id: Option<i64>,
     pub media_type: Option<String>,
     pub q: Option<String>,
     pub camera: Option<String>,
@@ -103,6 +89,7 @@ pub struct PhotoCameraOptionResponse {
 pub struct PhotoPlaceOptionResponse {
     pub key: String,
     pub label: String,
+    pub display_label: String,
     pub asset_count: i64,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
@@ -129,6 +116,20 @@ pub struct PhotoPlacesResponse {
     pub geo_asset_total: i64,
 }
 
+const NOMINATIM_REVERSE_ENDPOINT: &str = "https://nominatim.openstreetmap.org/reverse";
+const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
+
+static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static PLACE_LABEL_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+#[derive(Debug, Deserialize)]
+struct NominatimReverseResponse {
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    address: HashMap<String, String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct PhotoClusterFaceResponse {
     pub face: PhotoAssetFace,
@@ -143,7 +144,6 @@ pub struct PhotoClusterFacesResponse {
 #[derive(Debug, Deserialize)]
 pub struct SearchPhotosRequest {
     pub query: Option<String>,
-    pub root_id: Option<i64>,
     pub media_type: Option<String>,
     pub camera: Option<String>,
     #[serde(default)]
@@ -228,7 +228,6 @@ pub struct PhotoSimilarityItemResponse {
 #[derive(Debug, Serialize)]
 pub struct PhotoSimilarityGroupResponse {
     pub id: i64,
-    pub root_id: i64,
     pub group_key: String,
     pub reason: String,
     pub time_window_seconds: Option<i64>,
@@ -303,7 +302,6 @@ pub struct SimilarityQuery {
 #[derive(Debug, Clone, Deserialize)]
 pub struct PhotoEventsQuery {
     pub tab: Option<String>,
-    pub root_id: Option<i64>,
     pub media_type: Option<String>,
     pub dir_prefix: Option<String>,
     pub dir_prefixes: Option<String>,
@@ -314,15 +312,6 @@ pub struct PhotoEventsQuery {
 #[derive(Debug, Deserialize)]
 pub struct PatchSimilarityGroupRequest {
     pub status: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ScanPhotoRootResponse {
-    pub root: PhotoRoot,
-    pub scanned: usize,
-    pub indexed: usize,
-    pub queued: usize,
-    pub skipped: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -376,188 +365,6 @@ pub struct PatchPhotoIndexSettingsRequest {
     pub mode: Option<String>,
     pub directories: Option<Vec<PhotoIndexDirectoryRuleRequest>>,
     pub extensions: Option<Vec<PhotoIndexExtensionRuleRequest>>,
-}
-
-pub async fn list_roots(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    match state.photo_store.list_roots() {
-        Ok(roots) => {
-            let visible: Vec<_> = roots
-                .into_iter()
-                .filter(|root| root_visible(&state, root, uid))
-                .collect();
-            (StatusCode::OK, Json(visible)).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn create_root(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<CreatePhotoRootRequest>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let inode = match resolve_root_inode(&state, payload.root_ino, payload.root_uuid.as_deref()) {
-        Ok(inode) => inode,
-        Err((status, message)) => return (status, message).into_response(),
-    };
-    if inode.kind != FileKind::Directory {
-        return (StatusCode::BAD_REQUEST, "Photo root must be a directory").into_response();
-    }
-    if !check_visible(&state, &inode, uid) {
-        return (StatusCode::NOT_FOUND, "Directory not found").into_response();
-    }
-
-    let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| inode.name.clone());
-    match state.photo_store.create_or_update_root(
-        inode.id,
-        inode.file_uuid.clone(),
-        virtual_path,
-        payload.recursive.unwrap_or(true),
-        payload.enabled.unwrap_or(true),
-        uid,
-    ) {
-        Ok(root) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::RootChanged {
-                    root_id: Some(root.id),
-                    action: "upserted".to_string(),
-                },
-            );
-            (StatusCode::OK, Json(root)).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn patch_root(
-    headers: axum::http::HeaderMap,
-    Path(root_id): Path<i64>,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<PatchPhotoRootRequest>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let root = match state.photo_store.get_root(root_id) {
-        Ok(Some(root)) => root,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo root not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    if !root_visible(&state, &root, uid) {
-        return (StatusCode::NOT_FOUND, "Photo root not found").into_response();
-    }
-
-    match state
-        .photo_store
-        .update_root(root_id, payload.enabled, payload.recursive)
-    {
-        Ok(Some(root)) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::RootChanged {
-                    root_id: Some(root.id),
-                    action: "updated".to_string(),
-                },
-            );
-            (StatusCode::OK, Json(root)).into_response()
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "Photo root not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn delete_root(
-    headers: axum::http::HeaderMap,
-    Path(root_id): Path<i64>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let root = match state.photo_store.get_root(root_id) {
-        Ok(Some(root)) => root,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    if !root_visible(&state, &root, uid) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-
-    match state.photo_store.delete_root(root_id) {
-        Ok(true) => {
-            emit_photo_event(
-                &state,
-                PhotoEvent::RootChanged {
-                    root_id: Some(root_id),
-                    action: "deleted".to_string(),
-                },
-            );
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(false) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn scan_root(
-    headers: axum::http::HeaderMap,
-    Path(root_id): Path<i64>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let root = match state.photo_store.get_root(root_id) {
-        Ok(Some(root)) => root,
-        Ok(None) => return (StatusCode::NOT_FOUND, "Photo root not found").into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    if !root.enabled {
-        return (StatusCode::BAD_REQUEST, "Photo root is disabled").into_response();
-    }
-    if !root_visible(&state, &root, uid) {
-        return (StatusCode::NOT_FOUND, "Photo root not found").into_response();
-    }
-
-    let scan_state = state.clone();
-    let scan_root = root.clone();
-    tokio::spawn(async move {
-        run_photo_root_scan(scan_state, scan_root, uid).await;
-    });
-
-    let refreshed = state
-        .photo_store
-        .get_root(root.id)
-        .ok()
-        .flatten()
-        .unwrap_or(root);
-    (
-        StatusCode::OK,
-        Json(ScanPhotoRootResponse {
-            root: refreshed,
-            scanned: 0,
-            indexed: 0,
-            queued: 0,
-            skipped: 0,
-        }),
-    )
-        .into_response()
 }
 
 pub async fn reindex_asset(
@@ -685,12 +492,7 @@ pub async fn apply_asset_index_result(
     match state.photo_store.apply_index_result(asset_id, payload) {
         Ok(summary) => {
             emit_photo_asset_changed(&state, &summary.asset, "index_result");
-            emit_photo_people_changed_for_asset(
-                &state,
-                Some(summary.asset.id),
-                Some(summary.asset.root_id),
-                "index_result",
-            );
+            emit_photo_people_changed_for_asset(&state, Some(summary.asset.id), "index_result");
             queue_photo_similarity_refresh(&state, summary.asset.id);
             (StatusCode::OK, Json(summary)).into_response()
         }
@@ -708,7 +510,6 @@ pub async fn list_assets(
     }
     let uid = extract_uid(&headers);
     let assets = match state.photo_store.list_assets(PhotoAssetQuery {
-        root_id: query.root_id,
         media_type: query.media_type,
         q: query.q,
         camera: query.camera,
@@ -1019,7 +820,6 @@ pub async fn search_assets(
     cluster_keys.dedup();
 
     let assets = match state.photo_store.list_assets(PhotoAssetQuery {
-        root_id: payload.root_id,
         media_type: payload.media_type,
         q: payload.query,
         camera: payload.camera,
@@ -1494,23 +1294,32 @@ pub async fn list_place_options(
         }
     }
 
-    let mut responses = places
-        .into_iter()
-        .map(|(key, entry)| PhotoPlaceOptionResponse {
+    let mut responses = Vec::with_capacity(places.len());
+    for (key, entry) in places {
+        let lat = (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64);
+        let lon = (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64);
+        let display_label = resolve_place_display_label(&entry.label, lat, lon).await;
+        responses.push(PhotoPlaceOptionResponse {
             key,
             label: entry.label,
+            display_label,
             asset_count: entry.asset_count,
-            lat: (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64),
-            lon: (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64),
+            lat,
+            lon,
             date_from: entry.date_from,
             date_to: entry.date_to,
             cover: Some(asset_response(entry.cover)),
-        })
-        .collect::<Vec<_>>();
+        });
+    }
     responses.sort_by(|left, right| {
         right
             .asset_count
             .cmp(&left.asset_count)
+            .then_with(|| {
+                left.display_label
+                    .to_lowercase()
+                    .cmp(&right.display_label.to_lowercase())
+            })
             .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
     });
 
@@ -1656,7 +1465,6 @@ pub async fn create_person(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: vec![person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_created".to_string(),
@@ -1695,7 +1503,6 @@ pub async fn patch_person(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: vec![person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "person_updated".to_string(),
@@ -1751,7 +1558,6 @@ pub async fn merge_person(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: vec![source_person_id, person.id],
                     cluster_ids: person.cluster_ids.clone(),
                     reason: "people_merged".to_string(),
@@ -1858,7 +1664,6 @@ pub async fn assign_cluster_to_person(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: vec![person.id],
                     cluster_ids: vec![cluster_id],
                     reason: "cluster_assigned".to_string(),
@@ -1896,13 +1701,7 @@ pub async fn move_face(
         payload.note,
     ) {
         Ok(Some(face)) => {
-            let root_id = state
-                .photo_store
-                .get_asset(face.asset_id)
-                .ok()
-                .flatten()
-                .map(|asset| asset.root_id);
-            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), root_id, "face_moved");
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved");
             (StatusCode::OK, Json(face)).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
@@ -1956,18 +1755,7 @@ async fn face_status_action(
         .set_face_manual_status(face_id, status, uid, note)
     {
         Ok(Some(face)) => {
-            let root_id = state
-                .photo_store
-                .get_asset(face.asset_id)
-                .ok()
-                .flatten()
-                .map(|asset| asset.root_id);
-            emit_photo_people_changed_for_asset(
-                &state,
-                Some(face.asset_id),
-                root_id,
-                "face_status_changed",
-            );
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");
             (StatusCode::OK, Json(face)).into_response()
         }
         Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
@@ -2007,7 +1795,6 @@ pub async fn merge_face_clusters(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: cluster.person_id.into_iter().collect(),
                     cluster_ids,
                     reason: "clusters_merged".to_string(),
@@ -2046,7 +1833,6 @@ pub async fn split_faces(
                 &state,
                 PhotoEvent::PeopleChanged {
                     asset_id: None,
-                    root_id: None,
                     person_ids: cluster.person_id.into_iter().collect(),
                     cluster_ids: vec![cluster.id],
                     reason: "faces_split".to_string(),
@@ -2111,7 +1897,6 @@ pub async fn patch_similarity_group(
                 &state,
                 PhotoEvent::SimilarityChanged {
                     asset_id: group.representative_asset_id,
-                    root_id: Some(group.root_id),
                     group_id: Some(group.id),
                     status: Some(group.status.clone()),
                     reason: "similarity_status_changed".to_string(),
@@ -2150,7 +1935,7 @@ fn emit_photo_event(state: &super::ApiState, event: PhotoEvent) {
     let _ = state.event_tx.send(FsEvent::PhotoUpdate { event });
 }
 
-fn emit_photo_asset_changed(state: &super::ApiState, asset: &PhotoAsset, reason: &str) {
+pub(crate) fn emit_photo_asset_changed(state: &super::ApiState, asset: &PhotoAsset, reason: &str) {
     emit_photo_event(state, photo_asset_changed_event(asset, reason));
 }
 
@@ -2159,7 +1944,6 @@ fn emit_photo_asset_deleted(state: &super::ApiState, asset: &PhotoAsset) {
         state,
         PhotoEvent::AssetDeleted {
             asset_id: asset.id,
-            root_id: asset.root_id,
             ino: asset.ino,
             file_uuid: asset.file_uuid.clone(),
             virtual_path: asset.virtual_path.clone(),
@@ -2171,7 +1955,6 @@ fn emit_photo_asset_deleted(state: &super::ApiState, asset: &PhotoAsset) {
 fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
     PhotoEvent::AssetChanged {
         asset_id: asset.id,
-        root_id: asset.root_id,
         ino: asset.ino,
         file_uuid: asset.file_uuid.clone(),
         virtual_path: asset.virtual_path.clone(),
@@ -2184,7 +1967,6 @@ fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
 fn emit_photo_people_changed_for_asset(
     state: &super::ApiState,
     asset_id: Option<i64>,
-    root_id: Option<i64>,
     reason: &str,
 ) {
     let (person_ids, cluster_ids) = asset_id
@@ -2194,7 +1976,6 @@ fn emit_photo_people_changed_for_asset(
         state,
         PhotoEvent::PeopleChanged {
             asset_id,
-            root_id,
             person_ids,
             cluster_ids,
             reason: reason.to_string(),
@@ -2231,37 +2012,19 @@ fn photo_event_relevant(
     event: &PhotoEvent,
 ) -> bool {
     match event {
-        PhotoEvent::RootChanged { root_id, .. } => query
-            .root_id
-            .map(|current_root_id| root_id.is_none_or(|id| id == current_root_id))
-            .unwrap_or(true),
-        PhotoEvent::ScanCompleted { root_id, .. } => query
-            .root_id
-            .map(|current_root_id| *root_id == current_root_id)
-            .unwrap_or(true),
+        PhotoEvent::ScanCompleted { .. } => true,
         PhotoEvent::AssetChanged {
             asset_id,
-            root_id,
             virtual_path,
             media_type,
             ..
-        } => photo_asset_event_matches(
-            state,
-            uid,
-            query,
-            *asset_id,
-            *root_id,
-            virtual_path,
-            media_type,
-        ),
+        } => photo_asset_event_matches(state, uid, query, *asset_id, virtual_path, media_type),
         PhotoEvent::AssetDeleted {
-            root_id,
             virtual_path,
             media_type,
             ..
-        } => photo_basic_event_matches(query, *root_id, virtual_path, media_type),
+        } => photo_basic_event_matches(query, virtual_path, media_type),
         PhotoEvent::PeopleChanged {
-            root_id,
             person_ids,
             cluster_ids,
             ..
@@ -2269,11 +2032,6 @@ fn photo_event_relevant(
             let tab = query.tab.as_deref().unwrap_or_default();
             if tab != "people" && query.person_id.is_none() && query.cluster_id.is_none() {
                 return true;
-            }
-            if let Some(current_root_id) = query.root_id {
-                if root_id.is_some_and(|id| id != current_root_id) {
-                    return false;
-                }
             }
             if let Some(person_id) = query.person_id {
                 if !person_ids.is_empty() && !person_ids.contains(&person_id) {
@@ -2287,14 +2045,8 @@ fn photo_event_relevant(
             }
             true
         }
-        PhotoEvent::SimilarityChanged { root_id, .. } => {
-            if query.tab.as_deref().is_some_and(|tab| tab != "similar") {
-                return false;
-            }
-            query
-                .root_id
-                .map(|current_root_id| root_id.is_none_or(|id| id == current_root_id))
-                .unwrap_or(true)
+        PhotoEvent::SimilarityChanged { .. } => {
+            !query.tab.as_deref().is_some_and(|tab| tab != "similar")
         }
     }
 }
@@ -2304,7 +2056,6 @@ fn photo_asset_event_matches(
     uid: u32,
     query: &PhotoEventsQuery,
     asset_id: i64,
-    root_id: i64,
     virtual_path: &str,
     media_type: &str,
 ) -> bool {
@@ -2315,7 +2066,7 @@ fn photo_asset_event_matches(
     {
         return false;
     }
-    if !photo_basic_event_matches(query, root_id, virtual_path, media_type) {
+    if !photo_basic_event_matches(query, virtual_path, media_type) {
         return false;
     }
 
@@ -2357,16 +2108,9 @@ fn photo_asset_event_matches(
 
 fn photo_basic_event_matches(
     query: &PhotoEventsQuery,
-    root_id: i64,
     virtual_path: &str,
     media_type: &str,
 ) -> bool {
-    if query
-        .root_id
-        .is_some_and(|current_root_id| current_root_id != root_id)
-    {
-        return false;
-    }
     if query
         .media_type
         .as_deref()
@@ -2401,13 +2145,6 @@ fn photo_event_dir_prefixes(query: &PhotoEventsQuery) -> Vec<String> {
         );
     }
     values
-}
-
-fn root_visible(state: &super::ApiState, root: &PhotoRoot, uid: u32) -> bool {
-    match state.metadata.get_inode(root.root_ino) {
-        Ok(Some(inode)) => check_visible(state, &inode, uid),
-        _ => false,
-    }
 }
 
 fn asset_visible(state: &super::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
@@ -2451,7 +2188,6 @@ fn clusters_visible(state: &super::ApiState, cluster_ids: &[i64], uid: u32) -> b
 
 fn cluster_has_visible_assets(state: &super::ApiState, cluster_id: i64, uid: u32) -> bool {
     let assets = state.photo_store.list_assets(PhotoAssetQuery {
-        root_id: None,
         media_type: None,
         q: None,
         camera: None,
@@ -2485,7 +2221,6 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
         return true;
     }
     let assets = state.photo_store.list_assets(PhotoAssetQuery {
-        root_id: None,
         media_type: None,
         q: None,
         camera: None,
@@ -2514,34 +2249,31 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
     }
 }
 
-pub(crate) async fn run_photo_root_scan(state: Arc<super::ApiState>, root: PhotoRoot, uid: u32) {
+/// 写真インデックスの全域スキャン。photo explorer が有効なら、
+/// オブジェクトストレージ上の全メディアを (root 登録なしで) 対象にする。
+/// uid 0 (システム) で走査し、ACL に関わらず全メディアを解析対象にする —
+/// 表示時の可視性フィルタは従来どおりクエリ側で適用される。
+/// 起動時に呼ばれ、サーバー停止中の追加/削除をイベント駆動の取りこぼしから回復する。
+pub(crate) async fn run_photo_index_scan(state: Arc<super::ApiState>) {
+    if ensure_enabled(&state).is_err() {
+        return;
+    }
     let mut media_inodes = Vec::new();
-    collect_media_inodes(
-        &state,
-        root.root_ino,
-        uid,
-        root.recursive,
-        0,
-        &mut media_inodes,
-    );
+    // VFS ルート (FUSE 慣習で ino 1) から再帰。オブジェクトストレージ以外の
+    // バックエンド (FS パススルー/Google Drive) は collect_media_inodes が枝刈りする。
+    collect_media_inodes(&state, 1, 0, true, 0, &mut media_inodes);
     let scanned = media_inodes.len();
-    let existing_assets = state
-        .photo_store
-        .list_assets_for_root(root.id)
-        .unwrap_or_else(|e| {
-            eprintln!(
-                "Photo root scan failed to list existing assets for root {}: {}",
-                root.id, e
-            );
-            Vec::new()
-        });
+    let existing_assets = state.photo_store.list_all_assets().unwrap_or_else(|e| {
+        eprintln!("Photo index scan failed to list existing assets: {}", e);
+        Vec::new()
+    });
     let mut seen_file_uuids = HashSet::new();
 
     let mut indexed = 0usize;
     let mut queued = 0usize;
     let mut skipped = 0usize;
     for inode in media_inodes {
-        match build_asset_upsert(&state, &root, &inode).await {
+        match build_asset_upsert(&state, &inode).await {
             Some(asset) => {
                 seen_file_uuids.insert(asset.file_uuid.clone());
                 match state.photo_store.upsert_asset(asset) {
@@ -2551,12 +2283,12 @@ pub(crate) async fn run_photo_root_scan(state: Arc<super::ApiState>, root: Photo
                             queued += 1;
                         }
                         if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
-                            emit_photo_asset_changed(&state, &updated, "root_scan");
+                            emit_photo_asset_changed(&state, &updated, "index_scan");
                         }
                     }
                     Err(e) => {
                         skipped += 1;
-                        eprintln!("Photo root scan failed to upsert asset: {}", e);
+                        eprintln!("Photo index scan failed to upsert asset: {}", e);
                     }
                 }
             }
@@ -2575,30 +2307,22 @@ pub(crate) async fn run_photo_root_scan(state: Arc<super::ApiState>, root: Photo
             }
             Ok(false) => {}
             Err(e) => eprintln!(
-                "Photo root scan failed to delete stale asset {}: {}",
+                "Photo index scan failed to delete stale asset {}: {}",
                 asset.id, e
             ),
         }
     }
     println!(
-        "Photo root scan complete root_id={} indexed={} queued={} skipped={} deleted={}",
-        root.id, indexed, queued, skipped, deleted
+        "Photo index scan complete indexed={} queued={} skipped={} deleted={}",
+        indexed, queued, skipped, deleted
     );
     emit_photo_event(
         &state,
         PhotoEvent::ScanCompleted {
-            root_id: root.id,
             scanned,
             indexed,
             queued,
             skipped,
-        },
-    );
-    emit_photo_event(
-        &state,
-        PhotoEvent::RootChanged {
-            root_id: Some(root.id),
-            action: "scanned".to_string(),
         },
     );
 }
@@ -2789,31 +2513,6 @@ pub(crate) fn is_match_all(value: Option<&str>) -> bool {
     )
 }
 
-fn resolve_root_inode(
-    state: &super::ApiState,
-    root_ino: Option<u64>,
-    root_uuid: Option<&str>,
-) -> Result<Arc<Inode>, (StatusCode, String)> {
-    if let Some(ino) = root_ino {
-        return state
-            .metadata
-            .get_inode(ino)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-            .ok_or_else(|| (StatusCode::NOT_FOUND, "Directory not found".to_string()));
-    }
-    if let Some(uuid) = root_uuid.map(str::trim).filter(|v| !v.is_empty()) {
-        return state
-            .metadata
-            .get_inode_by_uuid(uuid)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-            .ok_or_else(|| (StatusCode::NOT_FOUND, "Directory not found".to_string()));
-    }
-    Err((
-        StatusCode::BAD_REQUEST,
-        "root_ino or root_uuid is required".to_string(),
-    ))
-}
-
 fn collect_media_inodes(
     state: &super::ApiState,
     ino: u64,
@@ -2830,6 +2529,11 @@ fn collect_media_inodes(
     // Photo Explorer directory/extension filters here. Those filters only hide
     // items from lists; hidden media still needs background photo analysis.
     if !check_visible(state, &inode, uid) {
+        return;
+    }
+    // 写真インデックスの対象はオブジェクトストレージのみ。
+    // FS パススルー / Google Drive のマウント配下はここで枝刈りする。
+    if state.metadata.get_storage_mode_ino(ino) != crate::common::inode::StorageMode::Object {
         return;
     }
 
@@ -2853,7 +2557,6 @@ fn collect_media_inodes(
 
 async fn build_asset_upsert(
     state: &super::ApiState,
-    root: &PhotoRoot,
     inode: &Arc<Inode>,
 ) -> Option<PhotoAssetUpsert> {
     let metadata = ensure_media_metadata(
@@ -2864,7 +2567,7 @@ async fn build_asset_upsert(
     )
     .await
     .ok()??;
-    Some(PhotoAssetUpsert::from_media_metadata(root.id, &metadata))
+    Some(PhotoAssetUpsert::from_media_metadata(&metadata))
 }
 
 pub(crate) fn photo_preview_extension(media_type: &str) -> Option<&'static str> {
@@ -3672,7 +3375,9 @@ async fn generate_face_thumbnail_data(
             image::load_from_memory(&png_data).ok()?
         } else {
             let image_data = std::fs::read(&read_path).ok()?;
-            image::load_from_memory(&image_data).ok()?
+            let decoded = image::load_from_memory(&image_data).ok()?;
+            let orientation = crate::common::exif_orientation::read_orientation_numeric(&read_path);
+            crate::common::exif_orientation::apply_orientation(decoded, orientation)
         };
 
         let (image_w, image_h) = image.dimensions();
@@ -3802,7 +3507,6 @@ fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGrou
         .or_else(|| items.first().map(|item| item.asset.asset.id));
     PhotoSimilarityGroupResponse {
         id: group.id,
-        root_id: group.root_id,
         group_key: group.group_key,
         reason: group.reason,
         time_window_seconds: group.time_window_seconds,
@@ -3813,6 +3517,174 @@ fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGrou
         updated_at: group.updated_at,
         items,
     }
+}
+
+fn place_label_cache() -> &'static Mutex<HashMap<String, String>> {
+    PLACE_LABEL_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn nominatim_client() -> &'static reqwest::Client {
+    NOMINATIM_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(NOMINATIM_USER_AGENT)
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("failed to build Nominatim client")
+    })
+}
+
+fn cache_key_for_coordinates(lat: f64, lon: f64) -> String {
+    format!("{lat:.4}:{lon:.4}")
+}
+
+fn coordinate_like_place_label(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("gpsposition") || lower.contains("iso6709") || lower.contains("deg") {
+        return true;
+    }
+    let sign_count = trimmed.chars().filter(|ch| matches!(ch, '+' | '-')).count();
+    if sign_count >= 2 && !trimmed.chars().any(|ch| ch.is_ascii_alphabetic()) {
+        return true;
+    }
+    if trimmed.contains('°')
+        || trimmed.contains('º')
+        || trimmed.contains('′')
+        || trimmed.contains('″')
+    {
+        return true;
+    }
+
+    let has_digit = trimmed.chars().any(|ch| ch.is_ascii_digit());
+    let has_cardinal = trimmed
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|token| {
+            matches!(
+                token.to_ascii_uppercase().as_str(),
+                "N" | "S" | "E" | "W" | "NORTH" | "SOUTH" | "EAST" | "WEST"
+            )
+        });
+    let numeric_chunks = trimmed
+        .split(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '+' | '-' | ',')))
+        .filter(|chunk| chunk.chars().any(|ch| ch.is_ascii_digit()))
+        .count();
+
+    has_digit
+        && (has_cardinal
+            || (numeric_chunks >= 2
+                && (trimmed.contains(',') || trimmed.contains('+') || trimmed.contains('-'))))
+}
+
+fn address_component(address: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        address
+            .get(*key)
+            .and_then(|value| normalize_camera_text(Some(value)))
+    })
+}
+
+fn push_unique_part(parts: &mut Vec<String>, part: Option<String>) {
+    let Some(part) = part else {
+        return;
+    };
+    if parts.last().map(|last| last == &part).unwrap_or(false) {
+        return;
+    }
+    parts.push(part);
+}
+
+fn build_reverse_geocoded_place_label(result: &NominatimReverseResponse) -> Option<String> {
+    let detail = address_component(
+        &result.address,
+        &[
+            "neighbourhood",
+            "suburb",
+            "city_district",
+            "quarter",
+            "hamlet",
+        ],
+    );
+    let locality = address_component(
+        &result.address,
+        &["city", "town", "village", "municipality"],
+    );
+    let region = address_component(&result.address, &["county", "state", "country"]);
+
+    let mut parts = Vec::new();
+    push_unique_part(&mut parts, detail);
+    push_unique_part(&mut parts, locality);
+    push_unique_part(&mut parts, region);
+
+    if parts.is_empty() {
+        normalize_camera_text(result.display_name.as_deref())
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
+async fn reverse_geocode_place_label(lat: f64, lon: f64) -> Option<String> {
+    let lat = lat.to_string();
+    let lon = lon.to_string();
+    let response = nominatim_client()
+        .get(NOMINATIM_REVERSE_ENDPOINT)
+        .query(&[
+            ("format", "jsonv2"),
+            ("addressdetails", "1"),
+            ("zoom", "14"),
+            ("accept-language", "ja"),
+            ("lat", lat.as_str()),
+            ("lon", lon.as_str()),
+        ])
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+
+    let parsed = response.json::<NominatimReverseResponse>().await.ok()?;
+    build_reverse_geocoded_place_label(&parsed)
+}
+
+async fn resolve_place_display_label(
+    raw_label: &str,
+    lat: Option<f64>,
+    lon: Option<f64>,
+) -> String {
+    let fallback = normalize_camera_text(Some(raw_label)).unwrap_or_default();
+    if !coordinate_like_place_label(&fallback) {
+        return fallback;
+    }
+
+    let Some((lat, lon)) = lat
+        .zip(lon)
+        .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
+    else {
+        return fallback;
+    };
+
+    let cache_key = cache_key_for_coordinates(lat, lon);
+    if let Some(label) = place_label_cache()
+        .lock()
+        .map(|cache| cache.get(&cache_key).cloned())
+        .unwrap_or(None)
+    {
+        return label;
+    }
+
+    if let Some(label) = reverse_geocode_place_label(lat, lon).await {
+        let label = normalize_camera_text(Some(&label)).unwrap_or_else(|| fallback.clone());
+        if let Ok(mut cache) = place_label_cache().lock() {
+            cache.insert(cache_key, label.clone());
+        }
+        return label;
+    }
+
+    fallback
 }
 
 async fn queue_photo_index(state: &Arc<super::ApiState>, asset: &PhotoAsset) -> bool {
@@ -3863,7 +3735,6 @@ async fn queue_photo_index(state: &Arc<super::ApiState>, asset: &PhotoAsset) -> 
         task_type: "photo_index".to_string(),
         payload: serde_json::json!({
             "asset_id": asset.id,
-            "root_id": asset.root_id,
             "uuid": asset.file_uuid,
             "ino": asset.ino,
             "filename": asset.filename,
@@ -3929,13 +3800,14 @@ fn ensure_internal_request(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_legacy_image_preview_args, photo_preview_content_type, photo_preview_extension,
+        build_legacy_image_preview_args, build_reverse_geocoded_place_label,
+        coordinate_like_place_label, photo_preview_content_type, photo_preview_extension,
         requested_ids_match, resolve_preview_range, serve_preview_file,
         video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
-        PreviewRange, VideoPreviewEncoder,
+        NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     #[test]
     fn semantic_id_filters_support_any_and_all_matching() {
@@ -4079,5 +3951,31 @@ mod tests {
         );
 
         let _ = tokio::fs::remove_file(&path).await;
+    }
+
+    #[test]
+    fn coordinate_like_place_label_detects_coordinate_strings() {
+        assert!(coordinate_like_place_label(
+            "35 deg 39' 43.0\" N, 139 deg 41' 30.0\" E"
+        ));
+        assert!(coordinate_like_place_label("+35.6895+139.6917/"));
+        assert!(!coordinate_like_place_label("Tokyo"));
+    }
+
+    #[test]
+    fn reverse_geocoded_place_label_prefers_locality_parts() {
+        let mut address = HashMap::new();
+        address.insert("suburb".to_string(), "Shibuya".to_string());
+        address.insert("city".to_string(), "Tokyo".to_string());
+        address.insert("country".to_string(), "Japan".to_string());
+        let result = NominatimReverseResponse {
+            display_name: Some("Shibuya, Tokyo, Japan".to_string()),
+            address,
+        };
+
+        assert_eq!(
+            build_reverse_geocoded_place_label(&result).as_deref(),
+            Some("Shibuya, Tokyo, Japan")
+        );
     }
 }

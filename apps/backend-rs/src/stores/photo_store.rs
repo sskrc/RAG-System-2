@@ -11,9 +11,8 @@ const SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD: u32 = 16;
 const SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD: u32 = 1;
 const SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD: f32 = 0.960;
 const SIMILARITY_ASPECT_RATIO_TOLERANCE: f64 = 0.08;
-const ASSET_SELECT_COLUMNS: [&str; 35] = [
+const ASSET_SELECT_COLUMNS: [&str; 34] = [
     "id",
-    "root_id",
     "file_uuid",
     "ino",
     "virtual_path",
@@ -49,24 +48,11 @@ const ASSET_SELECT_COLUMNS: [&str; 35] = [
     "derivative_updated_at",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PhotoRoot {
-    pub id: i64,
-    pub root_ino: u64,
-    pub root_uuid: Option<String>,
-    pub virtual_path: String,
-    pub enabled: bool,
-    pub recursive: bool,
-    pub created_by: u32,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub asset_count: i64,
-}
-
+// photo root 概念は廃止。写真インデックスは (photo explorer 有効時)
+// オブジェクトストレージ上の全メディアを常に対象とする。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhotoAsset {
     pub id: i64,
-    pub root_id: i64,
     pub file_uuid: String,
     pub ino: u64,
     pub virtual_path: String,
@@ -104,7 +90,6 @@ pub struct PhotoAsset {
 
 #[derive(Debug, Clone)]
 pub struct PhotoAssetUpsert {
-    pub root_id: i64,
     pub file_uuid: String,
     pub ino: u64,
     pub virtual_path: String,
@@ -135,15 +120,11 @@ pub struct PhotoAssetUpsert {
 }
 
 impl PhotoAssetUpsert {
-    pub fn from_media_metadata(
-        root_id: i64,
-        metadata: &crate::media_metadata::MediaMetadata,
-    ) -> Self {
+    pub fn from_media_metadata(metadata: &crate::media_metadata::MediaMetadata) -> Self {
         // photo_assets is a Photo Explorer projection, not the metadata source
         // of truth. Keeping these columns locally makes timeline/filter queries
         // fast while RAG remains free to read media_metadata directly.
         Self {
-            root_id,
             file_uuid: metadata.file_uuid.clone(),
             ino: metadata.ino,
             virtual_path: metadata.virtual_path.clone(),
@@ -214,7 +195,6 @@ pub struct PhotoIndexApplySummary {
 
 #[derive(Debug, Clone, Default)]
 pub struct PhotoAssetQuery {
-    pub root_id: Option<i64>,
     pub media_type: Option<String>,
     pub q: Option<String>,
     pub camera: Option<String>,
@@ -319,7 +299,6 @@ pub struct PhotoSimilarityItem {
 #[derive(Debug, Clone, Serialize)]
 pub struct PhotoSimilarityGroup {
     pub id: i64,
-    pub root_id: i64,
     pub group_key: String,
     pub reason: String,
     pub time_window_seconds: Option<i64>,
@@ -345,21 +324,8 @@ impl PhotoStore {
             PRAGMA synchronous = NORMAL;
             PRAGMA busy_timeout = 5000;
 
-            CREATE TABLE IF NOT EXISTS photo_roots (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                root_ino INTEGER NOT NULL UNIQUE,
-                root_uuid TEXT,
-                virtual_path TEXT NOT NULL,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                recursive INTEGER NOT NULL DEFAULT 1,
-                created_by INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-
             CREATE TABLE IF NOT EXISTS photo_assets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                root_id INTEGER NOT NULL,
                 file_uuid TEXT NOT NULL,
                 ino INTEGER NOT NULL,
                 virtual_path TEXT NOT NULL,
@@ -399,11 +365,11 @@ impl PhotoStore {
                 derivative_updated_at INTEGER,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
-                UNIQUE(root_id, file_uuid)
+                UNIQUE(file_uuid)
             );
 
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_root_date
-                ON photo_assets(root_id, captured_at DESC, modified_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_photo_assets_date
+                ON photo_assets(captured_at DESC, modified_at DESC);
             CREATE INDEX IF NOT EXISTS idx_photo_assets_media_type
                 ON photo_assets(media_type);
             CREATE INDEX IF NOT EXISTS idx_photo_assets_camera
@@ -411,7 +377,7 @@ impl PhotoStore {
             CREATE INDEX IF NOT EXISTS idx_photo_assets_index_status
                 ON photo_assets(photo_index_status);
             CREATE INDEX IF NOT EXISTS idx_photo_assets_phash
-                ON photo_assets(root_id, perceptual_hash);
+                ON photo_assets(perceptual_hash);
 
             CREATE TABLE IF NOT EXISTS photo_face_clusters (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -487,7 +453,6 @@ impl PhotoStore {
 
             CREATE TABLE IF NOT EXISTS photo_similarity_groups (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                root_id INTEGER NOT NULL,
                 group_key TEXT NOT NULL UNIQUE,
                 reason TEXT NOT NULL,
                 time_window_seconds INTEGER,
@@ -495,8 +460,7 @@ impl PhotoStore {
                 score REAL,
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                FOREIGN KEY(root_id) REFERENCES photo_roots(id) ON DELETE CASCADE
+                updated_at INTEGER NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS photo_similarity_items (
@@ -575,87 +539,11 @@ impl PhotoStore {
             "derivative_updated_at",
             "derivative_updated_at INTEGER",
         )?;
-        ensure_default_root(&conn)?;
+        migrate_drop_photo_roots(&conn)?;
 
         Ok(Self {
             conn: Mutex::new(conn),
         })
-    }
-
-    pub fn create_or_update_root(
-        &self,
-        root_ino: u64,
-        root_uuid: Option<String>,
-        virtual_path: String,
-        recursive: bool,
-        enabled: bool,
-        created_by: u32,
-    ) -> Result<PhotoRoot, Box<dyn std::error::Error + Send + Sync>> {
-        let now = unix_now();
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            r#"
-            INSERT INTO photo_roots (
-                root_ino, root_uuid, virtual_path, enabled, recursive, created_by, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
-            ON CONFLICT(root_ino) DO UPDATE SET
-                root_uuid = excluded.root_uuid,
-                virtual_path = excluded.virtual_path,
-                enabled = excluded.enabled,
-                recursive = excluded.recursive,
-                updated_at = excluded.updated_at
-            "#,
-            params![
-                root_ino as i64,
-                root_uuid,
-                virtual_path,
-                bool_to_i64(enabled),
-                bool_to_i64(recursive),
-                created_by as i64,
-                now
-            ],
-        )?;
-        let id = conn.query_row(
-            "SELECT id FROM photo_roots WHERE root_ino = ?1",
-            params![root_ino as i64],
-            |row| row.get::<_, i64>(0),
-        )?;
-        drop(conn);
-        self.get_root(id)?
-            .ok_or_else(|| "created photo root not found".into())
-    }
-
-    pub fn update_root(
-        &self,
-        id: i64,
-        enabled: Option<bool>,
-        recursive: Option<bool>,
-    ) -> Result<Option<PhotoRoot>, Box<dyn std::error::Error + Send + Sync>> {
-        let current = match self.get_root(id)? {
-            Some(root) => root,
-            None => return Ok(None),
-        };
-        let next_enabled = enabled.unwrap_or(current.enabled);
-        let next_recursive = recursive.unwrap_or(current.recursive);
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE photo_roots SET enabled = ?1, recursive = ?2, updated_at = ?3 WHERE id = ?4",
-            params![
-                bool_to_i64(next_enabled),
-                bool_to_i64(next_recursive),
-                unix_now(),
-                id
-            ],
-        )?;
-        drop(conn);
-        self.get_root(id)
-    }
-
-    pub fn delete_root(&self, id: i64) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM photo_assets WHERE root_id = ?1", params![id])?;
-        let changed = conn.execute("DELETE FROM photo_roots WHERE id = ?1", params![id])?;
-        Ok(changed > 0)
     }
 
     pub fn delete_assets_by_ino(
@@ -679,42 +567,16 @@ impl PhotoStore {
         Ok(changed > 0)
     }
 
-    pub fn list_assets_for_root(
+    /// 全アセットを id 順に返す (起動時スキャンの照合用)。
+    pub fn list_all_assets(
         &self,
-        root_id: i64,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt =
-            conn.prepare(asset_select_sql("WHERE root_id = ?1 ORDER BY id ASC").as_str())?;
+        let mut stmt = conn.prepare(asset_select_sql("ORDER BY id ASC").as_str())?;
         let assets = stmt
-            .query_map(params![root_id], map_asset)?
+            .query_map([], map_asset)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(assets)
-    }
-
-    pub fn get_root(
-        &self,
-        id: i64,
-    ) -> Result<Option<PhotoRoot>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
-        let root = conn
-            .query_row(
-                root_select_sql("WHERE r.id = ?1").as_str(),
-                params![id],
-                map_root,
-            )
-            .optional()?;
-        Ok(root)
-    }
-
-    pub fn list_roots(&self) -> Result<Vec<PhotoRoot>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
-        let sql = root_select_sql("ORDER BY r.virtual_path ASC");
-        let mut stmt = conn.prepare(&sql)?;
-        let roots = stmt
-            .query_map([], map_root)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(roots)
     }
 
     pub fn get_user_index_settings(
@@ -859,18 +721,6 @@ impl PhotoStore {
             .unwrap_or(default_enabled)
     }
 
-    pub fn clear_assets_for_root(
-        &self,
-        root_id: i64,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "DELETE FROM photo_assets WHERE root_id = ?1",
-            params![root_id],
-        )?;
-        Ok(())
-    }
-
     pub fn upsert_asset(
         &self,
         asset: PhotoAssetUpsert,
@@ -880,18 +730,18 @@ impl PhotoStore {
         conn.execute(
             r#"
             INSERT INTO photo_assets (
-                root_id, file_uuid, ino, virtual_path, filename, media_type, mime, extension, size,
+                file_uuid, ino, virtual_path, filename, media_type, mime, extension, size,
                 width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon, gps_alt,
                 place_label, camera_make, camera_model, lens_model, iso, f_number, exposure_time,
                 focal_length, orientation, photo_index_status, last_indexed_at, last_error,
                 created_at, updated_at
             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                ?18, ?19, ?20, ?21, ?22, ?23, ?24,
-                ?25, ?26, ?27, ?28, ?29, ?30, ?30
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23,
+                ?24, ?25, ?26, ?27, ?28, ?29, ?29
             )
-            ON CONFLICT(root_id, file_uuid) DO UPDATE SET
+            ON CONFLICT(file_uuid) DO UPDATE SET
                 ino = excluded.ino,
                 virtual_path = excluded.virtual_path,
                 filename = excluded.filename,
@@ -922,7 +772,6 @@ impl PhotoStore {
                 updated_at = excluded.updated_at
             "#,
             params![
-                asset.root_id,
                 asset.file_uuid,
                 asset.ino as i64,
                 asset.virtual_path,
@@ -954,10 +803,9 @@ impl PhotoStore {
                 now,
             ],
         )?;
-        let root_id = asset.root_id;
         let file_uuid = asset.file_uuid;
         drop(conn);
-        self.get_asset_by_root_uuid(root_id, &file_uuid)?
+        self.get_asset_by_file_uuid(&file_uuid)?
             .ok_or_else(|| "upserted photo asset not found".into())
     }
 
@@ -976,16 +824,15 @@ impl PhotoStore {
         Ok(asset)
     }
 
-    pub fn get_asset_by_root_uuid(
+    pub fn get_asset_by_file_uuid(
         &self,
-        root_id: i64,
         file_uuid: &str,
     ) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         let asset = conn
             .query_row(
-                asset_select_sql("WHERE root_id = ?1 AND file_uuid = ?2").as_str(),
-                params![root_id, file_uuid],
+                asset_select_sql("WHERE file_uuid = ?1").as_str(),
+                params![file_uuid],
                 map_asset,
             )
             .optional()?;
@@ -1042,6 +889,19 @@ impl PhotoStore {
             WHERE id = ?3
             "#,
             params![task_id, unix_now(), asset_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_asset_orientation(
+        &self,
+        asset_id: i64,
+        orientation: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE photo_assets SET orientation = ?1, updated_at = ?2 WHERE id = ?3",
+            params![orientation, unix_now(), asset_id],
         )?;
         Ok(())
     }
@@ -1248,18 +1108,18 @@ impl PhotoStore {
     ) -> Result<Option<i64>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let root_id = tx
+        let exists = tx
             .query_row(
-                "SELECT root_id FROM photo_assets WHERE id = ?1",
+                "SELECT 1 FROM photo_assets WHERE id = ?1",
                 params![asset_id],
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
-        let Some(root_id) = root_id else {
+        if exists.is_none() {
             tx.commit()?;
             return Ok(None);
-        };
-        let similarity_group_id = refresh_similarity_for_asset(&tx, root_id, asset_id, unix_now())?;
+        }
+        let similarity_group_id = refresh_similarity_for_asset(&tx, asset_id, unix_now())?;
         tx.commit()?;
         Ok(similarity_group_id)
     }
@@ -1271,11 +1131,6 @@ impl PhotoStore {
         let conn = self.conn.lock().unwrap();
         let mut sql = asset_select_sql("WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-
-        if let Some(root_id) = query.root_id {
-            sql.push_str(" AND root_id = ?");
-            params.push(Box::new(root_id));
-        }
 
         if let Some(uid) = query.index_uid {
             append_user_index_filter(&mut sql, &mut params, uid, "");
@@ -2011,7 +1866,7 @@ impl PhotoStore {
         }
         let mut sql = String::from(
             r#"
-            SELECT id, root_id, group_key, reason, time_window_seconds,
+            SELECT id, group_key, reason, time_window_seconds,
                    representative_asset_id, score, status, created_at, updated_at
             FROM photo_similarity_groups
             WHERE 1 = 1
@@ -2030,15 +1885,14 @@ impl PhotoStore {
             .query_map(params_from_iter(params_ref), |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
-                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<i64>>(3)?,
                     row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
-                    row.get::<_, Option<f64>>(6)?,
-                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<f64>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, i64>(7)?,
                     row.get::<_, i64>(8)?,
-                    row.get::<_, i64>(9)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -2046,7 +1900,6 @@ impl PhotoStore {
         for row in rows {
             let (
                 id,
-                root_id,
                 group_key,
                 reason,
                 time_window_seconds,
@@ -2058,7 +1911,6 @@ impl PhotoStore {
             ) = row;
             groups.push(PhotoSimilarityGroup {
                 id,
-                root_id,
                 group_key,
                 reason,
                 time_window_seconds,
@@ -2740,7 +2592,7 @@ fn backfill_missing_pending_similarity_groups(
     {
         let mut stmt = conn.prepare(
             r#"
-            SELECT id, root_id
+            SELECT id
             FROM photo_assets
             WHERE perceptual_hash IS NOT NULL
               AND COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at) IS NOT NULL
@@ -2750,7 +2602,7 @@ fn backfill_missing_pending_similarity_groups(
         )?;
         let rows = stmt.query_map(
             params![(target_group_count as i64 * 12).clamp(50, 1000)],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            |row| row.get::<_, i64>(0),
         )?;
         for row in rows {
             assets.push(row?);
@@ -2759,14 +2611,14 @@ fn backfill_missing_pending_similarity_groups(
 
     let mut created = 0usize;
     let now = unix_now();
-    for (asset_id, root_id) in assets {
+    for asset_id in assets {
         if pending_count + created >= target_group_count {
             break;
         }
         if asset_has_pending_similarity_group(conn, asset_id)? {
             continue;
         }
-        if refresh_similarity_for_asset(conn, root_id, asset_id, now)?.is_some() {
+        if refresh_similarity_for_asset(conn, asset_id, now)?.is_some() {
             created += 1;
         }
     }
@@ -2802,15 +2654,140 @@ fn ensure_column(conn: &Connection, table: &str, column: &str, ddl: &str) -> rus
     Ok(())
 }
 
-fn ensure_default_root(conn: &Connection) -> rusqlite::Result<()> {
-    let now = unix_now();
-    conn.execute(
+fn column_exists(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// photo root 概念の廃止に伴うスキーマ移行。
+/// 旧スキーマ (photo_assets.root_id / photo_similarity_groups.root_id /
+/// photo_roots テーブル) を検出したら root_id 抜きのテーブルへ再構築する。
+/// 行 id は維持するので photo_asset_faces / photo_similarity_items の参照は
+/// 壊れない。file_uuid 重複 (複数 root に同一ファイルが載っていた場合) は
+/// 先勝ちで 1 行に畳む。
+fn migrate_drop_photo_roots(conn: &Connection) -> rusqlite::Result<()> {
+    if !column_exists(conn, "photo_assets", "root_id")? {
+        conn.execute_batch("DROP TABLE IF EXISTS photo_roots;")?;
+        return Ok(());
+    }
+    conn.execute_batch(
         r#"
-        INSERT OR IGNORE INTO photo_roots (
-            root_ino, root_uuid, virtual_path, enabled, recursive, created_by, created_at, updated_at
-        ) VALUES (1, NULL, '/', 1, 1, 0, ?1, ?1)
+        PRAGMA foreign_keys = OFF;
+        BEGIN;
+
+        CREATE TABLE photo_assets_migrated (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_uuid TEXT NOT NULL,
+            ino INTEGER NOT NULL,
+            virtual_path TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            media_type TEXT NOT NULL,
+            mime TEXT,
+            extension TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            width INTEGER,
+            height INTEGER,
+            duration_ms INTEGER,
+            captured_at TEXT,
+            modified_at INTEGER,
+            gps_lat REAL,
+            gps_lon REAL,
+            gps_alt REAL,
+            place_label TEXT,
+            camera_make TEXT,
+            camera_model TEXT,
+            lens_model TEXT,
+            iso TEXT,
+            f_number TEXT,
+            exposure_time TEXT,
+            focal_length TEXT,
+            orientation TEXT,
+            image_embedding_model TEXT,
+            image_embedding BLOB,
+            perceptual_hash TEXT,
+            photo_index_task_id TEXT,
+            has_faces INTEGER NOT NULL DEFAULT 0,
+            face_count INTEGER NOT NULL DEFAULT 0,
+            photo_index_status TEXT NOT NULL DEFAULT 'metadata',
+            last_indexed_at INTEGER,
+            last_error TEXT,
+            derivative_status TEXT NOT NULL DEFAULT 'pending',
+            derivative_error TEXT,
+            derivative_updated_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(file_uuid)
+        );
+        INSERT OR IGNORE INTO photo_assets_migrated (
+            id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
+            size, width, height, duration_ms, captured_at, modified_at,
+            gps_lat, gps_lon, gps_alt, place_label,
+            camera_make, camera_model, lens_model, iso, f_number, exposure_time,
+            focal_length, orientation, image_embedding_model, image_embedding,
+            perceptual_hash, photo_index_task_id, has_faces, face_count,
+            photo_index_status, last_indexed_at, last_error,
+            derivative_status, derivative_error, derivative_updated_at,
+            created_at, updated_at
+        )
+        SELECT
+            id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
+            size, width, height, duration_ms, captured_at, modified_at,
+            gps_lat, gps_lon, gps_alt, place_label,
+            camera_make, camera_model, lens_model, iso, f_number, exposure_time,
+            focal_length, orientation, image_embedding_model, image_embedding,
+            perceptual_hash, photo_index_task_id, has_faces, face_count,
+            photo_index_status, last_indexed_at, last_error,
+            derivative_status, derivative_error, derivative_updated_at,
+            created_at, updated_at
+        FROM photo_assets ORDER BY id ASC;
+        DROP TABLE photo_assets;
+        ALTER TABLE photo_assets_migrated RENAME TO photo_assets;
+
+        CREATE TABLE photo_similarity_groups_migrated (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_key TEXT NOT NULL UNIQUE,
+            reason TEXT NOT NULL,
+            time_window_seconds INTEGER,
+            representative_asset_id INTEGER,
+            score REAL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        INSERT INTO photo_similarity_groups_migrated (
+            id, group_key, reason, time_window_seconds, representative_asset_id,
+            score, status, created_at, updated_at
+        )
+        SELECT
+            id, group_key, reason, time_window_seconds, representative_asset_id,
+            score, status, created_at, updated_at
+        FROM photo_similarity_groups;
+        DROP TABLE photo_similarity_groups;
+        ALTER TABLE photo_similarity_groups_migrated RENAME TO photo_similarity_groups;
+
+        DROP TABLE IF EXISTS photo_roots;
+
+        CREATE INDEX IF NOT EXISTS idx_photo_assets_date
+            ON photo_assets(captured_at DESC, modified_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_assets_media_type
+            ON photo_assets(media_type);
+        CREATE INDEX IF NOT EXISTS idx_photo_assets_camera
+            ON photo_assets(camera_make, camera_model, lens_model);
+        CREATE INDEX IF NOT EXISTS idx_photo_assets_index_status
+            ON photo_assets(photo_index_status);
+        CREATE INDEX IF NOT EXISTS idx_photo_assets_phash
+            ON photo_assets(perceptual_hash);
+
+        COMMIT;
+        PRAGMA foreign_keys = ON;
         "#,
-        params![now],
     )?;
     Ok(())
 }
@@ -3052,7 +3029,6 @@ fn load_asset_cluster_keys(conn: &Connection, asset_id: i64) -> rusqlite::Result
 
 fn refresh_similarity_for_asset(
     conn: &Connection,
-    root_id: i64,
     asset_id: i64,
     now: i64,
 ) -> rusqlite::Result<Option<i64>> {
@@ -3080,7 +3056,7 @@ fn refresh_similarity_for_asset(
             },
         )
         .optional()?;
-    delete_pending_similarity_groups_for_asset(conn, root_id, asset_id)?;
+    delete_pending_similarity_groups_for_asset(conn, asset_id)?;
     let Some((Some(phash), image_embedding_blob, width, height, Some(anchor_time))) = current
     else {
         return Ok(None);
@@ -3100,13 +3076,12 @@ fn refresh_similarity_for_asset(
             height,
             COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at)
         FROM photo_assets
-        WHERE root_id = ?1
-          AND id != ?2
+        WHERE id != ?1
           AND perceptual_hash IS NOT NULL
         "#,
     );
-    let mut params_vec: Vec<Box<dyn ToSql>> = vec![Box::new(root_id), Box::new(asset_id)];
-    sql.push_str(" AND COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at) BETWEEN ?3 AND ?4");
+    let mut params_vec: Vec<Box<dyn ToSql>> = vec![Box::new(asset_id)];
+    sql.push_str(" AND COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at) BETWEEN ?2 AND ?3");
     params_vec.push(Box::new(anchor_time - SIMILARITY_TIME_WINDOW_SECONDS));
     params_vec.push(Box::new(anchor_time + SIMILARITY_TIME_WINDOW_SECONDS));
     sql.push_str(" LIMIT 200");
@@ -3164,7 +3139,7 @@ fn refresh_similarity_for_asset(
             .take(12)
             .collect()
     });
-    let group_key = format!("similar_{}_{}_{}", root_id, asset_id, hash_prefix);
+    let group_key = format!("similar_{}_{}", asset_id, hash_prefix);
     conn.execute(
         "DELETE FROM photo_similarity_groups WHERE group_key = ?1",
         params![group_key],
@@ -3172,12 +3147,11 @@ fn refresh_similarity_for_asset(
     conn.execute(
         r#"
         INSERT INTO photo_similarity_groups (
-            root_id, group_key, reason, time_window_seconds, representative_asset_id,
+            group_key, reason, time_window_seconds, representative_asset_id,
             score, status, created_at, updated_at
-        ) VALUES (?1, ?2, 'near_duplicate', ?3, ?4, ?5, 'pending', ?6, ?6)
+        ) VALUES (?1, 'near_duplicate', ?2, ?3, ?4, 'pending', ?5, ?5)
         "#,
         params![
-            root_id,
             group_key,
             SIMILARITY_TIME_WINDOW_SECONDS,
             asset_id,
@@ -3207,17 +3181,15 @@ fn refresh_similarity_for_asset(
 
 fn delete_pending_similarity_groups_for_asset(
     conn: &Connection,
-    root_id: i64,
     asset_id: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
         r#"
         DELETE FROM photo_similarity_groups
-        WHERE root_id = ?1
-          AND status = 'pending'
-          AND representative_asset_id = ?2
+        WHERE status = 'pending'
+          AND representative_asset_id = ?1
         "#,
-        params![root_id, asset_id],
+        params![asset_id],
     )?;
     Ok(())
 }
@@ -3476,34 +3448,6 @@ fn parent_index_dir(path: &str) -> String {
     }
 }
 
-fn root_select_sql(tail: &str) -> String {
-    format!(
-        r#"
-        SELECT
-            r.id, r.root_ino, r.root_uuid, r.virtual_path, r.enabled, r.recursive,
-            r.created_by, r.created_at, r.updated_at,
-            (SELECT COUNT(*) FROM photo_assets a WHERE a.root_id = r.id) AS asset_count
-        FROM photo_roots r
-        {tail}
-        "#
-    )
-}
-
-fn map_root(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoRoot> {
-    Ok(PhotoRoot {
-        id: row.get(0)?,
-        root_ino: row.get::<_, i64>(1)? as u64,
-        root_uuid: row.get(2)?,
-        virtual_path: row.get(3)?,
-        enabled: row.get::<_, i64>(4)? != 0,
-        recursive: row.get::<_, i64>(5)? != 0,
-        created_by: row.get::<_, i64>(6)? as u32,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
-        asset_count: row.get(9)?,
-    })
-}
-
 fn asset_select_sql(tail: &str) -> String {
     format!(
         r#"
@@ -3526,40 +3470,39 @@ fn asset_select_columns(prefix: &str) -> String {
 fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
     Ok(PhotoAsset {
         id: row.get(0)?,
-        root_id: row.get(1)?,
-        file_uuid: row.get(2)?,
-        ino: row.get::<_, i64>(3)? as u64,
-        virtual_path: row.get(4)?,
-        filename: row.get(5)?,
-        media_type: row.get(6)?,
-        mime: row.get(7)?,
-        extension: row.get(8)?,
-        size: row.get::<_, i64>(9)? as u64,
-        width: row.get(10)?,
-        height: row.get(11)?,
-        duration_ms: row.get(12)?,
-        captured_at: row.get(13)?,
-        modified_at: row.get(14)?,
-        gps_lat: row.get(15)?,
-        gps_lon: row.get(16)?,
-        gps_alt: row.get(17)?,
-        place_label: row.get(18)?,
-        camera_make: row.get(19)?,
-        camera_model: row.get(20)?,
-        lens_model: row.get(21)?,
-        iso: row.get(22)?,
-        f_number: row.get(23)?,
-        exposure_time: row.get(24)?,
-        focal_length: row.get(25)?,
-        orientation: row.get(26)?,
-        has_faces: row.get::<_, i64>(27)? != 0,
-        face_count: row.get(28)?,
-        photo_index_status: row.get(29)?,
-        last_indexed_at: row.get(30)?,
-        last_error: row.get(31)?,
-        derivative_status: row.get(32)?,
-        derivative_error: row.get(33)?,
-        derivative_updated_at: row.get(34)?,
+        file_uuid: row.get(1)?,
+        ino: row.get::<_, i64>(2)? as u64,
+        virtual_path: row.get(3)?,
+        filename: row.get(4)?,
+        media_type: row.get(5)?,
+        mime: row.get(6)?,
+        extension: row.get(7)?,
+        size: row.get::<_, i64>(8)? as u64,
+        width: row.get(9)?,
+        height: row.get(10)?,
+        duration_ms: row.get(11)?,
+        captured_at: row.get(12)?,
+        modified_at: row.get(13)?,
+        gps_lat: row.get(14)?,
+        gps_lon: row.get(15)?,
+        gps_alt: row.get(16)?,
+        place_label: row.get(17)?,
+        camera_make: row.get(18)?,
+        camera_model: row.get(19)?,
+        lens_model: row.get(20)?,
+        iso: row.get(21)?,
+        f_number: row.get(22)?,
+        exposure_time: row.get(23)?,
+        focal_length: row.get(24)?,
+        orientation: row.get(25)?,
+        has_faces: row.get::<_, i64>(26)? != 0,
+        face_count: row.get(27)?,
+        photo_index_status: row.get(28)?,
+        last_indexed_at: row.get(29)?,
+        last_error: row.get(30)?,
+        derivative_status: row.get(31)?,
+        derivative_error: row.get(32)?,
+        derivative_updated_at: row.get(33)?,
     })
 }
 
@@ -3567,14 +3510,129 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
 mod tests {
     use super::*;
 
-    fn test_asset_upsert(
-        root_id: i64,
-        file_uuid: &str,
-        ino: u64,
-        filename: &str,
-    ) -> PhotoAssetUpsert {
+    #[test]
+    fn migrates_legacy_root_id_schema() {
+        let path = std::env::temp_dir().join(format!(
+            "photo_store_migration_test_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        {
+            // 旧スキーマ (photo_roots + root_id 付き photo_assets) を再現する
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                r#"
+                CREATE TABLE photo_roots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    root_ino INTEGER NOT NULL UNIQUE,
+                    root_uuid TEXT,
+                    virtual_path TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    recursive INTEGER NOT NULL DEFAULT 1,
+                    created_by INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                INSERT INTO photo_roots VALUES (1, 1, NULL, '/', 1, 1, 0, 0, 0);
+                CREATE TABLE photo_assets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    root_id INTEGER NOT NULL,
+                    file_uuid TEXT NOT NULL,
+                    ino INTEGER NOT NULL,
+                    virtual_path TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    media_type TEXT NOT NULL,
+                    mime TEXT,
+                    extension TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    width INTEGER,
+                    height INTEGER,
+                    duration_ms INTEGER,
+                    captured_at TEXT,
+                    modified_at INTEGER,
+                    gps_lat REAL,
+                    gps_lon REAL,
+                    gps_alt REAL,
+                    place_label TEXT,
+                    camera_make TEXT,
+                    camera_model TEXT,
+                    lens_model TEXT,
+                    iso TEXT,
+                    f_number TEXT,
+                    exposure_time TEXT,
+                    focal_length TEXT,
+                    orientation TEXT,
+                    image_embedding_model TEXT,
+                    image_embedding BLOB,
+                    perceptual_hash TEXT,
+                    photo_index_task_id TEXT,
+                    has_faces INTEGER NOT NULL DEFAULT 0,
+                    face_count INTEGER NOT NULL DEFAULT 0,
+                    photo_index_status TEXT NOT NULL DEFAULT 'metadata',
+                    last_indexed_at INTEGER,
+                    last_error TEXT,
+                    derivative_status TEXT NOT NULL DEFAULT 'pending',
+                    derivative_error TEXT,
+                    derivative_updated_at INTEGER,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    UNIQUE(root_id, file_uuid)
+                );
+                INSERT INTO photo_assets (
+                    id, root_id, file_uuid, ino, virtual_path, filename, media_type,
+                    extension, size, created_at, updated_at
+                ) VALUES
+                    (10, 1, 'uuid-a', 100, '/photos/a.jpg', 'a.jpg', 'image', 'jpg', 1, 0, 0),
+                    (11, 1, 'uuid-b', 101, '/photos/b.jpg', 'b.jpg', 'image', 'jpg', 1, 0, 0),
+                    (12, 2, 'uuid-a', 100, '/photos/a.jpg', 'a.jpg', 'image', 'jpg', 1, 0, 0);
+                CREATE TABLE photo_similarity_groups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    root_id INTEGER NOT NULL,
+                    group_key TEXT NOT NULL UNIQUE,
+                    reason TEXT NOT NULL,
+                    time_window_seconds INTEGER,
+                    representative_asset_id INTEGER,
+                    score REAL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    FOREIGN KEY(root_id) REFERENCES photo_roots(id) ON DELETE CASCADE
+                );
+                INSERT INTO photo_similarity_groups VALUES
+                    (5, 1, 'legacy-group', 'near_duplicate', 60, 10, 0.9, 'pending', 0, 0);
+                "#,
+            )
+            .unwrap();
+        }
+
+        let store = PhotoStore::new(path.clone()).unwrap();
+        // root_id 重複 (uuid-a が root 1/2 の両方にある) は 1 行に畳まれ、id は維持
+        let assets = store.list_all_assets().unwrap();
+        assert_eq!(assets.len(), 2);
+        assert_eq!(assets[0].id, 10);
+        assert_eq!(assets[0].file_uuid, "uuid-a");
+        assert_eq!(assets[1].id, 11);
+        // 類似グループも root_id 抜きで引き継がれる
+        let groups = store.list_similarity_groups(None, 10).unwrap();
+        assert!(groups.iter().any(|g| g.id == 5));
+        // photo_roots テーブルは消えている
+        {
+            let conn = store.conn.lock().unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='photo_roots'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0);
+        }
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> PhotoAssetUpsert {
         PhotoAssetUpsert {
-            root_id,
             file_uuid: file_uuid.to_string(),
             ino,
             virtual_path: format!("/photos/{filename}"),
@@ -3608,17 +3666,14 @@ mod tests {
     #[test]
     fn person_match_all_requires_every_person_in_the_same_asset() {
         let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
-        let root = store
-            .create_or_update_root(42, None, "/photos".to_string(), true, true, 1000)
-            .unwrap();
         let together = store
-            .upsert_asset(test_asset_upsert(root.id, "together", 101, "together.jpg"))
+            .upsert_asset(test_asset_upsert("together", 101, "together.jpg"))
             .unwrap();
         let alice_only = store
-            .upsert_asset(test_asset_upsert(root.id, "alice", 102, "alice.jpg"))
+            .upsert_asset(test_asset_upsert("alice", 102, "alice.jpg"))
             .unwrap();
         let bob_only = store
-            .upsert_asset(test_asset_upsert(root.id, "bob", 103, "bob.jpg"))
+            .upsert_asset(test_asset_upsert("bob", 103, "bob.jpg"))
             .unwrap();
 
         let now = unix_now();
@@ -3696,22 +3751,19 @@ mod tests {
     #[test]
     fn load_similarity_items_reads_score_after_all_asset_columns() {
         let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
-        let root = store
-            .create_or_update_root(42, None, "/photos".to_string(), true, true, 1000)
-            .unwrap();
         let asset = store
-            .upsert_asset(test_asset_upsert(root.id, "photo-1", 100, "photo-1.jpg"))
+            .upsert_asset(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
             .unwrap();
         let now = unix_now();
         let conn = store.conn.lock().unwrap();
         conn.execute(
             r#"
             INSERT INTO photo_similarity_groups (
-                root_id, group_key, reason, time_window_seconds, representative_asset_id,
+                group_key, reason, time_window_seconds, representative_asset_id,
                 score, status, created_at, updated_at
-            ) VALUES (?1, 'test-group', 'near_duplicate', 60, ?2, 0.87, 'pending', ?3, ?3)
+            ) VALUES ('test-group', 'near_duplicate', 60, ?1, 0.87, 'pending', ?2, ?2)
             "#,
-            rusqlite::params![root.id, asset.id, now],
+            rusqlite::params![asset.id, now],
         )
         .unwrap();
         let group_id = conn.last_insert_rowid();

@@ -307,32 +307,15 @@ fn extract_alpha_channel(rgba: &image::RgbaImage) -> GrayImage {
         .unwrap_or_else(|| GrayImage::new(rgba.width(), rgba.height()))
 }
 
-fn apply_exif_orientation(image: DynamicImage, source_path: &Path) -> DynamicImage {
-    let Some(orientation) = read_exif_orientation(source_path) else {
-        return image;
-    };
-
-    match orientation {
-        2 => image.fliph(),
-        3 => image.rotate180(),
-        4 => image.flipv(),
-        5 => image.fliph().rotate270(),
-        6 => image.rotate90(),
-        7 => image.fliph().rotate90(),
-        8 => image.rotate270(),
-        _ => image,
-    }
-}
-
-fn read_exif_orientation(_source_path: &Path) -> Option<u16> {
-    None
-}
-
 fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
     let reader = image::ImageReader::open(source_path).ok()?;
     let reader = reader.with_guessed_format().ok()?;
     let image = reader.decode().ok()?;
-    Some(apply_exif_orientation(image, source_path))
+    let orientation = crate::common::exif_orientation::read_orientation_numeric(source_path);
+    Some(crate::common::exif_orientation::apply_orientation(
+        image,
+        orientation,
+    ))
 }
 
 fn decode_with_imagemagick(source_path: &Path) -> Option<DynamicImage> {

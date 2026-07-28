@@ -90,6 +90,23 @@ class ApiClient {
     }
   }
 
+  /// 指定ディレクトリの直下に新しいフォルダを作成する。
+  /// 書き込み権限がない場合はサーバーが 403 (ApiException.isAuthError) を返す。
+  Future<Inode> createDirectory({
+    required int parentId,
+    required String name,
+  }) async {
+    try {
+      final res = await _dio.post('/api/fs/fs/directories', data: {
+        'parent_id': parentId,
+        'name': name,
+      });
+      return Inode.fromJson(Map<String, dynamic>.from(res.data as Map));
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
   /// 一括アップロード (小さいファイル向け)。
   ///
   /// relPath の中間ディレクトリはサーバー側で自動作成される。
@@ -183,17 +200,4 @@ class ApiClient {
     }
   }
 
-  /// 指定ディレクトリを写真インデックスのルートとして登録する。
-  Future<Map<String, dynamic>> createPhotoRoot(int rootIno) async {
-    try {
-      final res = await _dio.post('/api/fs/photos/roots', data: {
-        'root_ino': rootIno,
-        'recursive': true,
-        'enabled': true,
-      });
-      return Map<String, dynamic>.from(res.data as Map);
-    } on DioException catch (e) {
-      _convert(e);
-    }
-  }
 }

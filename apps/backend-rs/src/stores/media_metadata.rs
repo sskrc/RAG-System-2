@@ -218,6 +218,23 @@ impl MediaMetadataStore {
         Ok(())
     }
 
+    pub fn update_orientation(
+        &self,
+        file_uuid: &str,
+        orientation: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        conn.execute(
+            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2 WHERE file_uuid = ?3",
+            params![orientation, now, file_uuid],
+        )?;
+        Ok(())
+    }
+
     pub fn get_by_uuid(
         &self,
         file_uuid: &str,
@@ -556,8 +573,8 @@ fn parse_exif_metadata(value: &Value) -> ParsedMediaMetadata {
             .or_else(|| get_string(value, &["CreateDate"]))
             .or_else(|| get_string(value, &["ModifyDate"]))
             .map(|value| normalize_capture_date(&value)),
-        gps_lat: get_f64(value, &["GPSLatitude"]),
-        gps_lon: get_f64(value, &["GPSLongitude"]),
+        gps_lat: parse_exif_coordinate(value, &["GPSLatitude"], &["GPSLatitudeRef"]),
+        gps_lon: parse_exif_coordinate(value, &["GPSLongitude"], &["GPSLongitudeRef"]),
         gps_alt: get_f64(value, &["GPSAltitude"]),
         place_label: first_string(
             value,
@@ -579,6 +596,16 @@ fn parse_exif_metadata(value: &Value) -> ParsedMediaMetadata {
         orientation: get_string(value, &["Orientation"]),
         ..ParsedMediaMetadata::default()
     }
+}
+
+fn parse_exif_coordinate(
+    value: &Value,
+    coordinate_path: &[&str],
+    ref_path: &[&str],
+) -> Option<f64> {
+    let raw = get_value(value, coordinate_path)?;
+    let ref_text = get_value(value, ref_path).and_then(value_text);
+    value_text(raw).and_then(|text| parse_coordinate_text(&text, ref_text.as_deref()))
 }
 
 fn parse_ffprobe_metadata(value: &Value) -> ParsedMediaMetadata {
@@ -627,12 +654,7 @@ fn first_string(value: &Value, paths: &[&[&str]]) -> Option<String> {
 }
 
 fn get_string(value: &Value, path: &[&str]) -> Option<String> {
-    match get_value(value, path)? {
-        Value::String(value) => clean_optional(Some(value.clone())),
-        Value::Number(value) => Some(value.to_string()),
-        Value::Bool(value) => Some(value.to_string()),
-        _ => None,
-    }
+    value_text(get_value(value, path)?)
 }
 
 fn get_i64(value: &Value, path: &[&str]) -> Option<i64> {
@@ -653,6 +675,15 @@ fn get_f64(value: &Value, path: &[&str]) -> Option<f64> {
         .or_else(|| value.as_str().and_then(parse_f64_prefix))
 }
 
+fn value_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(value) => clean_optional(Some(value.clone())),
+        Value::Number(value) => Some(value.to_string()),
+        Value::Bool(value) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
 fn get_value<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
     let mut current = value;
     for part in path {
@@ -663,6 +694,79 @@ fn get_value<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
         };
     }
     Some(current)
+}
+
+fn parse_coordinate_text(value: &str, ref_text: Option<&str>) -> Option<f64> {
+    let hemisphere = parse_hemisphere(ref_text).or_else(|| parse_hemisphere(Some(value)));
+    let numbers = extract_numeric_values(value);
+    if numbers.is_empty() {
+        return None;
+    }
+
+    let lower = value.to_ascii_lowercase();
+    let has_dms_markers = value.contains('°')
+        || value.contains('º')
+        || value.contains('′')
+        || value.contains('"')
+        || value.contains('″')
+        || lower.contains("deg")
+        || lower.contains("degree");
+
+    let mut coordinate = if numbers.len() >= 3 || (has_dms_markers && numbers.len() >= 2) {
+        let degrees = numbers[0];
+        let minutes = numbers.get(1).copied().unwrap_or(0.0);
+        let seconds = numbers.get(2).copied().unwrap_or(0.0);
+        let sign = if degrees < 0.0 { -1.0 } else { 1.0 };
+        sign * (degrees.abs() + (minutes / 60.0) + (seconds / 3600.0))
+    } else {
+        numbers[0]
+    };
+
+    if let Some(sign) = hemisphere {
+        coordinate = if sign < 0 {
+            -coordinate.abs()
+        } else {
+            coordinate.abs()
+        };
+    }
+
+    Some(coordinate)
+}
+
+fn parse_hemisphere(value: Option<&str>) -> Option<i8> {
+    let text = value?.trim().to_uppercase();
+    for token in text.split(|ch: char| !ch.is_ascii_alphabetic()) {
+        match token {
+            "N" | "NORTH" | "E" | "EAST" => return Some(1),
+            "S" | "SOUTH" | "W" | "WEST" => return Some(-1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn extract_numeric_values(value: &str) -> Vec<f64> {
+    let mut numbers = Vec::new();
+    let mut current = String::new();
+
+    for ch in value.chars() {
+        if ch.is_ascii_digit() || matches!(ch, '.' | '-' | '+') {
+            current.push(ch);
+        } else if !current.is_empty() {
+            if let Ok(parsed) = current.parse::<f64>() {
+                numbers.push(parsed);
+            }
+            current.clear();
+        }
+    }
+
+    if !current.is_empty() {
+        if let Ok(parsed) = current.parse::<f64>() {
+            numbers.push(parsed);
+        }
+    }
+
+    numbers
 }
 
 fn parse_f64_prefix(value: &str) -> Option<f64> {
@@ -924,6 +1028,10 @@ mod tests {
             "ImageWidth": 4032,
             "ImageHeight": 3024,
             "DateTimeOriginal": "2026:07:13 12:34:56",
+            "GPSLatitude": "35 deg 39' 43.00\" N",
+            "GPSLatitudeRef": "N",
+            "GPSLongitude": "139 deg 41' 30.00\" E",
+            "GPSLongitudeRef": "E",
             "Make": "Canon",
             "Model": "EOS R5",
             "LensModel": "RF24-70mm F2.8 L IS USM",
@@ -936,8 +1044,24 @@ mod tests {
         let parsed = parse_media_metadata(&value, "image");
         assert_eq!(parsed.width, Some(4032));
         assert_eq!(parsed.captured_at.as_deref(), Some("2026-07-13T12:34:56"));
+        assert!((parsed.gps_lat.expect("latitude") - 35.661_944_444_4).abs() < 1e-6);
+        assert!((parsed.gps_lon.expect("longitude") - 139.691_666_666_7).abs() < 1e-6);
         assert_eq!(parsed.camera_model.as_deref(), Some("EOS R5"));
         assert_eq!(parsed.iso.as_deref(), Some("400"));
+    }
+
+    #[test]
+    fn parses_southern_and_western_gps_coordinates_with_refs() {
+        let value = serde_json::json!({
+            "GPSLatitude": "37 deg 46' 30.0\"",
+            "GPSLatitudeRef": "S",
+            "GPSLongitude": "122 deg 25' 10.0\"",
+            "GPSLongitudeRef": "W",
+        });
+
+        let parsed = parse_media_metadata(&value, "image");
+        assert!((parsed.gps_lat.expect("latitude") + 37.775).abs() < 1e-6);
+        assert!((parsed.gps_lon.expect("longitude") + 122.419_444_444_4).abs() < 1e-6);
     }
 
     #[test]

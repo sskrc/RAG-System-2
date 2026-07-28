@@ -57,16 +57,14 @@ pub enum SummaryEvent {
     Error { message: String },
 }
 
+// photo root 概念は廃止済み: 写真インデックスは (photo explorer 有効時)
+// オブジェクトストレージ上の全メディアを常に対象とし、表示のみ
+// ユーザーごとの index-settings で絞る。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PhotoEvent {
-    RootChanged {
-        root_id: Option<i64>,
-        action: String,
-    },
     AssetChanged {
         asset_id: i64,
-        root_id: i64,
         ino: u64,
         file_uuid: String,
         virtual_path: String,
@@ -76,7 +74,6 @@ pub enum PhotoEvent {
     },
     AssetDeleted {
         asset_id: i64,
-        root_id: i64,
         ino: u64,
         file_uuid: String,
         virtual_path: String,
@@ -84,20 +81,17 @@ pub enum PhotoEvent {
     },
     PeopleChanged {
         asset_id: Option<i64>,
-        root_id: Option<i64>,
         person_ids: Vec<i64>,
         cluster_ids: Vec<i64>,
         reason: String,
     },
     SimilarityChanged {
         asset_id: Option<i64>,
-        root_id: Option<i64>,
         group_id: Option<i64>,
         status: Option<String>,
         reason: String,
     },
     ScanCompleted {
-        root_id: i64,
         scanned: usize,
         indexed: usize,
         queued: usize,

@@ -1207,7 +1207,6 @@ fn photo_person_has_visible_assets(
     let assets = state
         .photo_store
         .list_assets(crate::photo_store::PhotoAssetQuery {
-            root_id: None,
             media_type: None,
             q: None,
             camera: None,

@@ -46,7 +46,7 @@ async fn refresh_zip_metadata(
     }
 }
 
-async fn generate_for_inode(
+pub(crate) async fn generate_for_inode(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
     ino: u64,

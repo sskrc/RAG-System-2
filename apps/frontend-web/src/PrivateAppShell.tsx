@@ -222,7 +222,7 @@ const AppContent = () => {
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
-      <main className="flex-1 p-6 flex flex-col overflow-hidden app-main">
+      <main className="flex-1 p-6 flex flex-col overflow-hidden app-main" style={{ minWidth: 0 }}>
         <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
           {renderContent()}
         </Suspense>

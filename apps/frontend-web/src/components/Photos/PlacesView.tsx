@@ -10,6 +10,7 @@ import type { PhotoAsset } from './photoShared';
 interface PhotoPlaceOption {
   key: string;
   label: string;
+  display_label?: string | null;
   asset_count: number;
   lat?: number | null;
   lon?: number | null;
@@ -43,6 +44,8 @@ const placeDateRangeLabel = (place: PhotoPlaceOption) => {
   if (from && to && from !== to) return `${from} – ${to}`;
   return from ?? to;
 };
+
+const placeDisplayLabel = (place: PhotoPlaceOption) => place.display_label?.trim() || place.label;
 
 const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (
   <div className="glass" style={{ minHeight: '240px', borderRadius: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '10px' }}>
@@ -227,7 +230,7 @@ const PlacesView: React.FC<{
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
               <MapPin size={17} style={{ flex: '0 0 auto' }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activePlace.label}</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{placeDisplayLabel(activePlace)}</span>
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
               {t('photos.personView.photosCount', { count: activePlace.asset_count, defaultValue: '{{count}} photos' })}
@@ -323,13 +326,14 @@ const PlacesView: React.FC<{
               >
                 {places.map((place) => {
                   const rangeLabel = placeDateRangeLabel(place);
+                  const displayLabel = placeDisplayLabel(place);
                   return (
                     <button
                       key={place.key}
                       type="button"
                       onClick={() => setActivePlace(place)}
-                      aria-label={place.label}
-                      title={place.label}
+                      aria-label={displayLabel}
+                      title={displayLabel}
                       style={{
                         position: 'relative',
                         padding: 0,
@@ -376,7 +380,7 @@ const PlacesView: React.FC<{
                         }}
                       >
                         <span style={{ fontSize: '13px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {place.label}
+                          {displayLabel}
                         </span>
                         <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}

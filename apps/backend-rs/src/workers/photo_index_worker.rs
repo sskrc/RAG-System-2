@@ -310,7 +310,6 @@ async fn emit_photo_asset_changed(
         event_tx,
         PhotoEvent::AssetChanged {
             asset_id: asset.id,
-            root_id: asset.root_id,
             ino: asset.ino,
             file_uuid: asset.file_uuid.clone(),
             virtual_path: asset.virtual_path.clone(),
@@ -345,7 +344,6 @@ async fn emit_photo_people_changed_for_asset(
     photo_store: &PhotoStore,
     event_tx: &broadcast::Sender<FsEvent>,
     asset_id: Option<i64>,
-    root_id: Option<i64>,
     reason: &str,
 ) {
     let (person_ids, cluster_ids) = asset_id
@@ -355,7 +353,6 @@ async fn emit_photo_people_changed_for_asset(
         event_tx,
         PhotoEvent::PeopleChanged {
             asset_id,
-            root_id,
             person_ids,
             cluster_ids,
             reason: reason.to_string(),
@@ -367,7 +364,6 @@ async fn emit_photo_people_changed_for_asset(
 async fn emit_similarity_changed(
     event_tx: &broadcast::Sender<FsEvent>,
     asset_id: Option<i64>,
-    root_id: Option<i64>,
     group_id: Option<i64>,
     reason: &str,
 ) {
@@ -375,7 +371,6 @@ async fn emit_similarity_changed(
         event_tx,
         PhotoEvent::SimilarityChanged {
             asset_id,
-            root_id,
             group_id,
             status: Some("pending".to_string()),
             reason: reason.to_string(),
@@ -398,15 +393,9 @@ async fn refresh_similarity_for_asset(
 
     match result {
         Ok(Some(group_id)) => {
-            let root_id = photo_store
-                .get_asset(asset_id)
-                .ok()
-                .flatten()
-                .map(|asset| asset.root_id);
             emit_similarity_changed(
                 event_tx,
                 Some(asset_id),
-                root_id,
                 Some(group_id),
                 "similarity_refreshed",
             )
@@ -432,14 +421,8 @@ async fn apply_index_result(
             .map_err(|error| error.to_string())?;
 
     emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
-    emit_photo_people_changed_for_asset(
-        &photo_store,
-        event_tx,
-        Some(summary.asset.id),
-        Some(summary.asset.root_id),
-        "index_result",
-    )
-    .await;
+    emit_photo_people_changed_for_asset(&photo_store, event_tx, Some(summary.asset.id), "index_result")
+        .await;
     if let Err(error) = refresh_similarity_for_asset(photo_store, event_tx, summary.asset.id).await
     {
         eprintln!(

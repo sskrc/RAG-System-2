@@ -125,14 +125,8 @@ type GalleryZoomAnchor = {
 
 type PhotoEvent =
   | {
-      type: 'root_changed';
-      root_id?: number | null;
-      action: string;
-    }
-  | {
       type: 'asset_changed';
       asset_id: number;
-      root_id: number;
       ino: number;
       file_uuid: string;
       virtual_path: string;
@@ -143,7 +137,6 @@ type PhotoEvent =
   | {
       type: 'asset_deleted';
       asset_id: number;
-      root_id: number;
       ino: number;
       file_uuid: string;
       virtual_path: string;
@@ -152,7 +145,6 @@ type PhotoEvent =
   | {
       type: 'people_changed';
       asset_id?: number | null;
-      root_id?: number | null;
       person_ids: number[];
       cluster_ids: number[];
       reason: string;
@@ -160,14 +152,12 @@ type PhotoEvent =
   | {
       type: 'similarity_changed';
       asset_id?: number | null;
-      root_id?: number | null;
       group_id?: number | null;
       status?: string | null;
       reason: string;
     }
   | {
       type: 'scan_completed';
-      root_id: number;
       scanned: number;
       indexed: number;
       queued: number;
@@ -312,9 +302,15 @@ const upsertPhotoAsset = (items: PhotoAsset[], asset: PhotoAsset, filters?: Asse
   return sortPhotoAssets([...without, asset]);
 };
 
+const buildZoomedWidth = (baseWidth: number, zoom: number, minWidth: number, maxWidth: number) => (
+  Math.round(clamp(baseWidth * zoom, minWidth, maxWidth))
+);
+
 const buildGalleryColumns = (baseWidth: number, zoom: number, minWidth: number, maxWidth: number) => {
-  const width = Math.round(clamp(baseWidth * zoom, minWidth, maxWidth));
-  return `repeat(auto-fill, minmax(${width}px, 1fr))`;
+  const width = buildZoomedWidth(baseWidth, zoom, minWidth, maxWidth);
+  // Keep the minimum tile width capped to the available container width so
+  // zooming on narrow layouts never forces a horizontal scrollbar.
+  return `repeat(auto-fill, minmax(min(${width}px, 100%), 1fr))`;
 };
 
 // FileExplorer の ?file= と同様に、開いている写真を ?photo=<asset id> として
@@ -400,7 +396,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [duplicateDeleteGroup, setDuplicateDeleteGroup] = useState<SimilarityGroup | null>(null);
   const [duplicateKeepIds, setDuplicateKeepIds] = useState<number[]>([]);
   const [duplicateDeleting, setDuplicateDeleting] = useState(false);
-  const [galleryZoom, setGalleryZoom] = useState(1);
+  const [galleryZoom, setGalleryZoom] = useState(0.65);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
   const assetsLengthRef = useRef(0);
@@ -1033,7 +1029,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
     for (const event of events) {
       switch (event.type) {
-        case 'root_changed':
         case 'scan_completed':
           needsAssetsReload = activePersonId === null && activeClusterId === null;
           needsCameraOptionsReload = true;
@@ -1483,9 +1478,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const timelineAssets = useMemo(() => groupedAssets.flatMap(([, items]) => items), [groupedAssets]);
   const photoGridColumns = buildGalleryColumns(isMobile ? 112 : 184, galleryZoom, isMobile ? 24 : 120, isMobile ? 180 : 340);
   const personGridColumns = buildGalleryColumns(isMobile ? 96 : 160, galleryZoom, isMobile ? 24 : 96, isMobile ? 160 : 300);
+  const peopleCardWidth = 128;
   const photoGridGap = isMobile ? '1px' : '3px';
   const peopleAvatarSize = 104;
-  const peopleCardWidth = '128px';
 
   const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
     <button
@@ -2022,7 +2017,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           <main
             ref={galleryScrollRef}
             style={{
-              overflow: 'auto',
+              overflowY: 'auto',
+              overflowX: isMobile ? 'hidden' : 'auto',
               minWidth: 0,
               paddingRight: isMobile ? 0 : '2px',
               touchAction: 'pan-y',
@@ -2216,6 +2212,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         </div>
 
         <div
+          className={isMobile ? 'scrollbar-hidden' : undefined}
           style={isMobile
             ? {
               display: 'flex',
@@ -2251,12 +2248,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         <main
           ref={galleryScrollRef}
           style={{
-            overflow: 'auto',
+            overflowY: 'auto',
+            overflowX: isMobile ? 'hidden' : 'auto',
             minWidth: 0,
-            // On mobile the horizontal inset lives on this scroll container so
-            // the photo grids can bleed edge-to-edge with negative margins
-            // without producing horizontal overflow.
-            padding: isMobile ? '0 12px' : undefined,
+            padding: isMobile ? '0 0 12px' : undefined,
             paddingRight: isMobile ? undefined : '2px',
             touchAction: 'pan-y',
           }}
@@ -2269,7 +2264,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             ) : groupedAssets.length === 0 ? (
               <EmptyState icon={<CalendarDays size={42} />} label={t('photos.empty.noPhotos', 'No photos indexed yet')} />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', margin: isMobile ? '0 -12px' : undefined }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
                 {groupedAssets.map(([label, items]) => (
                   <section key={label}>
                     <div
@@ -2335,7 +2330,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                 <EmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />
               ) : (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap, margin: isMobile ? '0 -12px' : undefined }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: photoGridColumns, gap: photoGridGap }}>
                     {assets.map((asset) => assetTile(asset, assets))}
                   </div>
                   <InfiniteScrollSentinel
@@ -2362,7 +2357,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                     aria-label={person.display_name}
                     title={person.display_name}
                     style={{
-                      width: peopleCardWidth,
+                      width: `min(${peopleCardWidth}px, 100%)`,
+                      flex: '0 0 auto',
                       minWidth: 0,
                       padding: 0,
                       border: 'none',
@@ -2375,7 +2371,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                       alignItems: 'center',
                       gap: '7px',
                     }}
-                    >
+                  >
                     <FaceThumbnailAvatar faceId={faceId} label={person.display_name} size={peopleAvatarSize} apiBasePath={apiBasePath} />
                     <span
                       style={{
@@ -2395,14 +2391,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                 );
               })}
               {unnamedClusters.map((cluster) => (
-                  <button
-                    key={cluster.id}
-                    type="button"
-                    onClick={() => openClusterAssets(cluster.id)}
-                    aria-label={cluster.cluster_key}
-                    title={cluster.cluster_key}
-                    style={{
-                    width: peopleCardWidth,
+                <button
+                  key={cluster.id}
+                  type="button"
+                  onClick={() => openClusterAssets(cluster.id)}
+                  aria-label={cluster.cluster_key}
+                  title={cluster.cluster_key}
+                  style={{
+                    width: `min(${peopleCardWidth}px, 100%)`,
+                    flex: '0 0 auto',
                     minWidth: 0,
                     padding: 0,
                     border: 'none',
@@ -2415,7 +2412,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                     alignItems: 'center',
                     gap: '7px',
                   }}
-                  >
+                >
                   <FaceThumbnailAvatar faceId={cluster.representative_face_id} label={cluster.cluster_key} size={peopleAvatarSize} apiBasePath={apiBasePath} />
                   <span
                     style={{

@@ -273,6 +273,11 @@
             "previewBadge": "Preview",
             "previewBadgeTooltip": "This is a lower-quality preview."
         },
+        "rotate": {
+            "left": "Rotate left 90°",
+            "right": "Rotate right 90°",
+            "failed": "Failed to rotate image"
+        },
         "mediaInfo": {
             "title": "Info",
             "overview": "Overview",
@@ -642,7 +647,6 @@
             "active": "Map area filter active"
         },
         "loading": {
-            "roots": "Loading roots...",
             "photos": "Loading photos..."
         },
         "tabs": {
@@ -660,12 +664,6 @@
             "loadMore": "Load more",
             "empty": "No photos with location info yet"
         },
-        "roots": {
-            "all": "All roots",
-            "allMedia": "All media",
-            "photos": "Photos",
-            "videos": "Videos"
-        },
         "search": {
             "peopleCandidates": "People matches",
             "selectedPeople": "{{count}} people",
@@ -675,7 +673,6 @@
         },
         "buttons": {
             "refresh": "Refresh",
-            "addRoot": "Add Root",
             "scan": "Scan",
             "folders": "Folders",
             "clearFilters": "Clear filters",
@@ -764,15 +761,12 @@
             "noCameraMatches": "No matching cameras"
         },
         "errors": {
-            "loadRoots": "Failed to load photo roots",
             "loadDirectories": "Failed to load photo directories",
             "loadPeople": "Failed to load people",
             "loadSimilarGroups": "Failed to load similar photos",
             "loadAssets": "Failed to load photo assets",
             "loadPlaces": "Failed to load places",
             "semanticSearch": "AI search failed",
-            "addRoot": "Failed to add photo root",
-            "scanRoot": "Failed to scan photo root",
             "loadDetail": "Failed to load photo detail",
             "createPerson": "Failed to create person",
             "updatePerson": "Failed to update person",

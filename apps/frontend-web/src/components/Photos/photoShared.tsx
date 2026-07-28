@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 
 export interface PhotoAsset {
   id: number;
-  root_id: number;
   file_uuid: string;
   ino: number;
   virtual_path: string;

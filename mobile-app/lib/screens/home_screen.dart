@@ -16,7 +16,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isGallery = _index == 1;
     return Scaffold(
       body: IndexedStack(
         index: _index,
@@ -26,19 +25,17 @@ class _HomeScreenState extends State<HomeScreen> {
           const SettingsScreen(),
         ],
       ),
-      // ギャラリー表示中は一覧性を優先してフッターを出さない
-      bottomNavigationBar: isGallery
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.cloud_sync), label: '同期'),
-                NavigationDestination(
-                    icon: Icon(Icons.photo_library), label: 'ギャラリー'),
-                NavigationDestination(icon: Icon(Icons.settings), label: '設定'),
-              ],
-            ),
+      bottomNavigationBar: NavigationBar(
+        height: 56,
+        selectedIndex: _index,
+        onDestinationSelected: (i) => setState(() => _index = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.cloud_sync), label: '同期'),
+          NavigationDestination(
+              icon: Icon(Icons.photo_library), label: 'ギャラリー'),
+          NavigationDestination(icon: Icon(Icons.settings), label: '設定'),
+        ],
+      ),
     );
   }
 }

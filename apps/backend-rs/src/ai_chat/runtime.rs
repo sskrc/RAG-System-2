@@ -587,7 +587,15 @@ fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String>
         ],
         "photo_people" => &["query", "name", "limit"],
         "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
-        "image_upscale" => &["source", "source_uuid", "path", "model_id", "save_to_storage"],
+        "image_upscale" => &[
+            "source",
+            "source_uuid",
+            "path",
+            "output_path",
+            "parent_path",
+            "model_id",
+            "save_to_storage",
+        ],
         "present_files" => &["path", "paths", "target", "targets", "note", "description"],
         _ => return None,
     };

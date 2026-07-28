@@ -3,7 +3,6 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
-import '../services/api_client.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
 import '../services/sync_store.dart';
@@ -161,65 +160,6 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _editText(
-    BuildContext context, {
-    required String title,
-    required String initial,
-    required Future<void> Function(String) onSave,
-  }) async {
-    final controller = TextEditingController(text: initial);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: TextField(controller: controller, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('キャンセル'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    if (value != null) await onSave(value);
-  }
-
-  /// 同期先直下の PhotoSync フォルダを写真インデックスのルートに登録する。
-  Future<void> _registerPhotoRoot(BuildContext context) async {
-    final app = context.read<AppState>();
-    final api = app.api;
-    final destIno = app.destinationIno;
-    if (api == null || destIno == null) {
-      _showMessage(context, '先に同期先フォルダを設定してください');
-      return;
-    }
-    try {
-      final children = await api.listChildren(destIno);
-      final folder = children.where(
-        (c) => c.isDirectory && c.name == app.remoteFolderName,
-      );
-      if (folder.isEmpty) {
-        if (context.mounted) {
-          _showMessage(context,
-              '「${app.remoteFolderName}」フォルダがまだありません。先に一度同期を実行してください');
-        }
-        return;
-      }
-      await api.createPhotoRoot(folder.first.id);
-      if (context.mounted) {
-        _showMessage(context, '写真インデックスに登録しました。サーバー側でスキャンが始まります');
-      }
-    } on ApiException catch (e) {
-      if (context.mounted) _showMessage(context, '登録に失敗しました: $e');
-    } catch (e) {
-      if (context.mounted) _showMessage(context, '登録に失敗しました: $e');
-    }
-  }
-
   Future<void> _editNumber(
     BuildContext context, {
     required String title,
@@ -252,6 +192,12 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
     if (value != null && value > 0) await onSave(value);
+  }
+
+  String _intervalLabel(int seconds) {
+    if (seconds < 60) return '$seconds 秒';
+    if (seconds % 60 == 0) return '$seconds 秒 (${seconds ~/ 60} 分)';
+    return '$seconds 秒 (${(seconds / 60).toStringAsFixed(1)} 分)';
   }
 
   Future<void> _runCleanupNow(BuildContext context) async {
@@ -340,32 +286,12 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.folder),
             title: const Text('同期先フォルダ'),
             subtitle: Text(
-              app.destinationIno == null ? '未設定' : app.destinationPath,
+              app.destinationIno == null
+                  ? '未設定 — タップして同期先フォルダを選択 (年/月ごとのフォルダはこの下に自動作成されます)'
+                  : '${app.destinationPath}/(年)/(月)/',
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => _pickDestination(context),
-          ),
-          ListTile(
-            leading: const Icon(Icons.create_new_folder),
-            title: const Text('保存フォルダ名'),
-            subtitle: Text(app.remoteFolderName),
-            onTap: () => _editText(
-              context,
-              title: '保存フォルダ名',
-              initial: app.remoteFolderName,
-              onSave: app.setRemoteFolderName,
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.smartphone),
-            title: const Text('端末フォルダ名'),
-            subtitle: Text(app.deviceFolderName),
-            onTap: () => _editText(
-              context,
-              title: '端末フォルダ名',
-              initial: app.deviceFolderName,
-              onSave: app.setDeviceFolderName,
-            ),
           ),
           ListTile(
             leading: const Icon(Icons.photo_library),
@@ -411,11 +337,25 @@ class SettingsScreen extends StatelessWidget {
             secondary: const Icon(Icons.schedule),
             title: const Text('Wi-Fi 接続時に自動同期'),
             subtitle: Text(BackgroundSync.isSupported
-                ? 'アプリを起動していなくても、Wi-Fi 接続中に約15分間隔でバックグラウンド同期します'
-                : 'この機能は Android のみ対応です'),
-            value: app.autoSync && BackgroundSync.isSupported,
-            onChanged: BackgroundSync.isSupported ? app.setAutoSync : null,
+                ? 'アプリを開いている間は下の間隔で、閉じている間も Wi-Fi 接続中は'
+                    'バックグラウンドで(OS の制約上 最短15分間隔)同期します'
+                : 'アプリを開いている間、下の間隔で自動的に同期します'),
+            value: app.autoSync,
+            onChanged: app.setAutoSync,
           ),
+          if (app.autoSync)
+            ListTile(
+              leading: const SizedBox(width: 24),
+              title: const Text('自動同期の間隔'),
+              subtitle: Text(_intervalLabel(app.autoSyncIntervalSeconds)),
+              onTap: () => _editNumber(
+                context,
+                title: '自動同期の間隔',
+                suffix: '秒',
+                initial: app.autoSyncIntervalSeconds,
+                onSave: app.setAutoSyncIntervalSeconds,
+              ),
+            ),
           const Divider(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -424,39 +364,44 @@ class SettingsScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
-          RadioListTile<CleanupMode>(
-            value: CleanupMode.none,
+          RadioGroup<CleanupMode>(
             groupValue: app.cleanupMode,
-            onChanged: (v) => app.setCleanupMode(v!),
-            title: const Text('削除しない'),
-          ),
-          RadioListTile<CleanupMode>(
-            value: CleanupMode.age,
-            groupValue: app.cleanupMode,
-            onChanged: (v) => app.setCleanupMode(v!),
-            title: const Text('古い写真を端末から削除'),
-            subtitle: Text('${app.cleanupKeepDays} 日より古い同期済み写真を削除'),
-          ),
-          if (app.cleanupMode == CleanupMode.age)
-            ListTile(
-              leading: const SizedBox(width: 24),
-              title: const Text('保持期間'),
-              subtitle: Text('${app.cleanupKeepDays} 日'),
-              onTap: () => _editNumber(
-                context,
-                title: '保持期間',
-                suffix: '日',
-                initial: app.cleanupKeepDays,
-                onSave: app.setCleanupKeepDays,
-              ),
+            onChanged: (v) {
+              if (v != null) app.setCleanupMode(v);
+            },
+            child: Column(
+              children: [
+                const RadioListTile<CleanupMode>(
+                  value: CleanupMode.none,
+                  title: Text('削除しない'),
+                ),
+                RadioListTile<CleanupMode>(
+                  value: CleanupMode.age,
+                  title: const Text('古い写真を端末から削除'),
+                  subtitle:
+                      Text('${app.cleanupKeepDays} 日より古い同期済み写真を削除'),
+                ),
+                if (app.cleanupMode == CleanupMode.age)
+                  ListTile(
+                    leading: const SizedBox(width: 24),
+                    title: const Text('保持期間'),
+                    subtitle: Text('${app.cleanupKeepDays} 日'),
+                    onTap: () => _editNumber(
+                      context,
+                      title: '保持期間',
+                      suffix: '日',
+                      initial: app.cleanupKeepDays,
+                      onSave: app.setCleanupKeepDays,
+                    ),
+                  ),
+                RadioListTile<CleanupMode>(
+                  value: CleanupMode.space,
+                  title: const Text('空き容量が少ないとき削除'),
+                  subtitle: Text(
+                      '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'),
+                ),
+              ],
             ),
-          RadioListTile<CleanupMode>(
-            value: CleanupMode.space,
-            groupValue: app.cleanupMode,
-            onChanged: (v) => app.setCleanupMode(v!),
-            title: const Text('空き容量が少ないとき削除'),
-            subtitle: Text(
-                '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'),
           ),
           if (app.cleanupMode == CleanupMode.space)
             ListTile(
@@ -479,12 +424,6 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => _runCleanupNow(context),
             ),
           const Divider(),
-          ListTile(
-            leading: const Icon(Icons.image_search),
-            title: const Text('写真インデックスに登録'),
-            subtitle: const Text('同期先をサーバーの写真ビューに表示させる'),
-            onTap: () => _registerPhotoRoot(context),
-          ),
           ListTile(
             leading: const Icon(Icons.restart_alt),
             title: const Text('同期履歴をリセット'),

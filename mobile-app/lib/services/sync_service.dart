@@ -1,18 +1,76 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 
 import '../state/app_state.dart';
 import 'cleanup_service.dart';
 import 'sync_engine.dart';
+import 'sync_notification_service.dart';
+import 'sync_store.dart';
 
 enum SyncPhase { idle, preparing, running, done, cancelled, error }
 
 /// フォアグラウンド同期の UI 向けラッパー。
 /// 実際のアップロードは SyncEngine が行い、ここでは進捗の公開と
 /// 同期完了後の端末クリーンアップ (設定時) を担当する。
-class SyncService extends ChangeNotifier {
+///
+/// 自動同期がオンの間、アプリがフォアグラウンドにある間は
+/// `app.autoSyncIntervalSeconds` で設定した間隔 (秒単位) で自動的に start() を
+/// 呼ぶ。アプリを閉じている間は Android の WorkManager (background_sync.dart、
+/// OS 制約で最短 15 分) が代わりに担当する。
+class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   final AppState app;
 
-  SyncService(this.app);
+  SyncService(this.app) {
+    WidgetsBinding.instance.addObserver(this);
+    app.addListener(_rescheduleAutoSync);
+    _rescheduleAutoSync();
+    refreshSyncMeta();
+  }
+
+  Timer? _autoTimer;
+  bool _foreground = true;
+
+  /// 直近の同期完了日時、および同期済みの中で一番新しい撮影日時。
+  DateTime? lastSyncAt;
+  DateTime? newestSyncedPhotoDate;
+
+  /// sync_state.json / SharedPreferences から表示用の値を読み直す。
+  /// バックグラウンド同期 (別 isolate) の結果もここで反映される。
+  Future<void> refreshSyncMeta() async {
+    final at = await SyncEngine.lastSyncAt();
+    final store = await SyncStore.open();
+    lastSyncAt = at;
+    newestSyncedPhotoDate = store.newestSyncedDate;
+    notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    _rescheduleAutoSync();
+    if (_foreground) refreshSyncMeta();
+  }
+
+  void _rescheduleAutoSync() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    if (!app.autoSync || !_foreground || app.destinationIno == null) return;
+    _autoTimer = Timer.periodic(
+      Duration(seconds: app.autoSyncIntervalSeconds),
+      (_) {
+        if (!running) start();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    app.removeListener(_rescheduleAutoSync);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   SyncPhase phase = SyncPhase.idle;
   int total = 0;
@@ -46,6 +104,11 @@ class SyncService extends ChangeNotifier {
       ..clear()
       ..addAll(outcome.errors);
     notifyListeners();
+    SyncNotificationService.showProgress(
+      processed: outcome.processed,
+      total: outcome.total,
+      currentName: outcome.currentName,
+    );
   }
 
   Future<void> start() async {
@@ -89,6 +152,19 @@ class SyncService extends ChangeNotifier {
             ? SyncPhase.cancelled
             : SyncPhase.done;
     notifyListeners();
+    await refreshSyncMeta();
+    await SyncNotificationService.showResult(
+      title: !outcome.ok
+          ? '同期に失敗しました'
+          : outcome.cancelled
+              ? '同期をキャンセルしました'
+              : '同期が完了しました',
+      body: !outcome.ok
+          ? (outcome.fatalError ?? '')
+          : 'アップロード: ${outcome.uploaded}件  '
+              'スキップ: ${outcome.skipped}件  '
+              '失敗: ${outcome.failed}件',
+    );
 
     // 同期が正常に終わったら、設定に応じて端末側の古い写真を整理する
     if (phase == SyncPhase.done && app.cleanupMode != CleanupMode.none) {

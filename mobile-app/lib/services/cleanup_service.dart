@@ -77,7 +77,7 @@ class CleanupService {
         return CleanupResult(0, '$keepDays 日より古い同期済み写真はありません');
       }
     } else {
-      final freeMb = await DiskSpace2.getFreeDiskSpace ?? -1;
+      final freeMb = await DiskSpace.getFreeDiskSpace ?? -1;
       if (freeMb < 0) {
         return const CleanupResult(0, '空き容量を取得できませんでした');
       }

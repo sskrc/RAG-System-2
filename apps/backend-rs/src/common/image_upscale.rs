@@ -99,3 +99,11 @@ pub fn default_image_upscale_model_id() -> &'static str {
 pub fn supported_image_upscale_model_ids() -> Vec<&'static str> {
     IMAGE_UPSCALE_MODELS.iter().map(|spec| spec.id).collect()
 }
+
+pub fn image_upscale_model_catalog() -> String {
+    IMAGE_UPSCALE_MODELS
+        .iter()
+        .map(|spec| format!("{} ({} / {}x)", spec.id, spec.label, spec.scale))
+        .collect::<Vec<_>>()
+        .join(", ")
+}

@@ -6,6 +6,7 @@ pub mod config;
 pub mod dedup;
 pub mod embedding_native;
 pub mod event;
+pub mod exif_orientation;
 pub mod image_upscale;
 pub mod inode;
 pub mod media_types;
