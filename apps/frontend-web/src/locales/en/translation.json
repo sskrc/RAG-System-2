@@ -299,6 +299,8 @@
             "map": "Map",
             "openMap": "Open map",
             "place": "Place",
+            "address": "Address",
+            "postalCode": "Postal code",
             "coordinates": "Coordinates",
             "altitude": "Altitude",
             "people": "People",

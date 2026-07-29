@@ -10,8 +10,9 @@ use crate::config_store::ConfigStore;
 use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
-    PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert, PhotoGpsBounds,
-    PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup, PhotoStore,
+    geocode_cache_key, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
+    PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
+    PhotoStore,
 };
 use axum::{
     body::Body,
@@ -118,7 +119,7 @@ pub struct PhotoPlacesResponse {
     pub places: Vec<PhotoPlaceOptionResponse>,
     pub geo_assets: Vec<PhotoGeoAssetResponse>,
     pub geo_asset_total: i64,
-    // Coordinate labels still waiting on background reverse geocoding; the
+    // GPS coordinates still waiting on background reverse geocoding; the
     // client can refetch until this drops to zero.
     pub pending_geocode: i64,
 }
@@ -127,7 +128,8 @@ const NOMINATIM_REVERSE_ENDPOINT: &str = "https://nominatim.openstreetmap.org/re
 const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
 
 static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-static PLACE_LABEL_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static PLACE_GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, PhotoGeocodeMetadata>>> =
+    OnceLock::new();
 static PLACE_LABEL_INFLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static PLACE_LABEL_CACHE_HYDRATED: OnceLock<()> = OnceLock::new();
 static NOMINATIM_SERIAL_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
@@ -1289,50 +1291,55 @@ pub async fn list_place_options(
             continue;
         }
 
-        if let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) {
-            if lat.is_finite() && lon.is_finite() {
-                geo_asset_total += 1;
-                if geo_assets.len() < MAX_GEO_ASSETS {
-                    geo_assets.push(PhotoGeoAssetResponse {
-                        id: asset.id,
-                        lat,
-                        lon,
-                        media_type: asset.media_type.clone(),
-                        captured_at: asset.captured_at.clone(),
-                        place_label: asset.place_label.clone(),
-                        thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
-                    });
-                }
+        let gps = asset
+            .gps_lat
+            .zip(asset.gps_lon)
+            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite());
+        let cached_geocode = gps.and_then(|(lat, lon)| {
+            let cache_key = geocode_cache_key(lat, lon);
+            let cached = place_geocode_cache()
+                .lock()
+                .ok()
+                .and_then(|cache| cache.get(&cache_key).cloned());
+            if cached.is_none() {
+                pending_geocode.insert(cache_key.clone());
+                spawn_place_label_warmup(state.photo_store.clone(), cache_key, lat, lon);
+            }
+            cached
+        });
+        let raw_label = normalize_camera_text(asset.place_label.as_deref());
+        let geocoded_label = cached_geocode
+            .as_ref()
+            .and_then(|metadata| metadata.place_label.clone());
+        let label = match raw_label {
+            Some(ref label) if !coordinate_like_place_label(label) => Some(label.clone()),
+            Some(label) => geocoded_label.clone().or(Some(label)),
+            None => geocoded_label.clone(),
+        };
+
+        if let Some((lat, lon)) = gps {
+            geo_asset_total += 1;
+            if geo_assets.len() < MAX_GEO_ASSETS {
+                geo_assets.push(PhotoGeoAssetResponse {
+                    id: asset.id,
+                    lat,
+                    lon,
+                    media_type: asset.media_type.clone(),
+                    captured_at: asset.captured_at.clone(),
+                    place_label: geocoded_label.or(asset.place_label.clone()),
+                    thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+                });
             }
         }
 
-        let Some(label) = normalize_camera_text(asset.place_label.as_deref()) else {
+        let Some(label) = label else {
             continue;
         };
-        // Group by the geocoded name so nearby shots with slightly different
-        // GPS strings land in one place card. Unresolved coordinates keep
-        // their raw string as the group until the background warmup fills the
-        // cache.
-        let resolved = resolve_place_display_label(
-            &state.photo_store,
-            &label,
-            asset.gps_lat,
-            asset.gps_lon,
-        );
-        if coordinate_like_place_label(&resolved) {
-            if let Some((lat, lon)) = asset
-                .gps_lat
-                .zip(asset.gps_lon)
-                .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
-            {
-                pending_geocode.insert(cache_key_for_coordinates(lat, lon));
-            }
-        }
-        let key = resolved.to_lowercase();
+        let key = label.to_lowercase();
         let captured = asset.captured_at.clone().filter(|value| !value.is_empty());
         let time = asset_sort_time(&asset);
         let entry = places.entry(key).or_insert_with(|| PlaceAccumulator {
-            label: resolved.clone(),
+            label: label.clone(),
             raw_labels: std::collections::BTreeSet::new(),
             asset_count: 0,
             lat_sum: 0.0,
@@ -3641,8 +3648,8 @@ fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGrou
     }
 }
 
-fn place_label_cache() -> &'static Mutex<HashMap<String, String>> {
-    PLACE_LABEL_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn place_geocode_cache() -> &'static Mutex<HashMap<String, PhotoGeocodeMetadata>> {
+    PLACE_GEOCODE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn nominatim_client() -> &'static reqwest::Client {
@@ -3653,10 +3660,6 @@ fn nominatim_client() -> &'static reqwest::Client {
             .build()
             .expect("failed to build Nominatim client")
     })
-}
-
-fn cache_key_for_coordinates(lat: f64, lon: f64) -> String {
-    format!("{lat:.4}:{lon:.4}")
 }
 
 fn coordinate_like_place_label(value: &str) -> bool {
@@ -3763,7 +3766,76 @@ fn build_reverse_geocoded_place_label(result: &NominatimReverseResponse) -> Opti
     }
 }
 
-async fn reverse_geocode_place_label(lat: f64, lon: f64) -> Option<String> {
+fn push_unique_address_part(parts: &mut Vec<String>, part: Option<String>) {
+    let Some(part) = part else {
+        return;
+    };
+    if parts.iter().any(|existing| existing == &part) {
+        return;
+    }
+    parts.push(part);
+}
+
+fn build_reverse_geocoded_full_address(result: &NominatimReverseResponse) -> Option<String> {
+    let country_code = address_component(&result.address, &["country_code"])
+        .map(|value| value.to_ascii_lowercase());
+    let country = address_component(&result.address, &["country"]);
+    let state = address_component(&result.address, &["state", "province", "region"]);
+    let is_japanese_address = country_code.as_deref() == Some("jp")
+        || country.as_deref() == Some("日本")
+        || state
+            .as_deref()
+            .map(|value| matches!(value.chars().last(), Some('都' | '道' | '府' | '県')))
+            .unwrap_or(false);
+
+    if !is_japanese_address {
+        return normalize_camera_text(result.display_name.as_deref());
+    }
+
+    let mut parts = Vec::new();
+    push_unique_address_part(&mut parts, state);
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["city", "municipality", "town", "village"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(&result.address, &["county", "city_district", "borough"]),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["suburb", "quarter", "neighbourhood", "hamlet"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["road", "pedestrian", "residential", "path"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(&result.address, &["house_number"]),
+    );
+
+    if parts.is_empty() {
+        normalize_camera_text(result.display_name.as_deref())
+    } else {
+        Some(parts.join(""))
+    }
+}
+
+async fn reverse_geocode_metadata(
+    cache_key: String,
+    lat: f64,
+    lon: f64,
+) -> Option<PhotoGeocodeMetadata> {
     let lat = lat.to_string();
     let lon = lon.to_string();
     let response = nominatim_client()
@@ -3787,50 +3859,19 @@ async fn reverse_geocode_place_label(lat: f64, lon: f64) -> Option<String> {
     }
 
     let parsed = response.json::<NominatimReverseResponse>().await.ok()?;
-    build_reverse_geocoded_place_label(&parsed)
+    Some(PhotoGeocodeMetadata {
+        cache_key,
+        place_label: build_reverse_geocoded_place_label(&parsed),
+        full_address: build_reverse_geocoded_full_address(&parsed),
+        postal_code: address_component(&parsed.address, &["postcode"]),
+    })
 }
 
-// Resolving a coordinate-like label needs a Nominatim round trip (up to 5s
-// each, one request per second by usage policy). Doing that inline once per
-// place made /places block for minutes on a cold cache, so this only answers
-// from the cache and warms missing entries in the background; callers get the
-// raw label until the next request finds the cache filled.
-fn resolve_place_display_label(
-    store: &Arc<PhotoStore>,
-    raw_label: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
-) -> String {
-    let fallback = normalize_camera_text(Some(raw_label)).unwrap_or_default();
-    if !coordinate_like_place_label(&fallback) {
-        return fallback;
-    }
-
-    let Some((lat, lon)) = lat
-        .zip(lon)
-        .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
-    else {
-        return fallback;
-    };
-
-    let cache_key = cache_key_for_coordinates(lat, lon);
-    if let Some(label) = place_label_cache()
-        .lock()
-        .map(|cache| cache.get(&cache_key).cloned())
-        .unwrap_or(None)
-    {
-        return label;
-    }
-
-    spawn_place_label_warmup(store.clone(), cache_key, lat, lon);
-    fallback
-}
-
-// Resolve coordinate-only place labels without waiting for someone to open
-// the Places tab: sweep unresolved coordinates shortly after startup and then
-// periodically, so labels for newly synced photos are ready ahead of time.
-// Each sweep only queues cache misses; resolved labels persist in SQLite, so
-// a steady-state sweep queues nothing and never touches Nominatim.
+// Resolve all uncached GPS coordinates without waiting for someone to open the
+// Places tab: sweep shortly after startup and then periodically, so place
+// labels, full addresses, and postal codes for newly synced photos are ready
+// ahead of time. Each sweep only queues cache misses; resolved metadata
+// persists in SQLite, so a steady-state sweep never touches Nominatim.
 pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<ConfigStore>) {
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(30)).await;
@@ -3845,21 +3886,15 @@ pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<Co
                 hydrate_place_label_cache(&store);
                 let candidates = store.list_place_geocode_candidates().unwrap_or_default();
                 let mut seen = HashSet::new();
-                for (lat, lon, label) in candidates {
+                for (lat, lon) in candidates {
                     if !(lat.is_finite() && lon.is_finite()) {
                         continue;
                     }
-                    let Some(label) = normalize_camera_text(Some(&label)) else {
-                        continue;
-                    };
-                    if !coordinate_like_place_label(&label) {
-                        continue;
-                    }
-                    let cache_key = cache_key_for_coordinates(lat, lon);
+                    let cache_key = geocode_cache_key(lat, lon);
                     if !seen.insert(cache_key.clone()) {
                         continue;
                     }
-                    let cached = place_label_cache()
+                    let cached = place_geocode_cache()
                         .lock()
                         .map(|cache| cache.contains_key(&cache_key))
                         .unwrap_or(false);
@@ -3874,16 +3909,16 @@ pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<Co
     });
 }
 
-// Seed the in-memory label cache from SQLite once per process so resolved
-// place names survive restarts.
+// Seed the in-memory geocoding cache from SQLite once per process so resolved
+// place names and postal addresses survive restarts.
 fn hydrate_place_label_cache(store: &Arc<PhotoStore>) {
     PLACE_LABEL_CACHE_HYDRATED.get_or_init(|| {
-        let Ok(rows) = store.list_geocode_labels() else {
+        let Ok(rows) = store.list_geocode_metadata() else {
             return;
         };
-        if let Ok(mut cache) = place_label_cache().lock() {
-            for (key, label) in rows {
-                cache.entry(key).or_insert(label);
+        if let Ok(mut cache) = place_geocode_cache().lock() {
+            for metadata in rows {
+                cache.entry(metadata.cache_key.clone()).or_insert(metadata);
             }
         }
     });
@@ -3911,13 +3946,11 @@ fn spawn_place_label_warmup(store: Arc<PhotoStore>, cache_key: String, lat: f64,
             // Nominatim usage policy allows at most one request per second;
             // serialize warmups and keep the lock across the cooldown.
             let _serial = nominatim_serial_lock().lock().await;
-            if let Some(label) = reverse_geocode_place_label(lat, lon).await {
-                if let Some(label) = normalize_camera_text(Some(&label)) {
-                    if let Ok(mut cache) = place_label_cache().lock() {
-                        cache.insert(cache_key.clone(), label.clone());
-                    }
-                    let _ = store.upsert_geocode_label(&cache_key, &label);
+            if let Some(metadata) = reverse_geocode_metadata(cache_key.clone(), lat, lon).await {
+                if let Ok(mut cache) = place_geocode_cache().lock() {
+                    cache.insert(cache_key.clone(), metadata.clone());
                 }
+                let _ = store.upsert_geocode_metadata(&metadata);
             }
             tokio::time::sleep(Duration::from_millis(1100)).await;
         }
@@ -4040,11 +4073,12 @@ fn ensure_internal_request(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_legacy_image_preview_args, build_reverse_geocoded_place_label,
-        coordinate_like_place_label, photo_preview_content_type, photo_preview_extension,
-        requested_ids_match, resolve_preview_range, serve_preview_file,
-        video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
-        NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
+        build_legacy_image_preview_args, build_reverse_geocoded_full_address,
+        build_reverse_geocoded_place_label, coordinate_like_place_label,
+        photo_preview_content_type, photo_preview_extension, requested_ids_match,
+        resolve_preview_range, serve_preview_file, video_preview_encoder_quality,
+        video_preview_fps_filter, video_preview_scale_filter, NominatimReverseResponse,
+        PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
     use std::collections::{HashMap, HashSet};
@@ -4247,6 +4281,29 @@ mod tests {
         assert_eq!(
             build_reverse_geocoded_place_label(&road).as_deref(),
             Some("Yoyogi, Shibuya")
+        );
+    }
+
+    #[test]
+    fn reverse_geocoded_full_address_builds_japanese_postal_address() {
+        let address = HashMap::from([
+            ("country_code".to_string(), "jp".to_string()),
+            ("state".to_string(), "東京都".to_string()),
+            ("city".to_string(), "千代田区".to_string()),
+            ("suburb".to_string(), "千代田".to_string()),
+            ("house_number".to_string(), "1-1".to_string()),
+            ("postcode".to_string(), "100-8111".to_string()),
+        ]);
+        let result = NominatimReverseResponse {
+            name: Some("皇居".to_string()),
+            category: Some("historic".to_string()),
+            display_name: Some("皇居, 千代田1-1, 千代田区, 東京都, 100-8111, 日本".to_string()),
+            address,
+        };
+
+        assert_eq!(
+            build_reverse_geocoded_full_address(&result).as_deref(),
+            Some("東京都千代田区千代田1-1")
         );
     }
 }

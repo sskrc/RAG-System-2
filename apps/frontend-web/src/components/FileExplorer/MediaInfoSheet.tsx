@@ -72,6 +72,8 @@ export interface PreviewPhotoAsset {
     gps_lon?: number | null;
     gps_alt?: number | null;
     place_label?: string | null;
+    full_address?: string | null;
+    postal_code?: string | null;
     camera_make?: string | null;
     camera_model?: string | null;
     lens_model?: string | null;
@@ -657,6 +659,12 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     }
 
     const locationLabel = asset?.place_label || null;
+    const fullAddress = asset?.full_address
+        || asText(getTag(['Address', 'LocationShownLocationName', 'LocationCreatedLocationName']))
+        || null;
+    const postalCode = asset?.postal_code
+        || asText(getTag(['PostalCode', 'LocationShownPostalCode', 'LocationCreatedPostalCode']))
+        || null;
     const richGpsLat = parseCoordinateValue(getTag(['GPSLatitude']), getTag(['GPSLatitudeRef']));
     const richGpsLon = parseCoordinateValue(getTag(['GPSLongitude']), getTag(['GPSLongitudeRef']));
     const assetGpsLat = typeof asset?.gps_lat === 'number' && Number.isFinite(asset.gps_lat) ? asset.gps_lat : null;
@@ -680,7 +688,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     const hasOverview = Boolean(capturedAt || modifiedAt || camera || formatBadge || summaryPieces.length > 0);
     const hasPhotoMeta = Boolean(lensModel || iso || aperture || exposure || focalLength || orientation);
     const hasVideoMeta = isVideo && Boolean(durationMs != null || videoStream || audioStream || width || height || formatFps(videoFrameRate));
-    const hasLocation = Boolean(locationLabel || coordinates || gpsAlt != null);
+    const hasLocation = Boolean(locationLabel || fullAddress || postalCode || coordinates || gpsAlt != null);
     const hasPeople = peopleFaces.length > 0;
 
     const headerDate = capturedAt || modifiedAt || null;
@@ -926,6 +934,8 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         {locationMap}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             {locationLabel && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.place', 'Place')} value={locationLabel} compact variant="row" />}
+                            {fullAddress && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.address', 'Address')} value={fullAddress} compact variant="row" />}
+                            {postalCode && <MetadataItem icon={<Hash size={14} />} label={t('preview.mediaInfo.postalCode', 'Postal code')} value={postalCode} compact variant="row" />}
                             {coordinates && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.coordinates', 'Coordinates')} value={coordinates} compact variant="row" />}
                             {gpsAlt != null && <MetadataItem icon={<MapPin size={14} />} label={t('preview.mediaInfo.altitude', 'Altitude')} value={`${gpsAlt} m`} compact variant="row" />}
                         </div>

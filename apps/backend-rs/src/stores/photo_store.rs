@@ -11,7 +11,20 @@ const SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD: u32 = 16;
 const SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD: u32 = 1;
 const SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD: f32 = 0.960;
 const SIMILARITY_ASPECT_RATIO_TOLERANCE: f64 = 0.08;
-const ASSET_SELECT_COLUMNS: [&str; 34] = [
+
+pub fn geocode_cache_key(lat: f64, lon: f64) -> String {
+    format!("{lat:.6}:{lon:.6}")
+}
+
+#[derive(Debug, Clone)]
+pub struct PhotoGeocodeMetadata {
+    pub cache_key: String,
+    pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
+}
+
+const ASSET_SELECT_COLUMNS: [&str; 36] = [
     "id",
     "file_uuid",
     "ino",
@@ -30,6 +43,8 @@ const ASSET_SELECT_COLUMNS: [&str; 34] = [
     "gps_lon",
     "gps_alt",
     "place_label",
+    "full_address",
+    "postal_code",
     "camera_make",
     "camera_model",
     "lens_model",
@@ -70,6 +85,8 @@ pub struct PhotoAsset {
     pub gps_lon: Option<f64>,
     pub gps_alt: Option<f64>,
     pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
     pub lens_model: Option<String>,
@@ -107,6 +124,8 @@ pub struct PhotoAssetUpsert {
     pub gps_lon: Option<f64>,
     pub gps_alt: Option<f64>,
     pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
     pub lens_model: Option<String>,
@@ -142,6 +161,8 @@ impl PhotoAssetUpsert {
             gps_lon: metadata.gps_lon,
             gps_alt: metadata.gps_alt,
             place_label: metadata.place_label.clone(),
+            full_address: metadata.full_address.clone(),
+            postal_code: metadata.postal_code.clone(),
             camera_make: metadata.camera_make.clone(),
             camera_model: metadata.camera_model.clone(),
             lens_model: metadata.lens_model.clone(),
@@ -345,6 +366,9 @@ impl PhotoStore {
                 gps_lon REAL,
                 gps_alt REAL,
                 place_label TEXT,
+                full_address TEXT,
+                postal_code TEXT,
+                geocode_cache_key TEXT,
                 camera_make TEXT,
                 camera_model TEXT,
                 lens_model TEXT,
@@ -380,7 +404,6 @@ impl PhotoStore {
                 ON photo_assets(photo_index_status);
             CREATE INDEX IF NOT EXISTS idx_photo_assets_phash
                 ON photo_assets(perceptual_hash);
-
             CREATE TABLE IF NOT EXISTS photo_face_clusters (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 cluster_key TEXT NOT NULL UNIQUE,
@@ -500,7 +523,9 @@ impl PhotoStore {
 
             CREATE TABLE IF NOT EXISTS photo_geocode_cache (
                 cache_key TEXT PRIMARY KEY,
-                label TEXT NOT NULL,
+                place_label TEXT,
+                full_address TEXT,
+                postal_code TEXT,
                 resolved_at INTEGER NOT NULL
             );
             "#,
@@ -548,6 +573,11 @@ impl PhotoStore {
             "derivative_updated_at INTEGER",
         )?;
         migrate_drop_photo_roots(&conn)?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_photo_assets_geocode_key
+             ON photo_assets(geocode_cache_key)",
+            [],
+        )?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -575,44 +605,99 @@ impl PhotoStore {
         Ok(changed > 0)
     }
 
-    /// 全アセットを id 順に返す (起動時スキャンの照合用)。
-    pub fn list_geocode_labels(
+    /// 永続化済みの逆ジオコーディング結果を返す。
+    pub fn list_geocode_metadata(
         &self,
-    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<PhotoGeocodeMetadata>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT cache_key, label FROM photo_geocode_cache")?;
+        let mut stmt = conn.prepare(
+            "SELECT cache_key, place_label, full_address, postal_code FROM photo_geocode_cache",
+        )?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map([], |row| {
+                Ok(PhotoGeocodeMetadata {
+                    cache_key: row.get(0)?,
+                    place_label: row.get(1)?,
+                    full_address: row.get(2)?,
+                    postal_code: row.get(3)?,
+                })
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
     pub fn list_place_geocode_candidates(
         &self,
-    ) -> Result<Vec<(f64, f64, String)>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<(f64, f64)>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT gps_lat, gps_lon, place_label FROM photo_assets
-             WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL
-               AND place_label IS NOT NULL AND place_label != ''",
+            "SELECT DISTINCT a.gps_lat, a.gps_lon
+             FROM photo_assets a
+             LEFT JOIN photo_geocode_cache g ON g.cache_key = a.geocode_cache_key
+             WHERE a.gps_lat IS NOT NULL AND a.gps_lon IS NOT NULL
+               AND a.geocode_cache_key IS NOT NULL
+               AND g.cache_key IS NULL",
         )?;
         let rows = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
-    pub fn upsert_geocode_label(
+    pub fn upsert_geocode_metadata(
         &self,
-        cache_key: &str,
-        label: &str,
+        metadata: &PhotoGeocodeMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO photo_geocode_cache (cache_key, label, resolved_at) VALUES (?1, ?2, strftime('%s', 'now'))
-             ON CONFLICT(cache_key) DO UPDATE SET label = excluded.label, resolved_at = excluded.resolved_at",
-            params![cache_key, label],
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO photo_geocode_cache (
+                cache_key, place_label, full_address, postal_code, resolved_at
+             ) VALUES (?1, ?2, ?3, ?4, strftime('%s', 'now'))
+             ON CONFLICT(cache_key) DO UPDATE SET
+                place_label = excluded.place_label,
+                full_address = excluded.full_address,
+                postal_code = excluded.postal_code,
+                resolved_at = excluded.resolved_at",
+            params![
+                metadata.cache_key,
+                metadata.place_label,
+                metadata.full_address,
+                metadata.postal_code,
+            ],
         )?;
+
+        let _ = tx.execute(
+            "UPDATE media_metadata
+             SET place_label = COALESCE(?2, place_label),
+                 full_address = COALESCE(?3, full_address),
+                 postal_code = COALESCE(?4, postal_code),
+                 updated_at = strftime('%s', 'now')
+             WHERE file_uuid IN (
+                SELECT file_uuid FROM photo_assets WHERE geocode_cache_key = ?1
+             )",
+            params![
+                metadata.cache_key,
+                metadata.place_label,
+                metadata.full_address,
+                metadata.postal_code,
+            ],
+        );
+        tx.execute(
+            "UPDATE photo_assets
+             SET place_label = COALESCE(?2, place_label),
+                 full_address = COALESCE(?3, full_address),
+                 postal_code = COALESCE(?4, postal_code),
+                 updated_at = strftime('%s', 'now')
+             WHERE geocode_cache_key = ?1",
+            params![
+                metadata.cache_key,
+                metadata.place_label,
+                metadata.full_address,
+                metadata.postal_code,
+            ],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -774,20 +859,26 @@ impl PhotoStore {
         asset: PhotoAssetUpsert,
     ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
         let now = unix_now();
+        let geocode_key = asset
+            .gps_lat
+            .zip(asset.gps_lon)
+            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
+            .map(|(lat, lon)| geocode_cache_key(lat, lon));
         let conn = self.conn.lock().unwrap();
         conn.execute(
             r#"
             INSERT INTO photo_assets (
                 file_uuid, ino, virtual_path, filename, media_type, mime, extension, size,
                 width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon, gps_alt,
-                place_label, camera_make, camera_model, lens_model, iso, f_number, exposure_time,
+                place_label, full_address, postal_code, geocode_cache_key,
+                camera_make, camera_model, lens_model, iso, f_number, exposure_time,
                 focal_length, orientation, photo_index_status, last_indexed_at, last_error,
                 created_at, updated_at
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                 ?17, ?18, ?19, ?20, ?21, ?22, ?23,
-                ?24, ?25, ?26, ?27, ?28, ?29, ?29
+                ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?32
             )
             ON CONFLICT(file_uuid) DO UPDATE SET
                 ino = excluded.ino,
@@ -806,6 +897,9 @@ impl PhotoStore {
                 gps_lon = excluded.gps_lon,
                 gps_alt = excluded.gps_alt,
                 place_label = excluded.place_label,
+                full_address = COALESCE(excluded.full_address, photo_assets.full_address),
+                postal_code = COALESCE(excluded.postal_code, photo_assets.postal_code),
+                geocode_cache_key = excluded.geocode_cache_key,
                 camera_make = excluded.camera_make,
                 camera_model = excluded.camera_model,
                 lens_model = excluded.lens_model,
@@ -837,6 +931,9 @@ impl PhotoStore {
                 asset.gps_lon,
                 asset.gps_alt,
                 asset.place_label,
+                asset.full_address,
+                asset.postal_code,
+                geocode_key,
                 asset.camera_make,
                 asset.camera_model,
                 asset.lens_model,
@@ -852,6 +949,38 @@ impl PhotoStore {
             ],
         )?;
         let file_uuid = asset.file_uuid;
+
+        conn.execute(
+            "UPDATE photo_assets
+             SET place_label = COALESCE((
+                    SELECT place_label FROM photo_geocode_cache
+                    WHERE cache_key = photo_assets.geocode_cache_key
+                 ), place_label),
+                 full_address = COALESCE((
+                    SELECT full_address FROM photo_geocode_cache
+                    WHERE cache_key = photo_assets.geocode_cache_key
+                 ), full_address),
+                 postal_code = COALESCE((
+                    SELECT postal_code FROM photo_geocode_cache
+                    WHERE cache_key = photo_assets.geocode_cache_key
+                 ), postal_code)
+             WHERE file_uuid = ?1",
+            params![file_uuid],
+        )?;
+        let _ = conn.execute(
+            "UPDATE media_metadata
+             SET place_label = COALESCE((
+                    SELECT place_label FROM photo_assets WHERE file_uuid = ?1
+                 ), place_label),
+                 full_address = COALESCE((
+                    SELECT full_address FROM photo_assets WHERE file_uuid = ?1
+                 ), full_address),
+                 postal_code = COALESCE((
+                    SELECT postal_code FROM photo_assets WHERE file_uuid = ?1
+                 ), postal_code)
+             WHERE file_uuid = ?1",
+            params![file_uuid],
+        );
         drop(conn);
         self.get_asset_by_file_uuid(&file_uuid)?
             .ok_or_else(|| "upserted photo asset not found".into())
@@ -1232,7 +1361,7 @@ impl PhotoStore {
             &mut params,
             &places,
             query.place_match_all,
-            &["place_label", "virtual_path"],
+            &["place_label", "full_address", "postal_code", "virtual_path"],
         );
 
         if let Some(bounds) = query.gps_bounds {
@@ -1272,10 +1401,10 @@ impl PhotoStore {
         let mut cluster_keys = query.cluster_keys;
         if let Some(q) = clean_optional(query.q) {
             sql.push_str(
-                " AND (filename LIKE ? OR virtual_path LIKE ? OR place_label LIKE ? OR camera_make LIKE ? OR camera_model LIKE ? OR lens_model LIKE ?)",
+                " AND (filename LIKE ? OR virtual_path LIKE ? OR place_label LIKE ? OR full_address LIKE ? OR postal_code LIKE ? OR camera_make LIKE ? OR camera_model LIKE ? OR lens_model LIKE ?)",
             );
             let pattern = like_pattern(&q);
-            for _ in 0..6 {
+            for _ in 0..8 {
                 params.push(Box::new(pattern.clone()));
             }
             cluster_keys.extend(extract_face_keys(&q));
@@ -2776,6 +2905,9 @@ fn migrate_drop_photo_roots(conn: &Connection) -> rusqlite::Result<()> {
             gps_lon REAL,
             gps_alt REAL,
             place_label TEXT,
+            full_address TEXT,
+            postal_code TEXT,
+            geocode_cache_key TEXT,
             camera_make TEXT,
             camera_model TEXT,
             lens_model TEXT,
@@ -2804,6 +2936,7 @@ fn migrate_drop_photo_roots(conn: &Connection) -> rusqlite::Result<()> {
             id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
             size, width, height, duration_ms, captured_at, modified_at,
             gps_lat, gps_lon, gps_alt, place_label,
+            full_address, postal_code, geocode_cache_key,
             camera_make, camera_model, lens_model, iso, f_number, exposure_time,
             focal_length, orientation, image_embedding_model, image_embedding,
             perceptual_hash, photo_index_task_id, has_faces, face_count,
@@ -2815,6 +2948,7 @@ fn migrate_drop_photo_roots(conn: &Connection) -> rusqlite::Result<()> {
             id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
             size, width, height, duration_ms, captured_at, modified_at,
             gps_lat, gps_lon, gps_alt, place_label,
+            NULL, NULL, NULL,
             camera_make, camera_model, lens_model, iso, f_number, exposure_time,
             focal_length, orientation, image_embedding_model, image_embedding,
             perceptual_hash, photo_index_task_id, has_faces, face_count,
@@ -3562,22 +3696,24 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
         gps_lon: row.get(15)?,
         gps_alt: row.get(16)?,
         place_label: row.get(17)?,
-        camera_make: row.get(18)?,
-        camera_model: row.get(19)?,
-        lens_model: row.get(20)?,
-        iso: row.get(21)?,
-        f_number: row.get(22)?,
-        exposure_time: row.get(23)?,
-        focal_length: row.get(24)?,
-        orientation: row.get(25)?,
-        has_faces: row.get::<_, i64>(26)? != 0,
-        face_count: row.get(27)?,
-        photo_index_status: row.get(28)?,
-        last_indexed_at: row.get(29)?,
-        last_error: row.get(30)?,
-        derivative_status: row.get(31)?,
-        derivative_error: row.get(32)?,
-        derivative_updated_at: row.get(33)?,
+        full_address: row.get(18)?,
+        postal_code: row.get(19)?,
+        camera_make: row.get(20)?,
+        camera_model: row.get(21)?,
+        lens_model: row.get(22)?,
+        iso: row.get(23)?,
+        f_number: row.get(24)?,
+        exposure_time: row.get(25)?,
+        focal_length: row.get(26)?,
+        orientation: row.get(27)?,
+        has_faces: row.get::<_, i64>(28)? != 0,
+        face_count: row.get(29)?,
+        photo_index_status: row.get(30)?,
+        last_indexed_at: row.get(31)?,
+        last_error: row.get(32)?,
+        derivative_status: row.get(33)?,
+        derivative_error: row.get(34)?,
+        derivative_updated_at: row.get(35)?,
     })
 }
 
@@ -3725,6 +3861,8 @@ mod tests {
             gps_lon: None,
             gps_alt: None,
             place_label: None,
+            full_address: None,
+            postal_code: None,
             camera_make: None,
             camera_model: None,
             lens_model: None,
@@ -3736,6 +3874,35 @@ mod tests {
             photo_index_status: "metadata".to_string(),
             last_error: None,
         }
+    }
+
+    #[test]
+    fn geocode_metadata_is_persisted_on_photo_assets() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let mut input = test_asset_upsert("tokyo", 100, "tokyo.jpg");
+        input.gps_lat = Some(35.685_175);
+        input.gps_lon = Some(139.752_8);
+        let asset = store.upsert_asset(input).unwrap();
+        assert!(asset.full_address.is_none());
+
+        let cache_key = geocode_cache_key(35.685_175, 139.752_8);
+        store
+            .upsert_geocode_metadata(&PhotoGeocodeMetadata {
+                cache_key,
+                place_label: Some("東京都千代田区".to_string()),
+                full_address: Some("東京都千代田区千代田1-1".to_string()),
+                postal_code: Some("100-8111".to_string()),
+            })
+            .unwrap();
+
+        let updated = store.get_asset(asset.id).unwrap().unwrap();
+        assert_eq!(updated.place_label.as_deref(), Some("東京都千代田区"));
+        assert_eq!(
+            updated.full_address.as_deref(),
+            Some("東京都千代田区千代田1-1")
+        );
+        assert_eq!(updated.postal_code.as_deref(), Some("100-8111"));
+        assert!(store.list_place_geocode_candidates().unwrap().is_empty());
     }
 
     #[test]

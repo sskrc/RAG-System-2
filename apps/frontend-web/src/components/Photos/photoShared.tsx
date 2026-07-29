@@ -18,6 +18,8 @@ export interface PhotoAsset {
   gps_lat?: number | null;
   gps_lon?: number | null;
   place_label?: string | null;
+  full_address?: string | null;
+  postal_code?: string | null;
   camera_make?: string | null;
   camera_model?: string | null;
   lens_model?: string | null;

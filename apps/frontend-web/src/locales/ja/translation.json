@@ -302,6 +302,8 @@
             "map": "地図",
             "openMap": "地図を開く",
             "place": "場所",
+            "address": "住所",
+            "postalCode": "郵便番号",
             "coordinates": "座標",
             "altitude": "標高",
             "people": "人物",

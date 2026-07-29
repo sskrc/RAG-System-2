@@ -30,6 +30,8 @@ pub struct MediaMetadata {
     pub gps_lon: Option<f64>,
     pub gps_alt: Option<f64>,
     pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
     pub camera_make: Option<String>,
     pub camera_model: Option<String>,
     pub lens_model: Option<String>,
@@ -95,6 +97,8 @@ impl MediaMetadataStore {
                 gps_lon REAL,
                 gps_alt REAL,
                 place_label TEXT,
+                full_address TEXT,
+                postal_code TEXT,
                 camera_make TEXT,
                 camera_model TEXT,
                 lens_model TEXT,
@@ -153,11 +157,13 @@ impl MediaMetadataStore {
             INSERT INTO media_metadata (
                 file_uuid, ino, media_type, mime, extension, size,
                 width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
-                gps_alt, place_label, camera_make, camera_model, lens_model, iso, f_number,
+                gps_alt, place_label, full_address, postal_code,
+                camera_make, camera_model, lens_model, iso, f_number,
                 exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26,
+                ?27, ?28
             )
             ON CONFLICT(file_uuid) DO UPDATE SET
                 ino = excluded.ino,
@@ -174,6 +180,8 @@ impl MediaMetadataStore {
                 gps_lon = excluded.gps_lon,
                 gps_alt = excluded.gps_alt,
                 place_label = excluded.place_label,
+                full_address = COALESCE(excluded.full_address, media_metadata.full_address),
+                postal_code = COALESCE(excluded.postal_code, media_metadata.postal_code),
                 camera_make = excluded.camera_make,
                 camera_model = excluded.camera_model,
                 lens_model = excluded.lens_model,
@@ -202,6 +210,8 @@ impl MediaMetadataStore {
                 metadata.gps_lon,
                 metadata.gps_alt,
                 metadata.place_label,
+                metadata.full_address,
+                metadata.postal_code,
                 metadata.camera_make,
                 metadata.camera_model,
                 metadata.lens_model,
@@ -432,7 +442,7 @@ impl MediaMetadataStore {
             &mut params,
             &places,
             query.place_match_all,
-            &["place_label"],
+            &["place_label", "full_address", "postal_code"],
         );
 
         sql.push_str(
@@ -521,6 +531,8 @@ pub async fn ensure_media_metadata(
         gps_lon: parsed.gps_lon,
         gps_alt: parsed.gps_alt,
         place_label: parsed.place_label,
+        full_address: parsed.full_address,
+        postal_code: parsed.postal_code,
         camera_make: parsed.camera_make,
         camera_model: parsed.camera_model,
         lens_model: parsed.lens_model,
@@ -547,6 +559,8 @@ struct ParsedMediaMetadata {
     gps_lon: Option<f64>,
     gps_alt: Option<f64>,
     place_label: Option<String>,
+    full_address: Option<String>,
+    postal_code: Option<String>,
     camera_make: Option<String>,
     camera_model: Option<String>,
     lens_model: Option<String>,
@@ -584,6 +598,22 @@ fn parse_exif_metadata(value: &Value) -> ParsedMediaMetadata {
                 &["State"],
                 &["Country"],
                 &["GPSPosition"],
+            ],
+        ),
+        full_address: first_string(
+            value,
+            &[
+                &["Address"],
+                &["LocationShownLocationName"],
+                &["LocationCreatedLocationName"],
+            ],
+        ),
+        postal_code: first_string(
+            value,
+            &[
+                &["PostalCode"],
+                &["LocationShownPostalCode"],
+                &["LocationCreatedPostalCode"],
             ],
         ),
         camera_make: get_string(value, &["Make"]),
@@ -803,7 +833,8 @@ fn media_metadata_select(filter: &str) -> String {
         r#"
         SELECT file_uuid, ino, media_type, mime, extension, size,
                width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
-               gps_alt, place_label, camera_make, camera_model, lens_model, iso, f_number,
+               gps_alt, place_label, full_address, postal_code,
+               camera_make, camera_model, lens_model, iso, f_number,
                exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
         FROM media_metadata
         {filter}
@@ -830,17 +861,19 @@ fn map_media_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMetadata
         gps_lon: row.get(12)?,
         gps_alt: row.get(13)?,
         place_label: row.get(14)?,
-        camera_make: row.get(15)?,
-        camera_model: row.get(16)?,
-        lens_model: row.get(17)?,
-        iso: row.get(18)?,
-        f_number: row.get(19)?,
-        exposure_time: row.get(20)?,
-        focal_length: row.get(21)?,
-        orientation: row.get(22)?,
-        raw_metadata: row.get(23)?,
-        extracted_at: row.get(24)?,
-        updated_at: row.get(25)?,
+        full_address: row.get(15)?,
+        postal_code: row.get(16)?,
+        camera_make: row.get(17)?,
+        camera_model: row.get(18)?,
+        lens_model: row.get(19)?,
+        iso: row.get(20)?,
+        f_number: row.get(21)?,
+        exposure_time: row.get(22)?,
+        focal_length: row.get(23)?,
+        orientation: row.get(24)?,
+        raw_metadata: row.get(25)?,
+        extracted_at: row.get(26)?,
+        updated_at: row.get(27)?,
     })
 }
 
@@ -1003,6 +1036,8 @@ fn record_matches_query_text(record: &MediaMetadata, q: &str) -> bool {
         record.filename.as_str(),
         record.virtual_path.as_str(),
         record.place_label.as_deref().unwrap_or(""),
+        record.full_address.as_deref().unwrap_or(""),
+        record.postal_code.as_deref().unwrap_or(""),
         record.camera_make.as_deref().unwrap_or(""),
         record.camera_model.as_deref().unwrap_or(""),
         record.lens_model.as_deref().unwrap_or(""),
@@ -1032,6 +1067,8 @@ mod tests {
             "GPSLatitudeRef": "N",
             "GPSLongitude": "139 deg 41' 30.00\" E",
             "GPSLongitudeRef": "E",
+            "Address": "東京都千代田区千代田1-1",
+            "PostalCode": "100-8111",
             "Make": "Canon",
             "Model": "EOS R5",
             "LensModel": "RF24-70mm F2.8 L IS USM",
@@ -1046,6 +1083,11 @@ mod tests {
         assert_eq!(parsed.captured_at.as_deref(), Some("2026-07-13T12:34:56"));
         assert!((parsed.gps_lat.expect("latitude") - 35.661_944_444_4).abs() < 1e-6);
         assert!((parsed.gps_lon.expect("longitude") - 139.691_666_666_7).abs() < 1e-6);
+        assert_eq!(
+            parsed.full_address.as_deref(),
+            Some("東京都千代田区千代田1-1")
+        );
+        assert_eq!(parsed.postal_code.as_deref(), Some("100-8111"));
         assert_eq!(parsed.camera_model.as_deref(), Some("EOS R5"));
         assert_eq!(parsed.iso.as_deref(), Some("400"));
     }
@@ -1124,6 +1166,8 @@ mod tests {
             gps_lon: None,
             gps_alt: None,
             place_label: Some("Tokyo".to_string()),
+            full_address: Some("東京都千代田区千代田1-1".to_string()),
+            postal_code: Some("100-8111".to_string()),
             camera_make: Some("Canon".to_string()),
             camera_model: Some("EOS R5".to_string()),
             lens_model: None,

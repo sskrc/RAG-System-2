@@ -652,6 +652,8 @@ fn build_image_analysis_context(filename: &str, media_metadata: Option<&Value>) 
     for (key, label) in [
         ("captured_at", "captured_at"),
         ("place_label", "place"),
+        ("full_address", "address"),
+        ("postal_code", "postal_code"),
         ("camera_make", "camera_make"),
         ("camera_model", "camera_model"),
         ("lens_model", "lens"),
