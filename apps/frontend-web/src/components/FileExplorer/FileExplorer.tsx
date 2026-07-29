@@ -228,7 +228,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const touchSelectionModeRef = React.useRef(false);
     const selectedFilesRef = React.useRef<Inode[]>([]);
     const sortedFilesRef = React.useRef<Inode[]>([]);
-    const lastTouchSweepFileIdRef = React.useRef<number | null>(null);
+    // A sweep is an anchor-based range: the selection is recomputed from the
+    // pre-sweep selection plus/minus the span between the long-pressed tile
+    // and the finger, so backtracking un-applies tiles the finger left.
+    const touchSweepBaseRef = React.useRef<Inode[]>([]);
+    const touchSweepAnchorIdRef = React.useRef<number | null>(null);
     const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
     const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
     const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
@@ -322,11 +326,18 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (!file) return null;
 
         cancelPendingSingleClick();
-        lastTouchSweepFileIdRef.current = fileId;
         const wasSelected = selectedFilesRef.current.some(f => f.id === fileId);
         const wasInMode = touchSelectionModeRef.current;
         touchSelectionModeRef.current = true;
+        touchSweepBaseRef.current = selectedFilesRef.current;
+        touchSweepAnchorIdRef.current = fileId;
 
+        if (wasSelected && wasInMode) {
+            // Long-press on an already-selected tile while selecting: the
+            // follow-up sweep removes items instead of adding them.
+            setSelectedFiles(prev => prev.filter(f => f.id !== fileId));
+            return 'remove';
+        }
         if (!wasSelected) {
             activeSidebarDetailsUuidRef.current = null;
             setKeyboardFocusFileId(file.id);
@@ -334,13 +345,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 selectionAnchorIdRef.current = file.id;
             }
             setSelectedFiles(prev => (prev.some(f => f.id === fileId) ? prev : [...prev, file]));
-            return 'add';
-        }
-        if (wasInMode) {
-            // Long-press on an already-selected tile while selecting: the
-            // follow-up sweep removes items instead of adding them.
-            setSelectedFiles(prev => prev.filter(f => f.id !== fileId));
-            return 'remove';
         }
         // Entering selection mode on an already-selected tile keeps it selected.
         return 'add';
@@ -351,27 +355,32 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         const toIndex = list.findIndex(f => f.id === fileId);
         if (toIndex === -1) return;
 
-        // Fast swipes skip tiles between two touchmove events; apply the
-        // action to the whole span since the previously swept tile.
-        const fromIndex = (() => {
-            const lastId = lastTouchSweepFileIdRef.current;
-            if (lastId == null) return toIndex;
-            const index = list.findIndex(f => f.id === lastId);
+        // The affected span is always anchor..finger, recomputed against the
+        // pre-sweep selection: sweeping 5→9 then back to 3 reverts 6–9 to
+        // their previous state and applies the action to 3–5 instead.
+        const anchorIndex = (() => {
+            const anchorId = touchSweepAnchorIdRef.current;
+            if (anchorId == null) return toIndex;
+            const index = list.findIndex(f => f.id === anchorId);
             return index === -1 ? toIndex : index;
         })();
-        lastTouchSweepFileIdRef.current = fileId;
 
-        const [lo, hi] = fromIndex <= toIndex ? [fromIndex, toIndex] : [toIndex, fromIndex];
+        const [lo, hi] = anchorIndex <= toIndex ? [anchorIndex, toIndex] : [toIndex, anchorIndex];
         const range = list.slice(lo, hi + 1);
+        const base = touchSweepBaseRef.current;
+        let next: Inode[];
+        if (action === 'add') {
+            const have = new Set(base.map(f => f.id));
+            next = [...base, ...range.filter(f => !have.has(f.id))];
+        } else {
+            const rangeIds = new Set(range.map(f => f.id));
+            next = base.filter(f => !rangeIds.has(f.id));
+        }
         setSelectedFiles(prev => {
-            if (action === 'add') {
-                const have = new Set(prev.map(f => f.id));
-                const additions = range.filter(f => !have.has(f.id));
-                return additions.length > 0 ? [...prev, ...additions] : prev;
+            if (prev.length === next.length && prev.every((f, i) => f.id === next[i].id)) {
+                return prev;
             }
-            const removed = new Set(range.map(f => f.id));
-            const next = prev.filter(f => !removed.has(f.id));
-            return next.length === prev.length ? prev : next;
+            return next;
         });
     }, []);
 
