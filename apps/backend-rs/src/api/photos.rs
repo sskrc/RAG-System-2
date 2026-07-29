@@ -121,6 +121,8 @@ const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
 
 static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 static PLACE_LABEL_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+static PLACE_LABEL_INFLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+static NOMINATIM_SERIAL_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 #[derive(Debug, Deserialize)]
 struct NominatimReverseResponse {
@@ -174,6 +176,9 @@ pub struct PhotoSearchResponse {
     pub assets: Vec<PhotoAssetResponse>,
     pub resolved_people: Vec<PhotoPerson>,
     pub cluster_keys: Vec<String>,
+    // DB offset consumed to build this page; pass back as `offset` to page.
+    pub next_offset: i64,
+    pub has_more: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -668,7 +673,7 @@ pub async fn preview_asset(
             &headers,
             path.as_path(),
             content_type,
-            "private, max-age=86400",
+            "private, no-cache",
         )
         .await
         {
@@ -819,7 +824,8 @@ pub async fn search_assets(
     cluster_keys.sort();
     cluster_keys.dedup();
 
-    let assets = match state.photo_store.list_assets(PhotoAssetQuery {
+    let page_size = payload.limit.unwrap_or(120).clamp(1, 500);
+    let base_query = PhotoAssetQuery {
         media_type: payload.media_type,
         q: payload.query,
         camera: payload.camera,
@@ -837,24 +843,59 @@ pub async fn search_assets(
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
         index_uid: Some(uid),
-        limit: payload.limit.unwrap_or(120),
-        offset: payload.offset.unwrap_or(0),
-    }) {
-        Ok(assets) => assets,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        limit: page_size,
+        offset: 0,
     };
 
-    let visible = assets
-        .into_iter()
-        .filter(|asset| asset_visible(&state, asset, uid))
-        .map(asset_response)
-        .collect::<Vec<_>>();
+    // ACL visibility is decided per inode after the SQL query, so one DB page
+    // can shrink below `page_size` after filtering and the client would read
+    // the short page as end-of-list. Keep scanning further DB pages until the
+    // response page is full or the rows run out, and report the consumed DB
+    // offset so the next page continues from the right row.
+    const MAX_SCAN_ROWS: i64 = 10_000;
+    let mut next_offset = payload.offset.unwrap_or(0).max(0);
+    let mut scanned: i64 = 0;
+    let mut visible: Vec<PhotoAssetResponse> = Vec::new();
+    let mut has_more = false;
+    'scan: loop {
+        let mut query = base_query.clone();
+        query.offset = next_offset;
+        let batch = match state.photo_store.list_assets(query) {
+            Ok(batch) => batch,
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+        let batch_len = batch.len() as i64;
+        for (index, asset) in batch.into_iter().enumerate() {
+            if !asset_visible(&state, &asset, uid) {
+                continue;
+            }
+            visible.push(asset_response(asset));
+            if visible.len() as i64 >= page_size {
+                let consumed = index as i64 + 1;
+                next_offset += consumed;
+                has_more = consumed < batch_len || batch_len >= page_size;
+                break 'scan;
+            }
+        }
+        next_offset += batch_len;
+        scanned += batch_len;
+        if batch_len < page_size {
+            break;
+        }
+        if scanned >= MAX_SCAN_ROWS {
+            // Cap the per-request scan; the client resumes from next_offset.
+            has_more = true;
+            break;
+        }
+    }
     (
         StatusCode::OK,
         Json(PhotoSearchResponse {
             assets: visible,
             resolved_people,
             cluster_keys,
+            next_offset,
+            has_more,
         }),
     )
         .into_response()
@@ -1298,7 +1339,7 @@ pub async fn list_place_options(
     for (key, entry) in places {
         let lat = (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64);
         let lon = (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64);
-        let display_label = resolve_place_display_label(&entry.label, lat, lon).await;
+        let display_label = resolve_place_display_label(&entry.label, lat, lon);
         responses.push(PhotoPlaceOptionResponse {
             key,
             label: entry.label,
@@ -2732,13 +2773,39 @@ async fn serve_preview_file(
     content_type: &'static str,
     cache_control: &'static str,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
-    let file_size = tokio::fs::metadata(path)
+    let file_meta = tokio::fs::metadata(path)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .len();
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let file_size = file_meta.len();
+    // Preview files are regenerated in place (e.g. after an EXIF rotation), so tag
+    // responses with an mtime/size ETag and answer conditional requests with 304.
+    let etag = {
+        let mtime = file_meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!("\"{:x}-{:x}\"", mtime, file_size)
+    };
     let range_header = headers
         .get(header::RANGE)
         .and_then(|value| value.to_str().ok());
+    if range_header.is_none() {
+        if let Some(if_none_match) = headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+        {
+            if if_none_match == etag {
+                return axum::response::Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .header(header::ETAG, etag)
+                    .header(header::CACHE_CONTROL, cache_control)
+                    .body(Body::empty())
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+            }
+        }
+    }
 
     match resolve_preview_range(range_header, file_size) {
         PreviewRange::NotSatisfiable => axum::response::Response::builder()
@@ -2782,6 +2849,7 @@ async fn serve_preview_file(
                 .header(header::ACCEPT_RANGES, "bytes")
                 .header(header::CONTENT_TYPE, content_type)
                 .header(header::CACHE_CONTROL, cache_control)
+                .header(header::ETAG, etag)
                 .body(Body::from_stream(stream))
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
         }
@@ -3482,9 +3550,13 @@ pub(crate) fn camera_option_search_text(
 }
 
 fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
-    let preview_url = format!("/api/fs/photos/assets/{}/preview", asset.id);
+    // Version the derivative URLs so clients holding an updated asset (SSE or
+    // refetch) get a different URL after regeneration and re-request the image
+    // instead of reusing the stale browser cache entry.
+    let version = asset.derivative_updated_at.unwrap_or(0);
+    let preview_url = format!("/api/fs/photos/assets/{}/preview?v={}", asset.id, version);
     PhotoAssetResponse {
-        thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+        thumbnail_url: format!("/api/fs/files/{}/thumbnail?v={}", asset.file_uuid, version),
         content_url: format!("/api/fs/files/{}", asset.file_uuid),
         preview_url,
         asset,
@@ -3650,11 +3722,12 @@ async fn reverse_geocode_place_label(lat: f64, lon: f64) -> Option<String> {
     build_reverse_geocoded_place_label(&parsed)
 }
 
-async fn resolve_place_display_label(
-    raw_label: &str,
-    lat: Option<f64>,
-    lon: Option<f64>,
-) -> String {
+// Resolving a coordinate-like label needs a Nominatim round trip (up to 5s
+// each, one request per second by usage policy). Doing that inline once per
+// place made /places block for minutes on a cold cache, so this only answers
+// from the cache and warms missing entries in the background; callers get the
+// raw label until the next request finds the cache filled.
+fn resolve_place_display_label(raw_label: &str, lat: Option<f64>, lon: Option<f64>) -> String {
     let fallback = normalize_camera_text(Some(raw_label)).unwrap_or_default();
     if !coordinate_like_place_label(&fallback) {
         return fallback;
@@ -3676,15 +3749,45 @@ async fn resolve_place_display_label(
         return label;
     }
 
-    if let Some(label) = reverse_geocode_place_label(lat, lon).await {
-        let label = normalize_camera_text(Some(&label)).unwrap_or_else(|| fallback.clone());
-        if let Ok(mut cache) = place_label_cache().lock() {
-            cache.insert(cache_key, label.clone());
-        }
-        return label;
-    }
-
+    spawn_place_label_warmup(cache_key, lat, lon);
     fallback
+}
+
+fn place_label_inflight() -> &'static Mutex<HashSet<String>> {
+    PLACE_LABEL_INFLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn nominatim_serial_lock() -> &'static tokio::sync::Mutex<()> {
+    NOMINATIM_SERIAL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn spawn_place_label_warmup(cache_key: String, lat: f64, lon: f64) {
+    {
+        let Ok(mut inflight) = place_label_inflight().lock() else {
+            return;
+        };
+        if !inflight.insert(cache_key.clone()) {
+            return;
+        }
+    }
+    tokio::spawn(async move {
+        {
+            // Nominatim usage policy allows at most one request per second;
+            // serialize warmups and keep the lock across the cooldown.
+            let _serial = nominatim_serial_lock().lock().await;
+            if let Some(label) = reverse_geocode_place_label(lat, lon).await {
+                if let Some(label) = normalize_camera_text(Some(&label)) {
+                    if let Ok(mut cache) = place_label_cache().lock() {
+                        cache.insert(cache_key.clone(), label);
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        if let Ok(mut inflight) = place_label_inflight().lock() {
+            inflight.remove(&cache_key);
+        }
+    });
 }
 
 async fn queue_photo_index(state: &Arc<super::ApiState>, asset: &PhotoAsset) -> bool {

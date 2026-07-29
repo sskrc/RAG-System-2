@@ -159,11 +159,17 @@ const PlacesView: React.FC<{
   const openAssetById = useCallback(async (assetId: number) => {
     try {
       const { data: response } = await axios.get<{ asset?: PhotoAsset }>(`${apiBasePath}/assets/${assetId}`);
-      if (response?.asset) onOpenAsset(response.asset, [response.asset]);
+      if (response?.asset) {
+        const activeElement = document.activeElement;
+        if (activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement) {
+          activeElement.blur();
+        }
+        onOpenAsset(response.asset, geoAssets);
+      }
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.loadDetail', 'Failed to load photo detail')));
     }
-  }, [apiBasePath, onOpenAsset, t]);
+  }, [apiBasePath, geoAssets, onOpenAsset, t]);
 
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => (
     <div

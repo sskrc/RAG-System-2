@@ -495,6 +495,12 @@ impl PhotoStore {
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY(uid, extension)
             );
+
+            CREATE TABLE IF NOT EXISTS photo_geocode_cache (
+                cache_key TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                resolved_at INTEGER NOT NULL
+            );
             "#,
         )?;
         ensure_column(
@@ -568,6 +574,31 @@ impl PhotoStore {
     }
 
     /// 全アセットを id 順に返す (起動時スキャンの照合用)。
+    pub fn list_geocode_labels(
+        &self,
+    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare("SELECT cache_key, label FROM photo_geocode_cache")?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn upsert_geocode_label(
+        &self,
+        cache_key: &str,
+        label: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO photo_geocode_cache (cache_key, label, resolved_at) VALUES (?1, ?2, strftime('%s', 'now'))
+             ON CONFLICT(cache_key) DO UPDATE SET label = excluded.label, resolved_at = excluded.resolved_at",
+            params![cache_key, label],
+        )?;
+        Ok(())
+    }
+
     pub fn list_all_assets(
         &self,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {

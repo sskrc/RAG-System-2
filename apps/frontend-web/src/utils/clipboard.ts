@@ -43,9 +43,11 @@ export const copyBlobToClipboard = async (blob: Blob) => {
                 }),
             ]);
             return true;
-        } catch {
-            // Fall back to the caller's failure handling below.
+        } catch (error) {
+            console.error('Failed to copy image to clipboard:', error);
         }
+    } else {
+        console.error('Failed to copy image to clipboard: Clipboard image write API unavailable in this context');
     }
     return false;
 };

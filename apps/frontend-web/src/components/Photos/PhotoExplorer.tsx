@@ -75,6 +75,10 @@ interface PhotoSearchResponse {
   assets?: PhotoAsset[];
   resolved_people?: PhotoPerson[];
   cluster_keys?: string[];
+  // サーバーがACLフィルタ後に消費したDBオフセット。返却件数はフィルタで
+  // ページサイズを下回り得るため、続きはこの値から要求する。
+  next_offset?: number;
+  has_more?: boolean;
 }
 
 interface PhotoCameraOption {
@@ -399,7 +403,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [galleryZoom, setGalleryZoom] = useState(0.65);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
-  const assetsLengthRef = useRef(0);
+  const assetsNextOffsetRef = useRef(0);
   const hasMoreAssetsRef = useRef(false);
   const loadMoreLockRef = useRef(false);
   const lastAssetsKeyRef = useRef<string | null>(null);
@@ -512,7 +516,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         // date labels use, so timeline grouping stays monotonic even when
         // server and client disagree on timezone interpretation.
         setAssets(sortPhotoAssets(batch));
-        setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
+        assetsNextOffsetRef.current = typeof data?.next_offset === 'number' ? data.next_offset : batch.length;
+        setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
         setSearchPeopleCandidates(tab === 'search' && Array.isArray(data?.resolved_people) ? data.resolved_people : []);
       }
     } catch (e: unknown) {
@@ -538,11 +543,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     const requestId = assetsRequestSeqRef.current;
     try {
       const payload = buildAssetSearchPayload();
-      payload.offset = assetsLengthRef.current;
+      payload.offset = assetsNextOffsetRef.current;
       const { data } = await axios.post<PhotoSearchResponse>(`${apiBasePath}/assets`, payload);
       if (requestId !== assetsRequestSeqRef.current) return;
       const batch = Array.isArray(data?.assets) ? data.assets : [];
-      setHasMoreAssets(batch.length >= PHOTO_PAGE_SIZE);
+      assetsNextOffsetRef.current = typeof data?.next_offset === 'number'
+        ? data.next_offset
+        : assetsNextOffsetRef.current + batch.length;
+      setHasMoreAssets(typeof data?.has_more === 'boolean' ? data.has_more : batch.length >= PHOTO_PAGE_SIZE);
       if (batch.length > 0) {
         setAssets((prev) => {
           const seen = new Set(prev.map((asset) => asset.id));
@@ -575,6 +583,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     }
   }, [apiBasePath, t]);
 
+  const blurActiveElement = useCallback(() => {
+    const activeElement = document.activeElement;
+    if (
+      activeElement instanceof HTMLElement
+      && activeElement !== document.body
+      && activeElement !== document.documentElement
+    ) {
+      activeElement.blur();
+    }
+  }, []);
+
   const loadClusterAssets = useCallback(async (clusterId: number) => {
     setLoadingPersonAssets(true);
     setError(null);
@@ -590,10 +609,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       setLoadingPersonAssets(false);
     }
   }, [apiBasePath, t]);
-
-  useEffect(() => {
-    assetsLengthRef.current = assets.length;
-  }, [assets]);
 
   useEffect(() => {
     hasMoreAssetsRef.current = hasMoreAssets;
@@ -638,6 +653,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   }, [apiBasePath, t]);
 
   const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
+    blurActiveElement();
     setDetail(null);
     setPreviewItems(items.length > 0 ? items : [asset]);
     setPreviewAsset(asset);
@@ -654,6 +670,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const openPhotoById = useCallback(async (assetId: number) => {
     try {
       const { data } = await axios.get<PhotoAssetDetail>(`${apiBasePath}/assets/${assetId}`);
+      blurActiveElement();
       setDetail(data);
       setPreviewItems([data.asset]);
       setPreviewAsset(data.asset);
@@ -661,7 +678,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     } catch {
       return false;
     }
-  }, [apiBasePath]);
+  }, [apiBasePath, blurActiveElement]);
 
   // ?photo= の URL 同期。復元が終わるまでは書き込みを止めて、
   // マウント直後に previewAsset=null でパラメータを消してしまわないようにする。
@@ -837,7 +854,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       file={previewInode}
       fileUuid={previewAsset.file_uuid}
       filename={previewAsset.filename}
-      photoDetail={detail?.asset.id === previewAsset.id ? detail : null}
+      photoDetail={detail?.asset.id === previewAsset.id
+        ? detail
+        : { asset: previewAsset, faces: [] }}
       onClose={closeFullPreview}
       onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
       onNext={hasPreviewNext ? () => movePreview(1) : undefined}

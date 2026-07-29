@@ -7,10 +7,13 @@ use crate::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore};
 use crate::storage::Storage;
 use crate::task_queue::{Task, TaskQueue};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
-use tokio::time::{sleep, Duration, Instant};
+use tokio::time::{sleep_until, Duration, Instant};
 
+// デバウンスは ino 単位。同じファイルへのイベントが続く間はそのファイルの
+// 処理だけを先送りし、他のファイルを巻き込まない。
 const PHOTO_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
 const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
 
@@ -18,6 +21,12 @@ const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
 enum PhotoWorkItem {
     Upsert(u64),
     Delete(u64),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PhotoWorkKind {
+    Upsert,
+    Delete,
 }
 
 pub async fn start_photo_event_worker(
@@ -80,76 +89,134 @@ async fn process_photo_queue(
     event_tx: broadcast::Sender<FsEvent>,
     mut queue_rx: mpsc::Receiver<PhotoWorkItem>,
 ) {
-    while let Some(first_ino) = queue_rx.recv().await {
-        let mut pending = vec![first_ino];
+    // ino ごとに独立したデバウンス期限を持つ。同じ ino の後続イベントは
+    // その ino の期限だけをリセットする (書き込みが落ち着くまで待ち、同一
+    // ファイルへの連続イベントを 1 回の処理に畳み込む)。他の ino の処理は
+    // 遅延しないため、一括アップロード中も落ち着いたファイルから順に流れる。
+    let mut pending: HashMap<u64, (Instant, PhotoWorkKind)> = HashMap::new();
 
-        let debounce = sleep(PHOTO_EVENT_DEBOUNCE);
-        tokio::pin!(debounce);
+    loop {
+        let next_deadline = pending.values().map(|(deadline, _)| *deadline).min();
+        // pending が空のときは期限ブランチを precondition で無効化するが、
+        // select! は無効ブランチでも式自体は評価するためダミーの期限を渡す。
+        let sleep_target =
+            next_deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
 
-        loop {
-            tokio::select! {
-                next_ino = queue_rx.recv() => {
-                    match next_ino {
-                        Some(item) => {
-                            pending.push(item);
-                            debounce.as_mut().reset(Instant::now() + PHOTO_EVENT_DEBOUNCE);
-                        }
-                        None => {
-                            break;
-                        }
+        tokio::select! {
+            item = queue_rx.recv() => {
+                match item {
+                    Some(item) => {
+                        let (ino, kind) = match item {
+                            PhotoWorkItem::Upsert(ino) => (ino, PhotoWorkKind::Upsert),
+                            PhotoWorkItem::Delete(ino) => (ino, PhotoWorkKind::Delete),
+                        };
+                        pending.insert(ino, (Instant::now() + PHOTO_EVENT_DEBOUNCE, kind));
                     }
+                    None => break,
                 }
-                _ = &mut debounce => {
-                    break;
+            }
+            _ = sleep_until(sleep_target), if next_deadline.is_some() => {
+                let now = Instant::now();
+                let mut due: Vec<(u64, Instant, PhotoWorkKind)> = pending
+                    .iter()
+                    .filter(|(_, (deadline, _))| *deadline <= now)
+                    .map(|(&ino, &(deadline, kind))| (ino, deadline, kind))
+                    .collect();
+                due.sort_by_key(|&(_, deadline, _)| deadline);
+                for (ino, _, kind) in due {
+                    pending.remove(&ino);
+                    run_photo_work_item(
+                        &metadata,
+                        &storage,
+                        &media_metadata_store,
+                        &config_store,
+                        &photo_store,
+                        &task_queue,
+                        &event_tx,
+                        ino,
+                        kind,
+                    )
+                    .await;
                 }
             }
         }
+    }
 
-        for item in pending {
-            match item {
-                PhotoWorkItem::Upsert(ino) => {
-                    if let Err(e) = handle_photo_file_event(
-                        metadata.clone(),
-                        storage.clone(),
-                        media_metadata_store.clone(),
-                        config_store.clone(),
-                        photo_store.clone(),
-                        task_queue.clone(),
-                        event_tx.clone(),
-                        ino,
-                    )
-                    .await
-                    {
-                        eprintln!("Photo event worker failed for ino {}: {}", ino, e);
-                    }
-                }
-                PhotoWorkItem::Delete(ino) => {
-                    let deleted_assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
-                    if let Err(e) = photo_store.delete_assets_by_ino(ino) {
-                        eprintln!("Photo event worker failed to remove ino {}: {}", ino, e);
-                    } else {
-                        for asset in deleted_assets {
-                            emit_photo_event(&event_tx, photo_asset_deleted_event(&asset));
-                            emit_photo_event(
-                                &event_tx,
-                                PhotoEvent::PeopleChanged {
-                                    asset_id: Some(asset.id),
-                                    person_ids: Vec::new(),
-                                    cluster_ids: Vec::new(),
-                                    reason: "asset_deleted".to_string(),
-                                },
-                            );
-                            emit_photo_event(
-                                &event_tx,
-                                PhotoEvent::SimilarityChanged {
-                                    asset_id: Some(asset.id),
-                                    group_id: None,
-                                    status: None,
-                                    reason: "asset_deleted".to_string(),
-                                },
-                            );
-                        }
-                    }
+    // チャネルが閉じたら残りを期限順に処理してから終了する。
+    let mut remaining: Vec<(u64, Instant, PhotoWorkKind)> = pending
+        .into_iter()
+        .map(|(ino, (deadline, kind))| (ino, deadline, kind))
+        .collect();
+    remaining.sort_by_key(|&(_, deadline, _)| deadline);
+    for (ino, _, kind) in remaining {
+        run_photo_work_item(
+            &metadata,
+            &storage,
+            &media_metadata_store,
+            &config_store,
+            &photo_store,
+            &task_queue,
+            &event_tx,
+            ino,
+            kind,
+        )
+        .await;
+    }
+}
+
+async fn run_photo_work_item(
+    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    storage: &Storage,
+    media_metadata_store: &Arc<MediaMetadataStore>,
+    config_store: &Arc<ConfigStore>,
+    photo_store: &Arc<PhotoStore>,
+    task_queue: &Arc<TaskQueue>,
+    event_tx: &broadcast::Sender<FsEvent>,
+    ino: u64,
+    kind: PhotoWorkKind,
+) {
+    match kind {
+        PhotoWorkKind::Upsert => {
+            if let Err(e) = handle_photo_file_event(
+                metadata.clone(),
+                storage.clone(),
+                media_metadata_store.clone(),
+                config_store.clone(),
+                photo_store.clone(),
+                task_queue.clone(),
+                event_tx.clone(),
+                ino,
+            )
+            .await
+            {
+                eprintln!("Photo event worker failed for ino {}: {}", ino, e);
+            }
+        }
+        PhotoWorkKind::Delete => {
+            let deleted_assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
+            if let Err(e) = photo_store.delete_assets_by_ino(ino) {
+                eprintln!("Photo event worker failed to remove ino {}: {}", ino, e);
+            } else {
+                for asset in deleted_assets {
+                    emit_photo_event(event_tx, photo_asset_deleted_event(&asset));
+                    emit_photo_event(
+                        event_tx,
+                        PhotoEvent::PeopleChanged {
+                            asset_id: Some(asset.id),
+                            person_ids: Vec::new(),
+                            cluster_ids: Vec::new(),
+                            reason: "asset_deleted".to_string(),
+                        },
+                    );
+                    emit_photo_event(
+                        event_tx,
+                        PhotoEvent::SimilarityChanged {
+                            asset_id: Some(asset.id),
+                            group_id: None,
+                            status: None,
+                            reason: "asset_deleted".to_string(),
+                        },
+                    );
                 }
             }
         }

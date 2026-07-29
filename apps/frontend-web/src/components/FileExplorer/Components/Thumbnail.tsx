@@ -18,7 +18,10 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
     const iconSize = typeof size === 'number' ? Math.floor(size * 0.4) : 40;
 
     const isPhysicalStorage = file.storage_mode === 'FileSystem';
-    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? `/api/fs/files/${file.file_uuid}/thumbnail` : '');
+    // Version by inode mtime so a listing refresh after an in-place file change
+    // (e.g. EXIF rotation) swaps the src and re-fetches the regenerated thumbnail.
+    const thumbnailVersion = file.mtime ? `?v=${encodeURIComponent(String(file.mtime))}` : '';
+    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? `/api/fs/files/${file.file_uuid}/thumbnail${thumbnailVersion}` : '');
     const previewFallbackSrc = isImageFile(file.name) && file.preview_url && file.preview_url !== thumbnailSrc
         ? file.preview_url
         : '';

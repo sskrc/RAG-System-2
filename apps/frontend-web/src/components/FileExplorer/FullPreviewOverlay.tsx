@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, animate as animateMotionValue, useMotionValue } from 'framer-motion';
 import { X, Save, Clock, Globe, Download, ChevronLeft, ChevronRight, Layers, Play, Info, Image as ImageIcon, RotateCcw, RotateCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FileIcon } from './Components/FileIcon';
@@ -117,6 +117,7 @@ type TouchGestureState =
         startDistance: number;
         startZoom: number;
         startAngle: number;
+        startRotation: number;
     }
     | {
         kind: 'pan';
@@ -126,7 +127,7 @@ type TouchGestureState =
     }
     | null;
 
-const ROTATION_SNAP_DURATION_MS = 220;
+const ROTATION_SNAP_DURATION_MS = 280;
 
 const IMAGE_ZOOM_MAX = 16;
 const IMAGE_WHEEL_ZOOM_SENSITIVITY = 0.0012;
@@ -157,6 +158,13 @@ const clampImageOffset = (offset: ZoomPoint, zoom: number, container: ZoomSize, 
         : clamp(offset.y, container.height - renderedHeight, 0);
     return { x, y };
 };
+
+// The image element keeps the pixel data it originally loaded; a session rotation of
+// 90/270 degrees swaps the width/height that all layout math (fit zoom, offset
+// clamping, transforms) must use.
+const applyRotationToSize = (size: ZoomSize, rotationDegrees: number): ZoomSize => (
+    rotationDegrees % 180 === 0 ? size : { width: size.height, height: size.width }
+);
 
 const sourceSwapScale = (from: ZoomSize | null, to: ZoomSize | null) => {
     if (!from || !to || from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) {
@@ -579,7 +587,7 @@ interface ZoomablePreviewImageProps {
     faceFocusTarget?: PreviewFaceFocusTarget | null;
     rotationEnabled?: boolean;
     onRotateCommit?: (deltaDegrees: number) => void;
-    isRotating?: boolean;
+    rotationDegrees?: number;
 }
 
 const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
@@ -597,7 +605,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     faceFocusTarget,
     rotationEnabled = false,
     onRotateCommit,
-    isRotating = false,
+    rotationDegrees = 0,
 }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
@@ -612,8 +620,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const longPressStartRef = useRef<{ clientX: number; clientY: number } | null>(null);
     const pendingOcrSelectionPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
     const hasUserInteractedRef = useRef(false);
-    const liveRotationRef = useRef(0);
-    const rotationSnapTimerRef = useRef<number | null>(null);
+    const prevRotationDegreesRef = useRef(rotationDegrees);
+    const rotationDegreesRef = useRef(rotationDegrees);
+    const rotationAnimsRef = useRef<Array<{ stop: () => void }>>([]);
+    const originalPreloadRef = useRef<{ src: string; image: HTMLImageElement } | null>(null);
 
     const [naturalSize, setNaturalSize] = useState<ZoomSize | null>(null);
     const [containerSize, setContainerSize] = useState<ZoomSize | null>(null);
@@ -627,13 +637,23 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const [ocrSelectionActive, setOcrSelectionActive] = useState(false);
     const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
     const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
-    const [liveRotation, setLiveRotation] = useState(0);
-    const [isRotationSnapping, setIsRotationSnapping] = useState(false);
+    // Transient rotation visuals live in motion values so per-frame gesture updates
+    // and the snap animation bypass React re-renders entirely; `rotationTransient`
+    // is a coarse flag used only to hide coordinate-based overlays meanwhile.
+    const rotationMv = useMotionValue(0);
+    const rotationScaleMv = useMotionValue(1);
+    const [rotationTransient, setRotationTransient] = useState(false);
+
+    // `naturalSize` is the decoded pixel size of the loaded bytes; the effective size
+    // reflects the client-side session rotation on top of that.
+    const effectiveNaturalSize = useMemo(() => (
+        naturalSize ? applyRotationToSize(naturalSize, rotationDegrees) : null
+    ), [naturalSize, rotationDegrees]);
 
     const fitZoom = useMemo(() => {
-        if (!containerSize || !naturalSize) return 1;
-        return calculateFitZoom(containerSize, naturalSize);
-    }, [containerSize, naturalSize]);
+        if (!containerSize || !effectiveNaturalSize) return 1;
+        return calculateFitZoom(containerSize, effectiveNaturalSize);
+    }, [containerSize, effectiveNaturalSize]);
 
     const ocrRegions = useMemo(() => buildOcrRegions(ocrMetadata), [ocrMetadata]);
     const ocrFallbackText = ocrMetadata?.text?.trim() ?? '';
@@ -659,8 +679,12 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     }, [offset]);
 
     useEffect(() => {
-        naturalSizeRef.current = naturalSize;
-    }, [naturalSize]);
+        naturalSizeRef.current = effectiveNaturalSize;
+    }, [effectiveNaturalSize]);
+
+    useEffect(() => {
+        rotationDegreesRef.current = rotationDegrees;
+    }, [rotationDegrees]);
 
     useEffect(() => {
         containerSizeRef.current = containerSize;
@@ -690,14 +714,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         setCopyState('idle');
         setDisplaySrc(previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null));
         pendingOcrSelectionPointRef.current = null;
-        liveRotationRef.current = 0;
-        setLiveRotation(0);
-        setIsRotationSnapping(false);
-        if (rotationSnapTimerRef.current != null) {
-            window.clearTimeout(rotationSnapTimerRef.current);
-            rotationSnapTimerRef.current = null;
-        }
-    }, [deferOriginalLoad, originalSrc, previewSrc, sourceKey]);
+        originalPreloadRef.current = null;
+        rotationAnimsRef.current.forEach((anim) => anim.stop());
+        rotationAnimsRef.current = [];
+        rotationMv.jump(0);
+        rotationScaleMv.jump(1);
+        setRotationTransient(false);
+    }, [deferOriginalLoad, originalSrc, previewSrc, rotationMv, rotationScaleMv, sourceKey]);
 
     useEffect(() => {
         clearLongPressTimer();
@@ -722,28 +745,81 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     }, [clearLongPressTimer, stopMouseDrag]);
 
     useEffect(() => () => {
-        if (rotationSnapTimerRef.current != null) {
-            window.clearTimeout(rotationSnapTimerRef.current);
-        }
+        rotationAnimsRef.current.forEach((anim) => anim.stop());
+        rotationAnimsRef.current = [];
     }, []);
 
+    const stopRotationAnimations = useCallback(() => {
+        rotationAnimsRef.current.forEach((anim) => anim.stop());
+        rotationAnimsRef.current = [];
+    }, []);
+
+    const settleRotationTo = useCallback((targetAngle: number, targetScale: number) => {
+        stopRotationAnimations();
+        setRotationTransient(true);
+        const angleAnim = animateMotionValue(rotationMv, targetAngle, {
+            duration: ROTATION_SNAP_DURATION_MS / 1000,
+            ease: [0.22, 1, 0.36, 1],
+        });
+        const scaleAnim = animateMotionValue(rotationScaleMv, targetScale, {
+            duration: ROTATION_SNAP_DURATION_MS / 1000,
+            ease: [0.22, 1, 0.36, 1],
+        });
+        rotationAnimsRef.current = [angleAnim, scaleAnim];
+        void Promise.allSettled([angleAnim, scaleAnim]).then(() => {
+            if (rotationAnimsRef.current.includes(angleAnim)) {
+                rotationAnimsRef.current = [];
+                setRotationTransient(false);
+            }
+        });
+    }, [rotationMv, rotationScaleMv, stopRotationAnimations]);
+
     const commitLiveRotation = useCallback(() => {
-        const rawDelta = liveRotationRef.current;
+        const rawDelta = rotationMv.get();
         const snapped = Math.round(rawDelta / 90) * 90;
-        liveRotationRef.current = 0;
-        setIsRotationSnapping(true);
-        setLiveRotation(0);
-        if (rotationSnapTimerRef.current != null) {
-            window.clearTimeout(rotationSnapTimerRef.current);
+        if (snapped !== 0 && onRotateCommit) {
+            // The rotationDegrees prop change re-bases the transient angle and
+            // animates the remainder, so keep the current live angle until then.
+            onRotateCommit(snapped);
+            return;
         }
-        rotationSnapTimerRef.current = window.setTimeout(() => {
-            setIsRotationSnapping(false);
-            rotationSnapTimerRef.current = null;
-        }, ROTATION_SNAP_DURATION_MS);
-        if (snapped !== 0) {
-            onRotateCommit?.(snapped);
+        settleRotationTo(0, 1);
+    }, [onRotateCommit, rotationMv, settleRotationTo]);
+
+    // When the committed rotation changes (gesture snap or the rotate buttons), the
+    // layout instantly re-renders at the new 90-degree step. Zoom is intentionally
+    // discarded: the image always re-fits and re-centers in its new orientation.
+    // The motion values are re-based so the visible image is continuous, then
+    // animated to identity.
+    useEffect(() => {
+        const prev = prevRotationDegreesRef.current;
+        if (prev === rotationDegrees) return;
+        prevRotationDegreesRef.current = rotationDegrees;
+
+        stopRotationAnimations();
+
+        const deltaApplied = normalizeAngleDelta(rotationDegrees - prev);
+        const startAngle = normalizeAngleDelta(rotationMv.get() - deltaApplied);
+
+        const zoomBefore = zoomRef.current;
+        let startScale = 1;
+        const container = containerSizeRef.current;
+        if (container && naturalSize) {
+            const nextEffective = applyRotationToSize(naturalSize, rotationDegrees);
+            const nextFitZoom = calculateFitZoom(container, nextEffective);
+            const nextOffset = centerOffsetForZoom(container, nextEffective, nextFitZoom);
+            startScale = nextFitZoom > 0 ? zoomBefore / nextFitZoom : 1;
+            hasUserInteractedRef.current = false;
+            zoomRef.current = nextFitZoom;
+            offsetRef.current = nextOffset;
+            setZoom(nextFitZoom);
+            setOffset(nextOffset);
         }
-    }, [onRotateCommit]);
+
+        rotationMv.jump(startAngle);
+        rotationScaleMv.jump(startScale);
+        settleRotationTo(0, 1);
+    }, [naturalSize, rotationDegrees, rotationMv, rotationScaleMv, settleRotationTo, stopRotationAnimations]);
 
     const getClientPointInImage = useCallback((clientX: number, clientY: number) => {
         const container = containerRef.current;
@@ -847,7 +923,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const copyRegionImage = useCallback(async (region: OcrRegion) => {
         const image = imageRef.current;
         const natural = naturalSizeRef.current;
-        if (!image || !natural || !region.box) return false;
+        if (!image || !natural || !region.box) {
+            console.error('copyRegionImage: missing image/natural size/box', { hasImage: Boolean(image), natural, box: region.box });
+            setCopyState('failed');
+            return false;
+        }
 
         const canvas = document.createElement('canvas');
         const sourceX = Math.max(0, Math.floor(region.box.left * natural.width));
@@ -858,7 +938,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         canvas.height = sourceHeight;
 
         const context = canvas.getContext('2d');
-        if (!context) return false;
+        if (!context) {
+            console.error('copyRegionImage: failed to acquire 2d canvas context');
+            setCopyState('failed');
+            return false;
+        }
 
         try {
             context.drawImage(
@@ -873,11 +957,16 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 sourceHeight,
             );
             const blob = dataUrlToBlob(canvas.toDataURL('image/png'));
-            if (!blob) return false;
+            if (!blob) {
+                console.error('copyRegionImage: failed to convert canvas data URL to blob');
+                setCopyState('failed');
+                return false;
+            }
             const copied = await copyBlobToClipboard(blob);
             setCopyState(copied ? 'copied' : 'failed');
             return copied;
-        } catch {
+        } catch (error) {
+            console.error('copyRegionImage: failed to copy image region', error);
             setCopyState('failed');
             return false;
         }
@@ -964,44 +1053,48 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
 
         const nextNaturalSize = { width: img.naturalWidth, height: img.naturalHeight };
-        naturalSizeRef.current = nextNaturalSize;
+        naturalSizeRef.current = applyRotationToSize(nextNaturalSize, rotationDegrees);
         setNaturalSize(nextNaturalSize);
         setImageLoaded(true);
-    }, [displaySrc]);
+    }, [displaySrc, rotationDegrees]);
 
     useEffect(() => {
-        // Keep this effect stable while the original image is in flight.
         if (loadOriginalRequested) {
-            if (!originalSrc) {
-                return undefined;
+            if (!originalSrc || displaySrc === originalSrc) {
+                originalPreloadRef.current = null;
+                return;
             }
 
-            if (displaySrc === originalSrc || isOriginalLoading || isSourceSwapping) {
-                return undefined;
+            // The in-flight preload is tracked in a ref (not state) so that state
+            // updates made below do not re-run this effect and cancel the load.
+            if (originalPreloadRef.current?.src === originalSrc) {
+                return;
             }
 
-            let cancelled = false;
             const preloadImage = new Image();
+            originalPreloadRef.current = { src: originalSrc, image: preloadImage };
             setIsOriginalLoading(true);
 
             preloadImage.onload = () => {
-                if (cancelled) return;
+                if (originalPreloadRef.current?.image !== preloadImage) return;
+                originalPreloadRef.current = null;
 
                 const nextNaturalSize = {
                     width: preloadImage.naturalWidth,
                     height: preloadImage.naturalHeight,
                 };
+                const nextEffectiveSize = applyRotationToSize(nextNaturalSize, rotationDegreesRef.current);
                 const previousNaturalSize = naturalSizeRef.current;
                 const nextZoom = previousNaturalSize && previewSrc
-                    ? zoomRef.current * sourceSwapScale(previousNaturalSize, nextNaturalSize)
+                    ? zoomRef.current * sourceSwapScale(previousNaturalSize, nextEffectiveSize)
                     : zoomRef.current;
                 const nextOffset = containerSizeRef.current
-                    ? clampImageOffset(offsetRef.current, nextZoom, containerSizeRef.current, nextNaturalSize)
+                    ? clampImageOffset(offsetRef.current, nextZoom, containerSizeRef.current, nextEffectiveSize)
                     : offsetRef.current;
 
                 zoomRef.current = nextZoom;
                 offsetRef.current = nextOffset;
-                naturalSizeRef.current = nextNaturalSize;
+                naturalSizeRef.current = nextEffectiveSize;
                 setZoom(nextZoom);
                 setOffset(nextOffset);
                 setNaturalSize(nextNaturalSize);
@@ -1012,7 +1105,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             };
 
             preloadImage.onerror = () => {
-                if (cancelled) return;
+                if (originalPreloadRef.current?.image !== preloadImage) return;
+                originalPreloadRef.current = null;
                 setIsOriginalLoading(false);
                 setIsSourceSwapping(false);
                 setImageLoaded(true);
@@ -1020,21 +1114,20 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             };
 
             preloadImage.src = originalSrc;
-
-            return () => {
-                cancelled = true;
-            };
+            return;
         }
+
+        originalPreloadRef.current = null;
 
         if (previewSrc) {
             if (displaySrc === previewSrc) {
-                return undefined;
+                return;
             }
             setDisplaySrc(previewSrc);
             setImageLoaded(false);
             setIsOriginalLoading(false);
             setIsSourceSwapping(false);
-            return undefined;
+            return;
         }
 
         if (deferOriginalLoad) {
@@ -1044,27 +1137,24 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             }
             setIsOriginalLoading(false);
             setIsSourceSwapping(false);
-            return undefined;
+            return;
         }
 
         if (!originalSrc) {
-            return undefined;
+            return;
         }
 
         if (displaySrc === originalSrc) {
-            return undefined;
+            return;
         }
 
         setDisplaySrc(originalSrc);
         setImageLoaded(false);
         setIsOriginalLoading(false);
         setIsSourceSwapping(false);
-        return undefined;
     }, [
         deferOriginalLoad,
         displaySrc,
-        isOriginalLoading,
-        isSourceSwapping,
         loadOriginalRequested,
         onOriginalLoadError,
         originalSrc,
@@ -1072,10 +1162,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     ]);
 
     useLayoutEffect(() => {
-        if (!containerSize || !naturalSize) return;
+        if (!containerSize || !effectiveNaturalSize) return;
 
         if (!hasUserInteractedRef.current || zoomRef.current <= fitZoom + IMAGE_ZOOM_EPSILON) {
-            const centeredOffset = centerOffsetForZoom(containerSize, naturalSize, fitZoom);
+            const centeredOffset = centerOffsetForZoom(containerSize, effectiveNaturalSize, fitZoom);
             if (Math.abs(zoomRef.current - fitZoom) > IMAGE_ZOOM_EPSILON) {
                 zoomRef.current = fitZoom;
                 // Keep the image snapped to the fit zoom when the container changes.
@@ -1089,15 +1179,18 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             return;
         }
 
-        const clampedOffset = clampImageOffset(offsetRef.current, zoomRef.current, containerSize, naturalSize);
+        const clampedOffset = clampImageOffset(offsetRef.current, zoomRef.current, containerSize, effectiveNaturalSize);
         if (!arePointsClose(offsetRef.current, clampedOffset)) {
             offsetRef.current = clampedOffset;
             setOffset(clampedOffset);
         }
-    }, [containerSize, fitZoom, naturalSize]);
+    }, [containerSize, effectiveNaturalSize, fitZoom]);
 
     useLayoutEffect(() => {
         if (!faceFocusTarget || !containerSize || !naturalSize) return;
+        // Face bounding boxes are in the original orientation; skip while a
+        // session rotation is active.
+        if (rotationDegrees !== 0) return;
 
         const box = faceFocusTarget.box;
         const faceWidth = Math.max(1, (box.right - box.left) * naturalSize.width);
@@ -1127,7 +1220,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             setOffset(targetOffset);
         });
         return () => window.cancelAnimationFrame(animationFrame);
-    }, [containerSize, faceFocusTarget, naturalSize]);
+    }, [containerSize, faceFocusTarget, naturalSize, rotationDegrees]);
 
     const commitOffset = useCallback((nextOffset: ZoomPoint) => {
         const container = containerRef.current;
@@ -1257,12 +1350,16 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             if (distance <= 0) return;
 
             hasUserInteractedRef.current = true;
-            setIsRotationSnapping(false);
+            if (rotationEnabled) {
+                stopRotationAnimations();
+                setRotationTransient(true);
+            }
             touchGestureRef.current = {
                 kind: 'pinch',
                 startDistance: distance,
                 startZoom: zoomRef.current,
                 startAngle: touchAngleDeg(firstTouch, secondTouch),
+                startRotation: rotationMv.get(),
             };
             event.preventDefault();
             event.stopPropagation();
@@ -1290,7 +1387,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             return;
         }
 
-        if (event.touches.length === 1 && !ocrSelectionActive && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
+        if (event.touches.length === 1 && !ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
             const touch = event.touches[0];
             if (touch) {
                 event.preventDefault();
@@ -1302,7 +1399,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         }
 
         touchGestureRef.current = null;
-    }, [clearLongPressTimer, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, startLongPress]);
+    }, [clearLongPressTimer, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, rotationDegrees, rotationEnabled, rotationMv, startLongPress, stopRotationAnimations]);
 
     const handleTouchMove = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
         const interaction = touchGestureRef.current;
@@ -1338,8 +1435,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             if (rotationEnabled) {
                 const currentAngle = touchAngleDeg(firstTouch, secondTouch);
                 const rawDelta = normalizeAngleDelta(currentAngle - interaction.startAngle);
-                liveRotationRef.current = rawDelta;
-                setLiveRotation(rawDelta);
+                rotationMv.set(interaction.startRotation + rawDelta);
             }
             return;
         }
@@ -1356,7 +1452,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             x: interaction.startOffset.x + (interactionTouch.clientX - interaction.startPoint.x),
             y: interaction.startOffset.y + (interactionTouch.clientY - interaction.startPoint.y),
         });
-    }, [cancelLongPressIfMoved, commitOffset, rotationEnabled, updateZoom]);
+    }, [cancelLongPressIfMoved, commitOffset, rotationEnabled, rotationMv, updateZoom]);
 
     const handleTouchEnd = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
         if (event.touches.length < 2) {
@@ -1386,7 +1482,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         };
         const currentFitZoom = calculateFitZoom(currentContainerSize, natural);
         if (zoomRef.current <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
-            if (!ocrSelectionActive && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
+            if (!ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
                 event.preventDefault();
                 event.stopPropagation();
                 try {
@@ -1441,7 +1537,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         window.addEventListener('pointermove', handlePointerMove);
         window.addEventListener('pointerup', handlePointerUp, { once: true });
         window.addEventListener('pointercancel', handlePointerUp, { once: true });
-    }, [cancelLongPressIfMoved, clearLongPressTimer, commitOffset, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, startLongPress, stopMouseDrag, supportsPointerEvents]);
+    }, [cancelLongPressIfMoved, clearLongPressTimer, commitOffset, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, rotationDegrees, startLongPress, stopMouseDrag, supportsPointerEvents]);
 
     const handlePointerMoveCapture = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
         if (!supportsPointerEvents || event.pointerType !== 'mouse') return;
@@ -1468,7 +1564,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         };
         const currentFitZoom = calculateFitZoom(currentContainerSize, natural);
         if (zoomRef.current <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
-            if (!ocrSelectionActive && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
+            if (!ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
                 event.preventDefault();
                 event.stopPropagation();
                 startLongPress(event.clientX, event.clientY);
@@ -1510,7 +1606,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         setIsMouseDragging(true);
         window.addEventListener('mousemove', handleMouseMove);
         window.addEventListener('mouseup', handleMouseUp, { once: true });
-    }, [cancelLongPressIfMoved, clearLongPressTimer, commitOffset, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, startLongPress, stopMouseDrag, supportsPointerEvents]);
+    }, [cancelLongPressIfMoved, clearLongPressTimer, commitOffset, onRequestOcrMetadata, ocrRegions.length, ocrSelectionActive, rotationDegrees, startLongPress, stopMouseDrag, supportsPointerEvents]);
 
     const handleMouseMoveCapture = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
         if (supportsPointerEvents) return;
@@ -1549,10 +1645,16 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             return { clientX, clientY };
         };
 
+        let gestureRotationBase = 0;
+
         const handleGestureStart = (event: Event) => {
             event.preventDefault();
             gestureZoom = zoomRef.current;
-            setIsRotationSnapping(false);
+            if (rotationEnabled) {
+                stopRotationAnimations();
+                setRotationTransient(true);
+                gestureRotationBase = rotationMv.get();
+            }
         };
 
         const handleGestureChange = (event: Event) => {
@@ -1562,9 +1664,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             if (rotationEnabled) {
                 // Safari's non-standard GestureEvent.rotation is already the cumulative
                 // clockwise degrees since gesturestart, so it can be used directly.
-                const rotation = gestureEvent.rotation ?? 0;
-                liveRotationRef.current = rotation;
-                setLiveRotation(rotation);
+                rotationMv.set(gestureRotationBase + (gestureEvent.rotation ?? 0));
             }
         };
 
@@ -1586,7 +1686,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             container.removeEventListener('gesturechange', handleGestureChange, false);
             container.removeEventListener('gestureend', handleGestureEnd, false);
         };
-    }, [commitLiveRotation, rotationEnabled, updateZoom]);
+    }, [commitLiveRotation, rotationEnabled, rotationMv, stopRotationAnimations, updateZoom]);
 
     const cursor = imageLoaded
         ? (ocrSelectionActive
@@ -1598,14 +1698,27 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         position: 'absolute',
         left: 0,
         top: 0,
-        width: `${naturalSize?.width ?? 0}px`,
-        height: `${naturalSize?.height ?? 0}px`,
+        width: `${effectiveNaturalSize?.width ?? 0}px`,
+        height: `${effectiveNaturalSize?.height ?? 0}px`,
         transformOrigin: 'top left',
         transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
         willChange: 'transform',
     };
 
-    const showOcrOverlay = ocrSelectionActive && Boolean(naturalSize) && liveRotation === 0;
+    // Maps the unrotated decoded bitmap into the effective (rotated) layout box:
+    // rotate around the top-left origin, then translate the result back into
+    // the positive quadrant.
+    const rotationAdjustTransform = (() => {
+        if (!naturalSize) return undefined;
+        switch (((rotationDegrees % 360) + 360) % 360) {
+            case 90: return `translate(${naturalSize.height}px, 0) rotate(90deg)`;
+            case 180: return `translate(${naturalSize.width}px, ${naturalSize.height}px) rotate(180deg)`;
+            case 270: return `translate(0, ${naturalSize.width}px) rotate(270deg)`;
+            default: return undefined;
+        }
+    })();
+
+    const showOcrOverlay = ocrSelectionActive && Boolean(naturalSize) && !rotationTransient && rotationDegrees === 0;
     const selectedRegionText = selectedRegion?.kind === 'figure' ? '' : (selectedRegion?.text.trim() ?? '');
     const selectedRegionDisplayText = selectedRegion?.kind === 'figure'
         ? t('preview.ocrSelection.image', 'Image')
@@ -1650,7 +1763,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 cursor,
             }}
         >
-            {(!imageLoaded || isOriginalLoading || isSourceSwapping || isRotating) && (
+            {(!imageLoaded || isOriginalLoading || isSourceSwapping) && (
                 <div
                     style={{
                         position: 'absolute',
@@ -1670,56 +1783,64 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     </motion.div>
                 </div>
             )}
-            <div
+            <motion.div
                 style={{
                     position: 'absolute',
                     inset: 0,
-                    transform: `rotate(${liveRotation}deg)`,
+                    rotate: rotationMv,
+                    scale: rotationScaleMv,
                     transformOrigin: 'center center',
-                    transition: isRotationSnapping ? `transform ${ROTATION_SNAP_DURATION_MS}ms ease` : 'none',
                     pointerEvents: 'none',
                 }}
             >
-                <img
-                    ref={imageRef}
-                    src={displaySrc ?? undefined}
-                    alt={alt}
-                    draggable={false}
-                    onLoad={(event) => {
-                        const img = event.currentTarget;
-                        if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
-                        const nextNaturalSize = { width: img.naturalWidth, height: img.naturalHeight };
-                        naturalSizeRef.current = nextNaturalSize;
-                        setNaturalSize(nextNaturalSize);
-                        setImageLoaded(true);
-                        if (displaySrc === originalSrc) {
-                            setIsOriginalLoading(false);
-                            setIsSourceSwapping(false);
-                        }
-                    }}
-                    onError={() => {
-                        if (displaySrc === previewSrc && onLoadOriginal) {
-                            onLoadOriginal();
-                            return;
-                        }
-                        if (displaySrc === originalSrc) {
-                            setIsOriginalLoading(false);
-                            setIsSourceSwapping(false);
-                            onOriginalLoadError?.();
-                            return;
-                        }
-                        setImageLoaded(true);
-                    }}
-                    style={{
-                        ...imageLayerStyle,
-                        opacity: imageLoaded ? 1 : 0,
-                        pointerEvents: 'none',
-                        userSelect: 'none',
-                        WebkitUserSelect: 'none',
-                    }}
-                />
-            </div>
-            {imageLoaded && naturalSize && faceFocusTarget && liveRotation === 0 && (
+                <div style={imageLayerStyle}>
+                    <img
+                        ref={imageRef}
+                        src={displaySrc ?? undefined}
+                        alt={alt}
+                        draggable={false}
+                        onLoad={(event) => {
+                            const img = event.currentTarget;
+                            if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+                            const nextNaturalSize = { width: img.naturalWidth, height: img.naturalHeight };
+                            naturalSizeRef.current = applyRotationToSize(nextNaturalSize, rotationDegrees);
+                            setNaturalSize(nextNaturalSize);
+                            setImageLoaded(true);
+                            if (displaySrc === originalSrc) {
+                                setIsOriginalLoading(false);
+                                setIsSourceSwapping(false);
+                            }
+                        }}
+                        onError={() => {
+                            if (displaySrc === previewSrc && onLoadOriginal) {
+                                onLoadOriginal();
+                                return;
+                            }
+                            if (displaySrc === originalSrc) {
+                                setIsOriginalLoading(false);
+                                setIsSourceSwapping(false);
+                                onOriginalLoadError?.();
+                                return;
+                            }
+                            setImageLoaded(true);
+                        }}
+                        style={{
+                            position: 'absolute',
+                            left: 0,
+                            top: 0,
+                            width: `${naturalSize?.width ?? 0}px`,
+                            height: `${naturalSize?.height ?? 0}px`,
+                            transformOrigin: 'top left',
+                            transform: rotationAdjustTransform,
+                            opacity: imageLoaded ? 1 : 0,
+                            pointerEvents: 'none',
+                            userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                        }}
+                    />
+                </div>
+            </motion.div>
+            {imageLoaded && naturalSize && faceFocusTarget && !rotationTransient && rotationDegrees === 0 && (
                 <motion.div
                     key={faceFocusTarget.requestId}
                     initial={{ opacity: 0, scale: 0.86 }}
@@ -1974,7 +2095,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
     const [faceFocusTarget, setFaceFocusTarget] = useState<PreviewFaceFocusTarget | null>(null);
     const [isRotating, setIsRotating] = useState(false);
-    const [rotationCacheBust, setRotationCacheBust] = useState<number | null>(null);
+    const [rotationDegrees, setRotationDegrees] = useState(0);
+    const neutralPreviewUrlRef = useRef<string | null>(null);
+    const sessionRotatedRef = useRef(false);
     const [videoSeekRequest, setVideoSeekRequest] = useState<{ requestId: number; seconds: number } | null>(null);
     const faceFocusRequestIdRef = useRef(0);
     const photoDetailLoadKeyRef = useRef<string | null>(null);
@@ -2048,9 +2171,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const rotationEnabled = !isShareMode && isExifRotatableImage(actualFilename);
 
+    // Rotation is applied client-side only (a CSS transform on the already-loaded
+    // bytes) and the delta is sent to the server in the background, which rewrites
+    // the original's EXIF tag and regenerates derivatives. Nothing is refetched in
+    // this session — the next natural load simply shows the server-side data.
     const rotateBy = useCallback(async (deltaDegrees: number) => {
         const uuid = actualFileUuid?.trim();
         if (!uuid || uuid === 'root' || isShareMode) return;
+        sessionRotatedRef.current = true;
+        setRotationDegrees((prev) => (((prev + deltaDegrees) % 360) + 360) % 360);
         setIsRotating(true);
         try {
             const res = await fetch(`/api/fs/files/${encodeURIComponent(uuid)}/rotate`, {
@@ -2062,37 +2191,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             if (!res.ok) {
                 throw new Error(`Rotate failed with status ${res.status}`);
             }
-            const data = await res.json().catch(() => null);
-            setRotationCacheBust(typeof data?.rotated_at === 'number' ? data.rotated_at : Date.now());
-
-            try {
-                const metaRes = await fetch(resolveUrl('metadata'));
-                if (metaRes.ok) setLocalRichMetadata(await metaRes.json());
-            } catch {
-                // Refreshed metadata is optional.
-            }
-
-            if (lookupPhotoFileUuid && hasInlineMediaPage) {
-                try {
-                    const detailUrl = `/api/fs/photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`;
-                    const detailRes = await fetch(detailUrl, { credentials: 'include' });
-                    if (detailRes.ok) setLocalPhotoDetail(await detailRes.json());
-                } catch {
-                    // Photo library details are optional.
-                }
-            }
         } catch (e) {
             console.error('Failed to rotate image:', e);
+            setRotationDegrees((prev) => (((prev - deltaDegrees) % 360) + 360) % 360);
         } finally {
             setIsRotating(false);
         }
-    }, [actualFileUuid, hasInlineMediaPage, isShareMode, lookupPhotoFileUuid, resolveUrl]);
-
-    const withRotationCacheBust = useCallback((url?: string | null) => {
-        if (!url) return url ?? undefined;
-        if (!rotationCacheBust) return url;
-        return `${url}${url.includes('?') ? '&' : '?'}v=${rotationCacheBust}`;
-    }, [rotationCacheBust]);
+    }, [actualFileUuid, isShareMode]);
 
     const requestOcrMetadata = useCallback(() => {
         const uuid = actualFileUuid?.trim();
@@ -2183,8 +2288,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     useEffect(() => {
         setShowOriginalPreview(false);
-        setRotationCacheBust(null);
+        setRotationDegrees(0);
         setIsRotating(false);
+        sessionRotatedRef.current = false;
+        neutralPreviewUrlRef.current = null;
     }, [actualFileUuid]);
 
     useEffect(() => {
@@ -2510,9 +2617,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         const isModel = isModelFile(actualFilename);
         const viewer = VIEWER_REGISTRY.find(v => v.test(actualFilename, richMetadata));
         const isArchive = isArchiveFile(actualFilename);
+        // Images/videos render via the media viewers (preview derivative or the
+        // <img>/<video> element) and never consume text content. Plain jpg/png are
+        // not in VIEWER_REGISTRY, so without this guard the `!viewer` fallback
+        // downloads the full-size original as text on every photo open, defeating
+        // the lightweight preview.
+        const isMediaPreview = isImageFile(actualFilename)
+            || isVideoFile(actualFilename)
+            || isEpsFile(actualFilename);
 
         // Dedicated model viewers load the file stream themselves; avoid fetching large model bytes as text.
-        const shouldFetchRawContent = !isArchive && ((isText && !isModel) || !viewer);
+        const shouldFetchRawContent = !isArchive && !isMediaPreview && ((isText && !isModel) || !viewer);
 
         if (shouldFetchRawContent) {
             (async () => {
@@ -2573,10 +2688,20 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
     const showPreviewSourceMenu = previewSourceVisible && canLoadOriginalPreview;
     const previewSourceUrl = photoPreviewUrl || undefined;
-    const imageFallbackUrl = withRotationCacheBust((((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
+    const imageFallbackUrl = (((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
         ? resolveUrl('thumbnail')
-        : resolveUrl('content')));
-    const imagePreviewUrl = withRotationCacheBust(photoPreviewUrl) || undefined;
+        : resolveUrl('content'));
+    // Once the user rotates, freeze the preview URL the viewer is showing for the
+    // rest of this file's session. Rotation regenerates the server derivative, and
+    // SSE/asset updates deliver a new versioned preview_url; loading those
+    // rotation-baked bytes underneath the still-applied CSS rotation would
+    // double-rotate the image (and flash a reload). The frozen bytes plus the CSS
+    // delta always show the correct orientation; fresh derivatives are picked up
+    // the next time the file is opened.
+    if (!sessionRotatedRef.current) {
+        neutralPreviewUrlRef.current = photoPreviewUrl;
+    }
+    const imagePreviewUrl = (sessionRotatedRef.current ? neutralPreviewUrlRef.current : photoPreviewUrl) || undefined;
     const richMetadataSize = asFiniteNumber(finalRichMetadata?.size) ?? asFiniteNumber(finalRichMetadata?.format?.size);
     useEffect(() => {
         if (finalRichMetadata?.archive_type === 'gerber') {
@@ -2995,54 +3120,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ff4b2b', marginLeft: 4 }} />}
                                     </button>
                                 )}
-                                {rotationEnabled && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                void rotateBy(-90);
-                                            }}
-                                            disabled={isRotating}
-                                            title={t('preview.rotate.left', 'Rotate left 90°')}
-                                            aria-label={t('preview.rotate.left', 'Rotate left 90°')}
-                                            className="ui-secondary-action"
-                                            style={{
-                                                width: '36px',
-                                                height: '36px',
-                                                padding: '0',
-                                                borderRadius: '10px',
-                                                flexShrink: 0,
-                                                opacity: isRotating ? 0.6 : 1,
-                                                cursor: isRotating ? 'not-allowed' : 'pointer',
-                                            }}
-                                        >
-                                            <RotateCcw size={18} />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                void rotateBy(90);
-                                            }}
-                                            disabled={isRotating}
-                                            title={t('preview.rotate.right', 'Rotate right 90°')}
-                                            aria-label={t('preview.rotate.right', 'Rotate right 90°')}
-                                            className="ui-secondary-action"
-                                            style={{
-                                                width: '36px',
-                                                height: '36px',
-                                                padding: '0',
-                                                borderRadius: '10px',
-                                                flexShrink: 0,
-                                                opacity: isRotating ? 0.6 : 1,
-                                                cursor: isRotating ? 'not-allowed' : 'pointer',
-                                            }}
-                                        >
-                                            <RotateCw size={18} />
-                                        </button>
-                                    </>
-                                )}
                                 {hasInlineMediaPage && canShowMediaInfo && (
                                     <button
                                         type="button"
@@ -3184,7 +3261,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     faceFocusTarget={faceFocusTarget}
                                                     rotationEnabled={rotationEnabled}
                                                     onRotateCommit={rotateBy}
-                                                    isRotating={isRotating}
+                                                    rotationDegrees={rotationDegrees}
                                                 />
                                             )}
                                             {!isVideoFile(actualFilename) && showPreviewSourceMenu && (
@@ -3197,6 +3274,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             ref={previewInfoSectionRef}
                                             className="full-preview-scroll-section full-preview-scroll-section--info"
                                             style={{
+                                                position: 'relative',
                                                 height: '100%',
                                                 minHeight: '100%',
                                                 scrollSnapAlign: 'start',
@@ -3207,6 +3285,73 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 alignItems: 'stretch',
                                             }}
                                         >
+                                            {rotationEnabled && (
+                                                <div style={{
+                                                    position: 'absolute',
+                                                    top: '16px',
+                                                    right: '16px',
+                                                    zIndex: 5,
+                                                    display: 'flex',
+                                                    gap: '8px',
+                                                }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            void rotateBy(-90);
+                                                        }}
+                                                        disabled={isRotating}
+                                                        title={t('preview.rotate.left', 'Rotate left 90°')}
+                                                        aria-label={t('preview.rotate.left', 'Rotate left 90°')}
+                                                        className="ui-secondary-action"
+                                                        style={{
+                                                            width: '36px',
+                                                            height: '36px',
+                                                            padding: '0',
+                                                            borderRadius: '10px',
+                                                            flexShrink: 0,
+                                                            opacity: isRotating ? 0.6 : 1,
+                                                            cursor: isRotating ? 'not-allowed' : 'pointer',
+                                                        }}
+                                                    >
+                                                        {isRotating ? (
+                                                            <motion.div animate={{ rotate: -360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
+                                                                <RotateCcw size={18} />
+                                                            </motion.div>
+                                                        ) : (
+                                                            <RotateCcw size={18} />
+                                                        )}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            void rotateBy(90);
+                                                        }}
+                                                        disabled={isRotating}
+                                                        title={t('preview.rotate.right', 'Rotate right 90°')}
+                                                        aria-label={t('preview.rotate.right', 'Rotate right 90°')}
+                                                        className="ui-secondary-action"
+                                                        style={{
+                                                            width: '36px',
+                                                            height: '36px',
+                                                            padding: '0',
+                                                            borderRadius: '10px',
+                                                            flexShrink: 0,
+                                                            opacity: isRotating ? 0.6 : 1,
+                                                            cursor: isRotating ? 'not-allowed' : 'pointer',
+                                                        }}
+                                                    >
+                                                        {isRotating ? (
+                                                            <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
+                                                                <RotateCw size={18} />
+                                                            </motion.div>
+                                                        ) : (
+                                                            <RotateCw size={18} />
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            )}
                                             <MediaInfoSheet
                                                 layout="inline"
                                                 open
@@ -3216,6 +3361,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 photoDetail={finalPhotoDetail}
                                                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
                                                 onFaceSelect={handleFaceSelect}
+                                                sessionRotationDegrees={rotationDegrees}
                                             />
                                         </section>
                                     )}
@@ -3373,7 +3519,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             onRequestOcrMetadata={requestOcrMetadata}
                                                             rotationEnabled={rotationEnabled}
                                                             onRotateCommit={rotateBy}
-                                                            isRotating={isRotating}
+                                                            rotationDegrees={rotationDegrees}
                                                         />
                                                         {showPreviewSourceMenu && (
                                                             <PreviewSourceMenu visible={showPreviewSourceMenu} onLoadOriginal={handleLoadOriginalPreview} />

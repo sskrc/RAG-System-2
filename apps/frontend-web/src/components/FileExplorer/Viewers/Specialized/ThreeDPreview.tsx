@@ -58,6 +58,7 @@ interface Obj3MF {
     components: { objectid: string; transform?: string }[];
 }
 interface BuildItem3MF { objectid: string; transform?: string }
+type PreviewSkeletonHelper = THREE.SkeletonHelper & { update: () => void };
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const controlsRef = useRef<OrbitControlsType | null>(null);
     const modelRef = useRef<THREE.Object3D | null>(null);
+    const skeletonHelperRef = useRef<PreviewSkeletonHelper | null>(null);
     const mixerRef = useRef<THREE.AnimationMixer | null>(null);
     const clockRef = useRef<THREE.Clock>(new THREE.Clock());
     const frameRef = useRef<number>(0);
@@ -155,6 +157,38 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         const ext = filename.split('.').pop()?.toLowerCase() || '';
         let disposed = false;
         let siblingResolver: ((requested: string) => string) | null = null;
+
+        const disposeObject3D = (object: THREE.Object3D | null) => {
+            if (!object) return;
+            object.traverse((child) => {
+                const anyChild = child as any;
+                if (anyChild.isMesh || anyChild.isLine || anyChild.isPoints) {
+                    anyChild.geometry?.dispose();
+                    if (Array.isArray(anyChild.material)) {
+                        anyChild.material.forEach((m: any) => m.dispose());
+                    } else if (anyChild.material) {
+                        anyChild.material.dispose();
+                    }
+                }
+            });
+        };
+
+        const clearLoadedContent = () => {
+            if (modelRef.current) {
+                scene.remove(modelRef.current);
+                disposeObject3D(modelRef.current);
+                modelRef.current = null;
+            }
+            if (skeletonHelperRef.current) {
+                scene.remove(skeletonHelperRef.current);
+                disposeObject3D(skeletonHelperRef.current);
+                skeletonHelperRef.current = null;
+            }
+            if (mixerRef.current) {
+                mixerRef.current.stopAllAction();
+                mixerRef.current = null;
+            }
+        };
 
         const getSiblingResolver = async () => {
             if (siblingResolver) return siblingResolver;
@@ -285,31 +319,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
 
         const onModelLoaded = (object: THREE.Object3D, animations?: THREE.AnimationClip[]) => {
             if (disposed) return;
-            if (modelRef.current) {
-                scene.remove(modelRef.current);
-            }
-            if (mixerRef.current) {
-                mixerRef.current.stopAllAction();
-                mixerRef.current = null;
-            }
+            clearLoadedContent();
 
             if (DEBUG_3D) console.log('[ThreeDPreview] onModelLoaded called with:', object);
             if (object.children) {
                 if (DEBUG_3D) console.log(`[ThreeDPreview] Object has ${object.children.length} direct children`);
-            }
-
-            const box = new THREE.Box3().setFromObject(object);
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z);
-
-            if (maxDim > 0) {
-                const scale = 2.5 / maxDim;
-                object.scale.multiplyScalar(scale);
-                const newBox = new THREE.Box3().setFromObject(object);
-                const newCenter = newBox.getCenter(new THREE.Vector3());
-                object.position.x -= newCenter.x;
-                object.position.z -= newCenter.z;
-                object.position.y -= newBox.min.y;
             }
 
             let vertices = 0;
@@ -317,9 +331,13 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             let lines = 0;
             let points = 0;
             let meshCount = 0;
+            let hasBones = false;
             object.traverse((child) => {
                 if (DEBUG_3D) console.log(`[ThreeDPreview] Traversed child: name="${child.name}", type="${child.type}", isMesh=${(child as any).isMesh}`);
                 const anyChild = child as any;
+                if (anyChild.isBone) {
+                    hasBones = true;
+                }
                 if (anyChild.isMesh || anyChild.isLine || anyChild.isPoints) {
                     const geo = anyChild.geometry;
                     const pos = geo?.attributes?.position;
@@ -360,19 +378,61 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 return;
             }
 
+            const useSkeletonHelper = ext === 'fbx' && meshCount === 0 && hasBones;
+            const skeletonHelper = useSkeletonHelper ? new THREE.SkeletonHelper(object) as PreviewSkeletonHelper : null;
+            if (skeletonHelper) {
+                const helperMaterial = skeletonHelper.material as THREE.LineBasicMaterial;
+                helperMaterial.color.set(0x38bdf8);
+                helperMaterial.transparent = true;
+                helperMaterial.opacity = 0.95;
+                helperMaterial.depthTest = false;
+                object.updateMatrixWorld(true);
+                skeletonHelper.update();
+            }
+
+            object.updateMatrixWorld(true);
+            if (skeletonHelper) {
+                skeletonHelper.update();
+            }
+
+            const boundsTarget = skeletonHelper ?? object;
+            const box = new THREE.Box3().setFromObject(boundsTarget);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+
+            if (maxDim > 0) {
+                const scale = 2.5 / maxDim;
+                object.scale.multiplyScalar(scale);
+                object.updateMatrixWorld(true);
+                if (skeletonHelper) skeletonHelper.update();
+                const newBox = new THREE.Box3().setFromObject(boundsTarget);
+                const newCenter = newBox.getCenter(new THREE.Vector3());
+                object.position.x -= newCenter.x;
+                object.position.z -= newCenter.z;
+                object.position.y -= newBox.min.y;
+                object.updateMatrixWorld(true);
+                if (skeletonHelper) skeletonHelper.update();
+            }
+
             setFallbackThumbnail(false);
             setFallbackMessage('USDZ preview fallback (thumbnail)');
             setInfo({
                 vertices,
                 faces: Math.floor(faces),
-                // We'll store lines and points in info too if needed, but for now let's just use faces/vertices
-                // or maybe update the interface.
-            } as any);
+                lines: Math.floor(lines) + (skeletonHelper
+                    ? Math.floor(((skeletonHelper.geometry as THREE.BufferGeometry).attributes.position?.count || 0) / 2)
+                    : 0),
+                points: Math.floor(points),
+            });
 
             scene.add(object);
             modelRef.current = object;
+            if (skeletonHelper) {
+                scene.add(skeletonHelper);
+            }
+            skeletonHelperRef.current = skeletonHelper;
 
-            const finalBox = new THREE.Box3().setFromObject(object);
+            const finalBox = new THREE.Box3().setFromObject(boundsTarget);
             const finalSize = finalBox.getSize(new THREE.Vector3());
             camera.position.set(3, 2, 3);
             if (controls) {
@@ -888,6 +948,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             frameRef.current = requestAnimationFrame(animate);
             const delta = clockRef.current.getDelta();
             if (mixerRef.current) mixerRef.current.update(delta);
+            if (skeletonHelperRef.current) skeletonHelperRef.current.update();
             if (controls) controls.update();
             renderer.render(scene, camera);
         };
@@ -909,6 +970,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             resizeObserver.disconnect();
             cancelAnimationFrame(frameRef.current);
             if (controls) controls.dispose();
+            clearLoadedContent();
             renderer.dispose();
             if (renderer.domElement.parentNode === container) {
                 container.removeChild(renderer.domElement);

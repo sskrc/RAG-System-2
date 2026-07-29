@@ -1479,13 +1479,14 @@ pub async fn rotate_image_file(
     };
 
     let delta_degrees = payload.delta_degrees;
+    let task_read_path = read_path.clone();
     let write_result = tokio::task::spawn_blocking(move || {
-        let current = crate::common::exif_orientation::read_orientation_numeric(&read_path);
+        let current = crate::common::exif_orientation::read_orientation_numeric(&task_read_path);
         let current_degrees = crate::common::exif_orientation::orientation_to_degrees(current);
         let new_degrees =
             crate::common::exif_orientation::normalize_degrees(current_degrees as i32 + delta_degrees);
         let new_orientation = crate::common::exif_orientation::degrees_to_orientation(new_degrees);
-        crate::common::exif_orientation::write_orientation(&read_path, new_orientation)
+        crate::common::exif_orientation::write_orientation(&task_read_path, new_orientation)
             .map(|()| new_orientation)
     })
     .await;
@@ -1502,32 +1503,84 @@ pub async fn rotate_image_file(
         .media_metadata_store
         .update_orientation(&uuid, orientation_string);
 
-    if let Ok(assets) = state.photo_store.list_assets_by_file_uuid(&uuid) {
-        for asset in assets {
-            let _ = state
-                .photo_store
-                .update_asset_orientation(asset.id, orientation_string);
-            super::photos::remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;
-            let _ = super::photos::ensure_cached_photo_preview(
-                &state.storage,
-                state.metadata.as_ref(),
-                &state.config_store,
-                &asset,
-                true,
-            )
-            .await;
-            if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
-                super::photos::emit_photo_asset_changed(&state, &updated, "rotated");
+    // The EXIF tag is written; respond right away so the client stays snappy.
+    // Derivative regeneration (preview/thumbnail) and change propagation run in
+    // the background — the open viewer renders the rotation client-side anyway
+    // and other consumers are notified via SSE/fs events once files are fresh.
+    let bg_state = state.clone();
+    let bg_uuid = uuid.clone();
+    let bg_inode = inode.clone();
+    let bg_read_path = read_path.clone();
+    let bg_orientation_string = orientation_string;
+    tokio::spawn(async move {
+        if let Ok(assets) = bg_state.photo_store.list_assets_by_file_uuid(&bg_uuid) {
+            for asset in assets {
+                let _ = bg_state
+                    .photo_store
+                    .update_asset_orientation(asset.id, bg_orientation_string);
+                let _ = bg_state
+                    .photo_store
+                    .mark_asset_derivative_status(asset.id, "generating", None);
+                super::photos::remove_cached_photo_previews(&bg_state.storage, &asset.file_uuid)
+                    .await;
+                let regenerated = super::photos::ensure_cached_photo_preview(
+                    &bg_state.storage,
+                    bg_state.metadata.as_ref(),
+                    &bg_state.config_store,
+                    &asset,
+                    true,
+                )
+                .await;
+                match regenerated {
+                    Ok(Some(_)) => {
+                        let _ = bg_state
+                            .photo_store
+                            .mark_asset_derivative_status(asset.id, "ready", None);
+                    }
+                    Ok(None) => {
+                        let _ = bg_state.photo_store.mark_asset_derivative_status(
+                            asset.id,
+                            "missing",
+                            Some("Original file not found"),
+                        );
+                    }
+                    Err(e) => {
+                        let _ = bg_state
+                            .photo_store
+                            .mark_asset_derivative_status(asset.id, "error", Some(&e));
+                    }
+                }
+                if let Ok(Some(updated)) = bg_state.photo_store.get_asset(asset.id) {
+                    super::photos::emit_photo_asset_changed(&bg_state, &updated, "rotated");
+                }
             }
         }
-    }
 
-    let _ = crate::workers::thumbnail_worker::generate_for_inode(
-        state.metadata.clone(),
-        state.storage.clone(),
-        inode.id,
-    )
-    .await;
+        let _ = crate::workers::thumbnail_worker::generate_for_inode(
+            bg_state.metadata.clone(),
+            bg_state.storage.clone(),
+            bg_inode.id,
+        )
+        .await;
+
+        // exiftool rewrote the storage file directly, bypassing the VFS, so mirror
+        // the new size/mtime onto the inode and broadcast the modification. This
+        // drives the frontend fs-watchers (directory listings re-render with a
+        // fresh mtime-based thumbnail version) and the background photo pipeline,
+        // like any normal edit.
+        let mut touched = (*bg_inode).clone();
+        if let Ok(fs_meta) = tokio::fs::metadata(&bg_read_path).await {
+            touched.size = fs_meta.len();
+        }
+        touched.mtime = std::time::SystemTime::now();
+        let _ = bg_state.metadata.save_inode(std::sync::Arc::new(touched));
+        let _ = bg_state
+            .event_tx
+            .send(crate::common::event::FsEvent::FileModified {
+                ino: bg_inode.id,
+                parent_ino: bg_inode.parent_id,
+            });
+    });
 
     let rotated_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1576,17 +1629,50 @@ pub async fn get_file_thumbnail(
         return StatusCode::NOT_IMPLEMENTED.into_response();
     }
 
-    // 2. Try to find an existing thumbnail mirror
+    // 2. Try to find an existing thumbnail mirror.
+    // Thumbnails can be replaced in place (e.g. after an EXIF rotation), so serve
+    // them with a revalidation-based cache: an ETag derived from the cached file's
+    // mtime/size, and `no-cache` so browsers ask again (getting a cheap 304 while
+    // unchanged and fresh bytes as soon as the thumbnail is regenerated).
     let storage = &state.storage;
     let thumb_paths = storage.get_thumbnail_paths(&uuid);
+    let if_none_match = headers
+        .get(axum::http::header::IF_NONE_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
 
     for path in &thumb_paths {
         if path.exists() {
             println!("DEBUG: serving cached thumbnail for uuid: {}", uuid);
+            let etag = tokio::fs::metadata(path).await.ok().map(|meta| {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                format!("\"{:x}-{:x}\"", mtime, meta.len())
+            });
+            if let (Some(etag), Some(if_none_match)) = (&etag, &if_none_match) {
+                if if_none_match == etag {
+                    return axum::response::Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header("ETag", etag.clone())
+                        .header("Cache-Control", "private, no-cache")
+                        .body(Body::empty())
+                        .unwrap()
+                        .into_response();
+                }
+            }
             if let Ok(file) = File::open(path).await {
                 let stream = ReaderStream::new(file);
-                return axum::response::Response::builder()
+                let mut builder = axum::response::Response::builder()
                     .header("Content-Type", "image/webp")
+                    .header("Cache-Control", "private, no-cache");
+                if let Some(etag) = etag {
+                    builder = builder.header("ETag", etag);
+                }
+                return builder
                     .body(Body::from_stream(stream))
                     .unwrap()
                     .into_response();
@@ -1608,7 +1694,7 @@ pub async fn get_file_thumbnail(
             }
             return axum::response::Response::builder()
                 .header("Content-Type", "image/webp")
-                .header("Cache-Control", "private, max-age=86400")
+                .header("Cache-Control", "private, no-cache")
                 .body(Body::from(thumb_data))
                 .unwrap()
                 .into_response();
