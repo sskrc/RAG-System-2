@@ -267,12 +267,6 @@ type OcrNormalizedBox = {
     bottom: number;
 };
 
-type PreviewFaceFocusTarget = {
-    requestId: number;
-    faceId: number;
-    box: OcrNormalizedBox;
-};
-
 type OcrRegionKind = 'paragraph' | 'table' | 'table_cell' | 'figure' | 'word' | 'unknown';
 
 type OcrRegion = {
@@ -584,7 +578,6 @@ interface ZoomablePreviewImageProps {
     ocrMetadata?: PreviewOcrMetadata | null;
     ocrMetadataStatus?: OcrMetadataStatus;
     onRequestOcrMetadata?: () => void;
-    faceFocusTarget?: PreviewFaceFocusTarget | null;
     rotationEnabled?: boolean;
     onRotateCommit?: (deltaDegrees: number) => void;
     rotationDegrees?: number;
@@ -602,7 +595,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     ocrMetadata,
     ocrMetadataStatus = 'idle',
     onRequestOcrMetadata,
-    faceFocusTarget,
     rotationEnabled = false,
     onRotateCommit,
     rotationDegrees = 0,
@@ -1185,42 +1177,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             setOffset(clampedOffset);
         }
     }, [containerSize, effectiveNaturalSize, fitZoom]);
-
-    useLayoutEffect(() => {
-        if (!faceFocusTarget || !containerSize || !naturalSize) return;
-        // Face bounding boxes are in the original orientation; skip while a
-        // session rotation is active.
-        if (rotationDegrees !== 0) return;
-
-        const box = faceFocusTarget.box;
-        const faceWidth = Math.max(1, (box.right - box.left) * naturalSize.width);
-        const faceHeight = Math.max(1, (box.bottom - box.top) * naturalSize.height);
-        const nextFitZoom = calculateFitZoom(containerSize, naturalSize);
-        const contextScale = 2.6;
-        const targetZoom = clamp(
-            Math.min(
-                containerSize.width / (faceWidth * contextScale),
-                containerSize.height / (faceHeight * contextScale),
-            ),
-            nextFitZoom,
-            IMAGE_ZOOM_MAX,
-        );
-        const centerX = ((box.left + box.right) / 2) * naturalSize.width;
-        const centerY = ((box.top + box.bottom) / 2) * naturalSize.height;
-        const targetOffset = clampImageOffset({
-            x: (containerSize.width / 2) - (centerX * targetZoom),
-            y: (containerSize.height / 2) - (centerY * targetZoom),
-        }, targetZoom, containerSize, naturalSize);
-
-        const animationFrame = window.requestAnimationFrame(() => {
-            hasUserInteractedRef.current = true;
-            zoomRef.current = targetZoom;
-            offsetRef.current = targetOffset;
-            setZoom(targetZoom);
-            setOffset(targetOffset);
-        });
-        return () => window.cancelAnimationFrame(animationFrame);
-    }, [containerSize, faceFocusTarget, naturalSize, rotationDegrees]);
 
     const commitOffset = useCallback((nextOffset: ZoomPoint) => {
         const container = containerRef.current;
@@ -1840,27 +1796,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                     />
                 </div>
             </motion.div>
-            {imageLoaded && naturalSize && faceFocusTarget && !rotationTransient && rotationDegrees === 0 && (
-                <motion.div
-                    key={faceFocusTarget.requestId}
-                    initial={{ opacity: 0, scale: 0.86 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 360, damping: 26 }}
-                    style={{
-                        position: 'absolute',
-                        left: offset.x + (faceFocusTarget.box.left * naturalSize.width * zoom),
-                        top: offset.y + (faceFocusTarget.box.top * naturalSize.height * zoom),
-                        width: Math.max(12, (faceFocusTarget.box.right - faceFocusTarget.box.left) * naturalSize.width * zoom),
-                        height: Math.max(12, (faceFocusTarget.box.bottom - faceFocusTarget.box.top) * naturalSize.height * zoom),
-                        border: '3px solid rgba(129, 140, 248, 0.98)',
-                        borderRadius: '14px',
-                        boxShadow: '0 0 0 2px rgba(255,255,255,0.88), 0 0 28px rgba(99,102,241,0.72)',
-                        transformOrigin: 'center',
-                        pointerEvents: 'none',
-                        zIndex: 2,
-                    }}
-                />
-            )}
             {showOcrOverlay && (
                 <div
                     style={{
@@ -2093,13 +2028,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [zipRomSystem, setZipRomSystem] = useState<string | null>(null);
     const [direction, setDirection] = useState(0);
     const [previewSection, setPreviewSection] = useState<'media' | 'info'>('media');
-    const [faceFocusTarget, setFaceFocusTarget] = useState<PreviewFaceFocusTarget | null>(null);
     const [isRotating, setIsRotating] = useState(false);
     const [rotationDegrees, setRotationDegrees] = useState(0);
     const neutralPreviewUrlRef = useRef<string | null>(null);
     const sessionRotatedRef = useRef(false);
-    const [videoSeekRequest, setVideoSeekRequest] = useState<{ requestId: number; seconds: number } | null>(null);
-    const faceFocusRequestIdRef = useRef(0);
     const photoDetailLoadKeyRef = useRef<string | null>(null);
     const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
     const previewSectionRef = useRef<'media' | 'info'>('media');
@@ -2735,7 +2667,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         loadOriginalRequested: showOriginalPreview,
         deferOriginalLoad: false,
         onPlayStateChange: handlePreviewVideoPlayStateChange,
-        seekRequest: videoSeekRequest,
     };
     const previewFile: Inode = file ?? {
         id: 0,
@@ -2812,8 +2743,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         previewSectionRef.current = 'media';
         previewScrollContainerRef.current?.scrollTo({ top: 0, behavior: 'auto' });
         setPreviewSection('media');
-        setFaceFocusTarget(null);
-        setVideoSeekRequest(null);
         if (previewSectionSyncTimerRef.current !== null) {
             window.clearTimeout(previewSectionSyncTimerRef.current);
             previewSectionSyncTimerRef.current = null;
@@ -2904,66 +2833,29 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, []);
 
     const handleFaceSelect = useCallback((face: PreviewPhotoFace) => {
-        const requestId = ++faceFocusRequestIdRef.current;
-        previewSectionRef.current = 'media';
-        setPreviewSection('media');
-        scrollToSection('media');
+        if (isShareMode) return;
 
-        if (isVideoFile(actualFilename)) {
-            const seconds = Math.max(0, (asFiniteNumber(face.frame_ms) ?? 0) / 1000);
-            setFaceFocusTarget(null);
-            setVideoSeekRequest({ requestId, seconds });
+        const personId = asFiniteNumber(face.person_id);
+        const clusterId = asFiniteNumber(face.effective_cluster_id);
+        if (personId == null && clusterId == null) return;
 
-            const attachedVideo = sidebarVideoRef?.current;
-            if (attachedVideo) {
-                attachedVideo.currentTime = seconds;
-            }
-            return;
+        const url = new URL(window.location.href);
+        url.pathname = '/photos';
+        url.search = '';
+        url.hash = '';
+        if (personId != null) {
+            url.searchParams.set('person', String(personId));
+        } else if (clusterId != null) {
+            url.searchParams.set('cluster', String(clusterId));
         }
 
-        setVideoSeekRequest(null);
-        const sourceWidth = asFiniteNumber(finalPhotoDetail?.asset?.width) ?? asFiniteNumber(metadata.width);
-        const sourceHeight = asFiniteNumber(finalPhotoDetail?.asset?.height) ?? asFiniteNumber(metadata.height);
-        const bboxX = asFiniteNumber(face.bbox_x);
-        const bboxY = asFiniteNumber(face.bbox_y);
-        const bboxWidth = asFiniteNumber(face.bbox_w);
-        const bboxHeight = asFiniteNumber(face.bbox_h);
-
-        if (
-            !sourceWidth || !sourceHeight
-            || bboxX == null || bboxY == null
-            || bboxWidth == null || bboxHeight == null
-            || bboxWidth <= 0 || bboxHeight <= 0
-        ) {
-            setFaceFocusTarget(null);
-            return;
+        const next = `${url.pathname}${url.search}`;
+        const current = `${window.location.pathname}${window.location.search}`;
+        if (next !== current) {
+            window.history.pushState(window.history.state, '', next);
         }
-
-        const box = {
-            left: clamp(bboxX / sourceWidth, 0, 1),
-            top: clamp(bboxY / sourceHeight, 0, 1),
-            right: clamp((bboxX + bboxWidth) / sourceWidth, 0, 1),
-            bottom: clamp((bboxY + bboxHeight) / sourceHeight, 0, 1),
-        };
-        if (box.right <= box.left || box.bottom <= box.top) {
-            setFaceFocusTarget(null);
-            return;
-        }
-
-        setFaceFocusTarget({
-            requestId,
-            faceId: face.id,
-            box,
-        });
-    }, [
-        actualFilename,
-        finalPhotoDetail?.asset?.height,
-        finalPhotoDetail?.asset?.width,
-        metadata.height,
-        metadata.width,
-        scrollToSection,
-        sidebarVideoRef,
-    ]);
+        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    }, [isShareMode]);
 
     const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
         container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'
@@ -3258,7 +3150,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     ocrMetadata={finalOcrMetadata}
                                                     ocrMetadataStatus={localOcrMetadataStatus}
                                                     onRequestOcrMetadata={requestOcrMetadata}
-                                                    faceFocusTarget={faceFocusTarget}
                                                     rotationEnabled={rotationEnabled}
                                                     onRotateCommit={rotateBy}
                                                     rotationDegrees={rotationDegrees}
@@ -3360,7 +3251,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 richMetadata={finalRichMetadata || undefined}
                                                 photoDetail={finalPhotoDetail}
                                                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
-                                                onFaceSelect={handleFaceSelect}
+                                                onFaceSelect={isShareMode ? undefined : handleFaceSelect}
                                                 sessionRotationDegrees={rotationDegrees}
                                             />
                                         </section>

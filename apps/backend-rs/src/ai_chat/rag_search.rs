@@ -142,15 +142,75 @@ pub(crate) async fn rag_search_photo_uuids(
     query: &str,
     max_files: usize,
 ) -> Result<Vec<String>, String> {
-    let (expanded, _people) = expand_photo_people_query(state, uid, query);
-    let top_k = max_files.saturating_mul(2).clamp(10, 160);
-    let profile = build_query_profile(&expanded, top_k);
-    let result = search_units(state, uid, &expanded, top_k, Some(profile)).await?;
-    Ok(result
-        .files
+    let files = rag_search_photo_files(state, uid, &[query.to_string()], false, max_files).await?;
+    Ok(files
         .iter()
         .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
         .collect())
+}
+
+/// Runs RAG content search while returning only ranked file projections. The
+/// caller intersects these UUIDs with Photo Explorer metadata/person filters,
+/// so the general `search_rag` tool can remain available for non-photo files.
+pub(crate) async fn rag_search_photo_files(
+    state: &Arc<ApiState>,
+    uid: u32,
+    queries: &[String],
+    query_match_all: bool,
+    max_files: usize,
+) -> Result<Vec<Value>, String> {
+    let queries = dedupe_strings(
+        queries
+            .iter()
+            .map(|query| normalize_whitespace(query))
+            .filter(|query| !query.is_empty())
+            .collect(),
+    );
+    if queries.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let expanded_queries = queries
+        .iter()
+        .map(|query| expand_photo_people_query(state, uid, query).0)
+        .collect::<Vec<_>>();
+    let max_files = max_files.clamp(1, 500);
+    // RAG ranks units before grouping by file. Over-fetch units so image
+    // captions/OCR from one file do not crowd all other photo candidates out.
+    let top_k = max_files.saturating_mul(2).clamp(20, 500);
+    let mut result = if expanded_queries.len() == 1 {
+        let profile = build_query_profile(&expanded_queries[0], top_k);
+        search_units(state, uid, &expanded_queries[0], top_k, Some(profile)).await?
+    } else {
+        search_units_boolean(
+            state,
+            uid,
+            &expanded_queries,
+            if query_match_all { "all" } else { "any" },
+            top_k,
+        )
+        .await?
+    };
+    if result.files.is_empty() {
+        let variant_errors = result
+            .stats
+            .get("variant_errors")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if !variant_errors.is_empty() {
+            return Err(format!(
+                "写真内容のRAG検索に失敗しました: {}",
+                trim_text(
+                    &serde_json::to_string(&variant_errors.into_iter().take(3).collect::<Vec<_>>())
+                        .unwrap_or_default(),
+                    1200,
+                )
+            ));
+        }
+    }
+    result.files.truncate(max_files);
+    Ok(result.files)
 }
 
 async fn search_units(
@@ -1209,6 +1269,7 @@ fn photo_person_has_visible_assets(
         .list_assets(crate::photo_store::PhotoAssetQuery {
             media_type: None,
             q: None,
+            file_uuids: Vec::new(),
             camera: None,
             cameras: Vec::new(),
             camera_match_all: false,
@@ -1221,6 +1282,7 @@ fn photo_person_has_visible_assets(
             dir_prefixes: Vec::new(),
             person_ids: vec![person.id],
             person_match_all: false,
+            person_id_groups: Vec::new(),
             cluster_ids: Vec::new(),
             cluster_keys: Vec::new(),
             index_uid: Some(uid),

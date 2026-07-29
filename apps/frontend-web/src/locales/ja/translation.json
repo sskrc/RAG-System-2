@@ -308,7 +308,7 @@
             "peopleCount": "{{count}} 件の顔",
             "unknownFace": "不明な顔",
             "unknownPerson": "不明",
-            "jumpToPerson": "プレビュー内の{{name}}を表示",
+            "jumpToPerson": "人物で{{name}}を開く",
             "backToImage": "画像に戻る",
             "swipeUpHint": "上にスワイプ、スクロール、ドラッグで情報を表示",
             "mapUnavailable": "地図プレビューを表示できません"

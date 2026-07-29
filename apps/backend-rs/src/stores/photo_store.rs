@@ -197,6 +197,7 @@ pub struct PhotoIndexApplySummary {
 pub struct PhotoAssetQuery {
     pub media_type: Option<String>,
     pub q: Option<String>,
+    pub file_uuids: Vec<String>,
     pub camera: Option<String>,
     pub cameras: Vec<String>,
     pub camera_match_all: bool,
@@ -209,6 +210,7 @@ pub struct PhotoAssetQuery {
     pub dir_prefixes: Vec<String>,
     pub person_ids: Vec<i64>,
     pub person_match_all: bool,
+    pub person_id_groups: Vec<Vec<i64>>,
     pub cluster_ids: Vec<i64>,
     pub cluster_keys: Vec<String>,
     pub index_uid: Option<u32>,
@@ -1187,6 +1189,16 @@ impl PhotoStore {
             params.push(Box::new(media_type));
         }
 
+        let file_uuids = dedupe_strings(query.file_uuids);
+        if !file_uuids.is_empty() {
+            sql.push_str(" AND file_uuid IN (");
+            append_placeholders(&mut sql, file_uuids.len());
+            sql.push(')');
+            for file_uuid in file_uuids {
+                params.push(Box::new(file_uuid));
+            }
+        }
+
         if let Some(date_from) = clean_optional(query.date_from) {
             sql.push_str(" AND captured_at >= ?");
             params.push(Box::new(date_from));
@@ -1287,6 +1299,23 @@ impl PhotoStore {
             }
             if query.person_match_all {
                 params.push(Box::new(person_ids.len() as i64));
+            }
+        }
+
+        // Each group represents one requested person name. A group can contain
+        // several IDs when a partial name or alias is ambiguous; matching every
+        // group means "佐藤 AND 鈴木" without requiring every person named 佐藤.
+        for mut person_id_group in query.person_id_groups {
+            person_id_group.sort_unstable();
+            person_id_group.dedup();
+            if person_id_group.is_empty() {
+                continue;
+            }
+            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND pc.person_id IN (");
+            append_placeholders(&mut sql, person_id_group.len());
+            sql.push_str("))");
+            for person_id in person_id_group {
+                params.push(Box::new(person_id));
             }
         }
 
@@ -3792,6 +3821,83 @@ mod tests {
             .unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].file_uuid, "together");
+
+        let grouped_all = store
+            .list_assets(PhotoAssetQuery {
+                person_id_groups: vec![vec![alice], vec![bob]],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(grouped_all.len(), 1);
+        assert_eq!(grouped_all[0].file_uuid, "together");
+    }
+
+    #[test]
+    fn combined_metadata_filters_support_partial_place_or_camera_and_date_range() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+
+        let mut chiba = test_asset_upsert("chiba", 201, "chiba.jpg");
+        chiba.camera_make = Some("nubia".to_string());
+        chiba.camera_model = Some("nubia Z80 Ultra".to_string());
+        chiba.place_label = Some("日本, 千葉県, 千葉市, 千葉港".to_string());
+        chiba.captured_at = Some("2026-05-10T12:00:00Z".to_string());
+        store.upsert_asset(chiba).unwrap();
+
+        let mut kanagawa = test_asset_upsert("kanagawa", 202, "kanagawa.jpg");
+        kanagawa.camera_make = Some("Apple".to_string());
+        kanagawa.camera_model = Some("iPhone 16 Pro".to_string());
+        kanagawa.place_label = Some("日本, 神奈川県, 横浜市".to_string());
+        kanagawa.captured_at = Some("2026-06-10T12:00:00Z".to_string());
+        store.upsert_asset(kanagawa).unwrap();
+
+        let mut tokyo = test_asset_upsert("tokyo", 203, "tokyo.jpg");
+        tokyo.camera_make = Some("nubia".to_string());
+        tokyo.camera_model = Some("nubia Z80 Ultra".to_string());
+        tokyo.place_label = Some("日本, 東京都".to_string());
+        tokyo.captured_at = Some("2025-05-10T12:00:00Z".to_string());
+        store.upsert_asset(tokyo).unwrap();
+
+        let place_or_camera_or = store
+            .list_assets(PhotoAssetQuery {
+                cameras: vec!["nubia Z80 Ultra".into(), "iPhone 16 Pro".into()],
+                places: vec!["千葉県".into(), "神奈川県".into()],
+                date_from: Some("2026-01-01".into()),
+                date_to: Some("2026-12-31".into()),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            place_or_camera_or
+                .iter()
+                .map(|asset| asset.file_uuid.as_str())
+                .collect::<HashSet<_>>(),
+            HashSet::from(["chiba", "kanagawa"])
+        );
+
+        let camera_terms_all = store
+            .list_assets(PhotoAssetQuery {
+                cameras: vec!["nubia".into(), "Z80".into()],
+                camera_match_all: true,
+                places: vec!["千葉".into()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(camera_terms_all.len(), 1);
+        assert_eq!(camera_terms_all[0].file_uuid, "chiba");
+
+        let rag_candidates_intersect_metadata = store
+            .list_assets(PhotoAssetQuery {
+                file_uuids: vec!["chiba".into(), "tokyo".into()],
+                places: vec!["千葉県".into()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rag_candidates_intersect_metadata.len(), 1);
+        assert_eq!(rag_candidates_intersect_metadata[0].file_uuid, "chiba");
     }
 
     #[test]

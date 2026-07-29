@@ -32,7 +32,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
     let mut tools = vec![
         tool_def_schema(
             "search_rag",
-            "RAG/本文/画像内容/OCR/被写体など曖昧な内容検索をします。人物名や『写っている画像』のような依頼にも使います。ファイル名や path だけを探す場合は search_files を使ってください。",
+            "一般ファイル向けのRAGベクトル検索です。文書本文、OCR、文字起こし、画像を含む横断検索に使います。写真・動画だけを対象に人物・カメラ・場所・撮影日時と画像内容を複合検索する場合は photo_search を使ってください。ファイル名やpathだけを探す場合は search_files を使ってください。",
             object_schema(
                 json!({
                     "query": {"type": "string"},
@@ -251,49 +251,19 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
 
     if photo_tools_enabled {
         tools.push(tool_def_schema(
-            "media_search",
-            "画像・動画の共通RDBメタデータ検索です。カメラ、場所、撮影日などのメディアメタデータ条件が明示された場合だけ使えます。被写体・画像内容・曖昧な写真検索だけなら search_rag または search_files を使ってください。登録人物/顔には photo_search を使ってください。",
-            object_schema(
-                json!({
-                    "query": {"type": "string"},
-                    "queries": {"type": "array", "items": {"type": "string"}},
-                    "query_match": {"type": "string", "enum": ["any", "all"]},
-                    "camera": {"type": "string"},
-                    "cameras": {"type": "array", "items": {"type": "string"}},
-                    "camera_model": {"type": "string"},
-                    "camera_match": {"type": "string", "enum": ["any", "all"]},
-                    "place": {"type": "string"},
-                    "places": {"type": "array", "items": {"type": "string"}},
-                    "location": {"type": "string"},
-                    "place_match": {"type": "string", "enum": ["any", "all"]},
-                    "date_from": {"type": "string"},
-                    "date_to": {"type": "string"},
-                    "from": {"type": "string"},
-                    "to": {"type": "string"},
-                    "media_type": {"type": "string"},
-                    "dir_prefix": {"type": "string"},
-                    "dir_prefixes": {"type": "array", "items": {"type": "string"}},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 80},
-                }),
-                &[],
-            ),
-            ToolKind::MediaSearch,
-            None,
-        ));
-        tools.push(tool_def_schema(
             "photo_search",
-            "Photo Explorer の登録人物/顔を条件に画像・動画を検索します。顔DBが必要なので person または people は必須です。被写体の見た目だけを探す場合は search_rag を使ってください。",
+            "写真・動画の統合検索です。query/queries はRAGベクトル検索で画像内容・被写体・行動・OCRを探し、人物、カメラ、場所の部分一致、撮影日時を同時に絞り込みます。異なるカテゴリ間は常にANDです。同じカテゴリの複数値は各 *_match の any(OR)/all(AND)で指定します。人物名候補の部分一致解決もこのツール内で行います。一般文書など画像以外のRAG検索には search_rag を使ってください。",
             object_schema(
                 json!({
+                    "query": {"type": "string", "description": "画像内容を探す自然言語。カメラ・人物・場所・日時は専用引数に分ける"},
+                    "queries": {"type": "array", "items": {"type": "string"}, "description": "複数の画像内容条件"},
+                    "query_match": {"type": "string", "enum": ["any", "all"], "description": "queries内をOR(any)またはAND(all)で照合"},
                     "person": {"type": "string"},
                     "people": {"type": "array", "items": {"type": "string"}},
                     "person_name": {"type": "string"},
                     "person_names": {"type": "array", "items": {"type": "string"}},
                     "people_match": {"type": "string", "enum": ["any", "all"]},
                     "person_match": {"type": "string", "enum": ["any", "all"]},
-                    "query": {"type": "string"},
-                    "queries": {"type": "array", "items": {"type": "string"}},
-                    "query_match": {"type": "string", "enum": ["any", "all"]},
                     "camera": {"type": "string"},
                     "cameras": {"type": "array", "items": {"type": "string"}},
                     "camera_model": {"type": "string"},
@@ -306,7 +276,7 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
                     "date_to": {"type": "string"},
                     "from": {"type": "string"},
                     "to": {"type": "string"},
-                    "media_type": {"type": "string"},
+                    "media_type": {"type": "string", "enum": ["image", "video"]},
                     "dir_prefix": {"type": "string"},
                     "dir_prefixes": {"type": "array", "items": {"type": "string"}},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 80},
@@ -314,20 +284,6 @@ pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
                 &[],
             ),
             ToolKind::PhotoSearch,
-            None,
-        ));
-        tools.push(tool_def_schema(
-            "photo_people",
-            "Photo Explorer に登録済みの人物/顔の名前候補を確認します。photo_search の person/people 条件に渡す名前を確認したい場合だけ使ってください。",
-            object_schema(
-                json!({
-                    "query": {"type": "string"},
-                    "name": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 80},
-                }),
-                &[],
-            ),
-            ToolKind::PhotoPeople,
             None,
         ));
     }

@@ -14,6 +14,7 @@ import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { saveCollabDocument } from './Viewers/Code/collabSession';
+import { copyTextToClipboard } from '../../utils/clipboard';
 
 import FileList from './Components/FileList';
 import FileGrid from './Components/FileGrid';
@@ -167,16 +168,61 @@ interface FileClipboardState {
     items: Inode[];
 }
 
-const getClipboardFiles = (clipboardData: DataTransfer | null) => {
-    if (!clipboardData) return [];
+interface FileSystemHandleLike {
+    kind: 'file' | 'directory';
+    name: string;
+    getFile: () => Promise<File>;
+    values: () => AsyncIterable<FileSystemHandleLike>;
+}
 
-    const directFiles = Array.from(clipboardData.files || []);
-    if (directFiles.length > 0) return directFiles;
+const scanDirectoryHandle = async (
+    dir: FileSystemHandleLike,
+    path: string,
+    out: { file: File; path?: string }[]
+) => {
+    for await (const child of dir.values()) {
+        if (child.kind === 'file') {
+            const file = await child.getFile().catch(() => null);
+            if (file) out.push({ file, path: path + file.name });
+        } else {
+            await scanDirectoryHandle(child, `${path}${child.name}/`, out);
+        }
+    }
+};
 
-    return Array.from(clipboardData.items || [])
-        .filter(item => item.kind === 'file')
-        .map(item => item.getAsFile())
-        .filter((file): file is File => Boolean(file));
+// Collects uploadable entries from a paste. Directories only come through
+// getAsFileSystemHandle() (Chromium, secure context) — getAsFile() yields null
+// for them. Handles/files must be grabbed synchronously inside the paste event,
+// before any await, because the DataTransferItems are neutered afterwards.
+const collectClipboardUploads = (clipboardData: DataTransfer | null) => {
+    if (!clipboardData) return null;
+
+    const fileItems = Array.from(clipboardData.items || []).filter(item => item.kind === 'file');
+    if (fileItems.length === 0) return null;
+
+    const captured = fileItems.map(item => ({
+        file: item.getAsFile(),
+        handlePromise: 'getAsFileSystemHandle' in item
+            ? (item as DataTransferItem & { getAsFileSystemHandle: () => Promise<FileSystemHandleLike | null> })
+                .getAsFileSystemHandle().catch(() => null)
+            : null,
+    }));
+
+    return (async () => {
+        const uploads: { file: File; path?: string }[] = [];
+        for (const { file, handlePromise } of captured) {
+            const handle = handlePromise ? await handlePromise : null;
+            if (handle?.kind === 'directory') {
+                await scanDirectoryHandle(handle, `${handle.name}/`, uploads);
+            } else if (file) {
+                uploads.push({ file });
+            } else if (handle?.kind === 'file') {
+                const handleFile = await handle.getFile().catch(() => null);
+                if (handleFile) uploads.push({ file: handleFile });
+            }
+        }
+        return uploads;
+    })();
 };
 
 // FileExplorer component
@@ -1837,6 +1883,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             mode,
             items: [...selectedFiles],
         });
+        // Claim the OS clipboard too: paste gives OS files priority, so files
+        // copied earlier in the OS explorer would otherwise shadow this in-app
+        // cut/copy and turn Ctrl+X into a re-upload of stale files.
+        void copyTextToClipboard(selectedFiles.map(file => file.name).join('\n')).finally(() => {
+            fileNavigatorRef.current?.focus({ preventScroll: true });
+        });
     }, [selectedFiles]);
 
     const pasteWebClipboard = React.useCallback(async () => {
@@ -1855,9 +1907,18 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [currentIno, fetchFiles, fileClipboard, handleBatchCopy, handleBatchMove]);
 
     const handleClipboardPaste = React.useCallback((clipboardData: DataTransfer | null) => {
-        const pastedFiles = getClipboardFiles(clipboardData);
-        if (pastedFiles.length > 0) {
-            void uploadFilesAndReveal(pastedFiles);
+        const uploadsPromise = collectClipboardUploads(clipboardData);
+        if (uploadsPromise) {
+            void uploadsPromise.then(async (uploads) => {
+                if (uploads.length > 0) {
+                    await uploadFilesAndReveal(uploads);
+                } else {
+                    // Nothing extractable (e.g. a folder pasted in a browser
+                    // without getAsFileSystemHandle) — fall back to the in-app
+                    // clipboard instead of swallowing the paste.
+                    await pasteWebClipboard();
+                }
+            });
             return true;
         }
 

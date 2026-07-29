@@ -305,7 +305,7 @@
             "peopleCount": "{{count}} faces",
             "unknownFace": "Unknown face",
             "unknownPerson": "Unknown",
-            "jumpToPerson": "Show {{name}} in the preview",
+            "jumpToPerson": "Open {{name}} in People",
             "backToImage": "Back to image",
             "swipeUpHint": "Swipe up, scroll, or drag to see info",
             "mapUnavailable": "Map preview unavailable"

@@ -1803,6 +1803,7 @@ pub async fn list_public_photo_assets(
         PhotoAssetQuery {
             media_type: query.media_type,
             q: query.q,
+            file_uuids: Vec::new(),
             camera: query.camera,
             cameras: Vec::new(),
             camera_match_all: false,
@@ -1823,6 +1824,7 @@ pub async fn list_public_photo_assets(
                 .filter_map(|part| part.trim().parse::<i64>().ok())
                 .collect(),
             person_match_all: crate::api::photos::is_match_all(query.person_match.as_deref()),
+            person_id_groups: Vec::new(),
             cluster_ids: query
                 .cluster_id
                 .unwrap_or_default()
@@ -2009,6 +2011,7 @@ pub async fn search_public_photo_assets(
         PhotoAssetQuery {
             media_type: payload.media_type,
             q: payload.query,
+            file_uuids: Vec::new(),
             camera: payload.camera,
             cameras: payload.cameras,
             camera_match_all: crate::api::photos::is_match_all(payload.camera_match.as_deref()),
@@ -2021,6 +2024,7 @@ pub async fn search_public_photo_assets(
             dir_prefixes: payload.dir_prefixes,
             person_ids,
             person_match_all: crate::api::photos::is_match_all(payload.person_match.as_deref()),
+            person_id_groups: Vec::new(),
             cluster_ids: payload.cluster_ids,
             cluster_keys: cluster_keys.clone(),
             index_uid: Some(share.created_by),

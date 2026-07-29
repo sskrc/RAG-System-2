@@ -92,7 +92,9 @@ export interface PreviewPhotoAsset {
 
 export interface PreviewPhotoFace {
     id: number;
+    person_id?: number | null;
     person_name?: string | null;
+    effective_cluster_id?: number | null;
     effective_cluster_key?: string | null;
     cluster_key?: string | null;
     frame_ms?: number | null;
@@ -948,7 +950,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                     onSelect={onFaceSelect ? () => onFaceSelect(face.face) : undefined}
                                     selectLabel={t(
                                         'preview.mediaInfo.jumpToPerson',
-                                        { name: face.name, defaultValue: 'Show {{name}} in the preview' },
+                                        { name: face.name, defaultValue: 'Open {{name}} in People' },
                                     )}
                                 />
                             ))}

@@ -58,7 +58,6 @@ interface Obj3MF {
     components: { objectid: string; transform?: string }[];
 }
 interface BuildItem3MF { objectid: string; transform?: string }
-type PreviewSkeletonHelper = THREE.SkeletonHelper & { update: () => void };
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -70,7 +69,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const controlsRef = useRef<OrbitControlsType | null>(null);
     const modelRef = useRef<THREE.Object3D | null>(null);
-    const skeletonHelperRef = useRef<PreviewSkeletonHelper | null>(null);
+    const skeletonHelperRef = useRef<THREE.SkeletonHelper | null>(null);
     const mixerRef = useRef<THREE.AnimationMixer | null>(null);
     const clockRef = useRef<THREE.Clock>(new THREE.Clock());
     const frameRef = useRef<number>(0);
@@ -379,20 +378,18 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             }
 
             const useSkeletonHelper = ext === 'fbx' && meshCount === 0 && hasBones;
-            const skeletonHelper = useSkeletonHelper ? new THREE.SkeletonHelper(object) as PreviewSkeletonHelper : null;
+            const skeletonHelper = useSkeletonHelper ? new THREE.SkeletonHelper(object) : null;
             if (skeletonHelper) {
                 const helperMaterial = skeletonHelper.material as THREE.LineBasicMaterial;
                 helperMaterial.color.set(0x38bdf8);
                 helperMaterial.transparent = true;
                 helperMaterial.opacity = 0.95;
                 helperMaterial.depthTest = false;
-                object.updateMatrixWorld(true);
-                skeletonHelper.update();
             }
 
             object.updateMatrixWorld(true);
             if (skeletonHelper) {
-                skeletonHelper.update();
+                skeletonHelper.updateMatrixWorld(true);
             }
 
             const boundsTarget = skeletonHelper ?? object;
@@ -404,14 +401,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 const scale = 2.5 / maxDim;
                 object.scale.multiplyScalar(scale);
                 object.updateMatrixWorld(true);
-                if (skeletonHelper) skeletonHelper.update();
+                if (skeletonHelper) skeletonHelper.updateMatrixWorld(true);
                 const newBox = new THREE.Box3().setFromObject(boundsTarget);
                 const newCenter = newBox.getCenter(new THREE.Vector3());
                 object.position.x -= newCenter.x;
                 object.position.z -= newCenter.z;
                 object.position.y -= newBox.min.y;
                 object.updateMatrixWorld(true);
-                if (skeletonHelper) skeletonHelper.update();
+                if (skeletonHelper) skeletonHelper.updateMatrixWorld(true);
             }
 
             setFallbackThumbnail(false);
@@ -948,7 +945,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             frameRef.current = requestAnimationFrame(animate);
             const delta = clockRef.current.getDelta();
             if (mixerRef.current) mixerRef.current.update(delta);
-            if (skeletonHelperRef.current) skeletonHelperRef.current.update();
             if (controls) controls.update();
             renderer.render(scene, camera);
         };

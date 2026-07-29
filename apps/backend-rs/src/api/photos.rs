@@ -529,6 +529,7 @@ pub async fn list_assets(
     let assets = match state.photo_store.list_assets(PhotoAssetQuery {
         media_type: query.media_type,
         q: query.q,
+        file_uuids: Vec::new(),
         camera: query.camera,
         cameras: Vec::new(),
         camera_match_all: false,
@@ -544,6 +545,7 @@ pub async fn list_assets(
             .unwrap_or_default(),
         person_ids: parse_i64_list(query.person_id),
         person_match_all: is_match_all(query.person_match.as_deref()),
+        person_id_groups: Vec::new(),
         cluster_ids: parse_i64_list(query.cluster_id),
         cluster_keys: parse_string_list(query.cluster_key),
         index_uid: Some(uid),
@@ -840,6 +842,7 @@ pub async fn search_assets(
     let base_query = PhotoAssetQuery {
         media_type: payload.media_type,
         q: payload.query,
+        file_uuids: Vec::new(),
         camera: payload.camera,
         cameras: payload.cameras,
         camera_match_all: is_match_all(payload.camera_match.as_deref()),
@@ -852,6 +855,7 @@ pub async fn search_assets(
         dir_prefixes: payload.dir_prefixes,
         person_ids,
         person_match_all: is_match_all(payload.person_match.as_deref()),
+        person_id_groups: Vec::new(),
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
         index_uid: Some(uid),
@@ -2273,6 +2277,7 @@ fn cluster_has_visible_assets(state: &super::ApiState, cluster_id: i64, uid: u32
     let assets = state.photo_store.list_assets(PhotoAssetQuery {
         media_type: None,
         q: None,
+        file_uuids: Vec::new(),
         camera: None,
         cameras: Vec::new(),
         camera_match_all: false,
@@ -2285,6 +2290,7 @@ fn cluster_has_visible_assets(state: &super::ApiState, cluster_id: i64, uid: u32
         dir_prefixes: Vec::new(),
         person_ids: Vec::new(),
         person_match_all: false,
+        person_id_groups: Vec::new(),
         cluster_ids: vec![cluster_id],
         cluster_keys: Vec::new(),
         index_uid: Some(uid),
@@ -2306,6 +2312,7 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
     let assets = state.photo_store.list_assets(PhotoAssetQuery {
         media_type: None,
         q: None,
+        file_uuids: Vec::new(),
         camera: None,
         cameras: Vec::new(),
         camera_match_all: false,
@@ -2318,6 +2325,7 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
         dir_prefixes: Vec::new(),
         person_ids: vec![person.id],
         person_match_all: false,
+        person_id_groups: Vec::new(),
         cluster_ids: Vec::new(),
         cluster_keys: Vec::new(),
         index_uid: Some(uid),

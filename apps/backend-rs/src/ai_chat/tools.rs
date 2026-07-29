@@ -888,18 +888,33 @@ struct PhotoMediaFilters {
 
 impl PhotoMediaFilters {
     fn from_args(args: &Value) -> Self {
+        let (query_terms, inferred_query_match_all) =
+            boolean_text_list_from_keys(args, &["queries", "query", "q"]);
+        let (cameras, inferred_camera_match_all) =
+            boolean_text_list_from_keys(args, &["camera", "cameras", "camera_model"]);
+        let (places, inferred_place_match_all) =
+            boolean_text_list_from_keys(args, &["place", "places", "location"]);
+        let (people, inferred_people_match_all) = boolean_text_list_from_keys(
+            args,
+            &["person", "people", "person_name", "person_names"],
+        );
         Self {
-            query_terms: text_list_from_keys(args, &["queries", "query", "q"]),
-            query_match_all: parse_match_mode(args.get("query_match")),
-            cameras: text_list_from_keys(args, &["camera", "cameras", "camera_model"]),
-            camera_match_all: parse_match_mode(args.get("camera_match")),
-            places: text_list_from_keys(args, &["place", "places", "location"]),
-            place_match_all: parse_match_mode(args.get("place_match")),
-            people: text_list_from_keys(args, &["person", "people", "person_name", "person_names"]),
-            people_match_all: parse_match_mode(
-                args.get("people_match")
-                    .or_else(|| args.get("person_match")),
-            ),
+            query_terms,
+            query_match_all: explicit_match_mode(args, &["query_match"])
+                .or(inferred_query_match_all)
+                .unwrap_or(false),
+            cameras,
+            camera_match_all: explicit_match_mode(args, &["camera_match"])
+                .or(inferred_camera_match_all)
+                .unwrap_or(false),
+            places,
+            place_match_all: explicit_match_mode(args, &["place_match"])
+                .or(inferred_place_match_all)
+                .unwrap_or(false),
+            people,
+            people_match_all: explicit_match_mode(args, &["people_match", "person_match"])
+                .or(inferred_people_match_all)
+                .unwrap_or(false),
             date_from: optional_text_from_keys(args, &["date_from", "from"]),
             date_to: optional_text_from_keys(args, &["date_to", "to"]),
             media_type: optional_text_from_keys(args, &["media_type"]),
@@ -923,6 +938,15 @@ impl PhotoMediaFilters {
         !self.query_terms.is_empty() || self.media_type.is_some() || !self.dir_prefixes.is_empty()
     }
 
+    fn has_primary_photo_filter(&self) -> bool {
+        !self.query_terms.is_empty()
+            || !self.cameras.is_empty()
+            || !self.places.is_empty()
+            || !self.people.is_empty()
+            || self.date_from.is_some()
+            || self.date_to.is_some()
+    }
+
     fn query_for_store(&self) -> Option<String> {
         let query = self.query_label();
         if query.is_empty() {
@@ -944,7 +968,7 @@ impl PhotoMediaFilters {
         let mut filters = Vec::new();
         if !self.query_terms.is_empty() {
             filters.push(format!(
-                "query({})={}",
+                "semantic({})={}",
                 match_label(self.query_match_all),
                 self.query_terms.join(", ")
             ));
@@ -1050,6 +1074,94 @@ fn text_list_from_keys(args: &Value, keys: &[&str]) -> Vec<String> {
     out
 }
 
+fn explicit_match_mode(args: &Value, keys: &[&str]) -> Option<bool> {
+    keys.iter().find_map(|key| {
+        args.get(*key)
+            .and_then(Value::as_str)
+            .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "all" | "and"))
+    })
+}
+
+fn boolean_text_list_from_keys(args: &Value, keys: &[&str]) -> (Vec<String>, Option<bool>) {
+    let mut out = Vec::new();
+    let mut inferred_match_all = None;
+    for key in keys {
+        for value in parse_string_list(args.get(*key)) {
+            let (parts, inferred) = split_boolean_search_text(&value);
+            if inferred_match_all.is_none() {
+                inferred_match_all = inferred;
+            }
+            for part in parts {
+                if !out.contains(&part) {
+                    out.push(part);
+                }
+            }
+        }
+    }
+    (out, inferred_match_all)
+}
+
+fn split_boolean_search_text(value: &str) -> (Vec<String>, Option<bool>) {
+    let or_delimiters = ["||", " or ", "または", "又は", "もしくは"];
+    for delimiter in or_delimiters {
+        if let Some(parts) = split_case_insensitive(value, delimiter, false) {
+            return (parts, Some(false));
+        }
+    }
+    if let Some(parts) = split_case_insensitive(value, "or", true) {
+        return (parts, Some(false));
+    }
+
+    let and_delimiters = ["&&", " and ", "かつ", "且つ"];
+    for delimiter in and_delimiters {
+        if let Some(parts) = split_case_insensitive(value, delimiter, false) {
+            return (parts, Some(true));
+        }
+    }
+    if let Some(parts) = split_case_insensitive(value, "and", true) {
+        return (parts, Some(true));
+    }
+    (vec![normalize_whitespace(value)], None)
+}
+
+fn split_case_insensitive(
+    value: &str,
+    delimiter: &str,
+    require_non_ascii_neighbors: bool,
+) -> Option<Vec<String>> {
+    let lowered = value.to_ascii_lowercase();
+    let delimiter = delimiter.to_ascii_lowercase();
+    let positions = lowered
+        .match_indices(&delimiter)
+        .filter_map(|(index, _)| {
+            if !require_non_ascii_neighbors {
+                return Some(index);
+            }
+            let before = value[..index].chars().next_back();
+            let after = value[index + delimiter.len()..].chars().next();
+            matches!((before, after), (Some(left), Some(right)) if !left.is_ascii() && !right.is_ascii())
+                .then_some(index)
+        })
+        .collect::<Vec<_>>();
+    if positions.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for index in positions {
+        let part = normalize_whitespace(&value[start..index]);
+        if !part.is_empty() {
+            parts.push(part);
+        }
+        start = index + delimiter.len();
+    }
+    let part = normalize_whitespace(&value[start..]);
+    if !part.is_empty() {
+        parts.push(part);
+    }
+    (parts.len() >= 2).then_some(parts)
+}
+
 fn optional_text_from_keys(args: &Value, keys: &[&str]) -> Option<String> {
     keys.iter()
         .find_map(|key| field_str(args, key).map(|value| value.to_string()))
@@ -1105,13 +1217,85 @@ fn media_detail_suffix(
     }
 }
 
+#[derive(Debug, Default)]
+struct ResolvedPhotoPeople {
+    people: Vec<Value>,
+    person_ids: Vec<i64>,
+    person_id_groups: Vec<Vec<i64>>,
+    unresolved_terms: Vec<String>,
+}
+
+fn resolve_photo_people(
+    state: &Arc<ApiState>,
+    requested: &[String],
+    match_all: bool,
+) -> Result<ResolvedPhotoPeople, String> {
+    let all_people = state.photo_store.list_people().map_err(|e| e.to_string())?;
+    let mut resolved = ResolvedPhotoPeople::default();
+    let mut seen_people = HashSet::new();
+
+    for requested_name in requested {
+        let needle = normalize_whitespace(requested_name).to_lowercase();
+        if needle.is_empty() {
+            continue;
+        }
+        let names_for = |person: &crate::photo_store::PhotoPerson| {
+            std::iter::once(person.display_name.as_str())
+                .chain(person.aliases.iter().map(String::as_str))
+                .map(|name| normalize_whitespace(name).to_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect::<Vec<_>>()
+        };
+        let mut matches = all_people
+            .iter()
+            .filter(|person| names_for(person).iter().any(|name| name == &needle))
+            .collect::<Vec<_>>();
+        if matches.is_empty() {
+            // This folds the old photo_people candidate lookup into
+            // photo_search. Exact display names/aliases win; partial matching
+            // is only used when there is no exact match.
+            matches = all_people
+                .iter()
+                .filter(|person| names_for(person).iter().any(|name| name.contains(&needle)))
+                .collect();
+        }
+        if matches.is_empty() {
+            resolved.unresolved_terms.push(requested_name.clone());
+            continue;
+        }
+        let mut group = matches.iter().map(|person| person.id).collect::<Vec<_>>();
+        group.sort_unstable();
+        group.dedup();
+        if match_all {
+            resolved.person_id_groups.push(group.clone());
+        }
+        resolved.person_ids.extend(group);
+        for person in matches {
+            if seen_people.insert(person.id) {
+                resolved.people.push(build_person_value(person));
+            }
+        }
+    }
+
+    resolved.person_ids.sort_unstable();
+    resolved.person_ids.dedup();
+    if match_all {
+        // Group filters implement AND between requested names. Supplying the
+        // flat union as well would incorrectly require every partial match.
+        resolved.person_ids.clear();
+    }
+    Ok(resolved)
+}
+
 fn empty_photo_search_result(
     call_id: &str,
     step: usize,
     filters: &PhotoMediaFilters,
     resolved_people: Vec<Value>,
+    unresolved_people: &[String],
+    semantic_candidate_count: usize,
 ) -> ToolResult {
-    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
+    let mut lines = vec!["統合写真検索結果:".to_string()];
     if let Some(line) = filters.describe() {
         lines.push(line);
     }
@@ -1127,6 +1311,9 @@ fn empty_photo_search_result(
             resolved_names.join(", ")
         ));
     }
+    if !unresolved_people.is_empty() {
+        lines.push(format!("未解決の人物名: {}", unresolved_people.join(", ")));
+    }
     lines.push("件数: 0".to_string());
     let mut result = ToolResult::ok("photo_search", call_id, step, lines.join("\n"));
     result.source_count = Some(0);
@@ -1137,6 +1324,8 @@ fn empty_photo_search_result(
             "result_count": 0,
             "assets": [],
             "resolved_people": resolved_people,
+            "unresolved_people": unresolved_people,
+            "semantic_candidate_count": semantic_candidate_count,
         }
     }));
     result
@@ -1249,11 +1438,77 @@ pub(super) async fn photo_search_impl(
     step: usize,
 ) -> Result<ToolResult, String> {
     let filters = PhotoMediaFilters::from_args(args);
-    if filters.people.is_empty() {
-        return Err("photo_search には person または people が必要です".to_string());
+    if !filters.has_primary_photo_filter() {
+        return Err(
+            "photo_search には query/queries, camera/cameras, person/people, place/places, date_from/date_to のいずれかが必要です"
+                .to_string(),
+        );
     }
+
+    let resolved = resolve_photo_people(state, &filters.people, filters.people_match_all)?;
+    let people_cannot_match = !filters.people.is_empty()
+        && (resolved.person_ids.is_empty() && resolved.person_id_groups.is_empty()
+            || filters.people_match_all && !resolved.unresolved_terms.is_empty());
+    if people_cannot_match {
+        return Ok(empty_photo_search_result(
+            call_id,
+            step,
+            &filters,
+            resolved.people,
+            &resolved.unresolved_terms,
+            0,
+        ));
+    }
+
+    let semantic_candidate_limit = filters.limit.saturating_mul(8).clamp(80, 500);
+    let semantic_files = if filters.query_terms.is_empty() {
+        Vec::new()
+    } else {
+        crate::ai_chat::rag_search_photo_files(
+            state,
+            uid,
+            &filters.query_terms,
+            filters.query_match_all,
+            semantic_candidate_limit,
+        )
+        .await?
+    };
+    if !filters.query_terms.is_empty() && semantic_files.is_empty() {
+        return Ok(empty_photo_search_result(
+            call_id,
+            step,
+            &filters,
+            resolved.people,
+            &resolved.unresolved_terms,
+            0,
+        ));
+    }
+    let semantic_by_uuid = semantic_files
+        .iter()
+        .filter_map(|file| {
+            file.get("uuid")
+                .and_then(Value::as_str)
+                .map(|uuid| (uuid.to_string(), file.clone()))
+        })
+        .collect::<HashMap<_, _>>();
+    let semantic_rank = semantic_files
+        .iter()
+        .enumerate()
+        .filter_map(|(rank, file)| {
+            file.get("uuid")
+                .and_then(Value::as_str)
+                .map(|uuid| (uuid.to_string(), rank))
+        })
+        .collect::<HashMap<_, _>>();
+
     let mut query_struct = crate::photo_store::PhotoAssetQuery::default();
-    query_struct.q = filters.query_for_store();
+    // `query` is semantic image-content text. It must not also be required to
+    // match filename/path metadata, otherwise valid RAG candidates disappear.
+    query_struct.q = None;
+    query_struct.file_uuids = semantic_files
+        .iter()
+        .filter_map(|file| file.get("uuid").and_then(Value::as_str).map(str::to_string))
+        .collect();
     query_struct.media_type = filters.media_type.clone();
     query_struct.cameras = filters.cameras.clone();
     query_struct.camera_match_all = filters.camera_match_all;
@@ -1262,48 +1517,35 @@ pub(super) async fn photo_search_impl(
     query_struct.date_from = filters.date_from.clone();
     query_struct.date_to = filters.date_to.clone();
     query_struct.dir_prefixes = filters.dir_prefixes.clone();
-    query_struct.limit = filters.limit_i64();
+    query_struct.person_ids = resolved.person_ids.clone();
+    query_struct.person_match_all = false;
+    query_struct.person_id_groups = resolved.person_id_groups.clone();
+    query_struct.limit = if semantic_files.is_empty() {
+        filters.limit_i64()
+    } else {
+        semantic_files.len().min(500) as i64
+    };
     query_struct.offset = 0;
-    let mut person_ids = Vec::new();
-    let mut resolved_people = Vec::new();
-    let all_people = state.photo_store.list_people().map_err(|e| e.to_string())?;
-    for person in all_people {
-        let names = std::iter::once(person.display_name.clone())
-            .chain(person.aliases.clone().into_iter())
-            .map(|s| normalize_whitespace(&s).to_lowercase())
-            .collect::<HashSet<_>>();
-        if filters
-            .people
-            .iter()
-            .any(|p| names.contains(&normalize_whitespace(p).to_lowercase()))
-        {
-            person_ids.push(person.id);
-            resolved_people.push(build_person_value(&person));
-        }
-    }
-    person_ids.sort_unstable();
-    person_ids.dedup();
-    if person_ids.is_empty()
-        || (filters.people_match_all && person_ids.len() < filters.people.len())
-    {
-        return Ok(empty_photo_search_result(
-            call_id,
-            step,
-            &filters,
-            resolved_people,
-        ));
-    }
-    query_struct.person_ids = person_ids;
-    query_struct.person_match_all = filters.people_match_all;
-    let records = state
+    let mut records = state
         .photo_store
         .list_assets(query_struct)
         .map_err(|e| e.to_string())?;
-    let mut lines = vec!["メディアメタデータ検索結果:".to_string()];
+    if !semantic_rank.is_empty() {
+        records.sort_by_key(|asset| {
+            semantic_rank
+                .get(&asset.file_uuid)
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+    }
+    records.truncate(filters.limit);
+
+    let mut lines = vec!["統合写真検索結果:".to_string()];
     if let Some(line) = filters.describe() {
         lines.push(line);
     }
-    let resolved_names = resolved_people
+    let resolved_names = resolved
+        .people
         .iter()
         .filter_map(|person| person.get("display_name").and_then(Value::as_str))
         .take(8)
@@ -1319,6 +1561,12 @@ pub(super) async fn photo_search_impl(
             resolved_names.join(", ")
         ));
     }
+    if !resolved.unresolved_terms.is_empty() {
+        lines.push(format!(
+            "未解決の人物名: {}",
+            resolved.unresolved_terms.join(", ")
+        ));
+    }
     let mut result = ToolResult::ok("photo_search", call_id, step, String::new());
     let mut visible_assets = Vec::new();
     for asset in records {
@@ -1332,6 +1580,18 @@ pub(super) async fn photo_search_impl(
         if !inode_visible {
             continue;
         }
+        let semantic_file = semantic_by_uuid.get(&asset.file_uuid);
+        let relevance = semantic_file
+            .and_then(|file| {
+                file.get("best_relevance")
+                    .or_else(|| file.get("best_score"))
+            })
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0);
+        let matched_queries = semantic_file
+            .and_then(|file| file.get("matched_queries"))
+            .cloned()
+            .unwrap_or_else(|| json!(filters.query_terms));
         visible_assets.push(serde_json::to_value(&asset).unwrap_or_else(|_| json!({})));
         lines.push(format!(
             "{}. {}{}",
@@ -1357,13 +1617,16 @@ pub(super) async fn photo_search_impl(
             "unit_type": "photo_asset",
             "search_role": "photo_search",
             "display_role_ja": "写真検索",
-            "score": 1.0,
-            "relevance": 1.0,
-            "match_reason": filters.query_label(),
+            "score": relevance,
+            "relevance": relevance,
+            "match_reason": if filters.query_terms.is_empty() { "metadata/person filters" } else { "RAG image content + metadata/person filters" },
+            "matched_queries": matched_queries,
         }));
     }
-    let insert_at =
-        1 + usize::from(filters.describe().is_some()) + usize::from(!resolved_names.is_empty());
+    let insert_at = 1
+        + usize::from(filters.describe().is_some())
+        + usize::from(!resolved_names.is_empty())
+        + usize::from(!resolved.unresolved_terms.is_empty());
     lines.insert(insert_at, format!("件数: {}", visible_assets.len()));
     result.content = lines.join("\n");
     result.source_count = Some(result.sources.len());
@@ -1373,7 +1636,9 @@ pub(super) async fn photo_search_impl(
             "query": filters.query_payload(true),
             "result_count": visible_assets.len(),
             "assets": visible_assets,
-            "resolved_people": resolved_people,
+            "resolved_people": resolved.people,
+            "unresolved_people": resolved.unresolved_terms,
+            "semantic_candidate_count": semantic_files.len(),
         }
     }));
     Ok(result)
@@ -1744,18 +2009,50 @@ mod tests {
     }
 
     #[test]
-    fn photo_media_filters_require_people_for_photo_search() {
-        let missing_people = PhotoMediaFilters::from_args(&json!({
+    fn photo_media_filters_support_unified_photo_search_facets() {
+        let place_only = PhotoMediaFilters::from_args(&json!({
             "place": "Tokyo",
         }));
-        assert!(missing_people.people.is_empty());
+        assert!(place_only.people.is_empty());
+        assert!(place_only.has_primary_photo_filter());
 
         let people = PhotoMediaFilters::from_args(&json!({
-            "person_name": "Alice",
-            "person_match": "all",
+            "people": ["佐藤", "鈴木"],
+            "people_match": "all",
+            "queries": ["船の前", "ピース"],
+            "query_match": "all",
+            "cameras": ["nubia Z80 Ultra", "iPhone 16 Pro"],
+            "camera_match": "any",
+            "places": ["千葉県", "神奈川県"],
+            "place_match": "any",
         }));
-        assert_eq!(people.people, vec!["Alice"]);
+        assert_eq!(people.people, vec!["佐藤", "鈴木"]);
         assert!(people.people_match_all);
+        assert!(people.query_match_all);
+        assert!(!people.camera_match_all);
+        assert!(!people.place_match_all);
+        assert_eq!(people.query_terms, vec!["船の前", "ピース"]);
+    }
+
+    #[test]
+    fn photo_media_filters_parse_natural_boolean_operators() {
+        let filters = PhotoMediaFilters::from_args(&json!({
+            "place": "千葉県or神奈川県",
+            "camera": "nubia Z80 Ultra or iPhone 16 Pro",
+            "person": "佐藤and鈴木",
+            "query": "船の前 and ピースしている",
+        }));
+        assert_eq!(filters.places, vec!["千葉県", "神奈川県"]);
+        assert!(!filters.place_match_all);
+        assert_eq!(
+            filters.cameras,
+            vec!["nubia Z80 Ultra", "iPhone 16 Pro"]
+        );
+        assert!(!filters.camera_match_all);
+        assert_eq!(filters.people, vec!["佐藤", "鈴木"]);
+        assert!(filters.people_match_all);
+        assert_eq!(filters.query_terms, vec!["船の前", "ピースしている"]);
+        assert!(filters.query_match_all);
     }
 
     #[test]
@@ -1763,7 +2060,8 @@ mod tests {
         let filters = PhotoMediaFilters::from_args(&json!({
             "person": "Nobody",
         }));
-        let result = empty_photo_search_result("call-1", 1, &filters, Vec::new());
+        let result =
+            empty_photo_search_result("call-1", 1, &filters, Vec::new(), &["Nobody".into()], 0);
         assert!(result.sources.is_empty());
         assert_eq!(result.source_count, Some(0));
         assert!(result.content.contains("件数: 0"));
