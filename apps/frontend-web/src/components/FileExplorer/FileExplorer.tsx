@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    UploadCloud, Search
+    UploadCloud, Search, Move
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
@@ -28,7 +28,7 @@ import {
     isFileNavigatorEmptyTarget,
     isKeyboardEditableTarget,
 } from './utils/fileNavigator';
-import { useTouchMultiSelect, type TouchSweepAction } from './utils/useTouchMultiSelect';
+import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
 
 import {
     isTextFile,
@@ -233,6 +233,23 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     // and the finger, so backtracking un-applies tiles the finger left.
     const touchSweepBaseRef = React.useRef<Inode[]>([]);
     const touchSweepAnchorIdRef = React.useRef<number | null>(null);
+    // touchSelectionActive mirrors touchSelectionModeRef for rendering: it
+    // shows the per-tile checkboxes that selection gestures are scoped to.
+    const [touchSelectionActive, setTouchSelectionActive] = useState(false);
+    const [touchDragGhost, setTouchDragGhost] = useState<{ count: number; label: string; x: number; y: number } | null>(null);
+    const [touchDropTargetIno, setTouchDropTargetIno] = useState<number | null>(null);
+    const touchDragPayloadRef = React.useRef<Inode[]>([]);
+    const touchDragGhostRef = React.useRef<HTMLDivElement>(null);
+    const touchDropTargetRef = React.useRef<{ ino: number; kind: 'tile' | 'crumb'; name: string } | null>(null);
+    const touchSpringTimerRef = React.useRef<number | null>(null);
+    const touchDragPosRef = React.useRef({ x: 0, y: 0 });
+    // Set when spring-loading navigates mid-drag: the drag stays dormant (no
+    // tile targets) until the finger moves away from where it was holding, so
+    // releasing right after entering a folder drops into that folder instead
+    // of whatever tile happens to sit under the finger in the new listing.
+    const touchDragHoldRef = React.useRef<{ x: number; y: number } | null>(null);
+    const pathStackRef = React.useRef<{ id: number, name: string }[]>([]);
+    const touchDragNavigateRef = React.useRef<(target: { ino: number; kind: 'tile' | 'crumb'; name: string }) => void>(() => {});
     const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
     const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
     const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
@@ -318,6 +335,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         selectedFilesRef.current = selectedFiles;
         if (selectedFiles.length === 0) {
             touchSelectionModeRef.current = false;
+            setTouchSelectionActive(false);
         }
     }, [selectedFiles]);
 
@@ -329,6 +347,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         const wasSelected = selectedFilesRef.current.some(f => f.id === fileId);
         const wasInMode = touchSelectionModeRef.current;
         touchSelectionModeRef.current = true;
+        setTouchSelectionActive(true);
         touchSweepBaseRef.current = selectedFilesRef.current;
         touchSweepAnchorIdRef.current = fileId;
 
@@ -383,11 +402,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return next;
         });
     }, []);
-
-    useTouchMultiSelect(fileNavigatorRef, scrollContainerRef, {
-        onLongPress: beginTouchSelection,
-        onSweepOver: applyTouchSweep,
-    });
 
     const scrollFileIntoView = React.useCallback((file: Inode) => {
         window.requestAnimationFrame(() => {
@@ -479,6 +493,129 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         conflictInfo: uploadConflict,
         setConflictInfo: setUploadConflict
     } = useFileUploadGlobal();
+
+    useEffect(() => {
+        pathStackRef.current = pathStack;
+    }, [pathStack]);
+
+    const clearTouchSpringTimer = React.useCallback(() => {
+        if (touchSpringTimerRef.current !== null) {
+            window.clearTimeout(touchSpringTimerRef.current);
+            touchSpringTimerRef.current = null;
+        }
+    }, []);
+
+    const resolveTouchDropTarget = React.useCallback((target: TouchDragTarget) => {
+        const payloadIds = new Set(touchDragPayloadRef.current.map(f => f.id));
+        if (target.fileId != null && !payloadIds.has(target.fileId)) {
+            const file = sortedFilesRef.current.find(f => f.id === target.fileId);
+            if (file && file.kind === 'Directory') {
+                return { ino: file.id, kind: 'tile' as const, name: file.name };
+            }
+        }
+        if (target.dropIno != null
+            && !payloadIds.has(target.dropIno)
+            && target.dropIno !== currentInoRef.current) {
+            const crumb = pathStackRef.current.find(p => p.id === target.dropIno);
+            if (crumb) return { ino: crumb.id, kind: 'crumb' as const, name: crumb.name };
+        }
+        return null;
+    }, []);
+
+    const beginTouchDrag = React.useCallback((fileId: number, x: number, y: number): boolean => {
+        const file = sortedFilesRef.current.find(f => f.id === fileId);
+        if (!file) return false;
+        cancelPendingSingleClick();
+        const selected = selectedFilesRef.current;
+        const payload = touchSelectionModeRef.current && selected.length > 0
+            ? (selected.some(f => f.id === fileId) ? selected : [...selected, file])
+            : [file];
+        touchDragPayloadRef.current = payload;
+        touchDropTargetRef.current = null;
+        setTouchDropTargetIno(null);
+        setTouchDragGhost({ count: payload.length, label: payload[0]?.name ?? '', x, y });
+        return true;
+    }, [cancelPendingSingleClick]);
+
+    const moveTouchDrag = React.useCallback((x: number, y: number, target: TouchDragTarget) => {
+        touchDragPosRef.current = { x, y };
+        const ghost = touchDragGhostRef.current;
+        if (ghost) ghost.style.transform = `translate(${x}px, ${y}px)`;
+
+        const hold = touchDragHoldRef.current;
+        if (hold) {
+            if (Math.hypot(x - hold.x, y - hold.y) < 16) return;
+            touchDragHoldRef.current = null;
+        }
+
+        const next = resolveTouchDropTarget(target);
+        const prev = touchDropTargetRef.current;
+        if ((prev?.ino ?? null) === (next?.ino ?? null)) return;
+        touchDropTargetRef.current = next;
+        setTouchDropTargetIno(next?.ino ?? null);
+        clearTouchSpringTimer();
+        if (next) {
+            // Spring-loading: keep hovering a folder (or breadcrumb) to open
+            // it, so the drag can continue into other directories.
+            touchSpringTimerRef.current = window.setTimeout(() => {
+                touchSpringTimerRef.current = null;
+                touchDropTargetRef.current = null;
+                setTouchDropTargetIno(null);
+                touchDragHoldRef.current = { ...touchDragPosRef.current };
+                touchDragNavigateRef.current(next);
+            }, 600);
+        }
+    }, [clearTouchSpringTimer, resolveTouchDropTarget]);
+
+    const endTouchDrag = React.useCallback((target: TouchDragTarget, cancelled: boolean) => {
+        clearTouchSpringTimer();
+        const payload = touchDragPayloadRef.current;
+        const dormant = touchDragHoldRef.current !== null;
+        touchDragHoldRef.current = null;
+        touchDragPayloadRef.current = [];
+        touchDropTargetRef.current = null;
+        setTouchDragGhost(null);
+        setTouchDropTargetIno(null);
+        if (cancelled || payload.length === 0) return;
+
+        // Explicit target under the finger, or fall back to the directory
+        // currently shown — releasing after spring-loading into a folder
+        // drops the items there. Same-parent drops are a no-op (cancel).
+        let dropIno: number | null = null;
+        const explicit = dormant ? null : resolveTouchDropTarget(target);
+        if (explicit) {
+            dropIno = explicit.ino;
+        } else {
+            const current = currentInoRef.current;
+            const movable = payload.some(f => f.parent_id !== current) && !payload.some(f => f.id === current);
+            if (movable) dropIno = current;
+        }
+        if (dropIno == null) return;
+        navigator.vibrate?.(30);
+        void handleBatchMove(
+            payload.map(f => f.id).filter(id => id !== dropIno),
+            dropIno,
+        );
+    }, [clearTouchSpringTimer, handleBatchMove, resolveTouchDropTarget]);
+
+    // Desktop DnD counterpart of the touch fallback: a drop on empty space or
+    // a non-folder tile moves the items into the directory being viewed.
+    // Items already in this directory (or the directory itself) are a no-op.
+    const handleDropToCurrent = (inos: number[]) => {
+        const pending = inos.filter(ino => ino !== currentIno && !files.some(f => f.id === ino));
+        if (pending.length > 0) void handleBatchMove(pending, currentIno);
+    };
+
+    useEffect(() => clearTouchSpringTimer, [clearTouchSpringTimer]);
+
+    useTouchMultiSelect(fileNavigatorRef, scrollContainerRef, {
+        isSelectionMode: () => touchSelectionModeRef.current,
+        onSweepBegin: beginTouchSelection,
+        onSweepOver: applyTouchSweep,
+        onDragStart: beginTouchDrag,
+        onDragMove: moveTouchDrag,
+        onDragEnd: endTouchDrag,
+    });
 
     const markRecentlyUploadedIno = React.useCallback((ino: number) => {
         recentlyUploadedInosRef.current.add(ino);
@@ -1442,6 +1579,22 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     handleDoubleClickRef.current = handleDoubleClick;
 
     useEffect(() => {
+        touchDragNavigateRef.current = (target) => {
+            if (target.kind === 'tile') {
+                const file = sortedFilesRef.current.find(f => f.id === target.ino);
+                if (!file || file.kind !== 'Directory') return;
+                setFileUuidInUrl(null);
+                setDirTokenInUrl(getDirectoryTokenForUrl(file));
+                setPreviewOpenInUrl(false);
+                handleNavigate(file.id, file.name);
+            } else {
+                // Breadcrumb targets navigate the same way a crumb click does.
+                handleNavigate(target.ino, target.name);
+            }
+        };
+    });
+
+    useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.defaultPrevented) return;
             if (e.code !== 'Space') return;
@@ -1975,6 +2128,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 pathStack={pathStack}
                 onNavigate={handleNavigate}
                 onDropToFolder={(inos, targetIno) => handleBatchMove(inos, targetIno)}
+                touchDropTargetIno={touchDropTargetIno}
                 onCreateFile={handleCreateFile}
                 onCreateFolder={handleCreateFolder}
                 search={search}
@@ -2052,8 +2206,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onConfirmCreateFolder={confirmCreateItem}
                                 onCancelCreateFolder={() => setIsCreatingFolder(false)}
                                 onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
+                                onDropToCurrent={handleDropToCurrent}
                                 loading={loading}
                                 isMobile={isMobile}
+                                selectionActive={touchSelectionActive}
+                                touchDropTargetIno={touchDropTargetIno}
                             />
                         ) : (
                             <FileGrid
@@ -2073,6 +2230,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onConfirmCreateFolder={confirmCreateItem}
                                 onCancelCreateFolder={() => setIsCreatingFolder(false)}
                                 isMobile={isMobile}
+                                selectionActive={touchSelectionActive}
+                                touchDropTargetIno={touchDropTargetIno}
+                                onDropToCurrent={handleDropToCurrent}
                             />
                         )}
                     </div>
@@ -2152,6 +2312,43 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     )}
                 </React.Suspense>
 
+                {touchDragGhost && (
+                    <div
+                        ref={touchDragGhostRef}
+                        style={{
+                            position: 'fixed',
+                            left: 0,
+                            top: 0,
+                            zIndex: 1200,
+                            pointerEvents: 'none',
+                            transform: `translate(${touchDragGhost.x}px, ${touchDragGhost.y}px)`
+                        }}
+                    >
+                        <div
+                            className="glass"
+                            style={{
+                                transform: 'translate(-50%, -130%)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '8px 12px',
+                                borderRadius: '10px',
+                                background: 'rgba(30, 30, 46, 0.92)',
+                                border: '1px solid var(--accent-primary)',
+                                color: 'white',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                maxWidth: '200px',
+                                whiteSpace: 'nowrap'
+                            }}
+                        >
+                            <Move size={14} style={{ flexShrink: 0, color: 'var(--accent-primary)' }} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {touchDragGhost.count === 1 ? touchDragGhost.label : touchDragGhost.count}
+                            </span>
+                        </div>
+                    </div>
+                )}
                 {isMobile && selectedFiles.length >= 1 && (
                     <MobileActionToolbar
                         selectedFiles={selectedFiles}

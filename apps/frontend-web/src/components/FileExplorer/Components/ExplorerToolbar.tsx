@@ -10,6 +10,7 @@ interface ExplorerToolbarProps {
     pathStack: { id: number | string, name: string }[];
     onNavigate: (id: any, name: string) => void;
     onDropToFolder?: (inos: any[], targetIno: any) => void;
+    touchDropTargetIno?: number | null;
     onCreateFile?: () => void;
     onCreateFolder?: () => void;
     search: string;
@@ -27,7 +28,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
     const { t } = useTranslation();
     const {
         onMenuClick, onBack, canBack, pathStack, onNavigate,
-        onDropToFolder,
+        onDropToFolder, touchDropTargetIno,
         onCreateFile, onCreateFolder,
         search, onSearchChange,
         viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload,
@@ -112,7 +113,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 </button>
                 <div className="explorer-title-container" style={{ minWidth: 0, display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '0 1 auto' : 1, minWidth: 0 }}>
-                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} />
+                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
                         <h2 className="explorer-title" style={{ fontSize: '18px', fontWeight: 600, userSelect: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0 }}>{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (

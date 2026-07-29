@@ -2,33 +2,73 @@ import { useEffect, useRef } from 'react';
 
 export type TouchSweepAction = 'add' | 'remove';
 
-interface TouchMultiSelectCallbacks {
-    /**
-     * Fired when a long-press lands on a `[data-file-id]` tile. Return the
-     * sweep action the follow-up drag should apply, or null to ignore the
-     * press (e.g. unknown file id).
-     */
-    onLongPress: (fileId: number) => TouchSweepAction | null;
-    /** Fired for each tile the finger passes over while sweeping. */
-    onSweepOver: (fileId: number, action: TouchSweepAction) => void;
+export interface TouchDragTarget {
+    /** Tile under the finger inside the file navigator, if any. */
+    fileId: number | null;
+    /** External drop target under the finger ([data-touch-drop-ino], e.g. breadcrumbs). */
+    dropIno: number | null;
 }
 
-const LONG_PRESS_MS = 450;
+interface TouchFileGestureCallbacks {
+    isSelectionMode: () => boolean;
+    /**
+     * A sweep gesture begins on this tile — either the stationary long-press
+     * that enters selection mode, or a drag starting on a checkbox while in
+     * selection mode. Toggle the tile, remember it as the sweep anchor, and
+     * return the action the rest of the sweep applies (null to ignore).
+     */
+    onSweepBegin: (fileId: number) => TouchSweepAction | null;
+    onSweepOver: (fileId: number, action: TouchSweepAction) => void;
+    /**
+     * A drag-move begins at (x, y): capture the move payload and show drag
+     * feedback. Return false to ignore the gesture.
+     */
+    onDragStart: (fileId: number, x: number, y: number) => boolean;
+    onDragMove: (x: number, y: number, target: TouchDragTarget) => void;
+    onDragEnd: (target: TouchDragTarget, cancelled: boolean) => void;
+}
+
+/** Stationary hold that enters selection mode (standard) or starts a drag (selection mode). */
+const SELECTION_HOLD_MS = 500;
+/**
+ * Minimum hold before "moving off the tile" counts as a drag-move instead of
+ * a scroll: flicks that start moving earlier than this stay native scrolls.
+ */
+const DRAG_HOLD_MS = 200;
 const MOVE_TOLERANCE_PX = 12;
 const EDGE_ZONE_PX = 56;
 const EDGE_SCROLL_MAX_PX = 14;
 
+type GestureState =
+    /** No gesture in progress. */
+    | 'idle'
+    /** Finger down on a tile outside selection mode; outcome undecided. */
+    | 'pending'
+    /** Finger down on a checkbox in selection mode: tap toggles, dragging sweeps. */
+    | 'checkPending'
+    /** Finger down on a tile body in selection mode: tap toggles, holding starts a drag. */
+    | 'modePending'
+    | 'sweep'
+    | 'drag';
+
 /**
- * Touch-only multi-select for the file navigator: long-press enters selection
- * mode, and keeping the finger down while dragging sweeps additional tiles
- * into (or out of) the selection. Listeners are attached natively with
- * passive:false because React registers touch handlers as passive, which
- * would make preventDefault (needed to stop scrolling during a sweep) a no-op.
+ * Touch gestures for the file navigator.
+ *
+ * Outside selection mode, a tile press resolves three ways: an immediate move
+ * is a native scroll, a short hold (>=DRAG_HOLD_MS) followed by movement
+ * drags that single tile to a folder, and a stationary SELECTION_HOLD_MS
+ * enters selection mode (continuing to drag sweep-selects). In selection
+ * mode, selection changes happen on the per-tile checkboxes (tap toggles,
+ * dragging from one sweeps a range) while a stationary long-press anywhere
+ * else on a tile drags the whole selection to a folder. Listeners are
+ * attached natively with passive:false because React registers touch
+ * handlers as passive, which would make preventDefault (needed to stop
+ * scrolling mid-gesture) a no-op.
  */
 export function useTouchMultiSelect(
     containerRef: React.RefObject<HTMLElement | null>,
     scrollRef: React.RefObject<HTMLElement | null>,
-    callbacks: TouchMultiSelectCallbacks,
+    callbacks: TouchFileGestureCallbacks,
 ) {
     const callbacksRef = useRef(callbacks);
 
@@ -40,15 +80,18 @@ export function useTouchMultiSelect(
         const container = containerRef.current;
         if (!container) return undefined;
 
-        let timer: number | null = null;
+        let state: GestureState = 'idle';
+        let pressTimer: number | null = null;
         let scrollFrame: number | null = null;
+        let pressStartedAt = 0;
         let startX = 0;
         let startY = 0;
         let lastX = 0;
         let lastY = 0;
         let pressFileId: number | null = null;
         let sweepAction: TouchSweepAction | null = null;
-        let longPressFired = false;
+        let suppressClick = false;
+        let gestureTarget: Element | null = null;
 
         const tileIdFromPoint = (x: number, y: number): number | null => {
             const hit = document.elementFromPoint(x, y);
@@ -58,10 +101,23 @@ export function useTouchMultiSelect(
             return Number.isFinite(id) ? id : null;
         };
 
+        const dropInoFromPoint = (x: number, y: number): number | null => {
+            const hit = document.elementFromPoint(x, y);
+            const el = hit instanceof Element ? hit.closest<HTMLElement>('[data-touch-drop-ino]') : null;
+            if (!el) return null;
+            const ino = Number(el.dataset.touchDropIno);
+            return Number.isFinite(ino) ? ino : null;
+        };
+
+        const dragTargetAt = (x: number, y: number): TouchDragTarget => ({
+            fileId: tileIdFromPoint(x, y),
+            dropIno: dropInoFromPoint(x, y),
+        });
+
         const clearTimer = () => {
-            if (timer !== null) {
-                window.clearTimeout(timer);
-                timer = null;
+            if (pressTimer !== null) {
+                window.clearTimeout(pressTimer);
+                pressTimer = null;
             }
         };
 
@@ -72,12 +128,41 @@ export function useTouchMultiSelect(
             }
         };
 
+        // touchmove/touchend keep firing on the element the touch STARTED on,
+        // even after it is removed from the DOM (e.g. spring-loading navigates
+        // mid-drag and unmounts the pressed tile) — but then they no longer
+        // bubble to the container. Attaching the move/end listeners directly
+        // to the start target keeps the gesture alive across such swaps.
+        const detachGestureListeners = () => {
+            if (!gestureTarget) return;
+            gestureTarget.removeEventListener('touchmove', onTouchMove as EventListener);
+            gestureTarget.removeEventListener('touchend', onTouchEnd as EventListener);
+            gestureTarget.removeEventListener('touchcancel', onTouchCancel as EventListener);
+            gestureTarget = null;
+        };
+
+        const attachGestureListeners = (target: Element) => {
+            detachGestureListeners();
+            gestureTarget = target;
+            target.addEventListener('touchmove', onTouchMove as EventListener, { passive: false });
+            target.addEventListener('touchend', onTouchEnd as EventListener, { passive: false });
+            target.addEventListener('touchcancel', onTouchCancel as EventListener);
+        };
+
         const reset = () => {
             clearTimer();
             stopScrollLoop();
+            detachGestureListeners();
+            state = 'idle';
             pressFileId = null;
             sweepAction = null;
-            longPressFired = false;
+        };
+
+        const cancelActiveDrag = () => {
+            if (state === 'drag') {
+                callbacksRef.current.onDragEnd(dragTargetAt(lastX, lastY), true);
+            }
+            reset();
         };
 
         const sweepAt = (x: number, y: number) => {
@@ -86,11 +171,12 @@ export function useTouchMultiSelect(
             if (id !== null) callbacksRef.current.onSweepOver(id, sweepAction);
         };
 
-        // While sweeping near the top/bottom edge the finger tends to stay
-        // still, so touchmove stops firing; keep scrolling from a rAF loop.
+        // While sweeping or dragging near the top/bottom edge the finger tends
+        // to stay still, so touchmove stops firing; keep scrolling from a rAF
+        // loop and re-apply the gesture at the (now shifted) touch point.
         const scrollLoop = () => {
             scrollFrame = null;
-            if (!longPressFired) return;
+            if (state !== 'sweep' && state !== 'drag') return;
             const scroller = scrollRef.current;
             if (scroller) {
                 const rect = scroller.getBoundingClientRect();
@@ -101,96 +187,182 @@ export function useTouchMultiSelect(
                     dy = Math.ceil(((lastY - (rect.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * EDGE_SCROLL_MAX_PX);
                 }
                 if (dy !== 0) {
+                    const before = scroller.scrollTop;
                     scroller.scrollTop += dy;
-                    sweepAt(lastX, lastY);
+                    // Re-apply the gesture only when content actually moved
+                    // under the finger; at the scroll limits this loop must
+                    // not keep re-firing hit-tests (a stationary finger over
+                    // a folder would chain spring-loads otherwise).
+                    if (scroller.scrollTop !== before) {
+                        if (state === 'sweep') {
+                            sweepAt(lastX, lastY);
+                        } else {
+                            callbacksRef.current.onDragMove(lastX, lastY, dragTargetAt(lastX, lastY));
+                        }
+                    }
                 }
             }
             scrollFrame = window.requestAnimationFrame(scrollLoop);
         };
 
-        const onTouchStart = (event: TouchEvent) => {
-            reset();
-            if (event.touches.length !== 1) return;
-            const target = event.target instanceof Element
-                ? event.target.closest<HTMLElement>('[data-file-id]')
+        const startSweep = () => {
+            const action = pressFileId !== null
+                ? callbacksRef.current.onSweepBegin(pressFileId)
                 : null;
-            if (!target || !container.contains(target)) return;
-            const id = Number(target.dataset.fileId);
+            if (action === null) {
+                reset();
+                return;
+            }
+            state = 'sweep';
+            sweepAction = action;
+            suppressClick = true;
+            navigator.vibrate?.(25);
+            scrollFrame = window.requestAnimationFrame(scrollLoop);
+        };
+
+        const startDrag = () => {
+            if (pressFileId === null || !callbacksRef.current.onDragStart(pressFileId, lastX, lastY)) {
+                reset();
+                return;
+            }
+            state = 'drag';
+            suppressClick = true;
+            navigator.vibrate?.(20);
+            callbacksRef.current.onDragMove(lastX, lastY, dragTargetAt(lastX, lastY));
+            scrollFrame = window.requestAnimationFrame(scrollLoop);
+        };
+
+        const onTouchStart = (event: TouchEvent) => {
+            if (event.touches.length !== 1) {
+                cancelActiveDrag();
+                return;
+            }
+            cancelActiveDrag();
+            suppressClick = false;
+
+            const origin = event.target instanceof Element ? event.target : null;
+            const tile = origin?.closest<HTMLElement>('[data-file-id]') ?? null;
+            if (!tile || !container.contains(tile)) return;
+            const id = Number(tile.dataset.fileId);
             if (!Number.isFinite(id)) return;
 
             const touch = event.touches[0];
             pressFileId = id;
+            pressStartedAt = event.timeStamp;
             startX = touch.clientX;
             startY = touch.clientY;
             lastX = startX;
             lastY = startY;
-            timer = window.setTimeout(() => {
-                timer = null;
-                if (pressFileId === null) return;
-                const action = callbacksRef.current.onLongPress(pressFileId);
-                if (action === null) {
-                    reset();
-                    return;
+            if (origin) attachGestureListeners(origin);
+
+            if (callbacksRef.current.isSelectionMode()) {
+                if (origin?.closest('[data-file-check]')) {
+                    state = 'checkPending';
+                } else {
+                    state = 'modePending';
+                    pressTimer = window.setTimeout(() => {
+                        pressTimer = null;
+                        startDrag();
+                    }, SELECTION_HOLD_MS);
                 }
-                longPressFired = true;
-                sweepAction = action;
-                navigator.vibrate?.(20);
-                scrollFrame = window.requestAnimationFrame(scrollLoop);
-            }, LONG_PRESS_MS);
+            } else {
+                state = 'pending';
+                pressTimer = window.setTimeout(() => {
+                    pressTimer = null;
+                    startSweep();
+                }, SELECTION_HOLD_MS);
+            }
         };
 
         const onTouchMove = (event: TouchEvent) => {
             if (event.touches.length !== 1) {
-                reset();
+                cancelActiveDrag();
                 return;
             }
             const touch = event.touches[0];
             lastX = touch.clientX;
             lastY = touch.clientY;
+            const distance = Math.hypot(touch.clientX - startX, touch.clientY - startY);
 
-            if (longPressFired) {
-                event.preventDefault();
-                sweepAt(touch.clientX, touch.clientY);
-                return;
-            }
-            if (timer !== null
-                && Math.hypot(touch.clientX - startX, touch.clientY - startY) > MOVE_TOLERANCE_PX) {
-                // The finger is scrolling, not long-pressing.
-                reset();
+            switch (state) {
+                case 'pending': {
+                    const held = event.timeStamp - pressStartedAt >= DRAG_HOLD_MS;
+                    if (held) {
+                        // The tile is "grabbed": keep the browser from
+                        // starting a scroll while the drag decision lands.
+                        event.preventDefault();
+                    }
+                    if (distance > MOVE_TOLERANCE_PX) {
+                        clearTimer();
+                        if (held) {
+                            startDrag();
+                        } else {
+                            // Moving right away is a scroll.
+                            reset();
+                        }
+                    }
+                    break;
+                }
+                case 'checkPending':
+                    // Drags starting on a checkbox never scroll.
+                    event.preventDefault();
+                    if (distance > MOVE_TOLERANCE_PX) {
+                        clearTimer();
+                        startSweep();
+                    }
+                    break;
+                case 'modePending':
+                    // Tile-body drags scroll; a drag-move needs the
+                    // stationary long-press first.
+                    if (distance > MOVE_TOLERANCE_PX) reset();
+                    break;
+                case 'sweep':
+                    event.preventDefault();
+                    sweepAt(touch.clientX, touch.clientY);
+                    break;
+                case 'drag':
+                    event.preventDefault();
+                    callbacksRef.current.onDragMove(
+                        touch.clientX,
+                        touch.clientY,
+                        dragTargetAt(touch.clientX, touch.clientY),
+                    );
+                    break;
+                default:
+                    break;
             }
         };
 
         const onTouchEnd = (event: TouchEvent) => {
-            if (longPressFired) {
-                // Suppress the synthetic click that would otherwise re-toggle
-                // the tile the long-press started on.
+            if (state === 'drag') {
+                callbacksRef.current.onDragEnd(dragTargetAt(lastX, lastY), false);
+            }
+            if (suppressClick && event.cancelable) {
+                // Suppress the synthetic click that would otherwise toggle the
+                // tile the gesture started on.
                 event.preventDefault();
             }
             reset();
         };
 
         const onTouchCancel = () => {
-            reset();
+            cancelActiveDrag();
         };
 
-        // Android fires contextmenu on long-press; swallow it while our own
-        // long-press gesture is pending or active.
+        // Android fires contextmenu on long-press; swallow it while a gesture
+        // is pending or active.
         const onContextMenu = (event: Event) => {
-            if (timer !== null || longPressFired) event.preventDefault();
+            if (state !== 'idle') event.preventDefault();
         };
 
+        // Only touchstart lives on the container; move/end/cancel are attached
+        // per-gesture to the start target (see attachGestureListeners).
         container.addEventListener('touchstart', onTouchStart, { passive: true });
-        container.addEventListener('touchmove', onTouchMove, { passive: false });
-        container.addEventListener('touchend', onTouchEnd, { passive: false });
-        container.addEventListener('touchcancel', onTouchCancel);
         container.addEventListener('contextmenu', onContextMenu);
 
         return () => {
-            reset();
+            cancelActiveDrag();
             container.removeEventListener('touchstart', onTouchStart);
-            container.removeEventListener('touchmove', onTouchMove);
-            container.removeEventListener('touchend', onTouchEnd);
-            container.removeEventListener('touchcancel', onTouchCancel);
             container.removeEventListener('contextmenu', onContextMenu);
         };
     }, [containerRef, scrollRef]);

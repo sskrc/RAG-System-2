@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { HardDrive, Play, Image as ImageIcon, Music, FolderPlus, Check, X, FileText } from 'lucide-react';
 import type { Inode } from '../../../types';
 import { isImageFile, isVideoFile, isAudioFile, formatSize } from '../../../utils/fileUtils';
@@ -15,7 +15,13 @@ interface FileGridProps {
     onFileDoubleClick: (file: Inode) => void;
     onFileFocus?: (file: Inode) => void;
     onDropToFolder?: (inos: any[], targetFolder: Inode) => void;
+    /** Drop landed on empty space or a non-folder tile: move into the current directory. */
+    onDropToCurrent?: (inos: number[]) => void;
     isMobile?: boolean;
+    /** Touch selection mode: show the per-tile checkboxes selection gestures are scoped to. */
+    selectionActive?: boolean;
+    /** Folder currently hovered by a touch drag-move (highlight only). */
+    touchDropTargetIno?: number | null;
     focusedFileId?: React.Key | null;
     isCreatingFolder?: boolean;
     createItemKind?: 'folder' | 'file';
@@ -34,7 +40,10 @@ export const FileGrid: React.FC<FileGridProps> = ({
     onFileDoubleClick,
     onFileFocus,
     onDropToFolder,
+    onDropToCurrent,
     isMobile,
+    selectionActive,
+    touchDropTargetIno,
     focusedFileId,
     isCreatingFolder,
     createItemKind = 'folder',
@@ -84,7 +93,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
                 springLoadTimerRef.current = setTimeout(() => {
                     onFileDoubleClick(target);
                     setDragOverIno(null);
-                }, 1000);
+                }, 600);
             }
         }
     };
@@ -105,6 +114,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
             springLoadTimerRef.current = null;
         }
         if (target.kind === 'Directory' && onDropToFolder) {
+            e.stopPropagation();
             try {
                 const data = e.dataTransfer.getData('application/json');
                 if (data) {
@@ -119,8 +129,35 @@ export const FileGrid: React.FC<FileGridProps> = ({
             }
         }
     };
+
+    // Internal drags only — OS file drags keep bubbling to the upload zone.
+    const isInternalDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('application/json');
+
+    const handleContainerDragOver = (e: React.DragEvent) => {
+        if (isInternalDrag(e)) e.preventDefault();
+    };
+
+    // Drops on empty space or non-folder tiles land in the current directory
+    // (folder tiles stopPropagation before this fires).
+    const handleContainerDrop = (e: React.DragEvent) => {
+        if (!isInternalDrag(e) || !onDropToCurrent) return;
+        e.preventDefault();
+        try {
+            const data = e.dataTransfer.getData('application/json');
+            if (!data) return;
+            const inos = (JSON.parse(data) as any[]).map(Number).filter(Number.isFinite);
+            if (inos.length > 0) onDropToCurrent(inos);
+        } catch (err) {
+            console.error("Drop failed:", err);
+        }
+    };
+
     return (
-        <div className="file-grid file-grid-container">
+        <div
+            className="file-grid file-grid-container"
+            onDragOver={handleContainerDragOver}
+            onDrop={handleContainerDrop}
+        >
             {isCreatingFolder && (
                 <motion.div
                     key="new-folder"
@@ -164,7 +201,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
             )}
             {files.map((file) => {
                 const isSelected = selectedFiles.some(f => f.id === file.id);
-                const isDragOver = dragOverIno === file.id;
+                const isDragOver = dragOverIno === file.id || touchDropTargetIno === file.id;
                 const isFocused = focusedFileId === file.id;
                 const cardClassName = `file-grid-card${isSelected ? ' is-selected' : ''}${isDragOver ? ' is-dragover' : ''}`;
                 const previewClassName = `file-grid-preview ${file.kind === 'Directory' ? 'is-directory' : 'is-file'}`;
@@ -184,11 +221,49 @@ export const FileGrid: React.FC<FileGridProps> = ({
                         onDrop={(e: any) => handleDrop(e, file)}
                         className={cardClassName}
                         style={{
+                            position: 'relative',
                             outline: isFocused ? '2px solid rgba(255,255,255,0.35)' : 'none',
                             outlineOffset: '2px',
                             boxShadow: isFocused ? 'inset 0 0 0 1px rgba(255,255,255,0.16)' : 'none'
                         }}
                     >
+                        <AnimatePresence initial={false}>
+                            {selectionActive && (
+                                <motion.div
+                                    data-file-check
+                                    initial={{ opacity: 0, scale: 0.4 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.4 }}
+                                    transition={{ duration: 0.15, ease: 'easeOut' }}
+                                    style={{
+                                        position: 'absolute',
+                                        top: 0,
+                                        left: 0,
+                                        zIndex: 2,
+                                        // Generous hit area for tap-toggle and sweep starts.
+                                        padding: '12px',
+                                        display: 'flex'
+                                    }}
+                                >
+                                    <div
+                                        style={{
+                                            width: '22px',
+                                            height: '22px',
+                                            borderRadius: '50%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            background: isSelected ? 'var(--accent-primary)' : 'rgba(20, 20, 32, 0.65)',
+                                            border: isSelected ? '2px solid var(--accent-primary)' : '2px solid rgba(255,255,255,0.55)',
+                                            color: 'white',
+                                            transition: 'all 0.15s ease'
+                                        }}
+                                    >
+                                        {isSelected && <Check size={14} strokeWidth={3} />}
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
                         <div className={previewClassName}>
                             {(isImageFile(file.name) || isVideoFile(file.name) || isAudioFile(file.name)) && file.file_uuid ? (
                                 <div className="file-grid-media">
