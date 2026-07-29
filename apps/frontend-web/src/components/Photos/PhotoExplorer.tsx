@@ -317,14 +317,26 @@ const buildGalleryColumns = (baseWidth: number, zoom: number, minWidth: number, 
   return `repeat(auto-fill, minmax(min(${width}px, 100%), 1fr))`;
 };
 
-// FileExplorer の ?file= と同様に、開いている写真を ?photo=<asset id> として
-// URL に反映する (共有ギャラリーでは使わない)。
+// 開いている写真と人物詳細を URL に反映する (共有ギャラリーでは使わない)。
 const PHOTO_QUERY_PARAM = 'photo';
+const PERSON_QUERY_PARAM = 'person';
+const CLUSTER_QUERY_PARAM = 'cluster';
 
-const getPhotoIdFromUrl = (): number | null => {
-  const raw = new URLSearchParams(window.location.search).get(PHOTO_QUERY_PARAM);
+const getPositiveIntegerQueryParam = (param: string): number | null => {
+  const raw = new URLSearchParams(window.location.search).get(param);
   if (!raw || !/^\d+$/.test(raw)) return null;
-  return Number(raw);
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+};
+
+const getPhotoIdFromUrl = () => getPositiveIntegerQueryParam(PHOTO_QUERY_PARAM);
+
+const getPhotoSubjectFromUrl = () => {
+  const personId = getPositiveIntegerQueryParam(PERSON_QUERY_PARAM);
+  return {
+    personId,
+    clusterId: personId == null ? getPositiveIntegerQueryParam(CLUSTER_QUERY_PARAM) : null,
+  };
 };
 
 const setPhotoIdInUrl = (assetId: number | null) => {
@@ -333,6 +345,25 @@ const setPhotoIdInUrl = (assetId: number | null) => {
     url.searchParams.set(PHOTO_QUERY_PARAM, String(assetId));
   } else {
     url.searchParams.delete(PHOTO_QUERY_PARAM);
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) {
+    window.history.replaceState(window.history.state, '', next);
+  }
+};
+
+const setPhotoSubjectInUrl = (personId: number | null, clusterId: number | null) => {
+  const url = new URL(window.location.href);
+  if (personId != null) {
+    url.searchParams.set(PERSON_QUERY_PARAM, String(personId));
+    url.searchParams.delete(CLUSTER_QUERY_PARAM);
+  } else if (clusterId != null) {
+    url.searchParams.delete(PERSON_QUERY_PARAM);
+    url.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
+  } else {
+    url.searchParams.delete(PERSON_QUERY_PARAM);
+    url.searchParams.delete(CLUSTER_QUERY_PARAM);
   }
   const next = `${url.pathname}${url.search}${url.hash}`;
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -356,9 +387,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const apiBasePath = apiBase.replace(/\/$/, '');
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;
+  const initialPhotoSubject = isSharedGallery
+    ? { personId: null, clusterId: null }
+    : getPhotoSubjectFromUrl();
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
   const unknownDate = t('photos.unknown.date', 'Unknown date');
-  const [tab, setTab] = useState<PhotoTab>('timeline');
+  const [tab, setTab] = useState<PhotoTab>(
+    () => initialPhotoSubject.personId != null || initialPhotoSubject.clusterId != null ? 'people' : 'timeline',
+  );
   const [assets, setAssets] = useState<PhotoAsset[]>([]);
   const [personAssets, setPersonAssets] = useState<PhotoAsset[]>([]);
   const [people, setPeople] = useState<PhotoPerson[]>([]);
@@ -381,8 +417,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [selectedPersonIds, setSelectedPersonIds] = useState<number[]>([]);
   const [personMatch, setPersonMatch] = useState<'any' | 'all'>('any');
   const [selectedClusterId, setSelectedClusterId] = useState<number | ''>('');
-  const [activePersonId, setActivePersonId] = useState<number | null>(null);
-  const [activeClusterId, setActiveClusterId] = useState<number | null>(null);
+  const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
+  const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
   const [personNameSaving, setPersonNameSaving] = useState(false);
   const [personMergeOpen, setPersonMergeOpen] = useState(false);
@@ -686,6 +722,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const previewAssetIdRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (isSharedGallery) return;
+    setPhotoSubjectInUrl(activePersonId, activeClusterId);
+  }, [activeClusterId, activePersonId, isSharedGallery]);
+
+  useEffect(() => {
     previewAssetIdRef.current = previewAsset?.id ?? null;
     if (isSharedGallery || !photoUrlSyncReady.current) return;
     setPhotoIdInUrl(previewAsset?.id ?? null);
@@ -704,6 +745,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     void restore();
 
     const onPopState = () => {
+      const { personId, clusterId } = getPhotoSubjectFromUrl();
+      setActivePersonId(personId);
+      setActiveClusterId(clusterId);
+      setDetail(null);
+      setPersonMergeOpen(false);
+      if (personId != null || clusterId != null) {
+        setTab('people');
+      }
+
       const assetId = getPhotoIdFromUrl();
       if (assetId == null) {
         if (previewAssetIdRef.current != null) closeFullPreview();

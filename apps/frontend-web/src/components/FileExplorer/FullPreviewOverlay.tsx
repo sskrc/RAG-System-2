@@ -2835,8 +2835,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const handleFaceSelect = useCallback((face: PreviewPhotoFace) => {
         if (isShareMode) return;
 
-        const personId = asFiniteNumber(face.person_id);
-        const clusterId = asFiniteNumber(face.effective_cluster_id);
+        const rawPersonId = asFiniteNumber(face.person_id);
+        const rawClusterId = asFiniteNumber(face.effective_cluster_id);
+        const personId = rawPersonId != null && Number.isSafeInteger(rawPersonId) && rawPersonId > 0
+            ? rawPersonId
+            : null;
+        const clusterId = rawClusterId != null && Number.isSafeInteger(rawClusterId) && rawClusterId > 0
+            ? rawClusterId
+            : null;
         if (personId == null && clusterId == null) return;
 
         const url = new URL(window.location.href);

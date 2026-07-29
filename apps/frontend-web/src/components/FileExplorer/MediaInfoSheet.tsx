@@ -947,7 +947,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                     key={face.face.id}
                                     name={face.name}
                                     thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(face.face.id)}
-                                    onSelect={onFaceSelect ? () => onFaceSelect(face.face) : undefined}
+                                    onSelect={
+                                        onFaceSelect && (face.face.person_id != null || face.face.effective_cluster_id != null)
+                                            ? () => onFaceSelect(face.face)
+                                            : undefined
+                                    }
                                     selectLabel={t(
                                         'preview.mediaInfo.jumpToPerson',
                                         { name: face.name, defaultValue: 'Open {{name}} in People' },
