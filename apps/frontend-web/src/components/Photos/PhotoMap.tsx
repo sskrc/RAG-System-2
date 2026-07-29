@@ -51,6 +51,7 @@ function renderClusters(
   layer: L.LayerGroup,
   points: PhotoGeoAsset[],
   onOpenAssetRef: React.MutableRefObject<(assetId: number) => void>,
+  onOpenClusterRef: React.MutableRefObject<(items: PhotoGeoAsset[]) => void>,
 ) {
   layer.clearLayers();
   if (points.length === 0) return;
@@ -84,19 +85,13 @@ function renderClusters(
     });
     const marker = L.marker(center, { icon });
     marker.on('click', () => {
-      if (count === 1 || map.getZoom() >= 18) {
+      // 複数枚のクラスタはズームや代表画像プレビューではなく、含まれる
+      // 写真だけのギャラリーを開く。ズームは通常の地図操作で行う。
+      if (count === 1) {
         onOpenAssetRef.current(representative.id);
         return;
       }
-      const clusterBounds = L.latLngBounds(
-        bucket.items.map((item) => [item.lat, item.lon] as [number, number]),
-      );
-      const targetZoom = map.getBoundsZoom(clusterBounds.pad(0.25));
-      if (targetZoom <= map.getZoom()) {
-        map.setView(clusterBounds.getCenter(), Math.min(map.getZoom() + 2, 19));
-      } else {
-        map.fitBounds(clusterBounds.pad(0.25), { maxZoom: 19 });
-      }
+      onOpenClusterRef.current(bucket.items.slice());
     });
     marker.addTo(layer);
   }
@@ -105,17 +100,23 @@ function renderClusters(
 const PhotoMap: React.FC<{
   points: PhotoGeoAsset[];
   onOpenAsset: (assetId: number) => void;
-}> = ({ points, onOpenAsset }) => {
+  onOpenCluster: (items: PhotoGeoAsset[]) => void;
+}> = ({ points, onOpenAsset, onOpenCluster }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const pointsRef = useRef(points);
   const onOpenAssetRef = useRef(onOpenAsset);
+  const onOpenClusterRef = useRef(onOpenCluster);
   const fittedRef = useRef(false);
 
   useEffect(() => {
     onOpenAssetRef.current = onOpenAsset;
   }, [onOpenAsset]);
+
+  useEffect(() => {
+    onOpenClusterRef.current = onOpenCluster;
+  }, [onOpenCluster]);
 
   useEffect(() => {
     const node = containerRef.current;
@@ -131,7 +132,7 @@ const PhotoMap: React.FC<{
     mapRef.current = map;
     markerLayerRef.current = markerLayer;
 
-    const refresh = () => renderClusters(map, markerLayer, pointsRef.current, onOpenAssetRef);
+    const refresh = () => renderClusters(map, markerLayer, pointsRef.current, onOpenAssetRef, onOpenClusterRef);
     map.on('moveend', refresh);
     map.on('zoomend', refresh);
 
@@ -159,7 +160,7 @@ const PhotoMap: React.FC<{
       const bounds = L.latLngBounds(points.map((point) => [point.lat, point.lon] as [number, number]));
       map.fitBounds(bounds.pad(0.2), { maxZoom: 12 });
     }
-    renderClusters(map, layer, points, onOpenAssetRef);
+    renderClusters(map, layer, points, onOpenAssetRef, onOpenClusterRef);
   }, [points]);
 
   return (

@@ -42,6 +42,7 @@ export const FileList: React.FC<FileListProps> = ({
     onFileFocus,
     onDropToFolder,
     loading,
+    isMobile,
     focusedFileId
 }) => {
     const { t } = useTranslation();
@@ -225,7 +226,7 @@ export const FileList: React.FC<FileListProps> = ({
                                 whileHover={{ background: 'rgba(255,255,255,0.02)' }}
                                 onClick={(e) => handleFileTap(e, file)}
                                 className={`file-list-row ui-list-row ${selectedFiles.some(f => f.id === file.id) ? 'selected' : ''}`}
-                                draggable
+                                draggable={!isMobile}
                                 onDragStart={(e: any) => handleDragStart(e, file)}
                                 onDragOver={(e: any) => handleDragOver(e, file)}
                                 onDragLeave={handleDragLeave}

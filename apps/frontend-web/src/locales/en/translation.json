@@ -662,7 +662,14 @@
             "geoCount": "{{count}} photos on map",
             "back": "Back to places",
             "loadMore": "Load more",
-            "empty": "No photos with location info yet"
+            "empty": "No photos with location info yet",
+            "mapCluster": "Selected map area",
+            "grouping": "Grouping size",
+            "groupingFine": "Fine",
+            "groupingNormal": "Normal",
+            "groupingWide": "Wide",
+            "groupingRegion": "Region",
+            "groupedSuffix": "+{{count}} places"
         },
         "search": {
             "peopleCandidates": "People matches",

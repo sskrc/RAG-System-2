@@ -28,6 +28,7 @@ import {
     isFileNavigatorEmptyTarget,
     isKeyboardEditableTarget,
 } from './utils/fileNavigator';
+import { useTouchMultiSelect, type TouchSweepAction } from './utils/useTouchMultiSelect';
 
 import {
     isTextFile,
@@ -220,6 +221,14 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
     const selectionAnchorIdRef = React.useRef<number | null>(null);
+    // Touch (long-press) selection mode: while active, plain taps toggle
+    // membership like ctrl-click does on desktop. Ref-only — every consumer
+    // reads it inside event handlers, and visible feedback already comes from
+    // tile highlights plus the mobile action toolbar.
+    const touchSelectionModeRef = React.useRef(false);
+    const selectedFilesRef = React.useRef<Inode[]>([]);
+    const sortedFilesRef = React.useRef<Inode[]>([]);
+    const lastTouchSweepFileIdRef = React.useRef<number | null>(null);
     const pendingRevealSelectionIdRef = React.useRef<number | null>(null);
     const pendingUploadRevealIdsRef = React.useRef<number[] | null>(null);
     const [keyboardFocusFileId, setKeyboardFocusFileId] = useState<number | null>(null);
@@ -300,6 +309,76 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setMobileInfoOpen(false);
         setSidebarOpen(false);
     }, [cancelPendingSingleClick]);
+
+    useEffect(() => {
+        selectedFilesRef.current = selectedFiles;
+        if (selectedFiles.length === 0) {
+            touchSelectionModeRef.current = false;
+        }
+    }, [selectedFiles]);
+
+    const beginTouchSelection = React.useCallback((fileId: number): TouchSweepAction | null => {
+        const file = sortedFilesRef.current.find(f => f.id === fileId);
+        if (!file) return null;
+
+        cancelPendingSingleClick();
+        lastTouchSweepFileIdRef.current = fileId;
+        const wasSelected = selectedFilesRef.current.some(f => f.id === fileId);
+        const wasInMode = touchSelectionModeRef.current;
+        touchSelectionModeRef.current = true;
+
+        if (!wasSelected) {
+            activeSidebarDetailsUuidRef.current = null;
+            setKeyboardFocusFileId(file.id);
+            if (selectionAnchorIdRef.current == null) {
+                selectionAnchorIdRef.current = file.id;
+            }
+            setSelectedFiles(prev => (prev.some(f => f.id === fileId) ? prev : [...prev, file]));
+            return 'add';
+        }
+        if (wasInMode) {
+            // Long-press on an already-selected tile while selecting: the
+            // follow-up sweep removes items instead of adding them.
+            setSelectedFiles(prev => prev.filter(f => f.id !== fileId));
+            return 'remove';
+        }
+        // Entering selection mode on an already-selected tile keeps it selected.
+        return 'add';
+    }, [cancelPendingSingleClick]);
+
+    const applyTouchSweep = React.useCallback((fileId: number, action: TouchSweepAction) => {
+        const list = sortedFilesRef.current;
+        const toIndex = list.findIndex(f => f.id === fileId);
+        if (toIndex === -1) return;
+
+        // Fast swipes skip tiles between two touchmove events; apply the
+        // action to the whole span since the previously swept tile.
+        const fromIndex = (() => {
+            const lastId = lastTouchSweepFileIdRef.current;
+            if (lastId == null) return toIndex;
+            const index = list.findIndex(f => f.id === lastId);
+            return index === -1 ? toIndex : index;
+        })();
+        lastTouchSweepFileIdRef.current = fileId;
+
+        const [lo, hi] = fromIndex <= toIndex ? [fromIndex, toIndex] : [toIndex, fromIndex];
+        const range = list.slice(lo, hi + 1);
+        setSelectedFiles(prev => {
+            if (action === 'add') {
+                const have = new Set(prev.map(f => f.id));
+                const additions = range.filter(f => !have.has(f.id));
+                return additions.length > 0 ? [...prev, ...additions] : prev;
+            }
+            const removed = new Set(range.map(f => f.id));
+            const next = prev.filter(f => !removed.has(f.id));
+            return next.length === prev.length ? prev : next;
+        });
+    }, []);
+
+    useTouchMultiSelect(fileNavigatorRef, scrollContainerRef, {
+        onLongPress: beginTouchSelection,
+        onSweepOver: applyTouchSweep,
+    });
 
     const scrollFileIntoView = React.useCallback((file: Inode) => {
         window.requestAnimationFrame(() => {
@@ -795,7 +874,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 file;
 
             selectRangeToFile(file, anchorFile);
-        } else if (e.ctrlKey || e.metaKey) {
+        } else if (e.ctrlKey || e.metaKey || touchSelectionModeRef.current) {
             cancelPendingSingleClick();
             // Toggle selection
             let nextSelection: Inode[];
@@ -1336,6 +1415,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [primaryFileUuid, isAiIndexingSession, aiSummaryEnabled, fetchAiSummary, isPageVisible]); // Only reconnect if file changes or we enter/exit indexing mode
 
     const handleDoubleClick = async (file: Inode) => {
+        // While touch-selecting, a quick double tap is two toggles, not "open".
+        if (touchSelectionModeRef.current) return;
         cancelPendingSingleClick();
         selectFileOnly(file);
         if (file.kind === 'Directory') {
@@ -1531,6 +1612,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return 0;
         });
     }, [files, search, sortConfig, showHidden]);
+
+    useEffect(() => {
+        sortedFilesRef.current = sortedFiles;
+    }, [sortedFiles]);
 
     React.useEffect(() => {
         const targetId = pendingRevealSelectionIdRef.current;

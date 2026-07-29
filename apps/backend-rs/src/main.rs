@@ -648,6 +648,8 @@ fn main() {
     let api_photo_index_storage = storage.clone();
     let api_photo_index_task_queue = task_queue.clone();
     let api_photo_index_event_tx = event_tx.clone();
+    let api_geocode_store = photo_store.clone();
+    let api_geocode_config_store = config_store.clone();
     let api_thumbnail_metadata = metadata_store.clone();
     let api_thumbnail_storage = storage.clone();
     let api_thumbnail_rx = event_tx.subscribe();
@@ -696,6 +698,10 @@ fn main() {
                 api_thumbnail_storage,
                 api_thumbnail_rx,
             ));
+            fs::api::photos::spawn_place_geocode_backfill(
+                api_geocode_store,
+                api_geocode_config_store,
+            );
             if let Err(e) = fs::api::start_api_server(
                 config.api_port.unwrap_or(3000),
                 api_metadata,

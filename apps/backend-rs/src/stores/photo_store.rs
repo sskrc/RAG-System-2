@@ -585,6 +585,21 @@ impl PhotoStore {
         Ok(rows)
     }
 
+    pub fn list_place_geocode_candidates(
+        &self,
+    ) -> Result<Vec<(f64, f64, String)>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT gps_lat, gps_lon, place_label FROM photo_assets
+             WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL
+               AND place_label IS NOT NULL AND place_label != ''",
+        )?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     pub fn upsert_geocode_label(
         &self,
         cache_key: &str,

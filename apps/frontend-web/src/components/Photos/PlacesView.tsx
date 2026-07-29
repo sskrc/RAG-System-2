@@ -11,6 +11,8 @@ interface PhotoPlaceOption {
   key: string;
   label: string;
   display_label?: string | null;
+  // 同じ地名に解決された生のEXIF場所ラベル群。写真の絞り込みはこちらを使う。
+  labels?: string[];
   asset_count: number;
   lat?: number | null;
   lon?: number | null;
@@ -23,13 +25,63 @@ interface PhotoPlacesResponse {
   places?: PhotoPlaceOption[];
   geo_assets?: PhotoGeoAsset[];
   geo_asset_total?: number;
+  pending_geocode?: number;
 }
 
 interface PlaceAssetsResponse {
   assets?: PhotoAsset[];
+  next_offset?: number;
+  has_more?: boolean;
 }
 
+interface GpsBoundsFilter {
+  min_lat: number;
+  max_lat: number;
+  min_lon: number;
+  max_lon: number;
+}
+
+// ギャラリーとして開いている対象。場所カード(地名ラベルで絞り込み)と
+// 地図クラスタ(座標範囲で絞り込み)の2系統がある。
+type PlaceSelection =
+  | { type: 'place'; place: PhotoPlaceOption }
+  | { type: 'cluster'; bounds: GpsBoundsFilter; count: number; label: string | null };
+
 const PLACE_PAGE_SIZE = 200;
+
+// 場所カードのグルーピング粒度。半径(km)内の場所カードを1つに束ねる。
+type PlaceGrouping = 'fine' | 'normal' | 'wide' | 'region';
+const GROUPING_ORDER: PlaceGrouping[] = ['fine', 'normal', 'wide', 'region'];
+const GROUPING_RADIUS_KM: Record<PlaceGrouping, number> = {
+  fine: 0,
+  normal: 3,
+  wide: 15,
+  region: 80,
+};
+const GROUPING_STORAGE_KEY = 'photoPlacesGrouping';
+
+const loadStoredGrouping = (): PlaceGrouping => {
+  try {
+    const stored = window.localStorage.getItem(GROUPING_STORAGE_KEY);
+    if (stored && (GROUPING_ORDER as string[]).includes(stored)) return stored as PlaceGrouping;
+  } catch {
+    // localStorage不可の環境ではデフォルトのまま
+  }
+  return 'normal';
+};
+
+const haversineKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+// 未解決の生EXIFラベル("+35.68+139.69/" など)をタイトルに使わないための判定
+const coordinateLikeLabel = (value: string) => /^[+\-\d.,;/\s°]+$/.test(value.trim());
 
 const yearOf = (value?: string | null) => {
   if (!value) return null;
@@ -46,6 +98,9 @@ const placeDateRangeLabel = (place: PhotoPlaceOption) => {
 };
 
 const placeDisplayLabel = (place: PhotoPlaceOption) => place.display_label?.trim() || place.label;
+
+const placeFilterLabels = (place: PhotoPlaceOption) =>
+  place.labels && place.labels.length > 0 ? place.labels : [place.label];
 
 const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (
   <div className="glass" style={{ minHeight: '240px', borderRadius: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '10px' }}>
@@ -65,40 +120,131 @@ const PlacesView: React.FC<{
   const [data, setData] = useState<PhotoPlacesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activePlace, setActivePlace] = useState<PhotoPlaceOption | null>(null);
+  const [selection, setSelection] = useState<PlaceSelection | null>(null);
+  const [grouping, setGrouping] = useState<PlaceGrouping>(loadStoredGrouping);
   const [placeAssets, setPlaceAssets] = useState<PhotoAsset[]>([]);
   const [placeLoading, setPlaceLoading] = useState(false);
   const [placeLoadingMore, setPlaceLoadingMore] = useState(false);
   const [placeHasMore, setPlaceHasMore] = useState(false);
   const placeRequestSeqRef = useRef(0);
+  const placeNextOffsetRef = useRef(0);
 
   const places = useMemo(() => data?.places ?? [], [data]);
   const geoAssets = useMemo(() => data?.geo_assets ?? [], [data]);
 
+  const groupingLabels: Record<PlaceGrouping, string> = {
+    fine: t('photos.places.groupingFine', 'Fine'),
+    normal: t('photos.places.groupingNormal', 'Normal'),
+    wide: t('photos.places.groupingWide', 'Wide'),
+    region: t('photos.places.groupingRegion', 'Region'),
+  };
+
+  const changeGrouping = useCallback((next: PlaceGrouping) => {
+    setGrouping(next);
+    try {
+      window.localStorage.setItem(GROUPING_STORAGE_KEY, next);
+    } catch {
+      // 保存できなくても表示には影響しない
+    }
+  }, []);
+
+  // 粒度に応じて近接する場所カードを1枚に統合する。写真枚数の多い場所を
+  // 核にして半径内の場所を吸収する貪欲法。座標のない場所は統合しない。
+  const groupedPlaces = useMemo(() => {
+    const radius = GROUPING_RADIUS_KM[grouping];
+    if (radius <= 0 || places.length === 0) return places;
+    const sorted = [...places].sort((a, b) => b.asset_count - a.asset_count);
+    const used = new Set<string>();
+    const result: PhotoPlaceOption[] = [];
+    for (const seed of sorted) {
+      if (used.has(seed.key)) continue;
+      used.add(seed.key);
+      if (seed.lat == null || seed.lon == null) {
+        result.push(seed);
+        continue;
+      }
+      const members = [seed];
+      for (const other of sorted) {
+        if (used.has(other.key) || other.lat == null || other.lon == null) continue;
+        if (haversineKm(seed.lat, seed.lon, other.lat, other.lon) <= radius) {
+          used.add(other.key);
+          members.push(other);
+        }
+      }
+      if (members.length === 1) {
+        result.push(seed);
+        continue;
+      }
+      const labels = members.flatMap(placeFilterLabels);
+      const dateFroms = members.map((m) => m.date_from).filter((v): v is string => !!v);
+      const dateTos = members.map((m) => m.date_to).filter((v): v is string => !!v);
+      result.push({
+        ...seed,
+        display_label: `${placeDisplayLabel(seed)} ${t('photos.places.groupedSuffix', {
+          count: members.length - 1,
+          defaultValue: '+{{count}} places',
+        })}`,
+        labels: Array.from(new Set(labels)),
+        asset_count: members.reduce((sum, m) => sum + m.asset_count, 0),
+        date_from: dateFroms.length > 0 ? dateFroms.reduce((a, b) => (a < b ? a : b)) : null,
+        date_to: dateTos.length > 0 ? dateTos.reduce((a, b) => (a > b ? a : b)) : null,
+      });
+    }
+    result.sort(
+      (a, b) =>
+        b.asset_count - a.asset_count ||
+        placeDisplayLabel(a).toLowerCase().localeCompare(placeDisplayLabel(b).toLowerCase()),
+    );
+    return result;
+  }, [places, grouping, t]);
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    axios
-      .get<PhotoPlacesResponse>(`${apiBasePath}/places`)
-      .then(({ data: response }) => {
-        if (!cancelled) setData(response ?? {});
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(readError(e, t('photos.errors.loadPlaces', 'Failed to load places')));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let polls = 0;
+    const fetchPlaces = (silent: boolean) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      axios
+        .get<PhotoPlacesResponse>(`${apiBasePath}/places`)
+        .then(({ data: response }) => {
+          if (cancelled) return;
+          setData(response ?? {});
+          // 座標ラベルの地名解決はサーバーがバックグラウンドで進める
+          // (Nominatimの制限で約1件/秒)。未解決が残る間は静かに再取得して
+          // 座標表示を地名・施設名に置き換えていく。無応答時の無限ポーリング
+          // を避けるため回数は打ち切る。
+          if ((response?.pending_geocode ?? 0) > 0 && polls < 18) {
+            polls += 1;
+            timer = setTimeout(() => fetchPlaces(true), 10_000);
+          }
+        })
+        .catch((e: unknown) => {
+          if (!cancelled && !silent) setError(readError(e, t('photos.errors.loadPlaces', 'Failed to load places')));
+        })
+        .finally(() => {
+          if (!cancelled && !silent) setLoading(false);
+        });
+    };
+    fetchPlaces(false);
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [apiBasePath, t]);
 
+  const selectionRequestFilter = useCallback((current: PlaceSelection) =>
+    current.type === 'place'
+      ? { places: placeFilterLabels(current.place) }
+      : { gps_bounds: current.bounds },
+  []);
+
   useEffect(() => {
-    // 場所が切り替わったら、前の場所宛ての「もっと読み込む」応答を無効化する
+    // 選択が切り替わったら、前の選択宛ての「もっと読み込む」応答を無効化する
     placeRequestSeqRef.current += 1;
-    if (!activePlace) {
+    if (!selection) {
       setPlaceAssets([]);
       setPlaceHasMore(false);
       return undefined;
@@ -108,14 +254,15 @@ const PlacesView: React.FC<{
     setError(null);
     axios
       .post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
-        places: [activePlace.label],
+        ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
       })
       .then(({ data: response }) => {
         if (cancelled) return;
         const batch = Array.isArray(response?.assets) ? response.assets : [];
         setPlaceAssets(batch);
-        setPlaceHasMore(batch.length >= PLACE_PAGE_SIZE);
+        placeNextOffsetRef.current = typeof response?.next_offset === 'number' ? response.next_offset : batch.length;
+        setPlaceHasMore(typeof response?.has_more === 'boolean' ? response.has_more : batch.length >= PLACE_PAGE_SIZE);
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(readError(e, t('photos.errors.loadAssets', 'Failed to load photo assets')));
@@ -126,21 +273,24 @@ const PlacesView: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [activePlace, apiBasePath, t]);
+  }, [selection, selectionRequestFilter, apiBasePath, t]);
 
   const loadMorePlaceAssets = useCallback(async () => {
-    if (!activePlace || placeLoadingMore) return;
+    if (!selection || placeLoadingMore) return;
     setPlaceLoadingMore(true);
     const requestId = placeRequestSeqRef.current;
     try {
       const { data: response } = await axios.post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
-        places: [activePlace.label],
+        ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
-        offset: placeAssets.length,
+        offset: placeNextOffsetRef.current,
       });
       if (requestId !== placeRequestSeqRef.current) return;
       const batch = Array.isArray(response?.assets) ? response.assets : [];
-      setPlaceHasMore(batch.length >= PLACE_PAGE_SIZE);
+      placeNextOffsetRef.current = typeof response?.next_offset === 'number'
+        ? response.next_offset
+        : placeNextOffsetRef.current + batch.length;
+      setPlaceHasMore(typeof response?.has_more === 'boolean' ? response.has_more : batch.length >= PLACE_PAGE_SIZE);
       if (batch.length > 0) {
         setPlaceAssets((prev) => {
           const seen = new Set(prev.map((asset) => asset.id));
@@ -154,7 +304,7 @@ const PlacesView: React.FC<{
     } finally {
       setPlaceLoadingMore(false);
     }
-  }, [activePlace, apiBasePath, placeAssets.length, placeLoadingMore, t]);
+  }, [selection, selectionRequestFilter, apiBasePath, placeLoadingMore, t]);
 
   const openAssetById = useCallback(async (assetId: number) => {
     try {
@@ -164,12 +314,54 @@ const PlacesView: React.FC<{
         if (activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement) {
           activeElement.blur();
         }
-        onOpenAsset(response.asset, geoAssets);
+        onOpenAsset(response.asset, [response.asset]);
       }
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.loadDetail', 'Failed to load photo detail')));
     }
-  }, [apiBasePath, geoAssets, onOpenAsset, t]);
+  }, [apiBasePath, onOpenAsset, t]);
+
+  // 地図クラスタのクリック: そのクラスタに含まれる写真だけのギャラリーを開く。
+  // クラスタの座標範囲(バウンディングボックス)をサーバー側フィルタに使う。
+  const openCluster = useCallback((items: PhotoGeoAsset[]) => {
+    if (items.length === 0) return;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    const labelCounts = new Map<string, number>();
+    for (const item of items) {
+      minLat = Math.min(minLat, item.lat);
+      maxLat = Math.max(maxLat, item.lat);
+      minLon = Math.min(minLon, item.lon);
+      maxLon = Math.max(maxLon, item.lon);
+      const label = item.place_label?.trim();
+      if (label && !coordinateLikeLabel(label)) {
+        labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+      }
+    }
+    let topLabel: string | null = null;
+    let topCount = 0;
+    for (const [label, count] of labelCounts) {
+      if (count > topCount) {
+        topCount = count;
+        topLabel = label;
+      }
+    }
+    // 境界上の写真が浮動小数の丸めで漏れないよう僅かに広げる
+    const EPS = 1e-6;
+    setSelection({
+      type: 'cluster',
+      count: items.length,
+      label: topLabel,
+      bounds: {
+        min_lat: minLat - EPS,
+        max_lat: maxLat + EPS,
+        min_lon: minLon - EPS,
+        max_lon: maxLon + EPS,
+      },
+    });
+  }, []);
 
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => (
     <div
@@ -224,22 +416,26 @@ const PlacesView: React.FC<{
     return <PlacesEmptyState icon={<Loader2 size={22} className="animate-spin" />} label={t('photos.loading.photos', 'Loading photos...')} />;
   }
 
-  if (activePlace) {
+  if (selection) {
+    const selectionLabel = selection.type === 'place'
+      ? placeDisplayLabel(selection.place)
+      : selection.label ?? t('photos.places.mapCluster', 'Selected map area');
+    const selectionCount = selection.type === 'place' ? selection.place.asset_count : selection.count;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {errorBanner}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button onClick={() => setActivePlace(null)} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
+          <button onClick={() => setSelection(null)} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
             <ArrowLeft size={16} />
             {t('photos.places.back', 'Back to places')}
           </button>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
               <MapPin size={17} style={{ flex: '0 0 auto' }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{placeDisplayLabel(activePlace)}</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectionLabel}</span>
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {t('photos.personView.photosCount', { count: activePlace.asset_count, defaultValue: '{{count}} photos' })}
+              {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
             </div>
           </div>
         </div>
@@ -291,7 +487,11 @@ const PlacesView: React.FC<{
                 margin: isMobile ? '0 -12px' : undefined,
               }}
             >
-              <PhotoMap points={geoAssets} onOpenAsset={(assetId) => void openAssetById(assetId)} />
+              <PhotoMap
+                points={geoAssets}
+                onOpenAsset={(assetId) => void openAssetById(assetId)}
+                onOpenCluster={openCluster}
+              />
               <div
                 style={{
                   position: 'absolute',
@@ -313,13 +513,51 @@ const PlacesView: React.FC<{
             </section>
           )}
 
-          {places.length > 0 && (
+          {groupedPlaces.length > 0 && (
             <section>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', margin: '2px 2px 10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '2px 2px 10px', flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: '13px' }}>{t('photos.places.title', 'Places')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                  {t('photos.places.count', { count: places.length, defaultValue: '{{count}} places' })}
+                  {t('photos.places.count', { count: groupedPlaces.length, defaultValue: '{{count}} places' })}
                 </span>
+                <div
+                  role="group"
+                  aria-label={t('photos.places.grouping', 'Grouping size')}
+                  style={{
+                    marginLeft: 'auto',
+                    display: 'flex',
+                    gap: '2px',
+                    padding: '2px',
+                    borderRadius: '999px',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    background: 'rgba(255,255,255,0.04)',
+                  }}
+                >
+                  {GROUPING_ORDER.map((option) => {
+                    const active = option === grouping;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => changeGrouping(option)}
+                        aria-pressed={active}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: '999px',
+                          border: 'none',
+                          cursor: 'pointer',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          background: active ? 'rgba(79,110,247,0.85)' : 'transparent',
+                          color: active ? '#fff' : 'var(--text-muted)',
+                        }}
+                      >
+                        {groupingLabels[option]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div
                 style={{
@@ -330,14 +568,14 @@ const PlacesView: React.FC<{
                   gap: '10px',
                 }}
               >
-                {places.map((place) => {
+                {groupedPlaces.map((place) => {
                   const rangeLabel = placeDateRangeLabel(place);
                   const displayLabel = placeDisplayLabel(place);
                   return (
                     <button
                       key={place.key}
                       type="button"
-                      onClick={() => setActivePlace(place)}
+                      onClick={() => setSelection({ type: 'place', place })}
                       aria-label={displayLabel}
                       title={displayLabel}
                       style={{

@@ -539,6 +539,11 @@ body {
   align-items: center;
   border-bottom: 1px solid rgba(255, 255, 255, 0.02);
   border-radius: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Long-press enters touch selection mode; keep iOS from showing the
+     text-selection callout instead. */
+  -webkit-touch-callout: none;
 }
 
 .ui-tab-group {
@@ -640,6 +645,10 @@ body {
   gap: 12px;
   text-align: center;
   user-select: none;
+  -webkit-user-select: none;
+  /* Long-press enters touch selection mode; keep iOS from showing the
+     image callout / text-selection UI instead. */
+  -webkit-touch-callout: none;
   transition: all 0.2s ease;
 }
 

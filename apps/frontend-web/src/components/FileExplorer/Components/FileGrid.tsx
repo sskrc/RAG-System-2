@@ -34,6 +34,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
     onFileDoubleClick,
     onFileFocus,
     onDropToFolder,
+    isMobile,
     focusedFileId,
     isCreatingFolder,
     createItemKind = 'folder',
@@ -176,7 +177,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
                         animate={{ opacity: 1, scale: 1 }}
                         whileHover={{ y: -4, background: 'rgba(255,255,255,0.04)' }}
                         onClick={(e) => handleFileTap(e, file)}
-                        draggable
+                        draggable={!isMobile}
                         onDragStart={(e: any) => handleDragStart(e, file)}
                         onDragOver={(e: any) => handleDragOver(e, file)}
                         onDragLeave={handleDragLeave}

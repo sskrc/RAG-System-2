@@ -662,7 +662,14 @@
             "geoCount": "地図上に{{count}}枚",
             "back": "場所一覧に戻る",
             "loadMore": "さらに読み込む",
-            "empty": "位置情報のある写真がまだありません"
+            "empty": "位置情報のある写真がまだありません",
+            "mapCluster": "地図で選択した場所",
+            "grouping": "グループの粒度",
+            "groupingFine": "細かい",
+            "groupingNormal": "標準",
+            "groupingWide": "広め",
+            "groupingRegion": "地域",
+            "groupedSuffix": "ほか{{count}}か所"
         },
         "search": {
             "peopleCandidates": "人物候補",
