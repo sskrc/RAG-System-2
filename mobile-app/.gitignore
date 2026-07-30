@@ -12,11 +12,17 @@ coverage/
 # flutter create が生成するもの (setup.sh で再生成+パッチされるため管理しない)
 .metadata
 /android/
-/ios/
 /linux/
 /macos/
 /windows/
 /web/
+# ios/ 配下は基本無視するが、手動編集する設定ファイルは追跡する
+/ios/*
+!/ios/Runner/
+/ios/Runner/*
+!/ios/Runner/Info.plist
+!/ios/Podfile
+
 
 # IDE
 .idea/
