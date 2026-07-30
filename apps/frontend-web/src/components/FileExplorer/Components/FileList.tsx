@@ -19,6 +19,7 @@ interface FileListProps {
     onSort: (key: string) => void;
     onFileClick: (e: React.MouseEvent, file: Inode) => void;
     onFileDoubleClick: (file: Inode) => void;
+    onFileContextMenu?: (e: React.MouseEvent, file: Inode) => void;
 
     // Create item props
     isCreatingFolder?: boolean;
@@ -44,6 +45,7 @@ interface FileListProps {
 
 export const FileList: React.FC<FileListProps> = ({
     files, selectedFiles, sortConfig, onSort, onFileClick, onFileDoubleClick,
+    onFileContextMenu,
     isCreatingFolder, createItemKind = 'folder', newFolderName, setNewFolderName, newFolderInputRef, onConfirmCreateFolder, onCancelCreateFolder,
     onFileFocus,
     onDropToFolder,
@@ -263,6 +265,7 @@ export const FileList: React.FC<FileListProps> = ({
                                 exit={{ opacity: 0, y: -5 }}
                                 whileHover={{ background: 'rgba(255,255,255,0.02)' }}
                                 onClick={(e) => handleFileTap(e, file)}
+                                onContextMenu={(e) => onFileContextMenu?.(e, file)}
                                 className={`file-list-row ui-list-row ${selectedFiles.some(f => f.id === file.id) ? 'selected' : ''}`}
                                 draggable={!isMobile}
                                 onDragStart={(e: any) => handleDragStart(e, file)}

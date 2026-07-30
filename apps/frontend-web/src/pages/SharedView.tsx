@@ -9,6 +9,7 @@ import { FileList } from '../components/FileExplorer/Components/FileList';
 import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
 import ExplorerToolbar from '../components/FileExplorer/Components/ExplorerToolbar';
 import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmModal';
+import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import type { Inode } from '../types';
 
@@ -143,6 +144,8 @@ const SharedView: React.FC = () => {
     const [search, setSearch] = useState('');
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
     const [writeBusy, setWriteBusy] = useState(false);
+    const [renameModalOpen, setRenameModalOpen] = useState(false);
+    const [renameTarget, setRenameTarget] = useState<Inode | null>(null);
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -388,18 +391,33 @@ const SharedView: React.FC = () => {
 
     const selectedUuid = selectedFiles[0]?.file_uuid?.trim() || '';
 
-    const handleRenameSelected = async () => {
+    const handleRenameSelected = () => {
         if (!info?.allow_write || selectedFiles.length !== 1 || !selectedUuid) return;
-        const nextName = window.prompt(getUiText(t).actions.renamePrompt, selectedFiles[0].name);
-        if (!nextName?.trim() || nextName.trim() === selectedFiles[0].name) return;
+        setRenameTarget(selectedFiles[0]);
+        setRenameModalOpen(true);
+    };
+
+    const handleConfirmRename = async (nextName: string) => {
+        if (!renameTarget?.file_uuid?.trim()) return;
         setWriteBusy(true);
         try {
             await axios.post(`/api/v1/public/shares/${token}/files/rename`, {
-                uuid: selectedUuid,
-                new_name: nextName.trim(),
+                uuid: renameTarget.file_uuid.trim(),
+                new_name: nextName,
             });
             setSelectedFiles([]);
             refreshCurrentDirectory();
+        } catch (e: any) {
+            if (axios.isAxiosError(e) && e.response?.status === 409) {
+                throw Object.assign(
+                    new Error(t('shared.actions.renameConflict.message', {
+                        name: nextName,
+                        defaultValue: `"${nextName}" already exists. Please choose a different name.`,
+                    }) as string),
+                    { code: 'NAME_CONFLICT' }
+                );
+            }
+            throw new Error(t('hooks.renameFailed', { defaultValue: 'Rename failed' }) as string);
         } finally {
             setWriteBusy(false);
         }
@@ -1242,6 +1260,17 @@ const SharedView: React.FC = () => {
                     onConfirm={confirmDeleteSelected}
                     items={itemsToDelete}
                 />
+                {renameModalOpen && renameTarget && (
+                    <RenameModal
+                        isOpen={renameModalOpen}
+                        onClose={() => {
+                            setRenameModalOpen(false);
+                            setRenameTarget(null);
+                        }}
+                        initialName={renameTarget.name}
+                        onConfirm={handleConfirmRename}
+                    />
+                )}
             </div>
         );
     }

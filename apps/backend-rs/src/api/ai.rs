@@ -420,7 +420,8 @@ pub async fn proxy_image_upscale_download(
 }
 
 const SUMMARY_EMPTY_MESSAGE: &str = "このファイルの要約はまだありません。";
-const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 5] = [
+const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 6] = [
+    "video_frame_caption",
     "image_caption",
     "image_ocr",
     "media_transcript",
@@ -614,6 +615,7 @@ fn localized_unit_type_label(unit_type: &str) -> String {
     match unit_type.to_lowercase().as_str() {
         "metadata" => "メタデータ",
         "image_caption" => "画像キャプション",
+        "video_frame_caption" => "動画フレームキャプション",
         "image_ocr" => "画像OCR",
         "text_chunk" => "本文チャンク",
         "media_transcript" => "文字起こし",
@@ -645,6 +647,7 @@ fn localized_search_role_label(payload: &Map<String, Value>) -> String {
         "body" => "本文",
         "caption" => "キャプション",
         "image_caption" => "画像キャプション",
+        "video_frame_caption" => "動画フレームキャプション",
         "image_ocr" => "画像OCR",
         "metadata" => "メタデータ",
         "ocr" => "OCR",

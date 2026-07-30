@@ -18,6 +18,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 
 import FileList from './Components/FileList';
 import FileGrid from './Components/FileGrid';
+import FileContextMenu from './Components/FileContextMenu';
 
 import ExplorerToolbar from './Components/ExplorerToolbar';
 import MobileActionToolbar from './Components/MobileActionToolbar';
@@ -327,6 +328,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [isDragging, setIsDragging] = useState(false);
     const [shareModalOpen, setShareModalOpen] = useState(false);
     const [shareTarget, setShareTarget] = useState<Inode | null>(null);
+    const [fileContextMenu, setFileContextMenu] = useState<{ file: Inode; x: number; y: number } | null>(null);
     const aiIndexCacheRef = useRef<Map<string, AiIndexReport>>(new Map());
     const richMetadataCacheRef = useRef<Map<string, any>>(new Map());
     const isUrlRestoreInProgressRef = useRef(false);
@@ -375,6 +377,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setKeyboardFocusFileId(null);
         setMobileInfoOpen(false);
         setSidebarOpen(false);
+        setFileContextMenu(null);
     }, [cancelPendingSingleClick]);
 
     useEffect(() => {
@@ -1041,6 +1044,23 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         cancelPendingSingleClick();
         selectFileOnly(file);
         activateSingleFileSidebar(file);
+    };
+
+    const openMobileDetails = (file: Inode) => {
+        selectSingleFile(file);
+        setMobileInfoOpen(true);
+    };
+
+    const handleFileContextMenu = (e: React.MouseEvent, file: Inode) => {
+        // Android can synthesize contextmenu during the touch-selection gesture.
+        // The touch handler marks that event as prevented, so do not turn it into
+        // a mouse-style action menu.
+        if (e.defaultPrevented || e.nativeEvent.defaultPrevented) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        selectSingleFile(file);
+        setFileContextMenu({ file, x: e.clientX, y: e.clientY });
     };
 
     const scheduleSingleClickActivation = React.useCallback((file: Inode) => {
@@ -2258,6 +2278,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onSort={handleSort}
                                 onFileClick={handleFileClick}
                                 onFileDoubleClick={handleDoubleClick}
+                                onFileContextMenu={handleFileContextMenu}
                                 onFileFocus={focusFileWithoutSelection}
                                 isCreatingFolder={isCreatingFolder}
                                 createItemKind={createItemKind}
@@ -2281,6 +2302,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 loading={loading}
                                 onFileClick={handleFileClick}
                                 onFileDoubleClick={handleDoubleClick}
+                                onFileContextMenu={handleFileContextMenu}
                                 onFileFocus={focusFileWithoutSelection}
                                 onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
                                 isCreatingFolder={isCreatingFolder}
@@ -2410,6 +2432,23 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         </div>
                     </div>
                 )}
+                {fileContextMenu && (
+                    <FileContextMenu
+                        file={fileContextMenu.file}
+                        x={fileContextMenu.x}
+                        y={fileContextMenu.y}
+                        allowSharing={allowSharing}
+                        showDetails={isMobile}
+                        onRename={(file) => {
+                            setRenamingIno(file.id);
+                            setEditName(file.name);
+                        }}
+                        onDelete={(file) => handleDelete([file])}
+                        onShare={handleShare}
+                        onDetails={openMobileDetails}
+                        onClose={() => setFileContextMenu(null)}
+                    />
+                )}
                 {isMobile && selectedFiles.length >= 1 && (
                     <MobileActionToolbar
                         selectedFiles={selectedFiles}
@@ -2425,7 +2464,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         onDelete={(files) => handleDelete(files)}
                         onShare={handleShare}
                         allowSharing={allowSharing}
-                        onInfo={() => setMobileInfoOpen(true)}
+                        onInfo={openMobileDetails}
                         onClose={() => setSelectedFiles([])}
                     />
                 )}
@@ -2561,9 +2600,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             isOpen={renamingIno !== null}
                             onClose={() => setRenamingIno(null)}
                             initialName={editName}
-                            onConfirm={(newName: string) => {
-                                if (renamingIno) handleRename(renamingIno, newName);
-                                setRenamingIno(null);
+                            onConfirm={async (newName: string) => {
+                                if (renamingIno !== null) {
+                                    await handleRename(renamingIno, newName);
+                                }
                             }}
                         />
                     )}

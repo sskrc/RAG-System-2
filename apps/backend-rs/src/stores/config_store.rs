@@ -86,6 +86,7 @@ impl ConfigStore {
             ai_index_require_idle: get_b("ai_index_require_idle"),
             ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
             ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
+            ai_index_video_frame_interval_seconds: get_u64("ai_index_video_frame_interval_seconds"),
             ollama_base_url: get_s("ollama_base_url"),
             ollama_chat_model: get_s("ollama_chat_model"),
             ollama_vision_model: get_s("ollama_vision_model"),
@@ -223,6 +224,12 @@ impl ConfigStore {
         upsert(
             "ai_index_max_image_pixels",
             config.ai_index_max_image_pixels.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "ai_index_video_frame_interval_seconds",
+            config
+                .ai_index_video_frame_interval_seconds
+                .map(|v| v.to_string()),
         )?;
         upsert("ollama_base_url", config.ollama_base_url.clone())?;
         upsert("ollama_chat_model", config.ollama_chat_model.clone())?;

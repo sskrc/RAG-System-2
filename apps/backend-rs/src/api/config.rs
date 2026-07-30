@@ -67,6 +67,10 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.ai_index_max_image_pixels = cfg
         .ai_index_max_image_pixels
         .unwrap_or(app.ai_index_max_image_pixels);
+    app.ai_index_video_frame_interval_seconds = cfg
+        .ai_index_video_frame_interval_seconds
+        .filter(|value| *value > 0)
+        .unwrap_or(app.ai_index_video_frame_interval_seconds);
     if let Some(value) = cfg.ollama_base_url {
         app.ollama_base_url = value;
     }
@@ -214,6 +218,7 @@ pub struct PatchConfig {
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
+    pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ollama_base_url: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
@@ -338,6 +343,16 @@ pub async fn update_config(
     }
     if let Some(val) = payload.ai_index_max_image_pixels {
         cfg.ai_index_max_image_pixels = Some(val);
+    }
+    if let Some(val) = payload.ai_index_video_frame_interval_seconds {
+        if val == 0 {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                "Video frame interval seconds must be at least 1".to_string(),
+            )
+                .into_response();
+        }
+        cfg.ai_index_video_frame_interval_seconds = Some(val);
     }
     if let Some(val) = payload.ollama_base_url {
         cfg.ollama_base_url = Some(val);

@@ -421,8 +421,13 @@ async fn apply_index_result(
             .map_err(|error| error.to_string())?;
 
     emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
-    emit_photo_people_changed_for_asset(&photo_store, event_tx, Some(summary.asset.id), "index_result")
-        .await;
+    emit_photo_people_changed_for_asset(
+        &photo_store,
+        event_tx,
+        Some(summary.asset.id),
+        "index_result",
+    )
+    .await;
     if let Err(error) = refresh_similarity_for_asset(photo_store, event_tx, summary.asset.id).await
     {
         eprintln!(
@@ -503,11 +508,13 @@ fn video_frame_timestamps(duration_seconds: Option<f64>, max_frames: usize) -> V
         return vec![Some(duration / 2.0)];
     }
 
-    let max_timestamp = (duration - 0.001).max(0.0);
+    // Keep every requested timestamp strictly before the container duration.
+    // Seeking to `duration - 0.001` can still land after the final decodable
+    // frame (especially for variable-frame-rate MOV files), in which case
+    // ffmpeg exits successfully but writes no image.
+    let interval = duration / count as f64;
     (0..count)
-        .map(|index| {
-            Some((index as f64 * max_timestamp / (count.saturating_sub(1) as f64)).max(0.0))
-        })
+        .map(|index| Some(index as f64 * interval))
         .collect()
 }
 
@@ -844,7 +851,16 @@ mod tests {
         let timestamps = video_frame_timestamps(Some(10.0), 3);
         assert_eq!(timestamps.len(), 3);
         assert!((timestamps[0].unwrap() - 0.0).abs() < 1e-9);
-        assert!((timestamps[1].unwrap() - 4.9995).abs() < 1e-6);
-        assert!((timestamps[2].unwrap() - 9.999).abs() < 1e-6);
+        assert!((timestamps[1].unwrap() - (10.0 / 3.0)).abs() < 1e-6);
+        assert!((timestamps[2].unwrap() - (20.0 / 3.0)).abs() < 1e-6);
+        assert!(timestamps
+            .iter()
+            .flatten()
+            .all(|timestamp| *timestamp < 10.0));
+    }
+
+    #[test]
+    fn video_frame_timestamps_use_midpoint_for_single_frame() {
+        assert_eq!(video_frame_timestamps(Some(10.0), 1), vec![Some(5.0)]);
     }
 }

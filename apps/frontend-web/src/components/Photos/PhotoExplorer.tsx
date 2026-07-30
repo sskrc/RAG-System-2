@@ -27,7 +27,7 @@ import {
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { Inode } from '../../types';
-import { SmartThumbnailImage, assetThumbnailUrl, galleryThumbnailUrl, readError } from './photoShared';
+import { SmartThumbnailImage, VideoDurationBadge, assetThumbnailUrl, galleryThumbnailUrl, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import PlacesView from './PlacesView';
 import MapAreaPicker from './MapAreaPicker';
@@ -1609,6 +1609,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           }
           style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', display: 'block' }}
         />
+        <VideoDurationBadge
+          mediaType={asset.media_type}
+          durationMs={asset.duration_ms}
+          label={t('preview.mediaInfo.video', 'Video')}
+        />
         {previewDerivativeOverlay(asset)}
       </div>
     </div>
@@ -3100,6 +3105,11 @@ const DuplicateDeleteModal: React.FC<{
                             alt=""
                             fallback={<ImageIcon size={24} style={{ color: 'rgba(255,255,255,0.42)' }} />}
                             style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                          />
+                          <VideoDurationBadge
+                            mediaType={asset.media_type}
+                            durationMs={asset.duration_ms}
+                            label={t('preview.mediaInfo.video', 'Video')}
                           />
                           <span
                             style={{

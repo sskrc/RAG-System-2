@@ -40,6 +40,7 @@ export interface UnifiedConfig {
   ai_index_require_idle: boolean;
   ai_index_idle_grace_seconds: number;
   ai_index_max_image_pixels: number;
+  ai_index_video_frame_interval_seconds: number;
   ollama_base_url: string;
   ollama_chat_model: string;
   ollama_vision_model: string;
@@ -98,6 +99,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   ai_index_require_idle: true,
   ai_index_idle_grace_seconds: 30,
   ai_index_max_image_pixels: 1536 * 1024,
+  ai_index_video_frame_interval_seconds: 60,
   ollama_base_url: 'http://127.0.0.1:11434',
   ollama_chat_model: 'llama3.2:3b',
   ollama_vision_model: 'llava:7b',

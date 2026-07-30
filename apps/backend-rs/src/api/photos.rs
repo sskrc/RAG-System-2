@@ -686,29 +686,26 @@ pub async fn preview_asset(
     )
     .await
     {
-        Ok(Some(path)) => match serve_preview_file(
-            &headers,
-            path.as_path(),
-            content_type,
-            "private, no-cache",
-        )
-        .await
-        {
-            Ok(response) => {
-                let _ = state
-                    .photo_store
-                    .mark_asset_derivative_status(asset.id, "ready", None);
-                response.into_response()
+        Ok(Some(path)) => {
+            match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache")
+                .await
+            {
+                Ok(response) => {
+                    let _ = state
+                        .photo_store
+                        .mark_asset_derivative_status(asset.id, "ready", None);
+                    response.into_response()
+                }
+                Err((status, message)) => {
+                    let _ = state.photo_store.mark_asset_derivative_status(
+                        asset.id,
+                        "error",
+                        Some(&message),
+                    );
+                    (status, message).into_response()
+                }
             }
-            Err((status, message)) => {
-                let _ = state.photo_store.mark_asset_derivative_status(
-                    asset.id,
-                    "error",
-                    Some(&message),
-                );
-                (status, message).into_response()
-            }
-        },
+        }
         Ok(None) => {
             let error = "Original file not found";
             let _ =
@@ -3188,7 +3185,11 @@ fn build_video_preview_args(
         "-map".to_string(),
         "0:v:0".to_string(),
         "-map".to_string(),
-        "0:a?".to_string(),
+        // Map only the primary audio stream. Recent iPhone MOV files can also
+        // contain an APAC spatial-audio stream that ffmpeg recognizes as audio
+        // but cannot decode; mapping every audio stream makes preview encoding
+        // fail before it starts.
+        "0:a:0?".to_string(),
         "-vf".to_string(),
         video_filter_chain.to_string(),
         "-pix_fmt".to_string(),
@@ -4336,11 +4337,11 @@ fn ensure_internal_request(
 mod tests {
     use super::{
         build_legacy_image_preview_args, build_reverse_geocoded_full_address,
-        build_reverse_geocoded_place_label, coordinate_like_place_label, is_heic_extension,
-        photo_preview_content_type, photo_preview_extension, requested_ids_match,
-        resolve_preview_range, serve_preview_file, video_preview_encoder_quality,
-        video_preview_fps_filter, video_preview_scale_filter, NominatimReverseResponse,
-        PreviewRange, VideoPreviewEncoder,
+        build_reverse_geocoded_place_label, build_video_preview_args, coordinate_like_place_label,
+        is_heic_extension, photo_preview_content_type, photo_preview_extension,
+        requested_ids_match, resolve_preview_range, serve_preview_file,
+        video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
+        NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
     use std::collections::{HashMap, HashSet};
@@ -4413,6 +4414,23 @@ mod tests {
             video_preview_encoder_quality(VideoPreviewEncoder::LibvpxVp9, 80),
             63
         );
+    }
+
+    #[test]
+    fn video_preview_maps_only_the_primary_audio_stream() {
+        let args = build_video_preview_args(
+            VideoPreviewEncoder::LibvpxVp9,
+            "/input.mov",
+            "/output.webm",
+            "scale=1280:720",
+            30,
+        );
+        let mapped_streams = args
+            .windows(2)
+            .filter_map(|window| (window[0] == "-map").then_some(window[1].as_str()))
+            .collect::<Vec<_>>();
+
+        assert_eq!(mapped_streams, vec!["0:v:0", "0:a:0?"]);
     }
 
     #[test]

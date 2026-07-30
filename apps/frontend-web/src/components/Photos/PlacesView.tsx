@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
 import type { PhotoGeoAsset } from './PhotoMap';
-import { SmartThumbnailImage, galleryThumbnailUrl, readError } from './photoShared';
+import { SmartThumbnailImage, VideoDurationBadge, galleryThumbnailUrl, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 
 interface PhotoPlaceOption {
@@ -378,6 +378,7 @@ const PlacesView: React.FC<{
         }
       }}
       style={{
+        position: 'relative',
         padding: 0,
         border: 'none',
         borderRadius: 0,
@@ -402,6 +403,11 @@ const PlacesView: React.FC<{
           </span>
         }
         style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', display: 'block' }}
+      />
+      <VideoDurationBadge
+        mediaType={asset.media_type}
+        durationMs={asset.duration_ms}
+        label={t('preview.mediaInfo.video', 'Video')}
       />
     </div>
   );

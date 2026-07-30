@@ -175,6 +175,57 @@ fn run_thumbnail_imagemagick(args: &[String]) -> Option<std::process::Output> {
     last
 }
 
+const HEIF_FAMILY_BRANDS: [&[u8; 4]; 10] = [
+    b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis",
+];
+
+fn heif_family_brand_matches(brand: &[u8]) -> bool {
+    HEIF_FAMILY_BRANDS
+        .iter()
+        .any(|supported| brand == supported.as_slice())
+}
+
+fn looks_like_heif_family_container(bytes: &[u8]) -> bool {
+    if bytes.len() < 16 || &bytes[4..8] != b"ftyp" {
+        return false;
+    }
+
+    heif_family_brand_matches(&bytes[8..12])
+        || bytes[16..].chunks_exact(4).any(heif_family_brand_matches)
+}
+
+fn decode_thumbnail_image(
+    read_path: &std::path::Path,
+    raw_data: &[u8],
+    needs_imagemagick: bool,
+) -> Option<(image::DynamicImage, bool)> {
+    if let Ok(image) = image::load_from_memory(raw_data) {
+        return Some((image, false));
+    }
+
+    if looks_like_heif_family_container(raw_data) {
+        let png = crate::common::thumbnail::decode_heic_primary_png(read_path, Some(512)).ok()?;
+        let image = image::load_from_memory(&png).ok()?;
+        return Some((image, false));
+    }
+
+    if needs_imagemagick {
+        return None;
+    }
+
+    let read_path_str = read_path.to_str()?;
+    let args = vec![
+        read_path_str.to_string(),
+        "-auto-orient".to_string(),
+        "-thumbnail".to_string(),
+        "512x512>".to_string(),
+        "png:-".to_string(),
+    ];
+    let output = run_thumbnail_imagemagick(&args)?;
+    let image = image::load_from_memory(&output.stdout).ok()?;
+    Some((image, true))
+}
+
 pub async fn get_link_status(
     headers: axum::http::HeaderMap,
     Path(ino): Path<u64>,
@@ -520,6 +571,23 @@ mod acl_update_tests {
         assert_eq!(root.visible_users.get("1001"), Some(&2u32));
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 2));
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
+    }
+}
+
+#[cfg(test)]
+mod thumbnail_decode_tests {
+    use super::looks_like_heif_family_container;
+
+    #[test]
+    fn detects_heif_family_ftyp_boxes() {
+        let heif_bytes = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00";
+        assert!(looks_like_heif_family_container(heif_bytes));
+    }
+
+    #[test]
+    fn ignores_png_magic_bytes() {
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x00IHDR";
+        assert!(!looks_like_heif_family_container(png_bytes));
     }
 }
 
@@ -1431,10 +1499,10 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             std::fs::read(&read_path_buf).ok()?
         };
 
-        let mut img = image::load_from_memory(&raw_data).ok()?;
-        if !needs_imagemagick {
-            // The ImageMagick branch above already bakes orientation via -auto-orient;
-            // the `image` crate does not apply EXIF orientation on decode, so do it here.
+        let (mut img, baked_orientation) =
+            decode_thumbnail_image(&read_path_buf, &raw_data, needs_imagemagick)?;
+        if !baked_orientation {
+            // Direct decodes keep the source orientation metadata, so normalize it here.
             let orientation =
                 crate::common::exif_orientation::read_orientation_numeric(&read_path_buf);
             img = crate::common::exif_orientation::apply_orientation(img, orientation);
@@ -1493,8 +1561,9 @@ pub async fn rotate_image_file(
     let write_result = tokio::task::spawn_blocking(move || {
         let current = crate::common::exif_orientation::read_orientation_numeric(&task_read_path);
         let current_degrees = crate::common::exif_orientation::orientation_to_degrees(current);
-        let new_degrees =
-            crate::common::exif_orientation::normalize_degrees(current_degrees as i32 + delta_degrees);
+        let new_degrees = crate::common::exif_orientation::normalize_degrees(
+            current_degrees as i32 + delta_degrees,
+        );
         let new_orientation = crate::common::exif_orientation::degrees_to_orientation(new_degrees);
         crate::common::exif_orientation::write_orientation(&task_read_path, new_orientation)
             .map(|()| new_orientation)
@@ -1528,9 +1597,10 @@ pub async fn rotate_image_file(
                 let _ = bg_state
                     .photo_store
                     .update_asset_orientation(asset.id, bg_orientation_string);
-                let _ = bg_state
-                    .photo_store
-                    .mark_asset_derivative_status(asset.id, "generating", None);
+                let _ =
+                    bg_state
+                        .photo_store
+                        .mark_asset_derivative_status(asset.id, "generating", None);
                 super::photos::remove_cached_photo_previews(&bg_state.storage, &asset.file_uuid)
                     .await;
                 let regenerated = super::photos::ensure_cached_photo_preview(
@@ -1555,9 +1625,11 @@ pub async fn rotate_image_file(
                         );
                     }
                     Err(e) => {
-                        let _ = bg_state
-                            .photo_store
-                            .mark_asset_derivative_status(asset.id, "error", Some(&e));
+                        let _ = bg_state.photo_store.mark_asset_derivative_status(
+                            asset.id,
+                            "error",
+                            Some(&e),
+                        );
                     }
                 }
                 if let Ok(Some(updated)) = bg_state.photo_store.get_asset(asset.id) {

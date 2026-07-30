@@ -86,7 +86,9 @@
         "shareFile": "ファイルを共有",
         "sharingLinkFor": "共有対象:",
         "saveFailed": "ファイルの保存に失敗しました。権限を確認してください。",
-        "dropToUploadTo": "{{name}} にドロップしてアップロード"
+        "dropToUploadTo": "{{name}} にドロップしてアップロード",
+        "contextMenuLabel": "{{name}}の操作",
+        "contextMenuRename": "名前の変更"
     },
     "sidebar": {
         "infoTitle": "情報",
@@ -806,6 +808,7 @@
         "download": "ダウンロード",
         "downloading": "ダウンロード中...",
         "rename": "名前変更",
+        "details": "詳細",
         "move": "移動",
         "close": "閉じる",
         "open": "開く",
@@ -1305,6 +1308,8 @@
             "indexingGroupDescription": "AI worker が使うインデックスの実行間隔と画像サイズを制御します。",
             "idleGraceSeconds": "アイドル猶予秒数",
             "maxImagePixels": "最大画像ピクセル数",
+            "videoFrameIntervalSeconds": "動画フレーム取得間隔（秒）",
+            "videoFrameIntervalDescription": "指定した間隔で1フレームを取得します。最初のフレームは、5秒以上の動画では固定で5秒目、5秒未満では動画の先頭です。",
             "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
             "indexingDeviceNoteTitle": "インデックス用デバイスの注意",
             "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。"
@@ -1507,6 +1512,11 @@
             "newFolderDefault": "新しいフォルダ",
             "newFolderPrompt": "フォルダ名",
             "renamePrompt": "新しい名前",
+            "renameConflict": {
+                "title": "名前の衝突",
+                "message": "「{{name}}」は既に存在します。別の名前を入力してください。",
+                "hint": "名前を修正してからもう一度保存してください。"
+            },
             "directoryContents": "ディレクトリの内容",
             "items": "個のアイテム",
             "noPreview": "インラインプレビューなし",

@@ -1,6 +1,7 @@
 use crate::common::config::{
-    DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
-    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
+    DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
+    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use axum::{
     extract::{Multipart, Path as AxumPath, State},
@@ -37,6 +38,10 @@ fn default_photo_preview_video_crf() -> u8 {
     DEFAULT_PHOTO_PREVIEW_VIDEO_CRF
 }
 
+fn default_ai_index_video_frame_interval_seconds() -> u64 {
+    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct SetupPayload {
     pub mount_point: String,
@@ -71,6 +76,8 @@ pub struct SetupPayload {
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
     pub ai_index_max_image_pixels: u64,
+    #[serde(default = "default_ai_index_video_frame_interval_seconds")]
+    pub ai_index_video_frame_interval_seconds: u64,
     pub ollama_base_url: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
@@ -271,6 +278,7 @@ struct SetupDefaultsResponse {
     ai_index_require_idle: bool,
     ai_index_idle_grace_seconds: u64,
     ai_index_max_image_pixels: u64,
+    ai_index_video_frame_interval_seconds: u64,
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
@@ -351,6 +359,10 @@ async fn get_setup_defaults() -> impl IntoResponse {
         ai_index_require_idle: cfg.ai_index_require_idle.unwrap_or(true),
         ai_index_idle_grace_seconds: cfg.ai_index_idle_grace_seconds.unwrap_or(30),
         ai_index_max_image_pixels: cfg.ai_index_max_image_pixels.unwrap_or(1_572_864),
+        ai_index_video_frame_interval_seconds: cfg
+            .ai_index_video_frame_interval_seconds
+            .filter(|value| *value > 0)
+            .unwrap_or(DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS),
         ollama_base_url: cfg
             .ollama_base_url
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string()),

@@ -881,6 +881,28 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       disabled={disableAiChildren}
                     />
                   </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+                      {ai('videoFrameIntervalSeconds', 'Video Frame Interval (seconds)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      name="ai_index_video_frame_interval_seconds"
+                      value={config.ai_index_video_frame_interval_seconds}
+                      onChange={handleChange}
+                      className="glass-input"
+                      required
+                      disabled={disableAiChildren}
+                    />
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai(
+                        'videoFrameIntervalDescription',
+                        'Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.'
+                      )}
+                    </div>
+                  </div>
                   <ToggleRow
                     name="ai_index_require_idle"
                     checked={config.ai_index_require_idle}

@@ -6,6 +6,12 @@ import { useFileUploadGlobal } from '../contexts/FileUploadContext';
 
 type CreateItemKind = 'folder' | 'file';
 
+const createRenameConflictError = (message: string) => {
+    const error = new Error(message) as Error & { code?: string };
+    error.code = 'NAME_CONFLICT';
+    return error;
+};
+
 interface UseFileOperationsProps {
     currentIno: number;
     setFiles: (files: Inode[]) => void;
@@ -237,7 +243,15 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             });
         } catch (err) {
             console.error("Rename failed:", err);
-            alert(t('hooks.renameFailed') || 'Rename failed');
+            if (axios.isAxiosError(err) && err.response?.status === 409) {
+                throw createRenameConflictError(
+                    t('shared.actions.renameConflict.message', {
+                        name: newName,
+                        defaultValue: `"${newName}" already exists. Please choose a different name.`,
+                    }) as string
+                );
+            }
+            throw new Error(t('hooks.renameFailed', { defaultValue: 'Rename failed' }) as string);
         }
     }, [t]);
 

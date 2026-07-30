@@ -1,4 +1,5 @@
 use crate::common::backend_runtime;
+use crate::common::config::DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS;
 use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
@@ -50,6 +51,7 @@ const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
 const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
 const TEXT_PAYLOAD_TRIM_LIMIT: usize = 12_000;
 const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;
+const VIDEO_FIRST_FRAME_SECONDS: f64 = 5.0;
 
 fn elapsed_ms(started: &Instant) -> u128 {
     started.elapsed().as_millis()
@@ -260,6 +262,7 @@ struct RemoteFlags {
     image_ai_processing_enabled: bool,
     yomitoku_ocr_enabled: bool,
     ai_index_max_image_pixels: u64,
+    ai_index_video_frame_interval_seconds: u64,
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
@@ -273,6 +276,7 @@ impl Default for RemoteFlags {
             image_ai_processing_enabled: true,
             yomitoku_ocr_enabled: true,
             ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
+            ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ollama_base_url: DEFAULT_OLLAMA_BASE_URL.to_string(),
             ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
             ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
@@ -1455,6 +1459,287 @@ async fn build_image_units(
                 metadata,
             });
         }
+    }
+
+    units
+}
+
+async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(path)
+        .output()
+        .await
+        .map_err(|error| format!("ffprobe execution failed: {error}"))?;
+
+    if !output.status.success() {
+        return Ok(None);
+    }
+
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|duration| duration.is_finite() && *duration > 0.0))
+}
+
+fn video_frame_timestamps(duration_seconds: Option<f64>, interval_seconds: u64) -> Vec<f64> {
+    let Some(duration) =
+        duration_seconds.filter(|duration| duration.is_finite() && *duration > 0.0)
+    else {
+        return vec![0.0];
+    };
+
+    let interval = interval_seconds.max(1) as f64;
+    let first = if duration >= VIDEO_FIRST_FRAME_SECONDS {
+        VIDEO_FIRST_FRAME_SECONDS
+    } else {
+        0.0
+    };
+    let mut timestamps = vec![first];
+    let mut timestamp = first + interval;
+    while timestamp < duration {
+        timestamps.push(timestamp);
+        timestamp += interval;
+    }
+    timestamps
+}
+
+async fn extract_video_frame(
+    path: &Path,
+    timestamp_seconds: f64,
+    duration_seconds: Option<f64>,
+) -> Result<Vec<u8>, String> {
+    // A container reported as exactly 5 seconds may not have a decodable frame
+    // at its exclusive end boundary. Keep the logical timestamp at 5 seconds
+    // while seeking a fraction before the boundary in that one edge case.
+    let seek_seconds = duration_seconds
+        .filter(|duration| *duration <= timestamp_seconds)
+        .map(|duration| (duration - 0.001).max(0.0))
+        .unwrap_or(timestamp_seconds);
+    let timestamp = format!("{seek_seconds:.3}");
+    let output = Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-ss", &timestamp])
+        .arg("-i")
+        .arg(path)
+        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"])
+        .output()
+        .await
+        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+
+    if !output.status.success() || output.stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return if stderr.is_empty() {
+            Err("ffmpeg failed to extract a video frame".to_string())
+        } else {
+            Err(format!("ffmpeg failed to extract a video frame: {stderr}"))
+        };
+    }
+
+    Ok(output.stdout)
+}
+
+fn format_frame_timestamp(timestamp_seconds: f64) -> String {
+    let total_seconds = timestamp_seconds.max(0.0).round() as u64;
+    let hours = total_seconds / 3600;
+    let minutes = (total_seconds % 3600) / 60;
+    let seconds = total_seconds % 60;
+    if hours > 0 {
+        format!("{hours:02}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+async fn build_video_frame_caption_units(
+    backend: &BackendClient,
+    ollama_client: &reqwest::Client,
+    video_path: &Path,
+    file_uuid: &str,
+    filename: &str,
+    path: Option<&str>,
+    task_id: &str,
+    remote_flags: &RemoteFlags,
+    media_metadata: Option<&Value>,
+    caption_selection: &CaptionModelSelection,
+) -> Vec<IndexUnit> {
+    let Some(model) = caption_selection.model.as_ref() else {
+        return Vec::new();
+    };
+
+    let duration_seconds = match video_duration_seconds(video_path).await {
+        Ok(duration) => duration,
+        Err(error) => {
+            log_index_event(
+                backend,
+                "VIDEO_FRAME",
+                Some(file_uuid),
+                Some(filename),
+                path,
+                Some(task_id),
+                Some("probe"),
+                1,
+                Some(&error),
+            )
+            .await;
+            None
+        }
+    };
+    let timestamps = video_frame_timestamps(
+        duration_seconds,
+        remote_flags.ai_index_video_frame_interval_seconds,
+    );
+    let mut units = Vec::with_capacity(timestamps.len());
+
+    for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
+        let frame_started_at = Instant::now();
+        let frame_bytes = match extract_video_frame(video_path, timestamp_seconds, duration_seconds)
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log_index_event(
+                        backend,
+                        "VIDEO_FRAME",
+                        Some(file_uuid),
+                        Some(filename),
+                        path,
+                        Some(task_id),
+                        Some("extract"),
+                        1,
+                        Some(&format!(
+                            "frame_index={frame_index}; frame_seconds={timestamp_seconds:.3}; error={error}"
+                        )),
+                    )
+                    .await;
+                continue;
+            }
+        };
+
+        let (caption_bytes, preprocessing_warning) = match prepare_indexable_image_bytes(
+            &frame_bytes,
+            remote_flags.ai_index_max_image_pixels,
+        ) {
+            Ok(bytes) => (bytes, None),
+            Err(error) => (
+                frame_bytes,
+                Some(format!("video frame preprocessing failed: {error}")),
+            ),
+        };
+        let formatted_timestamp = format_frame_timestamp(timestamp_seconds);
+        let context = format!(
+            "{}; media=video; frame_timestamp={formatted_timestamp}; frame_seconds={timestamp_seconds:.3}",
+            build_image_analysis_context(filename, media_metadata)
+        );
+        let caption = match analyze_image_with_ollama(
+            ollama_client,
+            &remote_flags.ollama_base_url,
+            model,
+            &caption_bytes,
+            &context,
+            &remote_flags.default_language,
+        )
+        .await
+        {
+            Ok(caption) => normalize_whitespace(&caption),
+            Err(error) => {
+                log_index_event(
+                    backend,
+                    "VIDEO_FRAME",
+                    Some(file_uuid),
+                    Some(filename),
+                    path,
+                    Some(task_id),
+                    Some("caption"),
+                    1,
+                    Some(&format!(
+                        "frame_index={frame_index}; frame_seconds={timestamp_seconds:.3}; duration_ms={}; error={error}",
+                        elapsed_ms(&frame_started_at)
+                    )),
+                )
+                .await;
+                continue;
+            }
+        };
+
+        let mut warnings = caption_selection.warnings.clone();
+        if let Some(warning) = preprocessing_warning {
+            warnings.push(warning);
+        }
+        let mut metadata = Map::new();
+        metadata.insert("caption_text".to_string(), Value::String(caption.clone()));
+        metadata.insert(
+            "caption_provider".to_string(),
+            Value::String("ollama".to_string()),
+        );
+        metadata.insert(
+            "caption_model".to_string(),
+            Value::String(model.to_string()),
+        );
+        metadata.insert(
+            "caption_device".to_string(),
+            Value::String("remote".to_string()),
+        );
+        metadata.insert(
+            "caption_warnings".to_string(),
+            Value::Array(warnings.into_iter().map(Value::String).collect()),
+        );
+        metadata.insert("frame_index".to_string(), Value::from(frame_index as u64));
+        metadata.insert(
+            "frame_ms".to_string(),
+            Value::from((timestamp_seconds * 1000.0).round() as u64),
+        );
+        metadata.insert("frame_seconds".to_string(), Value::from(timestamp_seconds));
+        metadata.insert(
+            "video_frame_interval_seconds".to_string(),
+            Value::from(remote_flags.ai_index_video_frame_interval_seconds),
+        );
+        if let Some(duration_seconds) = duration_seconds {
+            metadata.insert(
+                "video_duration_seconds".to_string(),
+                Value::from(duration_seconds),
+            );
+        }
+
+        let heading = if language_is_japanese(&remote_flags.default_language) {
+            format!("## 動画フレームキャプション ({formatted_timestamp})")
+        } else {
+            format!("## Video Frame Caption ({formatted_timestamp})")
+        };
+        units.push(IndexUnit {
+            unit_type: "video_frame_caption".to_string(),
+            modality: "video".to_string(),
+            source_text: caption.clone(),
+            display_text: format!("{heading}\n{caption}"),
+            summary: caption.chars().take(500).collect(),
+            search_text: format!("filename: {filename}\nframe: {formatted_timestamp}\n{caption}"),
+            search_role: "caption".to_string(),
+            metadata,
+        });
+
+        log_index_event(
+            backend,
+            "VIDEO_FRAME",
+            Some(file_uuid),
+            Some(filename),
+            path,
+            Some(task_id),
+            Some("caption"),
+            0,
+            Some(&format!(
+                "frame_index={frame_index}; frame_seconds={timestamp_seconds:.3}; duration_ms={}; provider=ollama; model={model}; caption_chars={}",
+                elapsed_ms(&frame_started_at),
+                caption.chars().count()
+            )),
+        )
+        .await;
     }
 
     units
@@ -2705,6 +2990,12 @@ async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> R
         {
             flags.ai_index_max_image_pixels = max_pixels.max(1);
         }
+        if let Some(interval_seconds) = value
+            .get("ai_index_video_frame_interval_seconds")
+            .and_then(Value::as_u64)
+        {
+            flags.ai_index_video_frame_interval_seconds = interval_seconds.max(1);
+        }
         if let Some(base_url) = value
             .get("ollama_base_url")
             .and_then(Value::as_str)
@@ -3525,7 +3816,7 @@ async fn process_ingestion(
             } else {
                 format!(".{ext}")
             };
-            let transcription = match backend
+            let downloaded_path = match backend
                 .download_to_temp(
                     &format!("files/{file_uuid}"),
                     &suffix,
@@ -3533,25 +3824,42 @@ async fn process_ingestion(
                 )
                 .await
             {
-                Ok(Some(temp_path)) => {
-                    let transcription_started_at = Instant::now();
-                    let result = config
-                        .whisper
-                        .transcribe_media_file(&temp_path, &filename, &media_kind)
-                        .await;
-                    let transcription_duration_ms = elapsed_ms(&transcription_started_at);
-                    let _ = fs::remove_file(&temp_path).await;
-                    match result {
-                        Ok(transcription) => {
-                            let transcription_provider = transcription.provider.as_str();
-                            let transcription_model = transcription.model.as_str();
-                            let transcription_device = transcription.device.as_str();
-                            let transcription_language = if transcription.language.is_empty() {
-                                "unknown"
-                            } else {
-                                transcription.language.as_str()
-                            };
-                            log_index_event(
+                Ok(temp_path) => temp_path,
+                Err(error) => {
+                    log_index_event(
+                        backend,
+                        "ERROR",
+                        Some(&file_uuid),
+                        Some(&filename),
+                        Some(&path),
+                        Some(task_id),
+                        Some(stage),
+                        1,
+                        Some(&error),
+                    )
+                    .await;
+                    None
+                }
+            };
+
+            let transcription = if let Some(temp_path) = downloaded_path.as_ref() {
+                let transcription_started_at = Instant::now();
+                let result = config
+                    .whisper
+                    .transcribe_media_file(temp_path, &filename, &media_kind)
+                    .await;
+                let transcription_duration_ms = elapsed_ms(&transcription_started_at);
+                match result {
+                    Ok(transcription) => {
+                        let transcription_provider = transcription.provider.as_str();
+                        let transcription_model = transcription.model.as_str();
+                        let transcription_device = transcription.device.as_str();
+                        let transcription_language = if transcription.language.is_empty() {
+                            "unknown"
+                        } else {
+                            transcription.language.as_str()
+                        };
+                        log_index_event(
                                 backend,
                                 "TRANSCRIBE",
                                 Some(&file_uuid),
@@ -3574,10 +3882,10 @@ async fn process_ingestion(
                                 )),
                             )
                             .await;
-                            Some(transcription)
-                        }
-                        Err(error) => {
-                            log_index_event(
+                        Some(transcription)
+                    }
+                    Err(error) => {
+                        log_index_event(
                                 backend,
                                 "ERROR",
                                 Some(&file_uuid),
@@ -3591,26 +3899,11 @@ async fn process_ingestion(
                                 )),
                             )
                             .await;
-                            None
-                        }
+                        None
                     }
                 }
-                Ok(None) => None,
-                Err(error) => {
-                    log_index_event(
-                        backend,
-                        "ERROR",
-                        Some(&file_uuid),
-                        Some(&filename),
-                        Some(&path),
-                        Some(task_id),
-                        Some(stage),
-                        1,
-                        Some(&error),
-                    )
-                    .await;
-                    None
-                }
+            } else {
+                None
             };
 
             if let Some(ref transcription) = transcription {
@@ -3624,7 +3917,7 @@ async fn process_ingestion(
                 }
             }
 
-            if let Some(transcription) = transcription {
+            let mut media_units = if let Some(transcription) = transcription {
                 build_media_units(
                     &filename,
                     Some(&path),
@@ -3640,7 +3933,72 @@ async fn process_ingestion(
                     None,
                     media_metadata.as_ref(),
                 )
+            };
+
+            if media_kind == "video" && remote_flags.image_ai_processing_enabled {
+                let caption_selection = select_caption_model(
+                    embedding_client,
+                    &remote_flags.ollama_base_url,
+                    &remote_flags.ollama_chat_model,
+                    &remote_flags.ollama_vision_model,
+                )
+                .await;
+                if !caption_selection.warnings.is_empty() {
+                    eprintln!(
+                        "Video frame caption model selection warnings for {}: {}",
+                        filename,
+                        caption_selection.warnings.join("; ")
+                    );
+                }
+                if let (Some(temp_path), Some(_)) =
+                    (downloaded_path.as_ref(), caption_selection.model.as_ref())
+                {
+                    stage = "video_frames";
+                    backend
+                        .push_summary_event(
+                            &file_uuid,
+                            json!({
+                                "status": "generating",
+                                "stage": "analyzing_video_frames",
+                            }),
+                        )
+                        .await;
+                    log_index_event(
+                        backend,
+                        "VIDEO_FRAME",
+                        Some(&file_uuid),
+                        Some(&filename),
+                        Some(&path),
+                        Some(task_id),
+                        Some(stage),
+                        0,
+                        Some(&format!(
+                            "interval_seconds={}",
+                            remote_flags.ai_index_video_frame_interval_seconds
+                        )),
+                    )
+                    .await;
+                    let mut frame_units = build_video_frame_caption_units(
+                        backend,
+                        embedding_client,
+                        temp_path,
+                        &file_uuid,
+                        &filename,
+                        Some(&path),
+                        task_id,
+                        remote_flags,
+                        media_metadata.as_ref(),
+                        &caption_selection,
+                    )
+                    .await;
+                    media_units.append(&mut frame_units);
+                }
             }
+
+            if let Some(temp_path) = downloaded_path {
+                let _ = fs::remove_file(temp_path).await;
+            }
+            media_units
         } else {
             log_index_event(
                 backend,
@@ -4141,5 +4499,33 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if !success {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::video_frame_timestamps;
+
+    #[test]
+    fn short_video_starts_at_the_beginning() {
+        assert_eq!(video_frame_timestamps(Some(4.999), 60), vec![0.0]);
+    }
+
+    #[test]
+    fn five_second_video_starts_at_five_seconds() {
+        assert_eq!(video_frame_timestamps(Some(5.0), 60), vec![5.0]);
+    }
+
+    #[test]
+    fn video_frames_follow_the_configured_interval_after_five_seconds() {
+        assert_eq!(
+            video_frame_timestamps(Some(100.0), 30),
+            vec![5.0, 35.0, 65.0, 95.0]
+        );
+    }
+
+    #[test]
+    fn unknown_duration_falls_back_to_the_first_frame() {
+        assert_eq!(video_frame_timestamps(None, 60), vec![0.0]);
     }
 }

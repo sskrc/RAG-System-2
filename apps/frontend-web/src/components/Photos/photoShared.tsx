@@ -67,6 +67,62 @@ export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbna
 
 export const galleryThumbnailUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
 
+const formatVideoDuration = (durationMs?: number | null) => {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) {
+    return '--:--';
+  }
+
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+  }
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+};
+
+export const VideoDurationBadge: React.FC<{
+  mediaType?: string | null;
+  durationMs?: number | null;
+  label?: string;
+}> = ({ mediaType, durationMs, label = 'Video' }) => {
+  if (mediaType?.toLowerCase() !== 'video') return null;
+  const duration = formatVideoDuration(durationMs);
+
+  return (
+    <span
+      title={`${label} · ${duration}`}
+      aria-label={`${label} · ${duration}`}
+      style={{
+        position: 'absolute',
+        right: 6,
+        bottom: 6,
+        zIndex: 2,
+        maxWidth: 'calc(100% - 12px)',
+        padding: '3px 6px',
+        borderRadius: '4px',
+        background: 'rgba(0, 0, 0, 0.78)',
+        border: '1px solid rgba(255,255,255,0.18)',
+        boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+        color: '#fff',
+        fontSize: '11px',
+        fontWeight: 700,
+        fontVariantNumeric: 'tabular-nums',
+        lineHeight: 1.2,
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'clip',
+        pointerEvents: 'none',
+      }}
+    >
+      {duration}
+    </span>
+  );
+};
+
 export const SmartThumbnailImage: React.FC<{
   src: string;
   fallbackSrc?: string | null;

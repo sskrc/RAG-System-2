@@ -13,6 +13,7 @@ interface FileGridProps {
     loading: boolean;
     onFileClick: (e: React.MouseEvent, file: Inode) => void;
     onFileDoubleClick: (file: Inode) => void;
+    onFileContextMenu?: (e: React.MouseEvent, file: Inode) => void;
     onFileFocus?: (file: Inode) => void;
     onDropToFolder?: (inos: any[], targetFolder: Inode) => void;
     /** Drop landed on empty space or a non-folder tile: move into the current directory. */
@@ -38,6 +39,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
     loading,
     onFileClick,
     onFileDoubleClick,
+    onFileContextMenu,
     onFileFocus,
     onDropToFolder,
     onDropToCurrent,
@@ -214,6 +216,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
                         animate={{ opacity: 1, scale: 1 }}
                         whileHover={{ y: -4, background: 'rgba(255,255,255,0.04)' }}
                         onClick={(e) => handleFileTap(e, file)}
+                        onContextMenu={(e) => onFileContextMenu?.(e, file)}
                         draggable={!isMobile}
                         onDragStart={(e: any) => handleDragStart(e, file)}
                         onDragOver={(e: any) => handleDragOver(e, file)}

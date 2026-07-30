@@ -128,6 +128,13 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
     if (!Number.isInteger(config.ai_index_max_image_pixels) || config.ai_index_max_image_pixels < 1) {
       return 'Max image pixels must be a whole number of at least 1';
     }
+
+    if (
+      !Number.isInteger(config.ai_index_video_frame_interval_seconds) ||
+      config.ai_index_video_frame_interval_seconds < 1
+    ) {
+      return 'Video frame interval seconds must be a whole number of at least 1';
+    }
   }
 
   if (!Number.isInteger(config.photo_preview_max_edge) || config.photo_preview_max_edge < 0) {

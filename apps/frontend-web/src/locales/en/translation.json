@@ -86,7 +86,9 @@
         "shareFile": "Share File",
         "sharingLinkFor": "Sharing link for:",
         "saveFailed": "Failed to save file. Check permissions.",
-        "dropToUploadTo": "Drop to upload to {{name}}"
+        "dropToUploadTo": "Drop to upload to {{name}}",
+        "contextMenuLabel": "Actions for {{name}}",
+        "contextMenuRename": "Rename"
     },
     "sidebar": {
         "infoTitle": "Info & Permissions",
@@ -806,6 +808,7 @@
         "download": "Download",
         "downloading": "Downloading...",
         "rename": "Rename",
+        "details": "Details",
         "move": "Move",
         "close": "Close",
         "open": "Open",
@@ -1305,6 +1308,8 @@
             "indexingGroupDescription": "Control the indexing cadence and image sizing used by the AI worker.",
             "idleGraceSeconds": "Idle Grace Seconds",
             "maxImagePixels": "Max Image Pixels",
+            "videoFrameIntervalSeconds": "Video Frame Interval (seconds)",
+            "videoFrameIntervalDescription": "Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.",
             "requireIdleBeforeIndexing": "Require Idle Before Indexing",
             "indexingDeviceNoteTitle": "Indexing Device Note",
             "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed."
@@ -1507,6 +1512,11 @@
             "newFolderDefault": "New Folder",
             "newFolderPrompt": "Folder name",
             "renamePrompt": "New name",
+            "renameConflict": {
+                "title": "Name conflict",
+                "message": "\"{{name}}\" already exists. Choose a different name.",
+                "hint": "Edit the name and try again."
+            },
             "directoryContents": "Directory Contents",
             "items": "items",
             "noPreview": "No Inline Preview",

@@ -223,6 +223,46 @@ body {
   animation: fadeIn 0.5s ease forwards;
 }
 
+.file-context-menu-item {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+}
+
+.file-context-menu-item:hover,
+.file-context-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  outline: none;
+}
+
+.file-context-menu-item-danger {
+  color: #fca5a5;
+}
+
+.file-context-menu-item-danger:hover,
+.file-context-menu-item-danger:focus-visible {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.file-context-menu-item-separated {
+  margin-top: 5px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 0 0 8px 8px;
+}
+
 .text-editor-viewer {
   width: 100%;
   height: 100%;

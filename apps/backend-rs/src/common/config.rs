@@ -4,6 +4,7 @@ pub const DEFAULT_PHOTO_PREVIEW_MAX_EDGE: u32 = 1280;
 pub const DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY: u8 = 80;
 pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 80;
 pub const DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED: bool = true;
+pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
 pub struct Config {
@@ -33,6 +34,7 @@ pub struct Config {
     pub ai_index_require_idle: Option<bool>,
     pub ai_index_idle_grace_seconds: Option<u64>,
     pub ai_index_max_image_pixels: Option<u64>,
+    pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ollama_base_url: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
@@ -143,6 +145,11 @@ impl Config {
         let ai_index_max_image_pixels = std::env::var("AI_INDEX_MAX_IMAGE_PIXELS")
             .ok()
             .and_then(|s| s.parse().ok());
+        let ai_index_video_frame_interval_seconds =
+            std::env::var("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS")
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|value| *value > 0);
         let ollama_base_url = std::env::var("OLLAMA_BASE_URL").ok();
         let ollama_chat_model = std::env::var("OLLAMA_CHAT_MODEL").ok();
         let ollama_vision_model = std::env::var("OLLAMA_VISION_MODEL").ok();
@@ -219,6 +226,7 @@ impl Config {
             ai_index_require_idle,
             ai_index_idle_grace_seconds,
             ai_index_max_image_pixels,
+            ai_index_video_frame_interval_seconds,
             ollama_base_url,
             ollama_chat_model,
             ollama_vision_model,

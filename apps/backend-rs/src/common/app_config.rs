@@ -1,6 +1,7 @@
 use crate::common::config::{
-    DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
-    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
+    DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
+    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,7 @@ pub struct AppConfig {
     pub ai_index_require_idle: bool,
     pub ai_index_idle_grace_seconds: u64,
     pub ai_index_max_image_pixels: u64,
+    pub ai_index_video_frame_interval_seconds: u64,
     pub ollama_base_url: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
@@ -71,6 +73,7 @@ impl Default for AppConfig {
             ai_index_require_idle: true,
             ai_index_idle_grace_seconds: 30,
             ai_index_max_image_pixels: 1572864,
+            ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ollama_base_url: "http://127.0.0.1:11434".to_string(),
             ollama_chat_model: "llama3.2:3b".to_string(),
             ollama_vision_model: "llava:7b".to_string(),
