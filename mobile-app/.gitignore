@@ -1,20 +1,16 @@
+# ==========================
 # Flutter / Dart
+# ==========================
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
 .pub-cache/
 .pub/
+.metadata
 /build/
 coverage/
 *.log
-
-# flutter create が生成するもの (setup.sh で再生成+パッチされるため管理しない)
-.metadata
-/linux/
-/macos/
-/windows/
-/web/
 
 # Flutter生成物（setup.shで再生成+パッチされるため管理しない）
 /android/*
@@ -40,13 +36,75 @@ coverage/
 !/ios/ExportOptions.plist
 !/ios/fastlane/
 
+/linux/
+/macos/
+/windows/
+/web/
 
+# Flutter バージョン管理関連
+.flutter-version
+
+# ==========================
+# シンボリックリンク / キャッシュ
+# ==========================
+.symlinks/
+.generated/
+Pods/
+Podfile.lock
+
+# ==========================
 # IDE
+# ==========================
 .idea/
 *.iml
 *.ipr
 *.iws
 .vscode/
+*.swp
+*.swo
+*~
 
+# ==========================
 # OS
+# ==========================
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ==========================
+# 環境変数 / シークレット
+# ==========================
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.mobileprovision
+*.keystore
+*.jks
+key.properties
+
+# ==========================
+# ビルド成果物
+# ==========================
+*.apk
+*.aab
+*.ipa
+*.app
+*.dSYM.zip
+*.dSYM
+
+# ==========================
+# テスト・カバレッジ
+# ==========================
+test/.test_coverage.dart
+
+# ==========================
+# その他一時ファイル
+# ==========================
+*.tmp
+*.bak
