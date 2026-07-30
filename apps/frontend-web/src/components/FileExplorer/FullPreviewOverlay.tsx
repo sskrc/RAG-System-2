@@ -2369,6 +2369,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onNext?.();
     }, [onNext, shouldWarnOnUnsaved, t]);
 
+    const handleClose = useCallback(() => {
+        if (shouldWarnOnUnsaved) {
+            setIsCloseModalOpen(true);
+            return;
+        }
+        setIsDirty(false);
+        onClose();
+    }, [onClose, shouldWarnOnUnsaved]);
+
     const variants = {
         enter: (direction: number) => ({
             x: direction > 0 ? "100%" : (direction < 0 ? "-100%" : 0)
@@ -2386,6 +2395,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             const isEditingTarget = isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement);
+
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (isCloseModalOpen) {
+                    setIsCloseModalOpen(false);
+                    return;
+                }
+                handleClose();
+                return;
+            }
 
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
                 if (canOpenAiChat) {
@@ -2432,7 +2452,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         };
         window.addEventListener('keydown', handleKeyDown, true);
         return () => window.removeEventListener('keydown', handleKeyDown, true);
-    }, [actualFilename, canOpenAiChat, getCurrentMediaEl, handleNext, handlePrev, hasNext, hasPrev, isDirty, isShareMode, onSave, saveCurrentContent, setSidebarMediaPlaying, sidebarMediaPlaying]);
+    }, [actualFilename, canOpenAiChat, getCurrentMediaEl, handleClose, handleNext, handlePrev, hasNext, hasPrev, isCloseModalOpen, isDirty, isShareMode, onSave, saveCurrentContent, setSidebarMediaPlaying, sidebarMediaPlaying]);
 
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -2492,15 +2512,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             cancelled = true;
         };
     }, [actualFileUuid, actualFilename, resolveUrl]);
-
-    const handleClose = () => {
-        if (shouldWarnOnUnsaved) {
-            setIsCloseModalOpen(true);
-            return;
-        }
-        setIsDirty(false);
-        onClose();
-    };
 
     const handleDiscardAndClose = () => {
         setIsDirty(false);

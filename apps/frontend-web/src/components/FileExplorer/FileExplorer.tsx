@@ -307,6 +307,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
     const sidebarSelectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
+    const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
+        ? selectedFiles[0]
+        : null;
     const sidebarHasSelection = selectedFiles.length > 0;
     const sidebarDetailsVisible = Boolean(sidebarHasSelection && (!isMobile ? sidebarOpen : mobileInfoOpen));
     const sidebarDetailsKey = sidebarSelectedFile
@@ -1662,19 +1665,19 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented) return;
+            if (e.defaultPrevented || fullPreviewFile) return;
             if (e.code !== 'Space') return;
-            if (selectedFiles.length !== 1) return;
+            if (!selectedPreviewableFile) return;
 
             if (isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement)) return;
 
             e.preventDefault();
-            handleDoubleClickRef.current(selectedFiles[0]);
+            void handleDoubleClickRef.current(selectedPreviewableFile);
         };
 
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [selectedFiles]);
+    }, [fullPreviewFile, selectedPreviewableFile]);
 
 
     const fetchArchiveContents = async (uuid: string) => {
@@ -2095,6 +2098,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         }
 
         if (e.code === 'Space') {
+            if (selectedPreviewableFile) {
+                e.preventDefault();
+                cancelPendingSingleClick();
+                void handleDoubleClickRef.current(selectedPreviewableFile);
+                return;
+            }
+
             const currentFile = getKeyboardCursorFile();
             if (!currentFile) return;
 
