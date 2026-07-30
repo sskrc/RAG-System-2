@@ -1009,6 +1009,10 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(preview_public_photo_asset),
         )
         .route(
+            "/api/v1/public/shares/:token/photos/assets/:id/high-quality",
+            get(high_quality_public_photo_asset),
+        )
+        .route(
             "/api/v1/public/shares/:token/photos/people",
             get(list_public_photo_people).post(create_public_photo_person),
         )
@@ -1386,6 +1390,7 @@ pub struct PublicPhotoAssetResponse {
     pub thumbnail_url: String,
     pub content_url: String,
     pub preview_url: String,
+    pub high_quality_url: Option<String>,
     pub share_path: String,
 }
 
@@ -1534,10 +1539,17 @@ fn public_photo_asset_response(
 ) -> PublicPhotoAssetResponse {
     let share_path = share_relative_photo_path(root, &asset);
     let content_url = public_share_uuid_url(token, "content", &asset.file_uuid);
+    let high_quality_url = crate::api::photos::is_heic_asset(&asset).then(|| {
+        format!(
+            "/api/v1/public/shares/{}/photos/assets/{}/high-quality",
+            token, asset.id
+        )
+    });
     PublicPhotoAssetResponse {
         thumbnail_url: public_share_uuid_url(token, "thumbnail", &asset.file_uuid),
         preview_url: public_share_preview_url(token, &asset.file_uuid),
         content_url,
+        high_quality_url,
         share_path,
         asset,
     }
@@ -2106,6 +2118,28 @@ pub async fn preview_public_photo_asset(
     let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(
         crate::api::photos::preview_asset(fake_headers, Path(asset_id), State(state))
+            .await
+            .into_response(),
+    )
+}
+
+pub async fn high_quality_public_photo_asset(
+    State(state): State<Arc<ApiState>>,
+    Path((token, asset_id)): Path<(String, i64)>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let asset = state
+        .photo_store
+        .get_asset(asset_id)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "Photo asset not found".to_string()))?;
+    if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
+        return Err((StatusCode::NOT_FOUND, "Photo asset not found".to_string()));
+    }
+    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    Ok(
+        crate::api::photos::high_quality_asset(fake_headers, Path(asset_id), State(state))
             .await
             .into_response(),
     )

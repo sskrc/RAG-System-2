@@ -267,7 +267,8 @@
         "media": {
             "previewBadge": "Preview",
             "previewBadgeTooltip": "This is a lower-quality preview.",
-            "loadOriginal": "Load original"
+            "loadOriginal": "Load original",
+            "loadHighQuality": "Load high-quality version"
         },
         "video": {
             "previewBadge": "Preview",
@@ -1257,6 +1258,8 @@
             "photoExplorerDescription": "Controls face grouping, duplicate detection, lightweight previews, and video face analysis. RAG image/OCR indexing follows the Image / OCR settings above.",
             "photoFaceDetectionEnabled": "Face Detection",
             "photoDerivativeGenerationEnabled": "Generate lightweight previews",
+            "photoHeicHighQualityEnabled": "Generate high-quality HEIC PNG",
+            "photoHeicHighQualityDescription": "Stores a full-resolution lossless PNG for loading fine detail in the photo viewer.",
             "photoSimilarityDetectionEnabled": "Similarity Detection",
             "photoVideoAnalysisEnabled": "Video Analysis",
             "photoPreviewTuningTitle": "Preview Tuning",

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_PHOTO_PREVIEW_MAX_EDGE: u32 = 1280;
 pub const DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY: u8 = 80;
 pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 80;
+pub const DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED: bool = true;
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
 pub struct Config {
@@ -15,6 +16,7 @@ pub struct Config {
     pub photo_explorer_enabled: Option<bool>,
     pub photo_face_detection_enabled: Option<bool>,
     pub photo_derivative_generation_enabled: Option<bool>,
+    pub photo_heic_high_quality_enabled: Option<bool>,
     pub photo_similarity_detection_enabled: Option<bool>,
     pub photo_video_analysis_enabled: Option<bool>,
     pub media_conversion_enabled: Option<bool>,
@@ -101,6 +103,9 @@ impl Config {
             std::env::var("PHOTO_DERIVATIVE_GENERATION_ENABLED")
                 .ok()
                 .and_then(|s| s.parse().ok());
+        let photo_heic_high_quality_enabled = std::env::var("PHOTO_HEIC_HIGH_QUALITY_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
         let photo_similarity_detection_enabled =
             std::env::var("PHOTO_SIMILARITY_DETECTION_ENABLED")
                 .ok()
@@ -197,6 +202,7 @@ impl Config {
             photo_explorer_enabled,
             photo_face_detection_enabled,
             photo_derivative_generation_enabled,
+            photo_heic_high_quality_enabled,
             photo_similarity_detection_enabled,
             photo_video_analysis_enabled,
             media_conversion_enabled,

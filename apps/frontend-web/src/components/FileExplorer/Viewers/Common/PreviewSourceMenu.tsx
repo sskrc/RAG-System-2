@@ -4,9 +4,14 @@ import { useTranslation } from 'react-i18next';
 interface PreviewSourceMenuProps {
     visible: boolean;
     onLoadOriginal: () => void;
+    loadHighQuality?: boolean;
 }
 
-const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({ visible, onLoadOriginal }) => {
+const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
+    visible,
+    onLoadOriginal,
+    loadHighQuality = false,
+}) => {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -135,7 +140,11 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({ visible, onLoadOr
                             event.currentTarget.style.background = 'transparent';
                         }}
                     >
-                        <span>{t('preview.media.loadOriginal')}</span>
+                        <span>
+                            {loadHighQuality
+                                ? t('preview.media.loadHighQuality')
+                                : t('preview.media.loadOriginal')}
+                        </span>
                     </button>
                 </div>
             )}

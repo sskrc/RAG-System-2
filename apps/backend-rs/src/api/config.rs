@@ -18,6 +18,9 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.photo_derivative_generation_enabled = cfg
         .photo_derivative_generation_enabled
         .unwrap_or(app.photo_derivative_generation_enabled);
+    app.photo_heic_high_quality_enabled = cfg
+        .photo_heic_high_quality_enabled
+        .unwrap_or(app.photo_heic_high_quality_enabled);
     app.photo_similarity_detection_enabled = cfg
         .photo_similarity_detection_enabled
         .unwrap_or(app.photo_similarity_detection_enabled);
@@ -132,6 +135,7 @@ pub struct PublicShellConfigResponse {
     pub allow_publishing: bool,
     pub photo_explorer_enabled: bool,
     pub photo_derivative_generation_enabled: bool,
+    pub photo_heic_high_quality_enabled: bool,
     pub ai_processing_enabled: bool,
     pub media_conversion_enabled: bool,
     pub image_upscale_enabled: bool,
@@ -171,6 +175,7 @@ pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl
         allow_publishing: app.allow_publishing,
         photo_explorer_enabled: app.photo_explorer_enabled,
         photo_derivative_generation_enabled: app.photo_derivative_generation_enabled,
+        photo_heic_high_quality_enabled: app.photo_heic_high_quality_enabled,
         ai_processing_enabled: app.ai_processing_enabled,
         media_conversion_enabled: app.media_conversion_enabled,
         image_upscale_enabled: app.image_upscale_enabled,
@@ -192,6 +197,7 @@ pub struct PatchConfig {
     pub photo_explorer_enabled: Option<bool>,
     pub photo_face_detection_enabled: Option<bool>,
     pub photo_derivative_generation_enabled: Option<bool>,
+    pub photo_heic_high_quality_enabled: Option<bool>,
     pub photo_similarity_detection_enabled: Option<bool>,
     pub photo_video_analysis_enabled: Option<bool>,
     pub media_conversion_enabled: Option<bool>,
@@ -261,6 +267,8 @@ pub async fn update_config(
     let preview_settings_changed = cfg.photo_preview_max_edge != payload.photo_preview_max_edge
         || cfg.photo_preview_webp_quality != payload.photo_preview_webp_quality
         || cfg.photo_preview_video_crf != payload.photo_preview_video_crf;
+    let heic_high_quality_changed = payload.photo_heic_high_quality_enabled.is_some()
+        && cfg.photo_heic_high_quality_enabled != payload.photo_heic_high_quality_enabled;
 
     if let Some(val) = payload.auth_enabled {
         cfg.auth_enabled = Some(val);
@@ -279,6 +287,9 @@ pub async fn update_config(
     }
     if let Some(val) = payload.photo_derivative_generation_enabled {
         cfg.photo_derivative_generation_enabled = Some(val);
+    }
+    if let Some(val) = payload.photo_heic_high_quality_enabled {
+        cfg.photo_heic_high_quality_enabled = Some(val);
     }
     if let Some(val) = payload.photo_similarity_detection_enabled {
         cfg.photo_similarity_detection_enabled = Some(val);
@@ -388,6 +399,9 @@ pub async fn update_config(
 
     if preview_settings_changed {
         crate::api::photos::clear_photo_preview_cache(&state.storage).await;
+    }
+    if heic_high_quality_changed {
+        crate::api::photos::clear_photo_heic_high_quality_cache(&state.storage).await;
     }
 
     // Re-run startup benchmarks so dashboard metrics reflect the new config.

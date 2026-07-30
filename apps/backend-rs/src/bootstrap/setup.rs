@@ -1,6 +1,6 @@
 use crate::common::config::{
-    DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
+    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use axum::{
     extract::{Multipart, Path as AxumPath, State},
@@ -48,6 +48,8 @@ pub struct SetupPayload {
     pub photo_face_detection_enabled: bool,
     #[serde(default = "default_true")]
     pub photo_derivative_generation_enabled: bool,
+    #[serde(default = "default_true")]
+    pub photo_heic_high_quality_enabled: bool,
     #[serde(default = "default_true")]
     pub photo_similarity_detection_enabled: bool,
     #[serde(default = "default_true")]
@@ -251,6 +253,7 @@ struct SetupDefaultsResponse {
     photo_explorer_enabled: bool,
     photo_face_detection_enabled: bool,
     photo_derivative_generation_enabled: bool,
+    photo_heic_high_quality_enabled: bool,
     photo_similarity_detection_enabled: bool,
     photo_video_analysis_enabled: bool,
     media_conversion_enabled: bool,
@@ -318,6 +321,9 @@ async fn get_setup_defaults() -> impl IntoResponse {
         photo_derivative_generation_enabled: cfg
             .photo_derivative_generation_enabled
             .unwrap_or(true),
+        photo_heic_high_quality_enabled: cfg
+            .photo_heic_high_quality_enabled
+            .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED),
         photo_similarity_detection_enabled: cfg.photo_similarity_detection_enabled.unwrap_or(true),
         photo_video_analysis_enabled: cfg.photo_video_analysis_enabled.unwrap_or(true),
         media_conversion_enabled: cfg.media_conversion_enabled.unwrap_or(true),

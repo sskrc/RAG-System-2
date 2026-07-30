@@ -33,6 +33,7 @@ export interface PhotoAsset {
   thumbnail_url?: string;
   content_url?: string;
   preview_url?: string;
+  high_quality_url?: string | null;
   share_path?: string;
 }
 

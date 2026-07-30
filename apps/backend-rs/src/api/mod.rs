@@ -417,6 +417,10 @@ pub async fn start_api_server(
             get(photos::preview_asset),
         )
         .route(
+            "/api/v1/internal/photos/assets/:id/high-quality",
+            get(photos::high_quality_asset),
+        )
+        .route(
             "/api/v1/internal/photos/assets/:id/preview/regenerate",
             post(photos::regenerate_asset_preview),
         )

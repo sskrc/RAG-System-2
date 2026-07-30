@@ -90,6 +90,7 @@ export interface PreviewPhotoAsset {
     has_faces?: boolean;
     preview_url?: string | null;
     thumbnail_url?: string | null;
+    high_quality_url?: string | null;
 }
 
 export interface PreviewPhotoFace {

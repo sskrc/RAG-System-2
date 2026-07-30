@@ -263,6 +263,7 @@ fn main() {
             config.photo_face_detection_enabled = Some(payload.photo_face_detection_enabled);
             config.photo_derivative_generation_enabled =
                 Some(payload.photo_derivative_generation_enabled);
+            config.photo_heic_high_quality_enabled = Some(payload.photo_heic_high_quality_enabled);
             config.photo_similarity_detection_enabled =
                 Some(payload.photo_similarity_detection_enabled);
             config.photo_video_analysis_enabled = Some(payload.photo_video_analysis_enabled);

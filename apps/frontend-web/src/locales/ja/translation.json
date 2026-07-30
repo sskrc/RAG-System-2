@@ -270,7 +270,8 @@
         "media": {
             "previewBadge": "プレビュー",
             "previewBadgeTooltip": "画質を落としたプレビューです",
-            "loadOriginal": "オリジナルを読み込む"
+            "loadOriginal": "オリジナルを読み込む",
+            "loadHighQuality": "高品質版を読み込む"
         },
         "video": {
             "previewBadge": "プレビュー",
@@ -1257,6 +1258,8 @@
             "photoExplorerDescription": "顔分類、類似/重複検知、軽量プレビュー、動画の顔解析を制御します。RAG の画像/OCR インデックスは上の画像 / OCR 設定に従います。",
             "photoFaceDetectionEnabled": "顔検出",
             "photoDerivativeGenerationEnabled": "軽量プレビューを生成",
+            "photoHeicHighQualityEnabled": "HEICの高品質PNGを生成",
+            "photoHeicHighQualityDescription": "写真ビューアで細部を表示するため、フル解像度のロスレスPNGを別途保存します。",
             "photoSimilarityDetectionEnabled": "類似画像検出",
             "photoVideoAnalysisEnabled": "動画解析",
             "photoPreviewTuningTitle": "プレビュー調整",

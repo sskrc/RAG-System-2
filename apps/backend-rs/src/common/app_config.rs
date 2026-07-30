@@ -1,6 +1,6 @@
 use crate::common::config::{
-    DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
+    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,7 @@ pub struct AppConfig {
     pub photo_explorer_enabled: bool,
     pub photo_face_detection_enabled: bool,
     pub photo_derivative_generation_enabled: bool,
+    pub photo_heic_high_quality_enabled: bool,
     pub photo_similarity_detection_enabled: bool,
     pub photo_video_analysis_enabled: bool,
     pub media_conversion_enabled: bool,
@@ -53,6 +54,7 @@ impl Default for AppConfig {
             photo_explorer_enabled: true,
             photo_face_detection_enabled: true,
             photo_derivative_generation_enabled: true,
+            photo_heic_high_quality_enabled: DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
             photo_similarity_detection_enabled: true,
             photo_video_analysis_enabled: true,
             media_conversion_enabled: true,

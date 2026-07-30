@@ -65,13 +65,44 @@ async fn generate_for_asset(
     event_tx: broadcast::Sender<FsEvent>,
     asset_id: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !derivative_generation_enabled(&config_store) {
-        return Ok(());
-    }
-
     let Some(asset) = photo_store.get_asset(asset_id)? else {
         return Ok(());
     };
+    let preview_enabled = derivative_generation_enabled(&config_store);
+    let heic_high_quality_enabled =
+        crate::api::photos::photo_heic_high_quality_enabled(&config_store)
+            && crate::api::photos::is_heic_asset(&asset);
+    if !preview_enabled && !heic_high_quality_enabled {
+        return Ok(());
+    }
+
+    if heic_high_quality_enabled {
+        match crate::api::photos::ensure_cached_photo_heic_high_quality(
+            &storage,
+            metadata.as_ref(),
+            &asset,
+        )
+        .await
+        {
+            Ok(Some(path)) => println!(
+                "Photo preview worker: cached HEIC high-quality PNG for {} at {}",
+                asset.filename,
+                path.display()
+            ),
+            Ok(None) => println!(
+                "Photo preview worker: HEIC original not found for {} ({})",
+                asset.filename, asset.file_uuid
+            ),
+            Err(error) => eprintln!(
+                "Photo preview worker: failed to cache HEIC high-quality PNG for {} ({}): {}",
+                asset.filename, asset.file_uuid, error
+            ),
+        }
+    }
+
+    if !preview_enabled {
+        return Ok(());
+    }
 
     let _ = photo_store.mark_asset_derivative_status(asset.id, "generating", None);
     if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {

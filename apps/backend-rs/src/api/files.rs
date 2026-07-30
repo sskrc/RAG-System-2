@@ -1246,8 +1246,8 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
         let is_3d = crate::common::media_types::is_thumbnail_3d_extension(&ext_string);
         let needs_imagemagick =
             crate::common::media_types::is_imagemagick_thumbnail_extension(&ext_string);
-        let needs_ffmpeg_image_fallback =
-            matches!(ext_string.as_str(), "apng" | "avif" | "heic" | "heif");
+        let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
+        let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
         let needs_first_frame = matches!(
             ext_string.as_str(),
             "apng"
@@ -1257,8 +1257,6 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 | "cr3"
                 | "dng"
                 | "eps"
-                | "heic"
-                | "heif"
                 | "j2c"
                 | "j2k"
                 | "jp2"
@@ -1354,6 +1352,18 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 }
             }
             return None;
+        } else if is_heic {
+            match crate::common::thumbnail::decode_heic_primary_png(&read_path_buf, Some(512)) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!(
+                        "Thumbnail: failed to decode HEIC primary image {}: {}",
+                        read_path_buf.display(),
+                        error
+                    );
+                    return None;
+                }
+            }
         } else if needs_imagemagick {
             // Convert layered, RAW, vector, and browser-unfriendly image formats to PNG.
             let mut args = vec![];
@@ -1629,6 +1639,9 @@ pub async fn get_file_thumbnail(
         return StatusCode::NOT_IMPLEMENTED.into_response();
     }
 
+    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    let is_heic = matches!(ext.as_str(), "heic" | "heif");
+
     // 2. Try to find an existing thumbnail mirror.
     // Thumbnails can be replaced in place (e.g. after an EXIF rotation), so serve
     // them with a revalidation-based cache: an ETag derived from the cached file's
@@ -1643,6 +1656,9 @@ pub async fn get_file_thumbnail(
 
     for path in &thumb_paths {
         if path.exists() {
+            if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
+                continue;
+            }
             println!("DEBUG: serving cached thumbnail for uuid: {}", uuid);
             let etag = tokio::fs::metadata(path).await.ok().map(|meta| {
                 let mtime = meta
@@ -1680,7 +1696,6 @@ pub async fn get_file_thumbnail(
         }
     }
 
-    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
     if !is_thumbnail_supported_ext(&ext) {
         return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
     }
@@ -1690,7 +1705,10 @@ pub async fn get_file_thumbnail(
                 if let Some(parent) = path.parent() {
                     let _ = tokio::fs::create_dir_all(parent).await;
                 }
-                let _ = tokio::fs::write(path, &thumb_data).await;
+                if tokio::fs::write(path, &thumb_data).await.is_ok() && is_heic {
+                    let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+                    let _ = tokio::fs::write(marker, b"").await;
+                }
             }
             return axum::response::Response::builder()
                 .header("Content-Type", "image/webp")

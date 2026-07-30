@@ -2004,6 +2004,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename)) || isVideoFile(actualFilename);
     const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
+    const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
 
     const fullscreenMediaContainerRef = useRef<HTMLDivElement>(null);
     const legacyMediaContainerRef = useRef<HTMLDivElement>(null);
@@ -2609,6 +2610,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const filePreviewUrls = file as (Inode & { preview_url?: string | null; thumbnail_url?: string | null }) | undefined;
     const photoPreviewUrl = finalPhotoDetail?.asset?.preview_url || filePreviewUrls?.preview_url || null;
     const photoPreviewPosterUrl = finalPhotoDetail?.asset?.thumbnail_url || filePreviewUrls?.thumbnail_url || null;
+    const photoHighQualityUrl = finalPhotoDetail?.asset?.high_quality_url || null;
     const photoPreviewDerivativeStatus = (finalPhotoDetail?.asset?.derivative_status || '').toLowerCase();
     const hasPreviewSource = photoDerivativeGenerationEnabled
         && photoPreviewDerivativeStatus === 'ready'
@@ -2616,13 +2618,22 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const shouldDeferOriginalImageLoad = photoDetail === undefined
         && Boolean(lookupPhotoFileUuid && hasInlineMediaPage)
         && (photoDetailLoadKeyRef.current !== lookupPhotoFileUuid || localPhotoDetailStatus === 'loading');
-    const canLoadOriginalPreview = isVideoFile(actualFilename) || isBrowserViewableImage(actualFilename);
+    const isHeicImage = /\.(heic|heif)$/i.test(actualFilename);
+    const canLoadHeicHighQuality = isHeicImage
+        && photoHeicHighQualityEnabled
+        && Boolean(photoHighQualityUrl);
+    const canLoadOriginalPreview = isVideoFile(actualFilename)
+        || isBrowserViewableImage(actualFilename)
+        || canLoadHeicHighQuality;
     const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
     const showPreviewSourceMenu = previewSourceVisible && canLoadOriginalPreview;
     const previewSourceUrl = photoPreviewUrl || undefined;
     const imageFallbackUrl = (((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
         ? resolveUrl('thumbnail')
         : resolveUrl('content'));
+    const imageHighResolutionUrl = canLoadHeicHighQuality
+        ? photoHighQualityUrl
+        : imageFallbackUrl;
     // Once the user rotates, freeze the preview URL the viewer is showing for the
     // rest of this file's session. Rotation regenerates the server derivative, and
     // SSE/asset updates deliver a new versioned preview_url; loading those
@@ -3147,7 +3158,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     key={actualFileUuid}
                                                     sourceKey={actualFileUuid}
                                                     previewSrc={imagePreviewUrl}
-                                                    originalSrc={imageFallbackUrl}
+                                                    originalSrc={imageHighResolutionUrl}
                                                     deferOriginalLoad={shouldDeferOriginalImageLoad}
                                                     loadOriginalRequested={showOriginalPreview}
                                                     alt={actualFilename}
@@ -3162,7 +3173,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 />
                                             )}
                                             {!isVideoFile(actualFilename) && showPreviewSourceMenu && (
-                                                <PreviewSourceMenu visible={showPreviewSourceMenu} onLoadOriginal={handleLoadOriginalPreview} />
+                                                <PreviewSourceMenu
+                                                    visible={showPreviewSourceMenu}
+                                                    onLoadOriginal={handleLoadOriginalPreview}
+                                                    loadHighQuality={canLoadHeicHighQuality}
+                                                />
                                             )}
                                         </div>
                                     </section>
@@ -3405,7 +3420,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             key={actualFileUuid}
                                                             sourceKey={actualFileUuid}
                                                             previewSrc={imagePreviewUrl}
-                                                            originalSrc={imageFallbackUrl}
+                                                            originalSrc={imageHighResolutionUrl}
                                                             deferOriginalLoad={shouldDeferOriginalImageLoad}
                                                             loadOriginalRequested={showOriginalPreview}
                                                             alt={actualFilename}
@@ -3419,7 +3434,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             rotationDegrees={rotationDegrees}
                                                         />
                                                         {showPreviewSourceMenu && (
-                                                            <PreviewSourceMenu visible={showPreviewSourceMenu} onLoadOriginal={handleLoadOriginalPreview} />
+                                                            <PreviewSourceMenu
+                                                                visible={showPreviewSourceMenu}
+                                                                onLoadOriginal={handleLoadOriginalPreview}
+                                                                loadHighQuality={canLoadHeicHighQuality}
+                                                            />
                                                         )}
                                                     </div>
                                                 );

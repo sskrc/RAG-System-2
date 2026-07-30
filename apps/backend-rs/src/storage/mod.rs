@@ -190,6 +190,31 @@ impl Storage {
             .collect()
     }
 
+    /// Returns possible full-resolution HEIC PNG derivative locations.
+    pub fn get_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.get_pools_with_uuid(uuid)
+            .into_iter()
+            .map(|pool| {
+                pool.join("photo-heic-high-quality")
+                    .join(format!("{}.png", uuid))
+            })
+            .collect()
+    }
+
+    /// Returns all possible HEIC PNG derivative locations for cleanup.
+    pub fn get_all_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.pools
+            .read()
+            .unwrap()
+            .iter()
+            .map(|pool| {
+                PathBuf::from(&pool.path)
+                    .join("photo-heic-high-quality")
+                    .join(format!("{}.png", uuid))
+            })
+            .collect()
+    }
+
     /// Returns possible photo preview locations across all pools.
     /// Useful for cleanup after the original mirror has already been removed.
     pub fn get_all_photo_preview_paths(&self, uuid: &str) -> Vec<PathBuf> {
@@ -261,16 +286,24 @@ impl Storage {
     pub fn delete_physical_file(&self, uuid: &str) {
         let thumb_paths = self.get_thumbnail_paths(uuid);
         let preview_paths = self.get_all_photo_preview_paths(uuid);
+        let heic_high_quality_paths = self.get_all_photo_heic_high_quality_paths(uuid);
         let paths = self.get_existing_paths(uuid);
         for p in paths {
             let _ = std::fs::remove_file(p);
         }
         // Also delete thumbnails
         for tp in thumb_paths {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&tp);
             let _ = std::fs::remove_file(tp);
+            let _ = std::fs::remove_file(marker);
         }
         for pp in preview_paths {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&pp);
             let _ = std::fs::remove_file(pp);
+            let _ = std::fs::remove_file(marker);
+        }
+        for path in heic_high_quality_paths {
+            let _ = std::fs::remove_file(path);
         }
     }
 

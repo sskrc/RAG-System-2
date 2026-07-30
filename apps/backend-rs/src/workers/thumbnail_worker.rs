@@ -23,7 +23,9 @@ fn thumbnail_worker_count() -> usize {
 
 async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
     for path in storage.get_thumbnail_paths(uuid) {
+        let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
         let _ = tokio::fs::remove_file(path).await;
+        let _ = tokio::fs::remove_file(marker).await;
     }
 }
 
@@ -101,6 +103,10 @@ pub(crate) async fn generate_for_inode(
             tokio::fs::create_dir_all(parent).await?;
         }
         tokio::fs::write(path, &thumb_data).await?;
+        if matches!(ext.as_str(), "heic" | "heif") {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+            tokio::fs::write(marker, b"").await?;
+        }
     }
 
     println!(

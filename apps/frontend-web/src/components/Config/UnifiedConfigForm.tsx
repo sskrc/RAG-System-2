@@ -946,6 +946,18 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 compact
               />
               <ToggleRow
+                name="photo_heic_high_quality_enabled"
+                checked={config.photo_heic_high_quality_enabled}
+                onChange={handleChange}
+                label={ai('photoHeicHighQualityEnabled', 'Generate high-quality HEIC PNG')}
+                description={ai(
+                  'photoHeicHighQualityDescription',
+                  'Keeps a full-resolution lossless PNG for loading fine detail in the photo viewer.'
+                )}
+                disabled={disablePhotoChildren}
+                compact
+              />
+              <ToggleRow
                 name="photo_similarity_detection_enabled"
                 checked={config.photo_similarity_detection_enabled}
                 onChange={handleChange}

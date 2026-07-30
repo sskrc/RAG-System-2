@@ -69,6 +69,7 @@ impl ConfigStore {
             photo_explorer_enabled: get_b("photo_explorer_enabled"),
             photo_face_detection_enabled: get_b("photo_face_detection_enabled"),
             photo_derivative_generation_enabled: get_b("photo_derivative_generation_enabled"),
+            photo_heic_high_quality_enabled: get_b("photo_heic_high_quality_enabled"),
             photo_similarity_detection_enabled: get_b("photo_similarity_detection_enabled"),
             photo_video_analysis_enabled: get_b("photo_video_analysis_enabled"),
             media_conversion_enabled: get_b("media_conversion_enabled"),
@@ -155,6 +156,12 @@ impl ConfigStore {
             "photo_derivative_generation_enabled",
             config
                 .photo_derivative_generation_enabled
+                .map(|b| b.to_string()),
+        )?;
+        upsert(
+            "photo_heic_high_quality_enabled",
+            config
+                .photo_heic_high_quality_enabled
                 .map(|b| b.to_string()),
         )?;
         upsert(

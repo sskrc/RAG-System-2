@@ -1,9 +1,38 @@
 use image::imageops::overlay;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const THUMBNAIL_WEBP_QUALITY: u8 = 60;
+const HEIC_PRIMARY_CACHE_VERSION: &str = "heic-primary-v1";
+
+pub fn heic_primary_cache_marker_path(path: &Path) -> PathBuf {
+    let mut marker = path.as_os_str().to_os_string();
+    marker.push(".");
+    marker.push(HEIC_PRIMARY_CACHE_VERSION);
+    PathBuf::from(marker)
+}
+
+fn run_imagemagick(args: &[String]) -> Result<Vec<u8>, String> {
+    let mut last_error = None;
+    for program in ["magick", "convert"] {
+        match Command::new(program).args(args).output() {
+            Ok(output) if output.status.success() && !output.stdout.is_empty() => {
+                return Ok(output.stdout)
+            }
+            Ok(output) => {
+                last_error = Some(format!(
+                    "{program} failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            Err(error) => last_error = Some(format!("{program} failed to start: {error}")),
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
+}
 
 fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
     for program in ["magick", "convert"] {
@@ -40,7 +69,86 @@ fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> 
     None
 }
 
-pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
+pub(crate) fn heic_thumbnailer_args(
+    source: &str,
+    output: &str,
+    max_edge: Option<u32>,
+) -> Vec<String> {
+    vec![
+        "-p".to_string(),
+        "-s".to_string(),
+        max_edge
+            .filter(|edge| *edge > 0)
+            .unwrap_or(i32::MAX as u32)
+            .min(i32::MAX as u32)
+            .to_string(),
+        source.to_string(),
+        output.to_string(),
+    ]
+}
+
+/// Decodes the HEIF primary image instead of treating the container as a video
+/// stream. FFmpeg can expose an individual HEVC tile as stream 0 for tiled HEIC
+/// files, which produces a thumbnail containing only the image's top-left area.
+pub fn write_heic_primary_png(
+    path: &Path,
+    output_path: &Path,
+    max_edge: Option<u32>,
+) -> Result<(), String> {
+    let source = path
+        .to_str()
+        .ok_or_else(|| "HEIC source path is not valid UTF-8".to_string())?;
+    let output = output_path
+        .to_str()
+        .ok_or_else(|| "HEIC output path is not valid UTF-8".to_string())?;
+
+    let thumbnailer_result = Command::new("heif-thumbnailer")
+        .args(heic_thumbnailer_args(source, output, max_edge))
+        .output();
+    let thumbnailer_error = match thumbnailer_result {
+        Ok(command_output) if command_output.status.success() => {
+            match std::fs::metadata(output_path) {
+                Ok(metadata) if metadata.len() > 0 => {
+                    return Ok(());
+                }
+                Ok(_) => "heif-thumbnailer produced an empty image".to_string(),
+                Err(error) => format!("heif-thumbnailer output could not be read: {error}"),
+            }
+        }
+        Ok(command_output) => format!(
+            "heif-thumbnailer failed: {}",
+            String::from_utf8_lossy(&command_output.stderr).trim()
+        ),
+        Err(error) => format!("heif-thumbnailer failed to start: {error}"),
+    };
+    let _ = std::fs::remove_file(output_path);
+
+    // ImageMagick also asks libheif for the primary image. Keep it as a
+    // compatibility fallback for installations upgraded before the thumbnailer
+    // package is present.
+    let mut args = vec![format!("{source}[0]"), "-auto-orient".to_string()];
+    if let Some(edge) = max_edge.filter(|edge| *edge > 0) {
+        args.push("-thumbnail".to_string());
+        args.push(format!("{edge}x{edge}>"));
+    }
+    args.push("png:-".to_string());
+    let png = run_imagemagick(&args)
+        .map_err(|imagemagick_error| format!("{thumbnailer_error}; {imagemagick_error}"))?;
+    std::fs::write(output_path, png)
+        .map_err(|error| format!("HEIC PNG output could not be written: {error}"))
+}
+
+pub fn decode_heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
+    let temp_path =
+        std::env::temp_dir().join(format!("rag-heic-primary-{}.png", uuid::Uuid::new_v4()));
+    write_heic_primary_png(path, &temp_path, max_edge)?;
+    let result = std::fs::read(&temp_path)
+        .map_err(|error| format!("HEIC temporary PNG could not be read: {error}"));
+    let _ = std::fs::remove_file(temp_path);
+    result
+}
+
+pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     // Flatten transparent pixels first so the thumbnail is always opaque.
     let rgb = if image.has_alpha() {
         let rgba = image.to_rgba8();
@@ -70,7 +178,7 @@ pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
         "-define".to_string(),
         "webp:lossless=false".to_string(),
         "-quality".to_string(),
-        THUMBNAIL_WEBP_QUALITY.to_string(),
+        quality.clamp(1, 100).to_string(),
         "webp:-".to_string(),
     ];
 
@@ -83,4 +191,37 @@ pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
         .write_to(&mut fallback, ImageFormat::WebP)
         .ok()?;
     Some(fallback.into_inner())
+}
+
+pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
+    encode_webp_lossy(image, THUMBNAIL_WEBP_QUALITY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{heic_primary_cache_marker_path, heic_thumbnailer_args};
+
+    #[test]
+    fn heic_thumbnailer_uses_primary_image_and_requested_bound() {
+        assert_eq!(
+            heic_thumbnailer_args("/input.heic", "/output.png", Some(512)),
+            ["-p", "-s", "512", "/input.heic", "/output.png"]
+        );
+    }
+
+    #[test]
+    fn heic_thumbnailer_can_decode_without_resizing() {
+        let args = heic_thumbnailer_args("/input.heif", "/output.png", None);
+        assert_eq!(args[0], "-p");
+        assert_eq!(args[1], "-s");
+        assert_eq!(args[2], i32::MAX.to_string());
+    }
+
+    #[test]
+    fn heic_cache_marker_versions_existing_derivatives() {
+        assert_eq!(
+            heic_primary_cache_marker_path(std::path::Path::new("/cache/image.webp")),
+            std::path::PathBuf::from("/cache/image.webp.heic-primary-v1")
+        );
+    }
 }

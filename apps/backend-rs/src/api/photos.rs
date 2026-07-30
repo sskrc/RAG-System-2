@@ -1,7 +1,7 @@
 use super::util::{check_visible, extract_uid};
 use crate::common::config::{
-    Config, DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
+    Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
+    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
 };
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::{FileKind, Inode};
@@ -65,6 +65,7 @@ pub struct PhotoAssetResponse {
     pub thumbnail_url: String,
     pub content_url: String,
     pub preview_url: String,
+    pub high_quality_url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -725,6 +726,55 @@ pub async fn preview_asset(
     }
 }
 
+pub async fn high_quality_asset(
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    if !photo_heic_high_quality_enabled(&state.config_store) {
+        return (
+            StatusCode::NOT_FOUND,
+            "HEIC high-quality PNG generation is disabled",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let asset = match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+    if !asset_visible_in_photo_index(&state, &asset, uid) {
+        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    }
+    if !is_heic_asset(&asset) {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "High-quality PNG is only available for HEIC images",
+        )
+            .into_response();
+    }
+
+    match ensure_cached_photo_heic_high_quality(&state.storage, state.metadata.as_ref(), &asset)
+        .await
+    {
+        Ok(Some(path)) => {
+            match serve_preview_file(&headers, &path, "image/png", "private, no-cache").await {
+                Ok(response) => response.into_response(),
+                Err((status, message)) => (status, message).into_response(),
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Original file not found").into_response(),
+        Err(error) => (StatusCode::UNSUPPORTED_MEDIA_TYPE, error).into_response(),
+    }
+}
+
 pub async fn get_face_thumbnail(
     headers: axum::http::HeaderMap,
     Path(face_id): Path<i64>,
@@ -747,12 +797,24 @@ pub async fn get_face_thumbnail(
     if !asset_visible_in_photo_index(&state, &asset, uid) {
         return (StatusCode::NOT_FOUND, "Face not found").into_response();
     }
+    let is_heic = asset.media_type == "image"
+        && matches!(
+            asset
+                .extension
+                .trim_start_matches('.')
+                .to_ascii_lowercase()
+                .as_str(),
+            "heic" | "heif"
+        );
 
     let crop_paths = state
         .storage
         .get_photo_face_thumbnail_paths(&asset.file_uuid, face.id);
     for path in &crop_paths {
         if path.exists() {
+            if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
+                continue;
+            }
             if let Ok(file) = File::open(path).await {
                 let stream = ReaderStream::new(file);
                 return axum::response::Response::builder()
@@ -807,7 +869,10 @@ pub async fn get_face_thumbnail(
         if let Some(parent) = path.parent() {
             let _ = tokio::fs::create_dir_all(parent).await;
         }
-        let _ = tokio::fs::write(path, &data).await;
+        if tokio::fs::write(path, &data).await.is_ok() && is_heic {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+            let _ = tokio::fs::write(marker, b"").await;
+        }
     }
 
     axum::response::Response::builder()
@@ -2684,6 +2749,34 @@ pub(crate) fn photo_preview_content_type(media_type: &str) -> Option<&'static st
     }
 }
 
+fn is_heic_extension(extension: &str) -> bool {
+    matches!(
+        extension
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str(),
+        "heic" | "heif"
+    )
+}
+
+pub(crate) fn is_heic_asset(asset: &PhotoAsset) -> bool {
+    asset.media_type == "image" && is_heic_extension(&asset.extension)
+}
+
+pub(crate) fn photo_heic_high_quality_enabled(config_store: &ConfigStore) -> bool {
+    let stored_cfg = config_store.load().ok().flatten();
+    let env_cfg = Config::load_from_env().ok();
+    stored_cfg
+        .as_ref()
+        .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
+        .or_else(|| {
+            env_cfg
+                .as_ref()
+                .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
+        })
+        .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED)
+}
+
 fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
     let mut safe = String::with_capacity(uuid.len() + extension.len() + 1);
     for ch in uuid.chars() {
@@ -2714,6 +2807,29 @@ fn fallback_photo_preview_paths(uuid: &str) -> Vec<std::path::PathBuf> {
         .into_iter()
         .map(|extension| fallback_photo_preview_path(uuid, extension))
         .collect()
+}
+
+fn fallback_photo_heic_high_quality_base_dir() -> std::path::PathBuf {
+    std::env::var("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_heic_high_quality"))
+}
+
+fn fallback_photo_heic_high_quality_path(uuid: &str) -> std::path::PathBuf {
+    fallback_photo_heic_high_quality_base_dir().join(safe_preview_cache_name(uuid, "png"))
+}
+
+fn current_photo_heic_high_quality_paths(
+    storage: &crate::storage::Storage,
+    uuid: &str,
+) -> Vec<std::path::PathBuf> {
+    let paths = storage.get_photo_heic_high_quality_paths(uuid);
+    if paths.is_empty() {
+        vec![fallback_photo_heic_high_quality_path(uuid)]
+    } else {
+        paths
+    }
 }
 
 fn current_photo_preview_paths(
@@ -3014,8 +3130,6 @@ fn build_legacy_image_preview_args(
         ext.as_str(),
         "apng"
             | "avif"
-            | "heic"
-            | "heif"
             | "psd"
             | "psb"
             | "dng"
@@ -3143,6 +3257,20 @@ pub(crate) async fn remove_cached_photo_previews(storage: &crate::storage::Stora
     let mut paths = storage.get_all_photo_preview_paths(uuid);
     paths.extend(fallback_photo_preview_paths(uuid));
     for path in paths {
+        let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
+        let _ = tokio::fs::remove_file(path).await;
+        let _ = tokio::fs::remove_file(marker).await;
+    }
+    remove_cached_photo_heic_high_quality(storage, uuid).await;
+}
+
+pub(crate) async fn remove_cached_photo_heic_high_quality(
+    storage: &crate::storage::Storage,
+    uuid: &str,
+) {
+    let mut paths = storage.get_all_photo_heic_high_quality_paths(uuid);
+    paths.push(fallback_photo_heic_high_quality_path(uuid));
+    for path in paths {
         let _ = tokio::fs::remove_file(path).await;
     }
 }
@@ -3154,6 +3282,94 @@ pub(crate) async fn clear_photo_preview_cache(storage: &crate::storage::Storage)
                 .await;
     }
     let _ = tokio::fs::remove_dir_all(fallback_photo_preview_base_dir()).await;
+}
+
+pub(crate) async fn clear_photo_heic_high_quality_cache(storage: &crate::storage::Storage) {
+    for pool in storage.get_pools() {
+        let _ = tokio::fs::remove_dir_all(
+            std::path::PathBuf::from(pool.path).join("photo-heic-high-quality"),
+        )
+        .await;
+    }
+    let _ = tokio::fs::remove_dir_all(fallback_photo_heic_high_quality_base_dir()).await;
+}
+
+pub(crate) async fn ensure_cached_photo_heic_high_quality(
+    storage: &crate::storage::Storage,
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    asset: &PhotoAsset,
+) -> Result<Option<std::path::PathBuf>, String> {
+    if !is_heic_asset(asset) {
+        return Err("High-quality PNG is only available for HEIC images".to_string());
+    }
+
+    let read_path = storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| metadata.get_local_path(asset.ino));
+    let Some(read_path) = read_path else {
+        return Ok(None);
+    };
+    let original_modified = std::fs::metadata(&read_path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    let output_paths = current_photo_heic_high_quality_paths(storage, &asset.file_uuid);
+
+    if let Some(current) = output_paths
+        .iter()
+        .find(|path| cached_preview_is_current(path, original_modified))
+    {
+        return Ok(Some(current.clone()));
+    }
+
+    let primary = output_paths
+        .first()
+        .cloned()
+        .ok_or_else(|| "No HEIC high-quality cache path available".to_string())?;
+    let task_read_path = read_path;
+    let task_output_path = primary.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let parent = task_output_path
+            .parent()
+            .ok_or_else(|| "HEIC high-quality output path has no parent".to_string())?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let filename = task_output_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("high-quality.png");
+        let temp_path = parent.join(format!(".{}.{}.tmp.png", filename, uuid::Uuid::new_v4()));
+
+        let result =
+            crate::common::thumbnail::write_heic_primary_png(&task_read_path, &temp_path, None)
+                .and_then(|()| {
+                    std::fs::rename(&temp_path, &task_output_path).map_err(|error| {
+                        format!("HEIC high-quality PNG could not be saved: {error}")
+                    })
+                });
+        if result.is_err() {
+            let _ = std::fs::remove_file(temp_path);
+        }
+        result
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+
+    for mirror in output_paths.iter().skip(1) {
+        if let Some(parent) = mirror.parent() {
+            if tokio::fs::create_dir_all(parent).await.is_err() {
+                continue;
+            }
+        }
+        if let Err(error) = tokio::fs::copy(&primary, mirror).await {
+            eprintln!(
+                "HEIC high-quality: failed to mirror {} to {}: {}",
+                primary.display(),
+                mirror.display(),
+                error
+            );
+        }
+    }
+
+    Ok(Some(primary))
 }
 
 pub(crate) async fn ensure_cached_photo_preview(
@@ -3177,12 +3393,22 @@ pub(crate) async fn ensure_cached_photo_preview(
         .and_then(|meta| meta.modified())
         .ok();
     let preview_settings = load_photo_preview_settings(config_store);
+    let is_heic = asset.media_type == "image"
+        && matches!(
+            asset
+                .extension
+                .trim_start_matches('.')
+                .to_ascii_lowercase()
+                .as_str(),
+            "heic" | "heif"
+        );
 
     if !force {
-        if let Some(current) = preview_paths
-            .iter()
-            .find(|path| cached_preview_is_current(path, original_modified))
-        {
+        if let Some(current) = preview_paths.iter().find(|path| {
+            cached_preview_is_current(path, original_modified)
+                && (!is_heic
+                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+        }) {
             if asset.media_type == "video" {
                 remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
             }
@@ -3204,6 +3430,16 @@ pub(crate) async fn ensure_cached_photo_preview(
         preview_settings,
     )
     .await?;
+    if is_heic {
+        let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&primary);
+        if let Err(e) = tokio::fs::write(&marker, b"").await {
+            eprintln!(
+                "Photo preview: failed to write cache marker {}: {}",
+                marker.display(),
+                e
+            );
+        }
+    }
 
     for mirror in preview_paths.iter().skip(1) {
         if mirror == &primary {
@@ -3226,6 +3462,9 @@ pub(crate) async fn ensure_cached_photo_preview(
                 mirror.display(),
                 e
             );
+        } else if is_heic {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(mirror);
+            let _ = tokio::fs::write(marker, b"").await;
         }
     }
 
@@ -3300,50 +3539,64 @@ async fn generate_photo_preview_file(
             }
         } else if media_type == "image" {
             let quality = settings.webp_quality;
-            let needs_ffmpeg_image_fallback =
-                matches!(ext.as_str(), "apng" | "avif" | "heic" | "heif");
-            let imagemagick_result = run_imagemagick(&build_legacy_image_preview_args(
-                source,
-                temp,
-                ext.as_str(),
-                quality,
-                settings.max_edge,
-            ));
-            if needs_ffmpeg_image_fallback {
-                imagemagick_result.or_else(|imagemagick_error| {
-                    let _ = std::fs::remove_file(&temp_path);
-                    let ffmpeg_args = vec![
-                        "-hide_banner".to_string(),
-                        "-loglevel".to_string(),
-                        "error".to_string(),
-                        "-y".to_string(),
-                        "-i".to_string(),
-                        source.to_string(),
-                        "-map".to_string(),
-                        "0:v:0".to_string(),
-                        "-frames:v".to_string(),
-                        "1".to_string(),
-                        "-vf".to_string(),
-                        "format=rgba".to_string(),
-                        "-c:v".to_string(),
-                        "libwebp".to_string(),
-                        "-quality".to_string(),
-                        quality.to_string(),
-                        "-compression_level".to_string(),
-                        "6".to_string(),
-                        "-f".to_string(),
-                        "webp".to_string(),
-                        temp.to_string(),
-                    ];
-                    run_command("ffmpeg", &ffmpeg_args).map_err(|ffmpeg_error| {
-                        format!(
-                            "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
-                            imagemagick_error, ffmpeg_error
-                        )
+            if matches!(ext.as_str(), "heic" | "heif") {
+                let max_edge = (settings.max_edge > 0).then_some(settings.max_edge);
+                crate::common::thumbnail::decode_heic_primary_png(&read_path, max_edge)
+                    .and_then(|png| {
+                        image::load_from_memory(&png)
+                            .map_err(|error| format!("Decoded HEIC PNG is invalid: {error}"))
                     })
-                })
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode HEIC preview as WebP".to_string())
+                    })
+                    .and_then(|webp| {
+                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
+                    })
             } else {
-                imagemagick_result
+                let imagemagick_result = run_imagemagick(&build_legacy_image_preview_args(
+                    source,
+                    temp,
+                    ext.as_str(),
+                    quality,
+                    settings.max_edge,
+                ));
+                if matches!(ext.as_str(), "apng" | "avif") {
+                    imagemagick_result.or_else(|imagemagick_error| {
+                        let _ = std::fs::remove_file(&temp_path);
+                        let ffmpeg_args = vec![
+                            "-hide_banner".to_string(),
+                            "-loglevel".to_string(),
+                            "error".to_string(),
+                            "-y".to_string(),
+                            "-i".to_string(),
+                            source.to_string(),
+                            "-map".to_string(),
+                            "0:v:0".to_string(),
+                            "-frames:v".to_string(),
+                            "1".to_string(),
+                            "-vf".to_string(),
+                            "format=rgba".to_string(),
+                            "-c:v".to_string(),
+                            "libwebp".to_string(),
+                            "-quality".to_string(),
+                            quality.to_string(),
+                            "-compression_level".to_string(),
+                            "6".to_string(),
+                            "-f".to_string(),
+                            "webp".to_string(),
+                            temp.to_string(),
+                        ];
+                        run_command("ffmpeg", &ffmpeg_args).map_err(|ffmpeg_error| {
+                            format!(
+                                "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
+                                imagemagick_error, ffmpeg_error
+                            )
+                        })
+                    })
+                } else {
+                    imagemagick_result
+                }
             }
         } else {
             Err(format!("Unsupported photo media type: {}", media_type))
@@ -3439,13 +3692,15 @@ async fn generate_face_thumbnail_data(
                 return None;
             }
             image::load_from_memory(&output.stdout).ok()?
+        } else if matches!(ext.as_str(), "heic" | "heif") {
+            let png_data =
+                crate::common::thumbnail::decode_heic_primary_png(&read_path, None).ok()?;
+            image::load_from_memory(&png_data).ok()?
         } else if needs_imagemagick {
             let input = if matches!(
                 ext.as_str(),
                 "apng"
                     | "avif"
-                    | "heic"
-                    | "heif"
                     | "psd"
                     | "psb"
                     | "dng"
@@ -3469,7 +3724,7 @@ async fn generate_face_thumbnail_data(
             let args = vec![input, "-auto-orient".to_string(), "png:-".to_string()];
             let png_data = if let Some(output) = run_imagemagick_output(&args) {
                 output
-            } else if matches!(ext.as_str(), "apng" | "avif" | "heic" | "heif") {
+            } else if matches!(ext.as_str(), "apng" | "avif") {
                 let output = Command::new("ffmpeg")
                     .args([
                         "-hide_banner",
@@ -3612,10 +3867,17 @@ fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
     // instead of reusing the stale browser cache entry.
     let version = asset.derivative_updated_at.unwrap_or(0);
     let preview_url = format!("/api/fs/photos/assets/{}/preview?v={}", asset.id, version);
+    let high_quality_url = is_heic_asset(&asset).then(|| {
+        format!(
+            "/api/fs/photos/assets/{}/high-quality?v={}",
+            asset.id, version
+        )
+    });
     PhotoAssetResponse {
         thumbnail_url: format!("/api/fs/files/{}/thumbnail?v={}", asset.file_uuid, version),
         content_url: format!("/api/fs/files/{}", asset.file_uuid),
         preview_url,
+        high_quality_url,
         asset,
     }
 }
@@ -4074,7 +4336,7 @@ fn ensure_internal_request(
 mod tests {
     use super::{
         build_legacy_image_preview_args, build_reverse_geocoded_full_address,
-        build_reverse_geocoded_place_label, coordinate_like_place_label,
+        build_reverse_geocoded_place_label, coordinate_like_place_label, is_heic_extension,
         photo_preview_content_type, photo_preview_extension, requested_ids_match,
         resolve_preview_range, serve_preview_file, video_preview_encoder_quality,
         video_preview_fps_filter, video_preview_scale_filter, NominatimReverseResponse,
@@ -4098,6 +4360,14 @@ mod tests {
     fn video_previews_use_webm() {
         assert_eq!(photo_preview_extension("video"), Some("webm"));
         assert_eq!(photo_preview_content_type("video"), Some("video/webm"));
+    }
+
+    #[test]
+    fn high_quality_derivative_is_limited_to_heic_extensions() {
+        assert!(is_heic_extension("HEIC"));
+        assert!(is_heic_extension(".heif"));
+        assert!(!is_heic_extension("jpg"));
+        assert!(!is_heic_extension("avif"));
     }
 
     #[test]
@@ -4159,8 +4429,8 @@ mod tests {
 
     #[test]
     fn legacy_image_preview_args_use_first_frame_for_multipage_sources() {
-        let args = build_legacy_image_preview_args("/input.heic", "/output.webp", "heic", 80, 1280);
-        assert_eq!(args.first().map(String::as_str), Some("/input.heic[0]"));
+        let args = build_legacy_image_preview_args("/input.psd", "/output.webp", "psd", 80, 1280);
+        assert_eq!(args.first().map(String::as_str), Some("/input.psd[0]"));
         assert!(args.iter().any(|arg| arg == "webp:/output.webp"));
     }
 
