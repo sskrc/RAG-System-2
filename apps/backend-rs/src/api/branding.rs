@@ -226,44 +226,9 @@ fn encode_image(image: DynamicImage, format: ImageFormat) -> Result<Vec<u8>, Str
 }
 
 fn default_source_image() -> DynamicImage {
-    let size = 512u32;
-    let mut canvas = ImageBuffer::from_pixel(size, size, Rgba([13, 18, 32, 255]));
-
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as i32 - 256;
-            let dy = y as i32 - 256;
-            let distance = ((dx * dx + dy * dy) as f32).sqrt();
-            if distance <= 248.0 {
-                let glow = 1.0 - (distance / 248.0);
-                let r = (14.0 + glow * 20.0) as u8;
-                let g = (26.0 + glow * 42.0) as u8;
-                let b = (48.0 + glow * 54.0) as u8;
-                canvas.put_pixel(x, y, Rgba([r, g, b, 255]));
-            }
-        }
-    }
-
-    fill_circle(&mut canvas, 240, 240, 154, Rgba([20, 184, 166, 255]));
-    fill_circle(&mut canvas, 240, 240, 104, Rgba([13, 18, 32, 255]));
-    fill_circle(&mut canvas, 338, 150, 38, Rgba([168, 85, 247, 255]));
-    fill_circle(&mut canvas, 338, 150, 15, Rgba([241, 245, 249, 255]));
-
-    DynamicImage::ImageRgba8(canvas)
-}
-
-fn fill_circle(canvas: &mut RgbaImage, cx: i32, cy: i32, radius: i32, color: Rgba<u8>) {
-    let width = canvas.width() as i32;
-    let height = canvas.height() as i32;
-    let radius_sq = radius * radius;
-
-    for y in (cy - radius).max(0)..=(cy + radius).min(height - 1) {
-        for x in (cx - radius).max(0)..=(cx + radius).min(width - 1) {
-            let dx = x - cx;
-            let dy = y - cy;
-            if dx * dx + dy * dy <= radius_sq {
-                canvas.put_pixel(x as u32, y as u32, color);
-            }
-        }
-    }
+    image::load_from_memory(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/branding/favicon-source.bin"
+    )))
+    .expect("bundled default favicon must be a valid image")
 }

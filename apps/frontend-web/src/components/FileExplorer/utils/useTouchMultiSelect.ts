@@ -1,4 +1,9 @@
 import { useEffect, useRef } from 'react';
+import {
+    getEdgeScrollDelta,
+    getVisibleScrollBounds,
+    resolveFileScrollElement,
+} from './edgeAutoScroll';
 
 export type TouchSweepAction = 'add' | 'remove';
 
@@ -36,8 +41,6 @@ const SELECTION_HOLD_MS = 500;
  */
 const DRAG_HOLD_MS = 200;
 const MOVE_TOLERANCE_PX = 12;
-const EDGE_ZONE_PX = 56;
-const EDGE_SCROLL_MAX_PX = 14;
 
 type GestureState =
     /** No gesture in progress. */
@@ -99,6 +102,61 @@ export function useTouchMultiSelect(
             if (!tile || !container.contains(tile)) return null;
             const id = Number(tile.dataset.fileId);
             return Number.isFinite(id) ? id : null;
+        };
+
+        /**
+         * Sweep selection should remain continuous when the finger is over a
+         * grid gap or the floating mobile action toolbar. In those cases
+         * elementFromPoint cannot see a tile, so use the nearest visible tile
+         * as the range endpoint.
+         */
+        const sweepTileIdFromPoint = (x: number, y: number): number | null => {
+            const directId = tileIdFromPoint(x, y);
+            if (directId !== null) return directId;
+
+            const scroller = resolveFileScrollElement(container, scrollRef.current);
+            if (!scroller) return null;
+
+            const scrollRect = scroller.getBoundingClientRect();
+            const visibleBounds = getVisibleScrollBounds(scroller);
+            if (!visibleBounds) return null;
+
+            const targetX = Math.min(Math.max(x, scrollRect.left), scrollRect.right);
+            const targetY = Math.min(Math.max(y, visibleBounds.top), visibleBounds.bottom);
+            let nearestId: number | null = null;
+            let nearestDistance = Number.POSITIVE_INFINITY;
+
+            for (const tile of container.querySelectorAll<HTMLElement>('[data-file-id]')) {
+                const rect = tile.getBoundingClientRect();
+                if (
+                    rect.bottom < visibleBounds.top
+                    || rect.top > visibleBounds.bottom
+                    || rect.right < scrollRect.left
+                    || rect.left > scrollRect.right
+                ) {
+                    continue;
+                }
+
+                const dx = targetX < rect.left
+                    ? rect.left - targetX
+                    : targetX > rect.right
+                        ? targetX - rect.right
+                        : 0;
+                const dy = targetY < rect.top
+                    ? rect.top - targetY
+                    : targetY > rect.bottom
+                        ? targetY - rect.bottom
+                        : 0;
+                const distance = (dx * dx) + (dy * dy);
+                if (distance >= nearestDistance) continue;
+
+                const id = Number(tile.dataset.fileId);
+                if (!Number.isFinite(id)) continue;
+                nearestDistance = distance;
+                nearestId = id;
+            }
+
+            return nearestId;
         };
 
         const dropInoFromPoint = (x: number, y: number): number | null => {
@@ -167,7 +225,7 @@ export function useTouchMultiSelect(
 
         const sweepAt = (x: number, y: number) => {
             if (sweepAction === null) return;
-            const id = tileIdFromPoint(x, y);
+            const id = sweepTileIdFromPoint(x, y);
             if (id !== null) callbacksRef.current.onSweepOver(id, sweepAction);
         };
 
@@ -177,15 +235,10 @@ export function useTouchMultiSelect(
         const scrollLoop = () => {
             scrollFrame = null;
             if (state !== 'sweep' && state !== 'drag') return;
-            const scroller = scrollRef.current;
+            const scroller = resolveFileScrollElement(container, scrollRef.current);
             if (scroller) {
-                const rect = scroller.getBoundingClientRect();
-                let dy = 0;
-                if (lastY < rect.top + EDGE_ZONE_PX) {
-                    dy = -Math.ceil(((rect.top + EDGE_ZONE_PX - lastY) / EDGE_ZONE_PX) * EDGE_SCROLL_MAX_PX);
-                } else if (lastY > rect.bottom - EDGE_ZONE_PX) {
-                    dy = Math.ceil(((lastY - (rect.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * EDGE_SCROLL_MAX_PX);
-                }
+                const bounds = getVisibleScrollBounds(scroller);
+                const dy = bounds ? getEdgeScrollDelta(bounds, lastY) : 0;
                 if (dy !== 0) {
                     const before = scroller.scrollTop;
                     scroller.scrollTop += dy;

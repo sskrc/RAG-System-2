@@ -133,31 +133,8 @@ class SyncEngine {
     }
 
     try {
-      if (config.wifiOnly) {
-        final results = await Connectivity().checkConnectivity();
-        final onWifi = results.contains(ConnectivityResult.wifi) ||
-            results.contains(ConnectivityResult.ethernet);
-        if (!onWifi) {
-          return fail('Wi-Fi 接続時のみ同期する設定です (現在 Wi-Fi 未接続)');
-        }
-        if (config.allowedSsids.isNotEmpty) {
-          // SSID の取得には位置情報の権限が必要 (Android)
-          final raw = await NetworkInfo().getWifiName();
-          final ssid = raw?.replaceAll('"', '') ?? '';
-          if (ssid.isEmpty) {
-            return fail(
-                'Wi-Fi 名 (SSID) を取得できません。位置情報の権限と位置情報サービスを確認してください');
-          }
-          if (!config.allowedSsids.contains(ssid)) {
-            return fail('接続中の Wi-Fi「$ssid」は同期対象に設定されていません');
-          }
-        }
-      }
-
-      final permission = await PhotoManager.requestPermissionExtend();
-      if (!permission.hasAccess) {
-        return fail('写真ライブラリへのアクセスが許可されていません');
-      }
+      final preflightError = await _preflight(config);
+      if (preflightError != null) return fail(preflightError);
 
       final api = ApiClient(
         baseUrl: config.serverUrl,
@@ -199,34 +176,12 @@ class SyncEngine {
               outcome.processed++;
               continue;
             }
-            final assetDate = effectiveDate(asset);
-            try {
-              final remotePath = await _uploadAsset(api, config, asset,
-                  onName: (name) {
-                outcome.currentName = name;
-                report();
-              });
-              await store.markSynced(asset.id, remotePath, assetDate: assetDate);
-              outcome.uploaded++;
-            } on ApiException catch (e) {
-              if (e.isConflict) {
-                // 同名ファイルが既にサーバーにある → 同期済みとみなす
-                await store.markSynced(asset.id, '(既存)', assetDate: assetDate);
-                outcome.skipped++;
-              } else if (e.isAuthError) {
-                await store.flush();
-                return fail(
-                    'セッションが切れました。再ログインしてください', SyncAbortReason.auth);
-              } else {
-                outcome.failed++;
-                _recordError(outcome, asset, e.toString());
-              }
-            } catch (e) {
-              outcome.failed++;
-              _recordError(outcome, asset, e.toString());
+            final ok = await _syncOne(api, config, store, asset, outcome, report);
+            if (!ok) {
+              await store.flush();
+              return fail(
+                  'セッションが切れました。再ログインしてください', SyncAbortReason.auth);
             }
-            outcome.processed++;
-            report();
           }
         }
       }
@@ -241,6 +196,132 @@ class SyncEngine {
     } catch (e) {
       return fail('同期中にエラーが発生しました: $e');
     }
+  }
+
+  /// 同期モードとは別に、ユーザーが明示的に選択したアセットだけをアップロードする。
+  /// 同期履歴 (SyncStore) に記録済みのものはスキップし、アップロードに成功した
+  /// ものは履歴へ記録する (次回以降チェックマーク表示・差分同期のスキップ対象になる)。
+  /// lastSyncAt は更新しない (「同期」の実行記録ではないため)。
+  Future<SyncOutcome> uploadAssets(
+    SyncConfig config,
+    List<AssetEntity> assets, {
+    bool Function()? shouldCancel,
+    void Function(SyncOutcome outcome)? onProgress,
+  }) async {
+    final outcome = SyncOutcome();
+    bool cancelled() => shouldCancel?.call() ?? false;
+    void report() => onProgress?.call(outcome);
+    SyncOutcome fail(String message,
+        [SyncAbortReason reason = SyncAbortReason.fatal]) {
+      outcome.fatalError = message;
+      outcome.abortReason = reason;
+      outcome.currentName = null;
+      report();
+      return outcome;
+    }
+
+    try {
+      final preflightError = await _preflight(config);
+      if (preflightError != null) return fail(preflightError);
+
+      final api = ApiClient(
+        baseUrl: config.serverUrl,
+        sessionCookie: config.sessionCookie,
+      );
+      final store = await SyncStore.open();
+      outcome.total = assets.length;
+      report();
+
+      for (final asset in assets) {
+        if (cancelled()) break;
+        if (store.contains(asset.id)) {
+          outcome.skipped++;
+          outcome.processed++;
+          report();
+          continue;
+        }
+        final ok = await _syncOne(api, config, store, asset, outcome, report);
+        if (!ok) {
+          await store.flush();
+          return fail(
+              'セッションが切れました。再ログインしてください', SyncAbortReason.auth);
+        }
+      }
+
+      await store.flush();
+      outcome.cancelled = cancelled();
+      outcome.currentName = null;
+      report();
+      return outcome;
+    } catch (e) {
+      return fail('アップロード中にエラーが発生しました: $e');
+    }
+  }
+
+  /// Wi-Fi 制約と写真ライブラリ権限を確認し、問題があればエラーメッセージを返す。
+  Future<String?> _preflight(SyncConfig config) async {
+    if (config.wifiOnly) {
+      final results = await Connectivity().checkConnectivity();
+      final onWifi = results.contains(ConnectivityResult.wifi) ||
+          results.contains(ConnectivityResult.ethernet);
+      if (!onWifi) {
+        return 'Wi-Fi 接続時のみ同期する設定です (現在 Wi-Fi 未接続)';
+      }
+      if (config.allowedSsids.isNotEmpty) {
+        // SSID の取得には位置情報の権限が必要 (Android)
+        final raw = await NetworkInfo().getWifiName();
+        final ssid = raw?.replaceAll('"', '') ?? '';
+        if (ssid.isEmpty) {
+          return 'Wi-Fi 名 (SSID) を取得できません。位置情報の権限と位置情報サービスを確認してください';
+        }
+        if (!config.allowedSsids.contains(ssid)) {
+          return '接続中の Wi-Fi「$ssid」は同期対象に設定されていません';
+        }
+      }
+    }
+    final permission = await PhotoManager.requestPermissionExtend();
+    if (!permission.hasAccess) {
+      return '写真ライブラリへのアクセスが許可されていません';
+    }
+    return null;
+  }
+
+  /// 1 アセットをアップロードして outcome と store を更新する。
+  /// 認証切れ (再試行不能) のときだけ false を返す。
+  Future<bool> _syncOne(
+    ApiClient api,
+    SyncConfig config,
+    SyncStore store,
+    AssetEntity asset,
+    SyncOutcome outcome,
+    void Function() report,
+  ) async {
+    final assetDate = effectiveDate(asset);
+    try {
+      final remotePath = await _uploadAsset(api, config, asset, onName: (name) {
+        outcome.currentName = name;
+        report();
+      });
+      await store.markSynced(asset.id, remotePath, assetDate: assetDate);
+      outcome.uploaded++;
+    } on ApiException catch (e) {
+      if (e.isConflict) {
+        // 同名ファイルが既にサーバーにある → 同期済みとみなす
+        await store.markSynced(asset.id, '(既存)', assetDate: assetDate);
+        outcome.skipped++;
+      } else if (e.isAuthError) {
+        return false;
+      } else {
+        outcome.failed++;
+        _recordError(outcome, asset, e.toString());
+      }
+    } catch (e) {
+      outcome.failed++;
+      _recordError(outcome, asset, e.toString());
+    }
+    outcome.processed++;
+    report();
+    return true;
   }
 
   Future<String> _uploadAsset(

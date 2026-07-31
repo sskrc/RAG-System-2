@@ -42,9 +42,30 @@ void backgroundSyncDispatcher() {
   });
 }
 
-/// Wi-Fi 接続時の自動同期 (アプリ非起動でも動く)。Android のみ対応。
+/// Wi-Fi 接続時の自動同期 (アプリ非起動でも動く)。Android / iOS 対応。
+///
+/// - Android: WorkManager の周期タスク (OS 制約で最短 15 分間隔)
+/// - iOS: BGAppRefreshTask。実行タイミングは OS が決める (充電中・Wi-Fi 接続時
+///   など端末の状況を OS が学習して判断する) ため、間隔の指定はできない。
+///   タスク識別子の登録は setup.sh が Info.plist と AppDelegate.swift に書き込む。
 class BackgroundSync {
-  static bool get isSupported => !kIsWeb && Platform.isAndroid;
+  static bool get isSupported =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  /// 設定画面に表示する、自動同期の挙動説明 (プラットフォーム別)。
+  static String get behaviorNote {
+    if (isSupported && Platform.isIOS) {
+      return 'アプリを開いている間は下の間隔で同期します。閉じている間も iOS が'
+          '判断したタイミング (充電中・Wi-Fi 接続時に実行されやすい) で'
+          'バックグラウンド同期されます。バックグラウンドの実行間隔は OS が'
+          '決めるため指定できません';
+    }
+    if (isSupported) {
+      return 'アプリを開いている間は下の間隔で、閉じている間も Wi-Fi 接続中は'
+          'バックグラウンドで(OS の制約上 最短15分間隔)同期します';
+    }
+    return 'アプリを開いている間、下の間隔で自動的に同期します';
+  }
 
   static Future<void> initialize() async {
     if (!isSupported) return;
@@ -56,6 +77,8 @@ class BackgroundSync {
     // WorkManager (Android) は周期タスクを 15 分未満にできないため、それ未満は
     // 15 分に切り上げる。それより短い間隔で同期したい場合はアプリを開いている間の
     // フォアグラウンド自動同期 (ForegroundAutoSync) が秒単位の間隔に対応する。
+    // iOS では BGAppRefreshTask の submit になり、interval や constraints は
+    // 目安としてしか扱われない (実行タイミングは OS が決める)。
     final seconds = intervalSeconds < minBackgroundIntervalSeconds
         ? minBackgroundIntervalSeconds
         : intervalSeconds;

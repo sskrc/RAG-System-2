@@ -1961,6 +1961,7 @@ interface FullPreviewOverlayProps {
     sidebarAudioRef?: React.RefObject<HTMLAudioElement>;
     sidebarVideoRef?: React.RefObject<HTMLVideoElement>;
     photoDetail?: PreviewPhotoDetail | null;
+    onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     forceEmulatorActive?: boolean;
     setForceEmulatorActive?: (active: boolean) => void;
     midiHandoff?: { tick: number, isPlaying: boolean };
@@ -1990,7 +1991,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         editContent, setEditContent, archiveEntries = EMPTY_ARCHIVE_ENTRIES,
         sidebarMediaPlaying, setSidebarMediaPlaying,
         sidebarAudioRef, sidebarVideoRef,
-        photoDetail,
+        photoDetail, onPhotoFaceSelect,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,
@@ -2866,6 +2867,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             ? rawClusterId
             : null;
         if (personId == null && clusterId == null) return;
+        if (onPhotoFaceSelect) {
+            onPhotoFaceSelect(personId, personId == null ? clusterId : null);
+            return;
+        }
 
         const url = new URL(window.location.href);
         url.pathname = '/photos';
@@ -2883,7 +2888,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             window.history.pushState(window.history.state, '', next);
         }
         window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-    }, [isShareMode]);
+    }, [isShareMode, onPhotoFaceSelect]);
 
     const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
         container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'

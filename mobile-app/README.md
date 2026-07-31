@@ -12,12 +12,17 @@ RAG-System サーバーへ端末の写真/動画を同期する Flutter 製モ�
   - 同期タブに**最終同期日時**と**同期済みの中で一番新しい撮影日時**を表示
   - **端末側フォルダの選択** — 同期対象を端末のアルバム/ディレクトリ単位で複数選択可能 (未選択なら全写真)
   - Wi-Fi 接続時のみ同期するオプション + **SSID 許可リスト** (特定の Wi-Fi のみで同期。SSID 取得のため位置情報権限が必要)
+- **選択アップロード** — 同期モードとは別に、同期タブの「写真を選んでアップロード」から端末の写真をグリッドで複数選択して手動アップロードできる
+  - アップロード済み (同期履歴にある) 写真はチェックマーク付き + 減光表示され、次回以降どれを上げたか一目で分かる (タップしても選択されず「アップロード済み」と表示)
+  - アップロードに成功したものは同期履歴 (SyncStore) に記録されるため、差分同期でも二重アップロードされない
 - **自動同期** — 設定の「Wi-Fi 接続時に自動同期」で ON/OFF、間隔は秒単位で自分で設定可能 (デフォルト300秒)
   - アプリを開いている間はその間隔どおりに実行 (Timer.periodic、アプリがバックグラウンドに回ったら停止)
-  - アプリを閉じていても Android では workmanager の周期タスクが Wi-Fi (非従量ネットワーク) 接続時に代わりに実行する。ただし OS 制約で周期タスクは 15 分未満にできないため、設定した間隔が 15 分未満でもバックグラウンドでは 15 分間隔になる (iOS はバックグラウンド未対応)
+  - アプリを閉じていても Android では workmanager の周期タスクが Wi-Fi (非従量ネットワーク) 接続時に代わりに実行する。ただし OS 制約で周期タスクは 15 分未満にできないため、設定した間隔が 15 分未満でもバックグラウンドでは 15 分間隔になる
+  - **iOS でもバックグラウンド実行に対応** — BGTaskScheduler (BGAppRefreshTask) 経由で、アプリを閉じていても同期が実行される。ただし実行タイミングは **OS が決める** (充電中・Wi-Fi 接続時など端末の使用状況を OS が学習して判断) ため、間隔の指定はできず、指定間隔での実行も保証されない。タスク識別子 `rag-photo-auto-sync` の Info.plist 登録と AppDelegate での登録は setup.sh が行う
   - SSID 許可リスト使用時はバックグラウンドで SSID が取れず失敗することがある (位置情報「常に許可」が必要な場合あり)
 - **同期中の通知** — 同期の進捗 (処理件数/現在処理中のファイル名) と完了結果 (アップロード/スキップ/失敗件数) をシステム通知として表示 (flutter_local_notifications)。初回表示時に通知の許可を求める
 - **端末の空き容量管理** — 同期済み写真を端末から自動削除 (デフォルト: 削除しない)
+  - 破壊的な機能のため設定タブ直下には置かず、**設定 → 上級者向け → 「端末の空き容量管理 (自動削除)」の専用画面**に隔離。無効 → 有効へ切り替えるときは警告ダイアログで明示的な確認を取る
   - 期間モード: N 日より古い同期済み写真を削除
   - 空き容量モード: 空き容量が N GB を下回ったら古い同期済み写真から順に削除 (disk_space_2 で空き容量取得)
   - **SyncStore に同期記録がある写真のみ対象** — 未同期・同期失敗のものは削除されない。削除は OS の確認ダイアログを伴うフォアグラウンド処理 (手動の「今すぐ整理」または同期完了後に自動実行)
@@ -43,11 +48,12 @@ flutter run   # 実機またはエミュレータで起動
 
 1. `flutter create --platforms=android,ios .` で `android/` `ios/` を生成 (既存の pubspec.yaml 等は保護)
 2. AndroidManifest.xml に権限を追加: `INTERNET`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `ACCESS_MEDIA_LOCATION`, `READ_EXTERNAL_STORAGE (maxSdk 32)`, `ACCESS_FINE_LOCATION` (SSID 判定用)、および `android:usesCleartextTraffic="true"`
-3. ios/Runner/Info.plist に `NSPhotoLibraryUsageDescription`, `NSLocationWhenInUseUsageDescription` と ATS 平文許可 (`NSAllowsArbitraryLoads`) を追加。SSID 許可リスト機能を iOS で使う場合は Xcode で「Access WiFi Information」capability の追加も必要
-4. **AGP を 8.11.1 / Gradle を 8.14.3 / Kotlin を 2.1.20 にダウングレード** — Flutter 3.44 テンプレートの AGP 9 / Gradle 9 では `flutter_inappwebview` (proguard-android.txt) と `jni` (kotlin{} ブロック) がビルドできないため
-5. Gradle 8.14 は Java 25 で動かないため、JDK 21 があれば `flutter config --jdk-dir` に設定
-6. `flutter pub get`
-7. `dart run flutter_launcher_icons` — `assets/icon/` の画像から Android/iOS 各解像度のアプリアイコンを生成 (Web フロントの favicon と同じデザイン)
+3. ios/Runner/Info.plist に `NSPhotoLibraryUsageDescription`, `NSLocationWhenInUseUsageDescription`, ATS 平文許可 (`NSAllowsArbitraryLoads`)、バックグラウンド同期用の `UIBackgroundModes: [fetch]` と `BGTaskSchedulerPermittedIdentifiers: [rag-photo-auto-sync]` を追加。SSID 許可リスト機能を iOS で使う場合は Xcode で「Access WiFi Information」capability の追加も必要
+4. ios/Runner/AppDelegate.swift に workmanager の BGTaskScheduler タスク登録 (`WorkmanagerPlugin.registerPeriodicTask`) を追加 — BGTaskScheduler の register は didFinishLaunching 内で行う必要があるため Dart 側からはできない
+5. **AGP を 8.11.1 / Gradle を 8.14.3 / Kotlin を 2.1.20 にダウングレード** — Flutter 3.44 テンプレートの AGP 9 / Gradle 9 では `flutter_inappwebview` (proguard-android.txt) と `jni` (kotlin{} ブロック) がビルドできないため
+6. Gradle 8.14 は Java 25 で動かないため、JDK 21 があれば `flutter config --jdk-dir` に設定
+7. `flutter pub get`
+8. `dart run flutter_launcher_icons` — `assets/icon/` の画像から Android/iOS 各解像度のアプリアイコンを生成 (Web フロントの favicon と同じデザイン)
 
 > 平文 HTTP を許可しているのは `APP_PUBLIC_URL` が `http://` (Tailscale 内アドレス) のため。HTTPS 化したら外して良い。
 

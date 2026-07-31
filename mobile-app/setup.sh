@@ -85,7 +85,7 @@ if 'usesCleartextTraffic' not in text:
 manifest.write_text(text)
 print(f'patched {manifest}')
 
-# --- iOS: フォトライブラリ利用目的 + 平文 HTTP (ATS) ---
+# --- iOS: フォトライブラリ利用目的 + 平文 HTTP (ATS) + バックグラウンド同期 ---
 plist_path = pathlib.Path('ios/Runner/Info.plist')
 if plist_path.exists():
     with plist_path.open('rb') as f:
@@ -95,11 +95,46 @@ if plist_path.exists():
     plist.setdefault('NSLocationWhenInUseUsageDescription',
                      '同期を許可する Wi-Fi (SSID) を判定するために位置情報を使用します。')
     plist.setdefault('NSAppTransportSecurity', {'NSAllowsArbitraryLoads': True})
+    # 自動同期のバックグラウンド実行 (BGAppRefreshTask)。識別子は
+    # lib/services/background_sync.dart の _taskUniqueName と一致させること。
+    modes = plist.setdefault('UIBackgroundModes', [])
+    if 'fetch' not in modes:
+        modes.append('fetch')
+    task_ids = plist.setdefault('BGTaskSchedulerPermittedIdentifiers', [])
+    if 'rag-photo-auto-sync' not in task_ids:
+        task_ids.append('rag-photo-auto-sync')
     with plist_path.open('wb') as f:
         plistlib.dump(plist, f)
     print(f'patched {plist_path}')
 else:
     print('skip: ios/Runner/Info.plist が見つかりません')
+
+# --- iOS: AppDelegate に BGTaskScheduler へのタスク登録を追加 ---
+# BGTaskScheduler.register は didFinishLaunching 内で行う必要があるため、
+# Dart 側からではなくここで登録する。実行タイミングは OS が決める
+# (frequency は「次回実行の最短間隔」のヒントに過ぎない)。
+app_delegate = pathlib.Path('ios/Runner/AppDelegate.swift')
+if app_delegate.exists():
+    text = app_delegate.read_text()
+    if 'workmanager_apple' not in text:
+        text = text.replace('import UIKit',
+                            'import UIKit\nimport workmanager_apple', 1)
+        hook = (
+            '    WorkmanagerPlugin.setPluginRegistrantCallback { registry in\n'
+            '      GeneratedPluginRegistrant.register(with: registry)\n'
+            '    }\n'
+            '    // 自動同期のバックグラウンド実行 (実行タイミングは OS が決める)\n'
+            '    WorkmanagerPlugin.registerPeriodicTask(\n'
+            '      withIdentifier: "rag-photo-auto-sync", frequency: NSNumber(value: 15 * 60))\n'
+            '    return super.application'
+        )
+        text = text.replace('    return super.application', hook, 1)
+        app_delegate.write_text(text)
+        print(f'patched {app_delegate}')
+    else:
+        print(f'skip: {app_delegate} はパッチ済み')
+else:
+    print('skip: ios/Runner/AppDelegate.swift が見つかりません')
 PY
 
 flutter pub get

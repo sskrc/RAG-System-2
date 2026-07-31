@@ -639,7 +639,7 @@
             "zoomOut": "表示範囲を広げる",
             "today": "今日"
         },
-        "searchPlaceholderAi": "AI検索 — Enterで検索",
+        "searchPlaceholderAi": "AI検索",
         "mapFilter": {
             "button": "地図で範囲を指定",
             "placeholder": "場所(地図で指定)",

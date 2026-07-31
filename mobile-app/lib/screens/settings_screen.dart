@@ -7,6 +7,7 @@ import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
 import '../services/sync_store.dart';
 import '../state/app_state.dart';
+import 'cleanup_settings_screen.dart';
 import 'device_album_picker_screen.dart';
 import 'folder_picker_screen.dart';
 
@@ -200,20 +201,15 @@ class SettingsScreen extends StatelessWidget {
     return '$seconds 秒 (${(seconds / 60).toStringAsFixed(1)} 分)';
   }
 
-  Future<void> _runCleanupNow(BuildContext context) async {
-    final app = context.read<AppState>();
-    if (app.cleanupMode == CleanupMode.none) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(const SnackBar(content: Text('整理を実行しています…')));
-    final result = await CleanupService.run(
-      mode: app.cleanupMode,
-      keepDays: app.cleanupKeepDays,
-      minFreeGb: app.cleanupMinFreeGb,
-      includeVideos: app.includeVideos,
-      albumIds: app.deviceAlbumIds,
-    );
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(SnackBar(content: Text(result.message)));
+  String _cleanupModeLabel(AppState app) {
+    switch (app.cleanupMode) {
+      case CleanupMode.none:
+        return '無効 (削除しない)';
+      case CleanupMode.age:
+        return '${app.cleanupKeepDays} 日より古い同期済み写真を削除';
+      case CleanupMode.space:
+        return '空き容量 ${app.cleanupMinFreeGb} GB 未満で古い同期済み写真を削除';
+    }
   }
 
   Future<void> _resetHistory(BuildContext context) async {
@@ -336,10 +332,7 @@ class SettingsScreen extends StatelessWidget {
           SwitchListTile(
             secondary: const Icon(Icons.schedule),
             title: const Text('Wi-Fi 接続時に自動同期'),
-            subtitle: Text(BackgroundSync.isSupported
-                ? 'アプリを開いている間は下の間隔で、閉じている間も Wi-Fi 接続中は'
-                    'バックグラウンドで(OS の制約上 最短15分間隔)同期します'
-                : 'アプリを開いている間、下の間隔で自動的に同期します'),
+            subtitle: Text(BackgroundSync.behaviorNote),
             value: app.autoSync,
             onChanged: app.setAutoSync,
           ),
@@ -357,77 +350,28 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Text(
-              '端末の空き容量管理 (同期済みの写真のみ削除。未同期・同期失敗のものは削除されません)',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          RadioGroup<CleanupMode>(
-            groupValue: app.cleanupMode,
-            onChanged: (v) {
-              if (v != null) app.setCleanupMode(v);
-            },
-            child: Column(
-              children: [
-                const RadioListTile<CleanupMode>(
-                  value: CleanupMode.none,
-                  title: Text('削除しない'),
-                ),
-                RadioListTile<CleanupMode>(
-                  value: CleanupMode.age,
-                  title: const Text('古い写真を端末から削除'),
-                  subtitle:
-                      Text('${app.cleanupKeepDays} 日より古い同期済み写真を削除'),
-                ),
-                if (app.cleanupMode == CleanupMode.age)
-                  ListTile(
-                    leading: const SizedBox(width: 24),
-                    title: const Text('保持期間'),
-                    subtitle: Text('${app.cleanupKeepDays} 日'),
-                    onTap: () => _editNumber(
-                      context,
-                      title: '保持期間',
-                      suffix: '日',
-                      initial: app.cleanupKeepDays,
-                      onSave: app.setCleanupKeepDays,
-                    ),
-                  ),
-                RadioListTile<CleanupMode>(
-                  value: CleanupMode.space,
-                  title: const Text('空き容量が少ないとき削除'),
-                  subtitle: Text(
-                      '空き容量が ${app.cleanupMinFreeGb} GB を下回ったら古い同期済み写真から削除'),
-                ),
-              ],
-            ),
-          ),
-          if (app.cleanupMode == CleanupMode.space)
-            ListTile(
-              leading: const SizedBox(width: 24),
-              title: const Text('確保する空き容量'),
-              subtitle: Text('${app.cleanupMinFreeGb} GB'),
-              onTap: () => _editNumber(
-                context,
-                title: '確保する空き容量',
-                suffix: 'GB',
-                initial: app.cleanupMinFreeGb,
-                onSave: app.setCleanupMinFreeGb,
-              ),
-            ),
-          if (app.cleanupMode != CleanupMode.none)
-            ListTile(
-              leading: const Icon(Icons.cleaning_services),
-              title: const Text('今すぐ整理を実行'),
-              subtitle: const Text('削除時は OS の確認ダイアログが表示されます'),
-              onTap: () => _runCleanupNow(context),
-            ),
-          const Divider(),
           ListTile(
             leading: const Icon(Icons.restart_alt),
             title: const Text('同期履歴をリセット'),
             onTap: () => _resetHistory(context),
+          ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              '上級者向け',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          // 端末から写真を消す破壊的な機能なので、専用画面に隔離している
+          // (有効化時は CleanupSettingsScreen 側で警告を出す)
+          ListTile(
+            leading: const Icon(Icons.auto_delete),
+            title: const Text('端末の空き容量管理 (自動削除)'),
+            subtitle: Text(_cleanupModeLabel(app)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const CleanupSettingsScreen())),
           ),
         ],
       ),

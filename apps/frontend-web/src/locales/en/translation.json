@@ -639,7 +639,7 @@
             "zoomOut": "Wider range",
             "today": "Today"
         },
-        "searchPlaceholderAi": "AI search — press Enter",
+        "searchPlaceholderAi": "AI search",
         "mapFilter": {
             "button": "Filter by map area",
             "placeholder": "Location (pick on map)",

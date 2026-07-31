@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/sync_service.dart';
 import '../state/app_state.dart';
+import 'manual_upload_screen.dart';
 
 class SyncScreen extends StatelessWidget {
   const SyncScreen({super.key});
@@ -131,8 +132,21 @@ class SyncScreen extends StatelessWidget {
                   ),
                 ),
           const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: hasDestination && !sync.running
+                ? () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const ManualUploadScreen()))
+                : null,
+            icon: const Icon(Icons.add_photo_alternate),
+            label: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('写真を選んでアップロード'),
+            ),
+          ),
+          const SizedBox(height: 8),
           Text(
-            '同期済みの写真は端末内の履歴と、サーバー上の同名ファイル (409) 判定で自動的にスキップされます。',
+            '同期済みの写真は端末内の履歴と、サーバー上の同名ファイル (409) 判定で自動的にスキップされます。'
+            'アップロード済みの写真は「写真を選んでアップロード」画面でチェックマーク付きで表示されます。',
             style: theme.textTheme.bodySmall,
           ),
         ],

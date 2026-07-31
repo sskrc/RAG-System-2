@@ -31,6 +31,7 @@ import {
     isKeyboardEditableTarget,
 } from './utils/fileNavigator';
 import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
+import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 
 import {
     isTextFile,
@@ -89,6 +90,144 @@ const FILE_QUERY_PARAM = 'file';
 const DIR_QUERY_PARAM = 'dir';
 const PREVIEW_QUERY_PARAM = 'preview';
 const SINGLE_CLICK_ACTIVATION_DELAY_MS = 300;
+const EXPLORER_UI_HISTORY_KEY = '__ragExplorerUi';
+const EXPLORER_FOLDER_HISTORY_KEY = '__ragExplorerFolder';
+
+type ExplorerUiHistoryKind = 'preview' | 'selection';
+
+interface ExplorerUiHistoryEntry {
+    kind: ExplorerUiHistoryKind;
+    id: string;
+    routeKey: string;
+}
+
+interface ExplorerFolderHistoryEntry {
+    ino: number;
+}
+
+interface FolderNavigateOptions {
+    dirToken?: string | null;
+    history?: 'push' | 'none';
+}
+
+let explorerUiHistorySequence = 0;
+
+const getExplorerRouteKey = (url = new URL(window.location.href)) => (
+    `${url.pathname}|${url.searchParams.get(DIR_QUERY_PARAM) ?? ''}`
+);
+
+const getExplorerUiHistoryEntry = (): ExplorerUiHistoryEntry | null => {
+    const state = window.history.state;
+    if (!state || typeof state !== 'object') return null;
+    const candidate = (state as Record<string, unknown>)[EXPLORER_UI_HISTORY_KEY];
+    if (!candidate || typeof candidate !== 'object') return null;
+
+    const entry = candidate as Partial<ExplorerUiHistoryEntry>;
+    if (
+        (entry.kind !== 'preview' && entry.kind !== 'selection')
+        || typeof entry.id !== 'string'
+        || typeof entry.routeKey !== 'string'
+    ) {
+        return null;
+    }
+    return entry as ExplorerUiHistoryEntry;
+};
+
+const pushExplorerUiHistoryEntry = (
+    kind: ExplorerUiHistoryKind,
+    url = new URL(window.location.href),
+): ExplorerUiHistoryEntry => {
+    const entry = {
+        kind,
+        id: `${kind}-${Date.now()}-${++explorerUiHistorySequence}`,
+        routeKey: getExplorerRouteKey(url),
+    };
+    const currentState = window.history.state;
+    const nextState = currentState && typeof currentState === 'object'
+        ? { ...currentState, [EXPLORER_UI_HISTORY_KEY]: entry }
+        : { [EXPLORER_UI_HISTORY_KEY]: entry };
+    window.history.pushState(nextState, '', `${url.pathname}${url.search}${url.hash}`);
+    return entry;
+};
+
+const removeExplorerUiHistoryMarker = () => {
+    const currentState = window.history.state;
+    if (!currentState || typeof currentState !== 'object') return;
+    const nextState = { ...currentState } as Record<string, unknown>;
+    delete nextState[EXPLORER_UI_HISTORY_KEY];
+    window.history.replaceState(
+        nextState,
+        '',
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+    );
+};
+
+const getExplorerFolderHistoryEntry = (): ExplorerFolderHistoryEntry | null => {
+    const state = window.history.state;
+    if (!state || typeof state !== 'object') return null;
+    const candidate = (state as Record<string, unknown>)[EXPLORER_FOLDER_HISTORY_KEY];
+    if (!candidate || typeof candidate !== 'object') return null;
+
+    const ino = (candidate as Partial<ExplorerFolderHistoryEntry>).ino;
+    return typeof ino === 'number' && Number.isFinite(ino) ? { ino } : null;
+};
+
+const getFolderHistoryState = (ino: number) => {
+    const currentState = window.history.state;
+    const nextState = currentState && typeof currentState === 'object'
+        ? { ...currentState }
+        : {};
+    delete (nextState as Record<string, unknown>)[EXPLORER_UI_HISTORY_KEY];
+    return {
+        ...nextState,
+        [EXPLORER_FOLDER_HISTORY_KEY]: { ino },
+    };
+};
+
+const getDirectoryUrl = (
+    dirToken: string | null,
+    source = new URL(window.location.href),
+) => {
+    const url = new URL(source);
+    url.searchParams.delete(FILE_QUERY_PARAM);
+    url.searchParams.delete(PREVIEW_QUERY_PARAM);
+    if (dirToken) {
+        url.searchParams.set(DIR_QUERY_PARAM, dirToken);
+    } else {
+        url.searchParams.delete(DIR_QUERY_PARAM);
+    }
+    return url;
+};
+
+const setHistoryUrl = (
+    method: 'pushState' | 'replaceState',
+    state: unknown,
+    url: URL,
+) => {
+    window.history[method](state, '', `${url.pathname}${url.search}${url.hash}`);
+};
+
+const seedInitialFolderHistory = (
+    path: { id: number; name: string }[],
+    finalUrl: URL,
+) => {
+    const finalFolder = path[path.length - 1];
+    if (!finalFolder || finalFolder.id <= 1 || getExplorerFolderHistoryEntry()?.ino === finalFolder.id) {
+        return;
+    }
+
+    path.forEach((folder, index) => {
+        const isFinal = index === path.length - 1;
+        const url = isFinal
+            ? new URL(finalUrl)
+            : getDirectoryUrl(folder.id <= 1 ? null : String(folder.id), finalUrl);
+        setHistoryUrl(
+            index === 0 ? 'replaceState' : 'pushState',
+            getFolderHistoryState(folder.id),
+            url,
+        );
+    });
+};
 
 const getQueryParamFromUrl = (param: string) => new URLSearchParams(window.location.search).get(param);
 
@@ -273,6 +412,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     // reads it inside event handlers, and visible feedback already comes from
     // tile highlights plus the mobile action toolbar.
     const touchSelectionModeRef = React.useRef(false);
+    const selectionHistoryEntryRef = React.useRef<ExplorerUiHistoryEntry | null>(null);
+    const previewHistoryEntryRef = React.useRef<ExplorerUiHistoryEntry | null>(null);
+    const skipNextExplorerUrlRestoreRef = React.useRef(false);
     const selectedFilesRef = React.useRef<Inode[]>([]);
     const sortedFilesRef = React.useRef<Inode[]>([]);
     // A sweep is an anchor-based range: the selection is recomputed from the
@@ -383,11 +525,103 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setFileContextMenu(null);
     }, [cancelPendingSingleClick]);
 
+    const exitTouchSelectionState = React.useCallback(() => {
+        touchSelectionModeRef.current = false;
+        setTouchSelectionActive(false);
+        clearSelection();
+    }, [clearSelection]);
+
+    const requestExitTouchSelection = React.useCallback(() => {
+        const historyEntry = selectionHistoryEntryRef.current;
+        const currentEntry = getExplorerUiHistoryEntry();
+        if (historyEntry && currentEntry?.id === historyEntry.id) {
+            window.history.back();
+            return;
+        }
+
+        selectionHistoryEntryRef.current = null;
+        exitTouchSelectionState();
+    }, [exitTouchSelectionState]);
+
+    const resetFullPreviewState = React.useCallback(() => {
+        setSidebarMediaPlaying(false);
+        setMidiHandoff({ tick: 0, isPlaying: false });
+        setFullPreviewFile(null);
+        setForceEmulatorActive(false);
+        mediaHandoffTimeRef.current = 0;
+    }, []);
+
+    const requestCloseFullPreview = React.useCallback(() => {
+        const historyEntry = previewHistoryEntryRef.current;
+        const currentEntry = getExplorerUiHistoryEntry();
+        if (historyEntry && currentEntry?.id === historyEntry.id) {
+            window.history.back();
+            return;
+        }
+
+        previewHistoryEntryRef.current = null;
+        resetFullPreviewState();
+    }, [resetFullPreviewState]);
+
+    useEffect(() => {
+        const initialEntry = getExplorerUiHistoryEntry();
+        if (initialEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
+            previewHistoryEntryRef.current = initialEntry;
+        }
+
+        const handleUiHistoryPop = () => {
+            const currentEntry = getExplorerUiHistoryEntry();
+            const previewEntry = previewHistoryEntryRef.current;
+            const previewEntryIsCurrent = currentEntry?.id === previewEntry?.id && getPreviewOpenFromUrl();
+            if (previewEntry && !previewEntryIsCurrent) {
+                previewHistoryEntryRef.current = null;
+                if (getExplorerRouteKey() === previewEntry.routeKey) {
+                    skipNextExplorerUrlRestoreRef.current = true;
+                }
+                resetFullPreviewState();
+                return;
+            }
+
+            if (currentEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
+                previewHistoryEntryRef.current = currentEntry;
+                return;
+            }
+
+            const selectionEntry = selectionHistoryEntryRef.current;
+            const selectionEntryIsCurrent = currentEntry?.id === selectionEntry?.id
+                && getExplorerRouteKey() === selectionEntry?.routeKey;
+            if (selectionEntry && !selectionEntryIsCurrent) {
+                selectionHistoryEntryRef.current = null;
+                if (getExplorerRouteKey() === selectionEntry.routeKey) {
+                    skipNextExplorerUrlRestoreRef.current = true;
+                }
+                exitTouchSelectionState();
+            }
+        };
+
+        window.addEventListener('popstate', handleUiHistoryPop);
+        return () => window.removeEventListener('popstate', handleUiHistoryPop);
+    }, [exitTouchSelectionState, resetFullPreviewState]);
+
     useEffect(() => {
         selectedFilesRef.current = selectedFiles;
         if (selectedFiles.length === 0) {
+            const wasInSelectionMode = touchSelectionModeRef.current;
             touchSelectionModeRef.current = false;
             setTouchSelectionActive(false);
+
+            const historyEntry = selectionHistoryEntryRef.current;
+            const currentEntry = getExplorerUiHistoryEntry();
+            if (wasInSelectionMode && historyEntry && currentEntry?.id === historyEntry.id) {
+                if (getExplorerRouteKey() === historyEntry.routeKey) {
+                    window.history.back();
+                } else {
+                    selectionHistoryEntryRef.current = null;
+                    removeExplorerUiHistoryMarker();
+                }
+            } else if (historyEntry && currentEntry?.id !== historyEntry.id) {
+                selectionHistoryEntryRef.current = null;
+            }
         }
     }, [selectedFiles]);
 
@@ -398,6 +632,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         cancelPendingSingleClick();
         const wasSelected = selectedFilesRef.current.some(f => f.id === fileId);
         const wasInMode = touchSelectionModeRef.current;
+        if (!wasInMode) {
+            selectionHistoryEntryRef.current = pushExplorerUiHistoryEntry('selection');
+        }
         touchSelectionModeRef.current = true;
         setTouchSelectionActive(true);
         touchSweepBaseRef.current = selectedFilesRef.current;
@@ -668,6 +905,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         onDragMove: moveTouchDrag,
         onDragEnd: endTouchDrag,
     });
+    useFileDragAutoScroll(fileNavigatorRef, scrollContainerRef);
 
     const markRecentlyUploadedIno = React.useCallback((ino: number) => {
         recentlyUploadedInosRef.current.add(ino);
@@ -964,10 +1202,28 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         ].includes(ext);
     }, []);
 
-    const handleNavigate = (ino: number, name: string) => {
+    const handleNavigate = (ino: number, name: string, options: FolderNavigateOptions = {}) => {
+        if (ino === currentInoRef.current) return;
+
         cancelPendingSingleClick();
         pendingRevealSelectionIdRef.current = null;
         pendingUploadRevealIdsRef.current = null;
+        if (options.history !== 'none') {
+            // Keep the entry we are leaving as the plain current directory,
+            // then add the destination as a new browser-history entry.
+            const currentDirToken = getDirTokenFromUrl()
+                ?? (currentInoRef.current > 1 ? String(currentInoRef.current) : null);
+            const currentUrl = getDirectoryUrl(currentDirToken);
+            setHistoryUrl('replaceState', window.history.state, currentUrl);
+
+            const dirToken = options.dirToken !== undefined
+                ? options.dirToken
+                : ino <= 1
+                    ? null
+                    : String(ino);
+            const targetUrl = getDirectoryUrl(dirToken, currentUrl);
+            setHistoryUrl('pushState', getFolderHistoryState(ino), targetUrl);
+        }
         setSidebarOpen(false);
         setCurrentIno(ino);
         setPathStack(prev => {
@@ -979,8 +1235,16 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const handleBack = () => {
         if (pathStack.length > 1) {
+            const currentHistoryFolder = getExplorerFolderHistoryEntry();
+            if (currentHistoryFolder?.ino === currentInoRef.current) {
+                window.history.back();
+                return;
+            }
+
             const prev = pathStack[pathStack.length - 2];
-            handleNavigate(prev.id, prev.name);
+            handleNavigate(prev.id, prev.name, {
+                dirToken: prev.id <= 1 ? null : String(prev.id),
+            });
         }
     };
 
@@ -1350,6 +1614,31 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const openFullPreview = (file: Inode, forceEmulator: boolean = false) => {
         cancelPendingSingleClick();
+        const currentHistoryEntry = getExplorerUiHistoryEntry();
+        if (currentHistoryEntry?.kind === 'preview' && getPreviewOpenFromUrl()) {
+            previewHistoryEntryRef.current = currentHistoryEntry;
+        }
+        const activeHistoryEntry = previewHistoryEntryRef.current;
+        const alreadyHasPreviewHistory = activeHistoryEntry
+            && currentHistoryEntry?.id === activeHistoryEntry.id;
+        if (!alreadyHasPreviewHistory) {
+            const baseUrl = new URL(window.location.href);
+            if (file.file_uuid) {
+                baseUrl.searchParams.set(FILE_QUERY_PARAM, file.file_uuid);
+            }
+            baseUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
+            window.history.replaceState(
+                window.history.state,
+                '',
+                `${baseUrl.pathname}${baseUrl.search}${baseUrl.hash}`,
+            );
+
+            const previewUrl = new URL(baseUrl);
+            if (file.file_uuid) {
+                previewUrl.searchParams.set(PREVIEW_QUERY_PARAM, '1');
+            }
+            previewHistoryEntryRef.current = pushExplorerUiHistoryEntry('preview', previewUrl);
+        }
         setSidebarOpen(false);
         setForceEmulatorActive(forceEmulator);
         setFullPreviewFile(file);
@@ -1425,7 +1714,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         let cancelled = false;
         hasUrlStateHydratedRef.current = true;
 
-        const restoreDirectoryFromInode = async (directory: Inode) => {
+        const restoreDirectoryFromInode = async (directory: Inode, seedHistory = false) => {
             if (directory.kind !== 'Directory') {
                 return false;
             }
@@ -1438,6 +1727,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
             try {
                 const nextPathStack = await buildPathStackForIno(directory.id);
+                if (seedHistory) {
+                    seedInitialFolderHistory(
+                        nextPathStack,
+                        getDirectoryUrl(getDirectoryTokenForUrl(directory)),
+                    );
+                }
                 if (!cancelled) setPathStack(nextPathStack);
             } catch (pathError) {
                 console.warn('Failed to restore directory path from URL:', pathError);
@@ -1455,9 +1750,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return true;
         };
 
-        const restoreFileFromInode = async (file: Inode, openPreview: boolean) => {
+        const restoreFileFromInode = async (file: Inode, openPreview: boolean, seedHistory = false) => {
             if (file.kind === 'Directory') {
-                return restoreDirectoryFromInode(file);
+                return restoreDirectoryFromInode(file, seedHistory);
             }
 
             const parentIno = file.parent_id || 1;
@@ -1466,6 +1761,19 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
             try {
                 const nextPathStack = await buildPathStackForIno(parentIno);
+                if (seedHistory) {
+                    const fileUrl = new URL(window.location.href);
+                    fileUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
+                    if (file.file_uuid) {
+                        fileUrl.searchParams.set(FILE_QUERY_PARAM, file.file_uuid);
+                    }
+                    if (parentIno > 1) {
+                        fileUrl.searchParams.set(DIR_QUERY_PARAM, String(parentIno));
+                    } else {
+                        fileUrl.searchParams.delete(DIR_QUERY_PARAM);
+                    }
+                    seedInitialFolderHistory(nextPathStack, fileUrl);
+                }
                 if (!cancelled) setPathStack(nextPathStack);
             } catch (pathError) {
                 console.warn('Failed to restore file path from URL:', pathError);
@@ -1488,12 +1796,24 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return true;
         };
 
-        const restoreExplorerStateFromUrl = async () => {
+        const restoreExplorerStateFromUrl = async (source: 'initial' | 'popstate') => {
+            if (skipNextExplorerUrlRestoreRef.current) {
+                skipNextExplorerUrlRestoreRef.current = false;
+                return;
+            }
+
             const fileToken = getFileUuidFromUrl();
             const dirToken = getDirTokenFromUrl();
             const previewRequested = getPreviewOpenFromUrl();
             if (!fileToken && !dirToken) {
                 if (previewRequested) setPreviewOpenInUrl(false);
+                if (source === 'popstate') {
+                    preserveSelectionForInoRef.current = null;
+                    setCurrentIno(1);
+                    setPathStack([{ id: 1, name: t('explorer.root') }]);
+                    resetFullPreviewState();
+                    clearSelection();
+                }
                 return;
             }
 
@@ -1503,7 +1823,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     const file = await resolveInodeFromToken(fileToken);
                     if (cancelled) return;
 
-                    const restored = await restoreFileFromInode(file, previewRequested);
+                    const restored = await restoreFileFromInode(file, previewRequested, source === 'initial');
                     if (restored) return;
                 }
 
@@ -1511,7 +1831,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     const directory = await resolveInodeFromToken(dirToken);
                     if (cancelled) return;
 
-                    const restored = await restoreDirectoryFromInode(directory);
+                    const restored = await restoreDirectoryFromInode(directory, source === 'initial');
                     if (restored) return;
                     if (!cancelled) setDirTokenInUrl(null);
                 }
@@ -1523,7 +1843,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         try {
                             const directory = await resolveInodeFromToken(dirToken);
                             if (!cancelled) {
-                                const restored = await restoreDirectoryFromInode(directory);
+                                const restored = await restoreDirectoryFromInode(directory, source === 'initial');
                                 if (!restored) {
                                     setDirTokenInUrl(null);
                                 }
@@ -1541,12 +1861,15 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             }
         };
 
-        restoreExplorerStateFromUrl();
-        window.addEventListener('popstate', restoreExplorerStateFromUrl);
+        void restoreExplorerStateFromUrl('initial');
+        const handleExplorerPopState = () => {
+            void restoreExplorerStateFromUrl('popstate');
+        };
+        window.addEventListener('popstate', handleExplorerPopState);
 
         return () => {
             cancelled = true;
-            window.removeEventListener('popstate', restoreExplorerStateFromUrl);
+            window.removeEventListener('popstate', handleExplorerPopState);
         };
         // Restore should run from the URL on mount/popstate, not on every file list refresh.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1635,10 +1958,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         cancelPendingSingleClick();
         selectFileOnly(file);
         if (file.kind === 'Directory') {
-            setFileUuidInUrl(null);
-            setDirTokenInUrl(getDirectoryTokenForUrl(file));
-            setPreviewOpenInUrl(false);
-            handleNavigate(file.id, file.name);
+            handleNavigate(file.id, file.name, {
+                dirToken: getDirectoryTokenForUrl(file),
+            });
             return;
         }
 
@@ -1652,10 +1974,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             if (target.kind === 'tile') {
                 const file = sortedFilesRef.current.find(f => f.id === target.ino);
                 if (!file || file.kind !== 'Directory') return;
-                setFileUuidInUrl(null);
-                setDirTokenInUrl(getDirectoryTokenForUrl(file));
-                setPreviewOpenInUrl(false);
-                handleNavigate(file.id, file.name);
+                handleNavigate(file.id, file.name, {
+                    dirToken: getDirectoryTokenForUrl(file),
+                });
             } else {
                 // Breadcrumb targets navigate the same way a crumb click does.
                 handleNavigate(target.ino, target.name);
@@ -2475,7 +2796,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         onShare={handleShare}
                         allowSharing={allowSharing}
                         onInfo={openMobileDetails}
-                        onClose={() => setSelectedFiles([])}
+                        onClose={requestExitTouchSelection}
                     />
                 )}
 
@@ -2497,13 +2818,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         <React.Suspense fallback={null}>
                             <FullPreviewOverlay
                                 file={fullPreviewFile}
-                                onClose={() => {
-                                    setSidebarMediaPlaying(false);
-                                    setMidiHandoff({ tick: 0, isPlaying: false });
-                                    setFullPreviewFile(null);
-                                    setForceEmulatorActive(false);
-                                    mediaHandoffTimeRef.current = 0;
-                                }}
+                                onClose={requestCloseFullPreview}
                                 onSave={handleSave}
                                 saveLoading={saveLoading}
                                 previewLoading={previewLoading}

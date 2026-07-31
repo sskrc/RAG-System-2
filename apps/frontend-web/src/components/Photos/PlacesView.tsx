@@ -48,6 +48,50 @@ type PlaceSelection =
   | { type: 'cluster'; bounds: GpsBoundsFilter; count: number; label: string | null };
 
 const PLACE_PAGE_SIZE = 200;
+const PLACES_UI_HISTORY_KEY = '__ragPhotoPlacesUi';
+
+interface PlacesUiHistoryEntry {
+  id: string;
+  pathname: string;
+  selection: PlaceSelection;
+}
+
+let placesUiHistorySequence = 0;
+
+const getPlacesUiHistoryEntry = (): PlacesUiHistoryEntry | null => {
+  const state = window.history.state;
+  if (!state || typeof state !== 'object') return null;
+  const candidate = (state as Record<string, unknown>)[PLACES_UI_HISTORY_KEY];
+  if (!candidate || typeof candidate !== 'object') return null;
+  const entry = candidate as Partial<PlacesUiHistoryEntry>;
+  if (
+    typeof entry.id !== 'string'
+    || typeof entry.pathname !== 'string'
+    || !entry.selection
+    || (entry.selection.type !== 'place' && entry.selection.type !== 'cluster')
+  ) {
+    return null;
+  }
+  return entry as PlacesUiHistoryEntry;
+};
+
+const pushPlacesUiHistoryEntry = (selection: PlaceSelection) => {
+  const entry: PlacesUiHistoryEntry = {
+    id: `place-${Date.now()}-${++placesUiHistorySequence}`,
+    pathname: window.location.pathname,
+    selection,
+  };
+  const currentState = window.history.state;
+  const nextState = currentState && typeof currentState === 'object'
+    ? { ...currentState, [PLACES_UI_HISTORY_KEY]: entry }
+    : { [PLACES_UI_HISTORY_KEY]: entry };
+  window.history.pushState(
+    nextState,
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+  return entry;
+};
 
 // 場所カードのグルーピング粒度。半径(km)内の場所カードを1つに束ねる。
 type PlaceGrouping = 'fine' | 'normal' | 'wide' | 'region';
@@ -117,10 +161,14 @@ const PlacesView: React.FC<{
   onOpenAsset: (asset: PhotoAsset, items: PhotoAsset[]) => void;
 }> = ({ apiBasePath, isMobile, gridColumns, gridGap, onOpenAsset }) => {
   const { t } = useTranslation();
+  const initialHistoryEntry = getPlacesUiHistoryEntry();
+  const initialSelectionEntry = initialHistoryEntry?.pathname === window.location.pathname
+    ? initialHistoryEntry
+    : null;
   const [data, setData] = useState<PhotoPlacesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selection, setSelection] = useState<PlaceSelection | null>(null);
+  const [selection, setSelection] = useState<PlaceSelection | null>(() => initialSelectionEntry?.selection ?? null);
   const [grouping, setGrouping] = useState<PlaceGrouping>(loadStoredGrouping);
   const [placeAssets, setPlaceAssets] = useState<PhotoAsset[]>([]);
   const [placeLoading, setPlaceLoading] = useState(false);
@@ -128,6 +176,7 @@ const PlacesView: React.FC<{
   const [placeHasMore, setPlaceHasMore] = useState(false);
   const placeRequestSeqRef = useRef(0);
   const placeNextOffsetRef = useRef(0);
+  const selectionHistoryEntryRef = useRef<PlacesUiHistoryEntry | null>(initialSelectionEntry);
 
   const places = useMemo(() => data?.places ?? [], [data]);
   const geoAssets = useMemo(() => data?.geo_assets ?? [], [data]);
@@ -146,6 +195,56 @@ const PlacesView: React.FC<{
     } catch {
       // 保存できなくても表示には影響しない
     }
+  }, []);
+
+  const openSelection = useCallback((nextSelection: PlaceSelection) => {
+    const currentEntry = getPlacesUiHistoryEntry();
+    if (
+      currentEntry
+      && currentEntry.pathname === window.location.pathname
+      && currentEntry.id === selectionHistoryEntryRef.current?.id
+    ) {
+      const updatedEntry = { ...currentEntry, selection: nextSelection };
+      window.history.replaceState(
+        {
+          ...(window.history.state as Record<string, unknown>),
+          [PLACES_UI_HISTORY_KEY]: updatedEntry,
+        },
+        '',
+        `${window.location.pathname}${window.location.search}${window.location.hash}`,
+      );
+      selectionHistoryEntryRef.current = updatedEntry;
+      setSelection(nextSelection);
+      return;
+    }
+    selectionHistoryEntryRef.current = pushPlacesUiHistoryEntry(nextSelection);
+    setSelection(nextSelection);
+  }, []);
+
+  const requestCloseSelection = useCallback(() => {
+    const historyEntry = selectionHistoryEntryRef.current;
+    const currentEntry = getPlacesUiHistoryEntry();
+    if (historyEntry && currentEntry?.id === historyEntry.id) {
+      window.history.back();
+      return;
+    }
+    selectionHistoryEntryRef.current = null;
+    setSelection(null);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const currentEntry = getPlacesUiHistoryEntry();
+      if (currentEntry?.pathname === window.location.pathname) {
+        selectionHistoryEntryRef.current = currentEntry;
+        setSelection(currentEntry.selection);
+      } else {
+        selectionHistoryEntryRef.current = null;
+        setSelection(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   // 粒度に応じて近接する場所カードを1枚に統合する。写真枚数の多い場所を
@@ -350,7 +449,7 @@ const PlacesView: React.FC<{
     }
     // 境界上の写真が浮動小数の丸めで漏れないよう僅かに広げる
     const EPS = 1e-6;
-    setSelection({
+    openSelection({
       type: 'cluster',
       count: items.length,
       label: topLabel,
@@ -361,7 +460,7 @@ const PlacesView: React.FC<{
         max_lon: maxLon + EPS,
       },
     });
-  }, []);
+  }, [openSelection]);
 
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => (
     <div
@@ -431,7 +530,7 @@ const PlacesView: React.FC<{
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {errorBanner}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button onClick={() => setSelection(null)} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
+          <button onClick={requestCloseSelection} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
             <ArrowLeft size={16} />
             {t('photos.places.back', 'Back to places')}
           </button>
@@ -581,7 +680,7 @@ const PlacesView: React.FC<{
                     <button
                       key={place.key}
                       type="button"
-                      onClick={() => setSelection({ type: 'place', place })}
+                      onClick={() => openSelection({ type: 'place', place })}
                       aria-label={displayLabel}
                       title={displayLabel}
                       style={{

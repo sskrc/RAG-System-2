@@ -162,29 +162,24 @@ export const FileList: React.FC<FileListProps> = ({
 
     return (
         <div
-            className="ui-list-panel"
+            className="ui-list-panel file-list-panel"
             onDragOver={handleContainerDragOver}
             onDrop={handleContainerDrop}
         >
             {/* Header */}
-            <div className="file-list-header glass ui-list-header" style={{
-                display: 'grid',
-                gridTemplateColumns: '14px 1fr 100px 100px 180px',
+            <div className="file-list-header file-list-grid-header glass ui-list-header" style={{
                 padding: '12px 24px',
                 borderBottom: '1px solid var(--border-color)',
                 userSelect: 'none',
                 background: 'rgba(0,0,0,0.2)'
             }}>
-                <div style={{ visibility: 'hidden' }}>-</div>
                 {['name', 'kind', 'size', 'mtime'].map((key) => (
                     <div
                         key={key}
+                        className={`file-list-header-column file-list-header-column-${key}`}
                         onClick={() => onSort(key)}
                         style={{
                             cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
                             color: sortConfig.key === key ? 'var(--accent-primary)' : 'inherit',
                             transition: 'color 0.2s'
                         }}
@@ -197,7 +192,7 @@ export const FileList: React.FC<FileListProps> = ({
                 ))}
             </div>
 
-            <div className="ui-list-scroll">
+            <div className="ui-list-scroll" data-file-scroll-region="true">
                 <AnimatePresence mode="popLayout">
                     {isCreatingFolder && (
                         <motion.div
@@ -205,10 +200,8 @@ export const FileList: React.FC<FileListProps> = ({
                             initial={{ opacity: 0, y: -10 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -10 }}
-                            className="file-list-row"
+                            className="file-list-row file-list-grid-row"
                             style={{
-                                display: 'grid',
-                                gridTemplateColumns: '1fr 100px 100px 180px',
                                 padding: '10px 24px',
                                 borderBottom: '1px solid rgba(255,255,255,0.02)',
                                 background: 'rgba(255,255,255,0.02)'
@@ -266,15 +259,13 @@ export const FileList: React.FC<FileListProps> = ({
                                 whileHover={{ background: 'rgba(255,255,255,0.02)' }}
                                 onClick={(e) => handleFileTap(e, file)}
                                 onContextMenu={(e) => onFileContextMenu?.(e, file)}
-                                className={`file-list-row ui-list-row ${selectedFiles.some(f => f.id === file.id) ? 'selected' : ''}`}
+                                className={`file-list-row file-list-grid-row ui-list-row ${selectedFiles.some(f => f.id === file.id) ? 'selected' : ''}`}
                                 draggable={!isMobile}
                                 onDragStart={(e: any) => handleDragStart(e, file)}
                                 onDragOver={(e: any) => handleDragOver(e, file)}
                                 onDragLeave={handleDragLeave}
                                 onDrop={(e: any) => handleDrop(e, file)}
                                 style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: '1fr 100px 100px 180px',
                                     padding: '10px 24px',
                                     cursor: 'pointer',
                                     background: isDropTarget

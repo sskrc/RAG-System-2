@@ -14,10 +14,11 @@ export interface PhotoGeoAsset {
 
 const CLUSTER_CELL_PX = 88;
 const MARKER_SIZE = 54;
+const MARKER_GAP_PX = 4;
 
 interface ClusterBucket {
-  latSum: number;
-  lonSum: number;
+  xSum: number;
+  ySum: number;
   items: PhotoGeoAsset[];
 }
 
@@ -37,7 +38,7 @@ const PHOTO_MAP_STYLES = `
   background: #1b1e2b; cursor: pointer; transition: transform 0.12s ease; box-sizing: border-box;
 }
 .photo-map-marker:hover { transform: scale(1.07); z-index: 10; }
-.photo-map-marker img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
+.photo-map-marker > img { width: 100%; height: 100%; object-fit: cover; border-radius: 9px; display: block; }
 .photo-map-marker-count {
   position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 5px;
   border-radius: 999px; background: #4f6ef7; color: #fff; font-size: 11px; font-weight: 800;
@@ -45,6 +46,74 @@ const PHOTO_MAP_STYLES = `
   border: 2px solid rgba(11,13,22,0.9); box-sizing: border-box;
 }
 `;
+
+const bucketCenter = (bucket: ClusterBucket) => ({
+  x: bucket.xSum / bucket.items.length,
+  y: bucket.ySum / bucket.items.length,
+});
+
+// グリッドの境界を挟んだ近接ポイントは別クラスタになり、固定サイズの
+// マーカー同士が重なって1つの枠に複数画像があるように見えてしまう。
+// 描画中心が重なるクラスタを、重なりがなくなるまで統合する。
+function mergeOverlappingBuckets(source: ClusterBucket[]) {
+  const buckets = source.slice();
+  const minimumSeparation = MARKER_SIZE + MARKER_GAP_PX;
+
+  for (let i = 0; i < buckets.length; i += 1) {
+    let merged = false;
+    const firstCenter = bucketCenter(buckets[i]);
+    for (let j = i + 1; j < buckets.length; j += 1) {
+      const secondCenter = bucketCenter(buckets[j]);
+      if (
+        Math.abs(firstCenter.x - secondCenter.x) >= minimumSeparation
+        || Math.abs(firstCenter.y - secondCenter.y) >= minimumSeparation
+      ) {
+        continue;
+      }
+
+      buckets[i].xSum += buckets[j].xSum;
+      buckets[i].ySum += buckets[j].ySum;
+      buckets[i].items.push(...buckets[j].items);
+      buckets.splice(j, 1);
+      merged = true;
+      break;
+    }
+
+    // 統合後は中心が移動するため、先頭から再検査して重なりを残さない。
+    if (merged) i = -1;
+  }
+
+  return buckets;
+}
+
+function createMarkerIcon(representative: PhotoGeoAsset, count: number) {
+  const markerContent = document.createElement('div');
+  markerContent.className = 'photo-map-marker';
+
+  // 1つのマーカー枠には代表画像を1要素だけ描画する。
+  const image = document.createElement('img');
+  image.src = representative.thumbnail_url;
+  image.alt = '';
+  image.loading = 'lazy';
+  image.addEventListener('error', () => {
+    image.style.display = 'none';
+  });
+  markerContent.appendChild(image);
+
+  if (count > 1) {
+    const badge = document.createElement('span');
+    badge.className = 'photo-map-marker-count';
+    badge.textContent = count > 999 ? '999+' : String(count);
+    markerContent.appendChild(badge);
+  }
+
+  return L.divIcon({
+    className: 'photo-map-marker-wrap',
+    html: markerContent,
+    iconSize: [MARKER_SIZE, MARKER_SIZE],
+    iconAnchor: [MARKER_SIZE / 2, MARKER_SIZE / 2],
+  });
+}
 
 function renderClusters(
   map: L.Map,
@@ -63,26 +132,19 @@ function renderClusters(
     if (!bounds.contains([point.lat, point.lon])) continue;
     const projected = map.project([point.lat, point.lon], zoom);
     const key = `${Math.floor(projected.x / CLUSTER_CELL_PX)}:${Math.floor(projected.y / CLUSTER_CELL_PX)}`;
-    const bucket = buckets.get(key) ?? { latSum: 0, lonSum: 0, items: [] };
-    bucket.latSum += point.lat;
-    bucket.lonSum += point.lon;
+    const bucket = buckets.get(key) ?? { xSum: 0, ySum: 0, items: [] };
+    bucket.xSum += projected.x;
+    bucket.ySum += projected.y;
     bucket.items.push(point);
     buckets.set(key, bucket);
   }
 
-  for (const bucket of buckets.values()) {
+  for (const bucket of mergeOverlappingBuckets(Array.from(buckets.values()))) {
     const count = bucket.items.length;
-    const center: [number, number] = [bucket.latSum / count, bucket.lonSum / count];
+    const projectedCenter = bucketCenter(bucket);
+    const center = map.unproject([projectedCenter.x, projectedCenter.y], zoom);
     const representative = bucket.items[0];
-    const badge = count > 1
-      ? `<span class="photo-map-marker-count">${count > 999 ? '999+' : count}</span>`
-      : '';
-    const icon = L.divIcon({
-      className: 'photo-map-marker-wrap',
-      html: `<div class="photo-map-marker"><img src="${representative.thumbnail_url}" alt="" loading="lazy" onerror="this.style.display='none'" />${badge}</div>`,
-      iconSize: [MARKER_SIZE, MARKER_SIZE],
-      iconAnchor: [MARKER_SIZE / 2, MARKER_SIZE / 2],
-    });
+    const icon = createMarkerIcon(representative, count);
     const marker = L.marker(center, { icon });
     marker.on('click', () => {
       // 複数枚のクラスタはズームや代表画像プレビューではなく、含まれる

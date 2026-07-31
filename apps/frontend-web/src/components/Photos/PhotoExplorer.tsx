@@ -321,6 +321,69 @@ const buildGalleryColumns = (baseWidth: number, zoom: number, minWidth: number, 
 const PHOTO_QUERY_PARAM = 'photo';
 const PERSON_QUERY_PARAM = 'person';
 const CLUSTER_QUERY_PARAM = 'cluster';
+const PHOTO_UI_HISTORY_KEY = '__ragPhotoUi';
+
+type PhotoUiHistoryKind = 'preview' | 'person';
+
+interface PhotoUiHistoryEntry {
+  kind: PhotoUiHistoryKind;
+  id: string;
+  target: string;
+  pathname: string;
+}
+
+let photoUiHistorySequence = 0;
+
+const getPhotoUiHistoryEntry = (): PhotoUiHistoryEntry | null => {
+  const state = window.history.state;
+  if (!state || typeof state !== 'object') return null;
+  const candidate = (state as Record<string, unknown>)[PHOTO_UI_HISTORY_KEY];
+  if (!candidate || typeof candidate !== 'object') return null;
+  const entry = candidate as Partial<PhotoUiHistoryEntry>;
+  if (
+    (entry.kind !== 'preview' && entry.kind !== 'person')
+    || typeof entry.id !== 'string'
+    || typeof entry.target !== 'string'
+    || typeof entry.pathname !== 'string'
+  ) {
+    return null;
+  }
+  return entry as PhotoUiHistoryEntry;
+};
+
+const writePhotoUiHistoryEntry = (
+  method: 'pushState' | 'replaceState',
+  kind: PhotoUiHistoryKind,
+  target: string,
+  url: URL,
+) => {
+  const entry: PhotoUiHistoryEntry = {
+    kind,
+    id: `${kind}-${Date.now()}-${++photoUiHistorySequence}`,
+    target,
+    pathname: url.pathname,
+  };
+  const currentState = window.history.state;
+  const nextState = currentState && typeof currentState === 'object'
+    ? { ...currentState, [PHOTO_UI_HISTORY_KEY]: entry }
+    : { [PHOTO_UI_HISTORY_KEY]: entry };
+  window.history[method](nextState, '', `${url.pathname}${url.search}${url.hash}`);
+  return entry;
+};
+
+const updatePhotoUiHistoryTarget = (kind: PhotoUiHistoryKind, target: string) => {
+  const entry = getPhotoUiHistoryEntry();
+  if (!entry || entry.kind !== kind || entry.target === target) return;
+  const currentState = window.history.state as Record<string, unknown>;
+  window.history.replaceState(
+    {
+      ...currentState,
+      [PHOTO_UI_HISTORY_KEY]: { ...entry, target },
+    },
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+};
 
 const getPositiveIntegerQueryParam = (param: string): number | null => {
   const raw = new URLSearchParams(window.location.search).get(param);
@@ -411,7 +474,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   // 共有ギャラリーにはセマンティック検索の API ルートが無いため、AI 検索は
   // 所有者ビュー限定 (共有側は従来のテキスト検索のみ)。
   const [aiSearch, setAiSearch] = useState(!isSharedGallery);
-  const [aiQuery, setAiQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selectedPersonIds, setSelectedPersonIds] = useState<number[]>([]);
@@ -449,6 +511,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const galleryScrollRef = useRef<HTMLElement | null>(null);
   const galleryZoomRef = useRef(galleryZoom);
   const pendingGalleryZoomAnchorRef = useRef<GalleryZoomAnchor | null>(null);
+  const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
+  const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
   const summaryText = t('photos.summary', {
     assetCount: assets.length,
@@ -509,7 +573,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   }, [aiSearch, camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds, tab]);
 
   const buildSemanticSearchPayload = useCallback(() => {
-    const payload: Record<string, unknown> = { query: aiQuery.trim(), limit: SEMANTIC_SEARCH_LIMIT };
+    const payload: Record<string, unknown> = { query: query.trim(), limit: SEMANTIC_SEARCH_LIMIT };
     if (camera.trim()) payload.camera = camera.trim();
     if (gpsBounds) payload.gps_bounds = gpsBounds;
     if (dateFrom) payload.date_from = dateFrom;
@@ -520,10 +584,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     }
     if (selectedClusterId) payload.cluster_ids = [selectedClusterId];
     return payload;
-  }, [aiQuery, camera, dateFrom, dateTo, gpsBounds, personMatch, selectedClusterId, selectedPersonIds]);
+  }, [camera, dateFrom, dateTo, gpsBounds, personMatch, query, selectedClusterId, selectedPersonIds]);
 
   const loadAssets = useCallback(async (force = false) => {
-    const semantic = tab === 'search' && aiSearch && aiQuery.trim().length > 0;
+    const semantic = tab === 'search' && aiSearch && query.trim().length > 0;
     const payload = semantic ? buildSemanticSearchPayload() : buildAssetSearchPayload();
     // Re-renders retrigger this loader (e.g. while typing in AI mode); skip
     // the request when nothing about it changed.
@@ -568,7 +632,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     } finally {
       if (!isStale()) setLoading(false);
     }
-  }, [aiQuery, aiSearch, apiBasePath, buildAssetSearchPayload, buildSemanticSearchPayload, tab, t]);
+  }, [aiSearch, apiBasePath, buildAssetSearchPayload, buildSemanticSearchPayload, query, tab, t]);
 
   const loadMoreAssets = useCallback(async () => {
     if (loadMoreLockRef.current || !hasMoreAssetsRef.current) return;
@@ -690,6 +754,25 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   const openFullPreview = (asset: PhotoAsset, items: PhotoAsset[] = [asset]) => {
     blurActiveElement();
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (currentEntry?.kind === 'preview' && currentEntry.pathname === window.location.pathname) {
+      previewHistoryEntryRef.current = currentEntry;
+    }
+    const alreadyHasPreviewHistory = currentEntry?.kind === 'preview'
+      && currentEntry.pathname === window.location.pathname
+      && currentEntry.id === previewHistoryEntryRef.current?.id;
+    if (!alreadyHasPreviewHistory) {
+      const previewUrl = new URL(window.location.href);
+      if (!isSharedGallery) {
+        previewUrl.searchParams.set(PHOTO_QUERY_PARAM, String(asset.id));
+      }
+      previewHistoryEntryRef.current = writePhotoUiHistoryEntry(
+        'pushState',
+        'preview',
+        String(asset.id),
+        previewUrl,
+      );
+    }
     setDetail(null);
     setPreviewItems(items.length > 0 ? items : [asset]);
     setPreviewAsset(asset);
@@ -701,6 +784,46 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     setPreviewItems([]);
     setDetail(null);
   }, []);
+
+  const requestCloseFullPreview = useCallback(() => {
+    const historyEntry = previewHistoryEntryRef.current;
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (historyEntry && currentEntry?.id === historyEntry.id) {
+      window.history.back();
+      return;
+    }
+    previewHistoryEntryRef.current = null;
+    closeFullPreview();
+    if (!isSharedGallery) setPhotoIdInUrl(null);
+  }, [closeFullPreview, isSharedGallery]);
+
+  const openPhotoSubjectFromPreview = useCallback((personId: number | null, clusterId: number | null) => {
+    if (personId == null && clusterId == null) return;
+    const subjectUrl = new URL(window.location.href);
+    subjectUrl.searchParams.delete(PHOTO_QUERY_PARAM);
+    if (!isSharedGallery) {
+      if (personId != null) {
+        subjectUrl.searchParams.set(PERSON_QUERY_PARAM, String(personId));
+        subjectUrl.searchParams.delete(CLUSTER_QUERY_PARAM);
+      } else if (clusterId != null) {
+        subjectUrl.searchParams.delete(PERSON_QUERY_PARAM);
+        subjectUrl.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
+      }
+    }
+    previewHistoryEntryRef.current = null;
+    personHistoryEntryRef.current = writePhotoUiHistoryEntry(
+      'replaceState',
+      'person',
+      personId != null ? `person:${personId}` : `cluster:${clusterId}`,
+      subjectUrl,
+    );
+    closeFullPreview();
+    setActivePersonId(personId);
+    setActiveClusterId(personId == null ? clusterId : null);
+    setDetail(null);
+    setPersonMergeOpen(false);
+    setTab('people');
+  }, [closeFullPreview, isSharedGallery]);
 
   // URL の ?photo= からの復元 (マウント時/popstate 時) に使う
   const openPhotoById = useCallback(async (assetId: number) => {
@@ -722,39 +845,108 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const previewAssetIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (isSharedGallery) return;
-    setPhotoSubjectInUrl(activePersonId, activeClusterId);
+    const target = activePersonId != null
+      ? `person:${activePersonId}`
+      : activeClusterId != null
+        ? `cluster:${activeClusterId}`
+        : null;
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (
+      target
+      && currentEntry?.kind === 'person'
+      && currentEntry.id === personHistoryEntryRef.current?.id
+    ) {
+      updatePhotoUiHistoryTarget('person', target);
+    }
+    if (!isSharedGallery) setPhotoSubjectInUrl(activePersonId, activeClusterId);
   }, [activeClusterId, activePersonId, isSharedGallery]);
 
   useEffect(() => {
     previewAssetIdRef.current = previewAsset?.id ?? null;
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (
+      previewAsset
+      && currentEntry?.kind === 'preview'
+      && currentEntry.id === previewHistoryEntryRef.current?.id
+    ) {
+      updatePhotoUiHistoryTarget('preview', String(previewAsset.id));
+    }
     if (isSharedGallery || !photoUrlSyncReady.current) return;
     setPhotoIdInUrl(previewAsset?.id ?? null);
   }, [previewAsset, isSharedGallery]);
 
   useEffect(() => {
-    if (isSharedGallery) return;
-
     const restore = async () => {
-      const assetId = getPhotoIdFromUrl();
+      const initialEntry = getPhotoUiHistoryEntry();
+      if (initialEntry?.kind === 'preview') previewHistoryEntryRef.current = initialEntry;
+      if (initialEntry?.kind === 'person') personHistoryEntryRef.current = initialEntry;
+
+      if (isSharedGallery && initialEntry?.kind === 'person') {
+        const [kind, rawId] = initialEntry.target.split(':', 2);
+        const id = Number(rawId);
+        if (Number.isSafeInteger(id) && id > 0) {
+          setActivePersonId(kind === 'person' ? id : null);
+          setActiveClusterId(kind === 'cluster' ? id : null);
+          setTab('people');
+        }
+      }
+
+      const markerAssetId = initialEntry?.kind === 'preview' ? Number(initialEntry.target) : null;
+      const assetId = isSharedGallery
+        ? Number.isSafeInteger(markerAssetId) && markerAssetId! > 0 ? markerAssetId : null
+        : getPhotoIdFromUrl();
       if (assetId != null && !(await openPhotoById(assetId))) {
-        setPhotoIdInUrl(null);
+        if (!isSharedGallery) setPhotoIdInUrl(null);
       }
       photoUrlSyncReady.current = true;
     };
     void restore();
 
     const onPopState = () => {
-      const { personId, clusterId } = getPhotoSubjectFromUrl();
-      setActivePersonId(personId);
-      setActiveClusterId(clusterId);
-      setDetail(null);
-      setPersonMergeOpen(false);
-      if (personId != null || clusterId != null) {
-        setTab('people');
+      const currentEntry = getPhotoUiHistoryEntry();
+      const currentPhotoEntry = currentEntry?.pathname === window.location.pathname ? currentEntry : null;
+
+      if (!isSharedGallery) {
+        const { personId, clusterId } = getPhotoSubjectFromUrl();
+        setActivePersonId(personId);
+        setActiveClusterId(clusterId);
+        setDetail(null);
+        setPersonMergeOpen(false);
+        if (personId != null || clusterId != null) setTab('people');
+      } else if (currentPhotoEntry?.kind === 'person') {
+        const [kind, rawId] = currentPhotoEntry.target.split(':', 2);
+        const id = Number(rawId);
+        if (Number.isSafeInteger(id) && id > 0) {
+          setActivePersonId(kind === 'person' ? id : null);
+          setActiveClusterId(kind === 'cluster' ? id : null);
+          setDetail(null);
+          setPersonMergeOpen(false);
+          setTab('people');
+        }
+      } else if (currentPhotoEntry?.kind !== 'preview') {
+        setActivePersonId(null);
+        setActiveClusterId(null);
+        setDetail(null);
+        setPersonMergeOpen(false);
       }
 
-      const assetId = getPhotoIdFromUrl();
+      if (currentPhotoEntry?.kind === 'person') {
+        personHistoryEntryRef.current = currentPhotoEntry;
+      } else if (currentPhotoEntry?.kind !== 'preview') {
+        personHistoryEntryRef.current = null;
+      }
+
+      const markerAssetId = currentPhotoEntry?.kind === 'preview'
+        ? Number(currentPhotoEntry.target)
+        : null;
+      const assetId = isSharedGallery
+        ? Number.isSafeInteger(markerAssetId) && markerAssetId! > 0 ? markerAssetId : null
+        : getPhotoIdFromUrl();
+      if (currentPhotoEntry?.kind === 'preview') {
+        previewHistoryEntryRef.current = currentPhotoEntry;
+      } else {
+        previewHistoryEntryRef.current = null;
+      }
       if (assetId == null) {
         if (previewAssetIdRef.current != null) closeFullPreview();
       } else if (previewAssetIdRef.current !== assetId) {
@@ -907,7 +1099,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       photoDetail={detail?.asset.id === previewAsset.id
         ? detail
         : { asset: previewAsset, faces: [] }}
-      onClose={closeFullPreview}
+      onClose={requestCloseFullPreview}
+      onPhotoFaceSelect={openPhotoSubjectFromPreview}
       onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
       onNext={hasPreviewNext ? () => movePreview(1) : undefined}
       hasPrev={hasPreviewPrev}
@@ -965,19 +1158,49 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     }
   };
 
-  const openPersonView = (person: PhotoPerson) => {
-    setActivePersonId(person.id);
-    setActiveClusterId(null);
+  const openPersonSubject = (personId: number | null, clusterId: number | null) => {
+    const target = personId != null ? `person:${personId}` : `cluster:${clusterId}`;
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (currentEntry?.kind === 'person' && currentEntry.target === target) {
+      personHistoryEntryRef.current = currentEntry;
+    } else {
+      const subjectUrl = new URL(window.location.href);
+      subjectUrl.searchParams.delete(PHOTO_QUERY_PARAM);
+      if (!isSharedGallery) {
+        if (personId != null) {
+          subjectUrl.searchParams.set(PERSON_QUERY_PARAM, String(personId));
+          subjectUrl.searchParams.delete(CLUSTER_QUERY_PARAM);
+        } else if (clusterId != null) {
+          subjectUrl.searchParams.delete(PERSON_QUERY_PARAM);
+          subjectUrl.searchParams.set(CLUSTER_QUERY_PARAM, String(clusterId));
+        }
+      }
+      personHistoryEntryRef.current = writePhotoUiHistoryEntry('pushState', 'person', target, subjectUrl);
+    }
+    setActivePersonId(personId);
+    setActiveClusterId(personId == null ? clusterId : null);
     setDetail(null);
     setPersonMergeOpen(false);
     setTab('people');
   };
 
-  const closePersonView = () => {
+  const openPersonView = (person: PhotoPerson) => {
+    openPersonSubject(person.id, null);
+  };
+
+  const requestClosePersonView = () => {
+    const historyEntry = personHistoryEntryRef.current;
+    const currentEntry = getPhotoUiHistoryEntry();
+    if (historyEntry && currentEntry?.id === historyEntry.id) {
+      window.history.back();
+      return;
+    }
+    personHistoryEntryRef.current = null;
     setActivePersonId(null);
     setActiveClusterId(null);
     setDetail(null);
     setPersonMergeOpen(false);
+    if (!isSharedGallery) setPhotoSubjectInUrl(null, null);
   };
 
   const openClusterAssets = (clusterId: number) => {
@@ -989,11 +1212,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         return;
       }
     }
-    setActivePersonId(null);
-    setActiveClusterId(clusterId);
-    setDetail(null);
-    setPersonMergeOpen(false);
-    setTab('people');
+    openPersonSubject(null, clusterId);
   };
 
   const getPersonAvatarFaceId = (person: PhotoPerson) => {
@@ -1269,10 +1488,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   const isInteractiveGalleryTarget = useCallback((target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
-    // Gallery tiles carry role="button" for accessibility but are the zoomable
-    // surface itself — exempt them so pinch / Ctrl+wheel over a photo zooms the
-    // grid. Controls layered on top of tiles (e.g. the preview-retry button)
-    // stay interactive.
+    // Photo tiles and people cards are the zoomable surface itself, even though
+    // they behave as buttons. Controls layered on top of tiles (e.g. the
+    // preview-retry button) stay interactive.
     return Boolean(
       target.closest(
         'input, textarea, select, a, [contenteditable="true"], button:not([data-photo-gallery-item]), [role="button"]:not([data-photo-gallery-item])',
@@ -1547,9 +1765,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const timelineAssets = useMemo(() => groupedAssets.flatMap(([, items]) => items), [groupedAssets]);
   const photoGridColumns = buildGalleryColumns(isMobile ? 112 : 184, galleryZoom, isMobile ? 24 : 120, isMobile ? 180 : 340);
   const personGridColumns = buildGalleryColumns(isMobile ? 96 : 160, galleryZoom, isMobile ? 24 : 96, isMobile ? 160 : 300);
-  const peopleCardWidth = 128;
+  // Keep the familiar card/avatar proportions while allowing the people list
+  // to follow the same zoom gesture as photo grids.
+  // Flexible tracks keep each card stable while the column count is unchanged;
+  // crossing a zoom threshold snaps the whole row to the next column count.
+  const peopleListGridColumns = buildGalleryColumns(isMobile ? 104 : 197, galleryZoom, isMobile ? 48 : 72, isMobile ? 180 : 300);
   const photoGridGap = isMobile ? '1px' : '3px';
-  const peopleAvatarSize = 104;
+  const peopleAvatarSize = isMobile ? 'min(62%, 156px)' : 'min(78%, 252px)';
 
   const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
     <button
@@ -1711,23 +1933,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && aiSearch) {
-                e.preventDefault();
-                setAiQuery(query.trim());
-              }
-            }}
             className="glass-input"
             style={{ paddingLeft: '36px', paddingRight: isSharedGallery ? undefined : '62px' }}
             placeholder={aiSearch
-              ? t('photos.searchPlaceholderAi', 'AI search — press Enter')
+              ? t('photos.searchPlaceholderAi', 'AI search')
               : t('photos.searchPlaceholder', 'Search photos')}
           />
           {!isSharedGallery && <button
             type="button"
             onClick={() => {
               setAiSearch((prev) => !prev);
-              setAiQuery('');
             }}
             aria-pressed={aiSearch}
             aria-label={t('photos.search.aiToggle', 'AI semantic search')}
@@ -2041,9 +2256,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         <PhotoDatePicker value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
         <div style={{ display: 'flex', gap: '8px' }}>
           <PhotoDatePicker value={dateTo} onChange={setDateTo} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || aiQuery || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
+          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
             <button
-              onClick={() => { setQuery(''); setAiQuery(''); setCamera(''); setGpsBounds(null); setDateFrom(''); setDateTo(''); setSelectedPersonIds([]); setPersonMatch('any'); setSelectedClusterId(''); }}
+              onClick={() => { setQuery(''); setCamera(''); setGpsBounds(null); setDateFrom(''); setDateTo(''); setSelectedPersonIds([]); setPersonMatch('any'); setSelectedClusterId(''); }}
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
               title={t('photos.buttons.clearFilters', 'Clear filters')}
@@ -2070,7 +2285,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                   <Menu size={20} />
                 </button>
               )}
-              <button onClick={closePersonView} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
+              <button onClick={requestClosePersonView} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
                 <ArrowLeft size={16} />
                 {t('photos.personView.back', 'Back to people')}
               </button>
@@ -2420,19 +2635,26 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           )}
 
           {tab === 'people' && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px 10px', alignItems: 'flex-start' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: peopleListGridColumns,
+                gap: '14px 10px',
+                alignItems: 'start',
+              }}
+            >
               {people.map((person) => {
                 const faceId = getPersonAvatarFaceId(person);
                 return (
                   <button
                     key={person.id}
+                    data-photo-gallery-item={person.id}
                     type="button"
                     onClick={() => openPersonView(person)}
                     aria-label={person.display_name}
                     title={person.display_name}
                     style={{
-                      width: `min(${peopleCardWidth}px, 100%)`,
-                      flex: '0 0 auto',
+                      width: '100%',
                       minWidth: 0,
                       padding: 0,
                       border: 'none',
@@ -2467,13 +2689,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               {unnamedClusters.map((cluster) => (
                 <button
                   key={cluster.id}
+                  data-photo-gallery-item={-cluster.id}
                   type="button"
                   onClick={() => openClusterAssets(cluster.id)}
                   aria-label={cluster.cluster_key}
                   title={cluster.cluster_key}
                   style={{
-                    width: `min(${peopleCardWidth}px, 100%)`,
-                    flex: '0 0 auto',
+                    width: '100%',
                     minWidth: 0,
                     padding: 0,
                     border: 'none',
@@ -3179,11 +3401,13 @@ const DuplicateDeleteModal: React.FC<{
 const FaceThumbnailAvatar: React.FC<{
   faceId?: number | null;
   label: string;
-  size?: number;
+  size?: number | string;
   apiBasePath: string;
   eager?: boolean;
 }> = ({ faceId, label, size = 42, apiBasePath, eager = false }) => {
   const [failed, setFailed] = useState(false);
+  const cssSize = typeof size === 'number' ? `${size}px` : size;
+  const fallbackIconSize = typeof size === 'number' ? Math.max(16, Math.round(size * 0.43)) : 24;
   useEffect(() => {
     setFailed(false);
   }, [apiBasePath, faceId]);
@@ -3192,11 +3416,12 @@ const FaceThumbnailAvatar: React.FC<{
     <span
       title={label}
       style={{
-        width: `${size}px`,
-        height: `${size}px`,
+        width: cssSize,
+        height: typeof size === 'number' ? cssSize : undefined,
+        aspectRatio: '1 / 1',
         borderRadius: '999px',
         overflow: 'hidden',
-        flex: `0 0 ${size}px`,
+        flex: typeof size === 'number' ? `0 0 ${cssSize}` : '0 0 auto',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -3206,7 +3431,7 @@ const FaceThumbnailAvatar: React.FC<{
       }}
     >
       {failed || !faceId ? (
-        <User size={Math.max(16, Math.round(size * 0.43))} />
+        <User size={fallbackIconSize} />
       ) : eager ? (
         <img
           src={faceThumbnailUrlById(faceId, apiBasePath)}

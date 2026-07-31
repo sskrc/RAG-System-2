@@ -586,6 +586,72 @@ body {
   -webkit-touch-callout: none;
 }
 
+.file-list-panel {
+  min-width: 0;
+  container-name: file-list;
+  container-type: inline-size;
+}
+
+.file-list-grid-header,
+.file-list-grid-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 100px 180px;
+  column-gap: 16px;
+}
+
+.file-list-header-column {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.file-list-header-column-name {
+  padding-left: 30px;
+}
+
+.file-list-header-column-size {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.file-list-cell-size {
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.file-list-cell-modified {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* Keep enough room for the filename by dropping metadata in priority order. */
+@container file-list (max-width: 700px) {
+  .file-list-grid-header,
+  .file-list-grid-row {
+    grid-template-columns: minmax(0, 1fr) 100px 180px;
+  }
+
+  .file-list-header-column-kind,
+  .file-list-cell-kind {
+    display: none;
+  }
+}
+
+@container file-list (max-width: 560px) {
+  .file-list-grid-header,
+  .file-list-grid-row {
+    grid-template-columns: minmax(0, 1fr) 100px;
+  }
+
+  .file-list-header-column-mtime,
+  .file-list-cell-modified {
+    display: none;
+  }
+}
+
 .ui-tab-group {
   display: flex;
   margin-left: auto;
@@ -854,30 +920,11 @@ body {
   }
 
   .file-list-header {
-    grid-template-columns: 1fr 80px !important;
     padding: 12px 16px !important;
-  }
-
-  /* Target children of header */
-  .file-list-header>div:nth-child(1),
-  /* Spacer */
-  .file-list-header>div:nth-child(3),
-  /* Kind */
-  .file-list-header>div:nth-child(5)
-
-  /* Modified */
-    {
-    display: none !important;
   }
 
   .file-list-row {
-    grid-template-columns: 1fr 80px !important;
     padding: 12px 16px !important;
-  }
-
-  .file-list-cell-kind,
-  .file-list-cell-modified {
-    display: none !important;
   }
 
   .file-list-cell-size {
