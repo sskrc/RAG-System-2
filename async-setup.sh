@@ -3300,7 +3300,12 @@ EOF
   fi
   cat >/etc/caddy/Caddyfile <<EOF
 http://:${APP_SERVICE_PORT} {
-    encode gzip zstd
+    # Caddy's encoder buffers streaming responses before it has enough data to
+    # emit a compressed block. EventSource requests advertise
+    # Accept: text/event-stream, so keep them out of the encode handler while
+    # retaining compression for regular API and frontend responses.
+    @not_sse not header Accept *text/event-stream*
+    encode @not_sse gzip zstd
 
     handle /api/v1/internal* {
         respond 404

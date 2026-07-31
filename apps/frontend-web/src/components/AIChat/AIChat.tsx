@@ -1837,7 +1837,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 .map((message) => ({ role: message.role, content: message.content }));
             const response = await fetch('/api/fs/ai/chat', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'text/event-stream',
+                },
                 signal: abortController.signal,
                 body: JSON.stringify({
                     text: requestText,
