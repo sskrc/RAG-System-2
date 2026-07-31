@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
+import { Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
 import type { PhotoGeoAsset } from './PhotoMap';
 import { SmartThumbnailImage, VideoDurationBadge, galleryThumbnailUrl, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
+import type { PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
+import { PLACES_UI_HISTORY_KEY } from './placesShared';
 
 interface PhotoPlaceOption {
   key: string;
@@ -48,7 +50,6 @@ type PlaceSelection =
   | { type: 'cluster'; bounds: GpsBoundsFilter; count: number; label: string | null };
 
 const PLACE_PAGE_SIZE = 200;
-const PLACES_UI_HISTORY_KEY = '__ragPhotoPlacesUi';
 
 interface PlacesUiHistoryEntry {
   id: string;
@@ -162,6 +163,11 @@ const PlacesView: React.FC<{
   selectionMode?: boolean;
   selectedAssetIds?: Set<number>;
   onToggleAssetSelection?: (assetId: number) => void;
+  onActivateAsset?: (
+    event: PhotoSelectionActivationEvent,
+    asset: PhotoAsset,
+    items: PhotoAsset[],
+  ) => void;
 }> = ({
   apiBasePath,
   isMobile,
@@ -171,6 +177,7 @@ const PlacesView: React.FC<{
   selectionMode = false,
   selectedAssetIds = new Set<number>(),
   onToggleAssetSelection,
+  onActivateAsset,
 }) => {
   const { t } = useTranslation();
   const initialHistoryEntry = getPlacesUiHistoryEntry();
@@ -231,17 +238,6 @@ const PlacesView: React.FC<{
     }
     selectionHistoryEntryRef.current = pushPlacesUiHistoryEntry(nextSelection);
     setSelection(nextSelection);
-  }, []);
-
-  const requestCloseSelection = useCallback(() => {
-    const historyEntry = selectionHistoryEntryRef.current;
-    const currentEntry = getPlacesUiHistoryEntry();
-    if (historyEntry && currentEntry?.id === historyEntry.id) {
-      window.history.back();
-      return;
-    }
-    selectionHistoryEntryRef.current = null;
-    setSelection(null);
   }, []);
 
   useEffect(() => {
@@ -476,15 +472,18 @@ const PlacesView: React.FC<{
 
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
     const selected = selectedAssetIds.has(asset.id);
-    const activate = () => {
-      if (selectionMode) onToggleAssetSelection?.(asset.id);
+    const activate = (event: PhotoSelectionActivationEvent) => {
+      if (onActivateAsset) onActivateAsset(event, asset, items);
+      else if (selectionMode) onToggleAssetSelection?.(asset.id);
       else onOpenAsset(asset, items);
     };
     return (
     <div
       key={asset.id}
       data-photo-gallery-item={asset.id}
-      onClick={activate}
+      data-file-id={asset.id}
+      data-file-check={selectionMode ? 'true' : undefined}
+      onClick={(event) => activate(event)}
       role="button"
       tabIndex={0}
       aria-pressed={selectionMode ? selected : undefined}
@@ -492,7 +491,7 @@ const PlacesView: React.FC<{
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          activate();
+          activate(event);
         }
       }}
       style={{
@@ -554,19 +553,13 @@ const PlacesView: React.FC<{
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {errorBanner}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button onClick={requestCloseSelection} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
-            <ArrowLeft size={16} />
-            {t('photos.places.back', 'Back to places')}
-          </button>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
-              <MapPin size={17} style={{ flex: '0 0 auto' }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectionLabel}</span>
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
-            </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+            <MapPin size={17} style={{ flex: '0 0 auto' }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectionLabel}</span>
+          </div>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+            {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
           </div>
         </div>
         {placeLoading && placeAssets.length === 0 ? (

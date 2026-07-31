@@ -1,15 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import {
-  ArrowLeft,
   Check,
   Edit3,
   Image as ImageIcon,
+  ImagePlus,
   Images,
   Loader2,
   Plus,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +20,8 @@ import {
 } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
+import { usePhotoMultiSelect } from './usePhotoMultiSelect';
+import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 
 export interface PhotoAlbum {
   id: number;
@@ -53,6 +54,8 @@ interface AlbumsViewProps {
   gridColumns: string;
   gridGap: string;
   onOpenAsset: (asset: PhotoAsset, items: PhotoAsset[]) => void;
+  selectionScrollRef?: React.RefObject<HTMLElement | null>;
+  selectionToolbarAlignRight: boolean;
 }
 
 interface AlbumPickerModalProps {
@@ -241,7 +244,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
                 <AlbumCover album={album} />
               </div>
               <span style={{ minWidth: 0 }}>
-                <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{album.title}</strong>
+              <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.35 }}>{album.title}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                   {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}
                 </span>
@@ -266,6 +269,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   gridColumns,
   gridGap,
   onOpenAsset,
+  selectionScrollRef,
+  selectionToolbarAlignRight,
 }) => {
   const { t } = useTranslation();
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
@@ -283,6 +288,16 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const selectionContainerRef = useRef<HTMLDivElement | null>(null);
+  const albumSelection = usePhotoMultiSelect({
+    enabled: activeAlbumId != null,
+    containerRef: selectionContainerRef,
+    scrollRef: selectionScrollRef ?? selectionContainerRef,
+    selectionMode,
+    selectedIds,
+    setSelectionMode,
+    setSelectedIds,
+  });
 
   const loadAlbums = useCallback(async () => {
     setLoading(true);
@@ -345,8 +360,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   }, []);
 
   const openAlbum = (albumId: number) => {
-    setSelectionMode(false);
-    setSelectedIds(new Set());
+    albumSelection.clearSelection();
     setActiveAlbumId(albumId);
     setAlbumIdInUrl(albumId, true);
   };
@@ -355,8 +369,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setActiveAlbumId(null);
     setDetail(null);
     setEditing(false);
-    setSelectionMode(false);
-    setSelectedIds(new Set());
+    albumSelection.clearSelection();
     setAlbumIdInUrl(null);
     void loadAlbums();
   };
@@ -415,15 +428,6 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     }
   };
 
-  const toggleSelected = (assetId: number) => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (next.has(assetId)) next.delete(assetId);
-      else next.add(assetId);
-      return next;
-    });
-  };
-
   const removeSelected = async () => {
     if (!detail || selectedIds.size === 0) return;
     setSaving(true);
@@ -446,8 +450,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
         },
         assets: (current.assets ?? []).filter((asset) => !selectedIds.has(asset.id)),
       } : current);
-      setSelectedIds(new Set());
-      setSelectionMode(false);
+      albumSelection.clearSelection();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.remove', 'Failed to remove photos from album')));
     } finally {
@@ -465,8 +468,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
         asset_id: assetId,
       });
       setDetail((current) => current ? { ...current, album: data } : current);
-      setSelectedIds(new Set());
-      setSelectionMode(false);
+      albumSelection.clearSelection();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.cover', 'Failed to set album cover')));
     } finally {
@@ -478,47 +480,35 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   if (activeAlbumId != null) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-          <button type="button" className="ui-secondary-action" onClick={closeAlbum}>
-            <ArrowLeft size={16} /> {t('photos.albums.back', 'Back to albums')}
-          </button>
-          {detail && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={selectionMode ? 'ui-primary-action' : 'ui-secondary-action'}
-                onClick={() => {
-                  setSelectionMode((current) => !current);
-                  setSelectedIds(new Set());
-                }}
-              >
-                <Check size={16} /> {t('photos.albums.select', 'Select')}
-              </button>
-              <button type="button" className="ui-secondary-action" onClick={() => setEditing((current) => !current)}>
-                <Edit3 size={16} /> {t('common.edit', 'Edit')}
-              </button>
-              <button type="button" className="ui-secondary-action" onClick={() => void deleteAlbum()} disabled={saving}>
-                <Trash2 size={16} /> {t('common.delete', 'Delete')}
-              </button>
-            </div>
-          )}
-        </div>
-
+      <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
         {error && <div style={{ color: '#fecaca', padding: '10px 12px', background: 'rgba(239,68,68,0.12)', borderRadius: '8px' }}>{error}</div>}
         {loading && !detail && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
         {detail && (
           <>
-            <section className="glass" style={{ display: 'grid', gridTemplateColumns: isMobile ? '96px 1fr' : '180px 1fr', gap: '16px', padding: '14px', borderRadius: '10px', minWidth: 0 }}>
-              <div style={{ width: '100%', aspectRatio: '1 / 1', overflow: 'hidden', borderRadius: '8px' }}>
+            <section
+              className="glass"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isMobile
+                  ? '76px minmax(0, 1fr)'
+                  : '150px minmax(0, 1fr)',
+                alignItems: 'stretch',
+                gap: isMobile ? '8px' : '16px',
+                padding: isMobile ? '12px 10px' : '14px',
+                borderRadius: '10px',
+                minWidth: 0,
+              }}
+            >
+              <div style={{ width: '100%', alignSelf: 'center', aspectRatio: '1 / 1', overflow: 'hidden', borderRadius: '8px' }}>
                 <AlbumCover album={detail.album} />
               </div>
+
               {editing ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', minWidth: 0 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', minWidth: 0, minHeight: isMobile ? 76 : 150 }}>
                   <input className="glass-input" maxLength={100} value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} />
-                  <textarea className="glass-input" maxLength={1000} rows={3} value={descriptionDraft} onChange={(event) => setDescriptionDraft(event.target.value)} />
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <textarea className="glass-input" maxLength={1000} rows={isMobile ? 2 : 3} value={descriptionDraft} onChange={(event) => setDescriptionDraft(event.target.value)} />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', flexWrap: 'wrap' }}>
                     <button type="button" className="ui-primary-action" onClick={() => void saveAlbum()} disabled={saving || !titleDraft.trim()}>
                       {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
                       {t('common.save', 'Save')}
@@ -529,29 +519,27 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: isMobile ? '19px' : '24px', overflowWrap: 'anywhere' }}>{detail.album.title}</h3>
-                  {detail.album.description && <p style={{ margin: '8px 0', color: 'var(--text-muted)', whiteSpace: 'pre-wrap' }}>{detail.album.description}</p>}
-                  <div style={{ marginTop: '8px', color: 'var(--text-muted)', fontSize: '13px' }}>
+                <div style={{ minWidth: 0, minHeight: isMobile ? 76 : 150, display: 'flex', flexDirection: 'column' }}>
+                  <h3 style={{ margin: 0, fontSize: isMobile ? '19px' : '24px', lineHeight: 1.25, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
+                  <div style={{ marginTop: '4px', color: 'var(--text-muted)', fontSize: '13px' }}>
                     {t('photos.albums.itemCount', { count: detail.album.item_count, defaultValue: '{{count}} items' })}
+                  </div>
+                  {detail.album.description && (
+                    <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.5 }}>
+                      {detail.album.description}
+                    </p>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', paddingTop: '10px', flexWrap: 'wrap' }}>
+                    <button type="button" className="ui-secondary-action" onClick={() => setEditing(true)}>
+                      <Edit3 size={16} /> {t('common.edit', 'Edit')}
+                    </button>
+                    <button type="button" className="ui-secondary-action" onClick={() => void deleteAlbum()} disabled={saving}>
+                      <Trash2 size={16} /> {t('common.delete', 'Delete')}
+                    </button>
                   </div>
                 </div>
               )}
             </section>
-
-            {selectionMode && (
-              <div className="glass" style={{ position: 'sticky', top: 0, zIndex: 40, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', padding: '10px 12px', borderRadius: '8px', flexWrap: 'wrap' }}>
-                <strong>{t('photos.albums.selectedCount', { count: selectedIds.size, defaultValue: '{{count}} selected' })}</strong>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button type="button" className="ui-secondary-action" disabled={selectedIds.size !== 1 || saving} onClick={() => void setCover()}>
-                    <Star size={16} /> {t('photos.albums.setCover', 'Set cover')}
-                  </button>
-                  <button type="button" className="ui-secondary-action" disabled={selectedIds.size === 0 || saving} onClick={() => void removeSelected()}>
-                    <Trash2 size={16} /> {t('photos.albums.remove', 'Remove')}
-                  </button>
-                </div>
-              </div>
-            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: gridGap }}>
               {assets.map((asset) => {
@@ -560,7 +548,13 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                   <button
                     type="button"
                     key={asset.id}
-                    onClick={() => selectionMode ? toggleSelected(asset.id) : onOpenAsset(asset, assets)}
+                    data-file-id={asset.id}
+                    data-file-check={selectionMode ? 'true' : undefined}
+                    onClick={(event) => albumSelection.activateAsset(
+                      event,
+                      asset.id,
+                      () => onOpenAsset(asset, assets),
+                    )}
                     aria-pressed={selectionMode ? selected : undefined}
                     title={asset.filename}
                     style={{
@@ -601,6 +595,31 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 {t('photos.albums.loadMore', 'Load more')}
               </button>
             )}
+            <PhotoSelectionToolbar
+              open={selectionMode}
+              selectedCount={selectedIds.size}
+              alignRight={selectionToolbarAlignRight}
+              closeLabel={t('common.cancel', 'Cancel')}
+              onClose={albumSelection.clearSelection}
+              actions={[
+                {
+                  key: 'set-cover',
+                  label: t('photos.albums.setCover', 'Set cover'),
+                  icon: <ImagePlus size={18} />,
+                  onClick: () => void setCover(),
+                  disabled: selectedIds.size !== 1 || saving,
+                  tone: 'accent',
+                },
+                {
+                  key: 'remove',
+                  label: t('photos.albums.remove', 'Remove from album'),
+                  icon: <Trash2 size={18} />,
+                  onClick: () => void removeSelected(),
+                  disabled: saving,
+                  tone: 'danger',
+                },
+              ]}
+            />
           </>
         )}
       </div>
@@ -608,7 +627,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
+    <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
         <div>
           <h3 style={{ margin: 0 }}>{t('photos.albums.title', 'Albums')}</h3>
@@ -675,7 +694,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               <AlbumCover album={album} />
             </div>
             <span style={{ display: 'block', padding: isMobile ? '10px' : '12px', minWidth: 0 }}>
-              <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{album.title}</strong>
+                <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.35 }}>{album.title}</strong>
               <span style={{ color: 'var(--text-muted)', fontSize: '12px', display: 'block', marginTop: '3px' }}>
                 {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}
               </span>

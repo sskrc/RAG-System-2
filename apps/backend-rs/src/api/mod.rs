@@ -383,6 +383,7 @@ pub async fn start_api_server(
             "/api/v1/internal/photos/assets",
             get(photos::list_assets).post(photos::search_assets),
         )
+        .route("/api/v1/internal/photos/summary", get(photos::get_summary))
         .route(
             "/api/v1/internal/photos/albums",
             get(photos::list_albums).post(photos::create_album),
@@ -461,6 +462,14 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/photos/people/:id/merge",
             post(photos::merge_person),
+        )
+        .route(
+            "/api/v1/internal/photos/person-groups",
+            get(photos::list_person_groups).post(photos::create_person_group),
+        )
+        .route(
+            "/api/v1/internal/photos/person-groups/:id",
+            axum::routing::patch(photos::patch_person_group).delete(photos::delete_person_group),
         )
         .route(
             "/api/v1/internal/photos/face-clusters",

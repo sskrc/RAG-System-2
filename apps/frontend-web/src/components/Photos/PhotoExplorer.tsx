@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ArrowLeft,
   FolderOpen,
   Image as ImageIcon,
   GitMerge,
@@ -31,10 +30,14 @@ import type { Inode } from '../../types';
 import { SmartThumbnailImage, VideoDurationBadge, assetThumbnailUrl, galleryThumbnailUrl, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
 import PlacesView from './PlacesView';
+import { clearPlacesDetailHistory } from './placesShared';
 import MapAreaPicker from './MapAreaPicker';
 import type { GpsBoundsValue } from './MapAreaPicker';
 import AlbumsView, { AlbumPickerModal } from './AlbumsView';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
+import { usePhotoMultiSelect } from './usePhotoMultiSelect';
+import PhotoSelectionToolbar from './PhotoSelectionToolbar';
+import PeopleWorkspace from './PeopleWorkspace';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 
@@ -82,6 +85,10 @@ interface PhotoSearchResponse {
   // ページサイズを下回り得るため、続きはこの値から要求する。
   next_offset?: number;
   has_more?: boolean;
+}
+
+interface PhotoSummaryResponse {
+  asset_count?: number;
 }
 
 interface PhotoCameraOption {
@@ -438,6 +445,19 @@ const setPhotoSubjectInUrl = (personId: number | null, clusterId: number | null)
   }
 };
 
+const clearPhotoUiHistoryEntry = () => {
+  const currentState = window.history.state;
+  if (!currentState || typeof currentState !== 'object') return;
+  if (!(PHOTO_UI_HISTORY_KEY in currentState)) return;
+  const nextState = { ...(currentState as Record<string, unknown>) };
+  delete nextState[PHOTO_UI_HISTORY_KEY];
+  window.history.replaceState(
+    nextState,
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+};
+
 const normalizeWheelDelta = (event: WheelEvent) => {
   if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 24;
   if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
@@ -450,6 +470,7 @@ const normalizeWheelDelta = (event: WheelEvent) => {
 const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/api/fs/photos', shareToken }) => {
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
+  const selectionToolbarAlignRight = !useIsMobile(1024);
   const apiBasePath = apiBase.replace(/\/$/, '');
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;
@@ -463,7 +484,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       ? 'people'
       : (!isSharedGallery && getAlbumIdFromUrl() != null ? 'albums' : 'timeline'),
   );
+  const [navigationResetToken, setNavigationResetToken] = useState(0);
   const [assets, setAssets] = useState<PhotoAsset[]>([]);
+  const [assetTotalCount, setAssetTotalCount] = useState<number | null>(null);
   const [personAssets, setPersonAssets] = useState<PhotoAsset[]>([]);
   const [people, setPeople] = useState<PhotoPerson[]>([]);
   const [searchPeopleCandidates, setSearchPeopleCandidates] = useState<PhotoPerson[]>([]);
@@ -523,7 +546,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
   const summaryText = t('photos.summary', {
-    assetCount: assets.length,
+    assetCount: assetTotalCount ?? assets.length,
     peopleCount: people.length + unnamedClusters.length,
     groupCount: similarGroups.length,
   });
@@ -560,6 +583,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       setCameraOptions(Array.isArray(data) ? data : []);
     } catch {
       // Camera suggestions are optional; the text filter remains usable.
+    }
+  }, [apiBasePath]);
+
+  const loadPhotoSummary = useCallback(async () => {
+    try {
+      const { data } = await axios.get<PhotoSummaryResponse>(`${apiBasePath}/summary`);
+      if (typeof data?.asset_count === 'number' && Number.isFinite(data.asset_count)) {
+        setAssetTotalCount(Math.max(0, Math.trunc(data.asset_count)));
+      }
+    } catch {
+      // Keep the loaded-assets fallback when the summary endpoint is unavailable.
     }
   }, [apiBasePath]);
 
@@ -726,7 +760,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     loadPeopleAndClusters();
     loadSimilarity();
     loadCameraOptions();
-  }, [loadCameraOptions, loadPeopleAndClusters, loadSimilarity]);
+    loadPhotoSummary();
+  }, [loadCameraOptions, loadPeopleAndClusters, loadPhotoSummary, loadSimilarity]);
 
   useEffect(() => {
     if (activePersonId !== null || activeClusterId !== null) return;
@@ -1204,24 +1239,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     openPersonSubject(person.id, null);
   };
 
-  const requestClosePersonView = () => {
-    setPhotoSelectionMode(false);
-    setSelectedPhotoIds(new Set());
-    setAlbumPickerOpen(false);
-    const historyEntry = personHistoryEntryRef.current;
-    const currentEntry = getPhotoUiHistoryEntry();
-    if (historyEntry && currentEntry?.id === historyEntry.id) {
-      window.history.back();
-      return;
-    }
-    personHistoryEntryRef.current = null;
-    setActivePersonId(null);
-    setActiveClusterId(null);
-    setDetail(null);
-    setPersonMergeOpen(false);
-    if (!isSharedGallery) setPhotoSubjectInUrl(null, null);
-  };
-
   const openClusterAssets = (clusterId: number) => {
     const cluster = clusters.find((candidate) => candidate.id === clusterId);
     if (cluster?.person_id) {
@@ -1270,7 +1287,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       face_count: activeCluster.face_count,
     };
   }, [activeCluster, activePerson]);
-  const activeFocusLabel = activePerson?.display_name ?? activeCluster?.cluster_key ?? '';
   const activeFocusType: 'person' | 'cluster' | null = activePerson ? 'person' : activeCluster ? 'cluster' : null;
 
   useEffect(() => {
@@ -1333,12 +1349,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     let needsAssetsReload = false;
     let needsFocusedAssetsReload = false;
     let needsCameraOptionsReload = false;
+    let needsSummaryReload = false;
 
     for (const event of events) {
       switch (event.type) {
         case 'scan_completed':
           needsAssetsReload = activePersonId === null && activeClusterId === null;
           needsCameraOptionsReload = true;
+          needsSummaryReload = true;
           needsPeople = tab === 'people';
           needsSimilarity = tab === 'similar';
           break;
@@ -1349,11 +1367,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             changedAssetIds.add(event.asset_id);
           }
           needsCameraOptionsReload = true;
+          needsSummaryReload = true;
           break;
         case 'asset_deleted':
           deletedAssetIds.add(event.asset_id);
           deletedInos.add(event.ino);
           needsCameraOptionsReload = true;
+          needsSummaryReload = true;
           needsPeople = true;
           needsSimilarity = true;
           needsAssetsReload = activePersonId === null && activeClusterId === null;
@@ -1424,6 +1444,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       if (activeClusterId !== null) void loadClusterAssets(activeClusterId);
     }
     if (needsCameraOptionsReload) void loadCameraOptions();
+    if (needsSummaryReload) void loadPhotoSummary();
   }, [
     activeClusterId,
     activePersonId,
@@ -1434,6 +1455,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     loadClusterAssets,
     loadPeopleAndClusters,
     loadPersonAssets,
+    loadPhotoSummary,
     loadSimilarity,
     selectedClusterId,
     selectedPersonIds,
@@ -1798,54 +1820,61 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     || tab === 'places'
     || (tab === 'people' && activeFocusPerson != null)
   );
+  const photoSelection = usePhotoMultiSelect({
+    enabled: canSelectPhotos,
+    containerRef: galleryScrollRef,
+    scrollRef: galleryScrollRef,
+    selectionMode: photoSelectionMode,
+    selectedIds: selectedPhotoIds,
+    setSelectionMode: setPhotoSelectionMode,
+    setSelectedIds: setSelectedPhotoIds,
+  });
 
-  const togglePhotoSelection = (assetId: number) => {
-    setSelectedPhotoIds((current) => {
-      const next = new Set(current);
-      if (next.has(assetId)) next.delete(assetId);
-      else next.add(assetId);
-      return next;
+  const photoSelectionToolbar = (
+    <PhotoSelectionToolbar
+      open={canSelectPhotos && photoSelectionMode}
+      selectedCount={selectedPhotoIds.size}
+      alignRight={selectionToolbarAlignRight}
+      closeLabel={t('common.cancel', 'Cancel')}
+      onClose={photoSelection.clearSelection}
+      actions={[{
+        key: 'add-to-album',
+        label: t('photos.albums.addSelected', {
+          count: selectedPhotoIds.size,
+          defaultValue: 'Add {{count}} to album',
+        }),
+        icon: <FolderOpen size={18} />,
+        onClick: () => setAlbumPickerOpen(true),
+        tone: 'accent',
+      }]}
+    />
+  );
+
+  const handleTabNavigation = (nextTab: PhotoTab) => {
+    photoSelection.clearSelection();
+    setAlbumPickerOpen(false);
+    setActivePersonId(null);
+    setActiveClusterId(null);
+    setDetail(null);
+    setPersonMergeOpen(false);
+    personHistoryEntryRef.current = null;
+    if (!isSharedGallery) {
+      setPhotoSubjectInUrl(null, null);
+      setAlbumIdInUrl(null);
+    }
+    clearPhotoUiHistoryEntry();
+    clearPlacesDetailHistory();
+    setNavigationResetToken((current) => current + 1);
+    setTab(nextTab);
+    window.requestAnimationFrame(() => {
+      galleryScrollRef.current?.scrollTo({ top: 0, left: 0 });
     });
   };
-
-  const photoSelectionActions = canSelectPhotos ? (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-      {photoSelectionMode && (
-        <button
-          type="button"
-          className="ui-primary-action"
-          disabled={selectedPhotoIds.size === 0}
-          onClick={() => setAlbumPickerOpen(true)}
-        >
-          <FolderOpen size={16} />
-          {isMobile
-            ? selectedPhotoIds.size
-            : t('photos.albums.addSelected', {
-              count: selectedPhotoIds.size,
-              defaultValue: 'Add {{count}} to album',
-            })}
-        </button>
-      )}
-      <button
-        type="button"
-        className={photoSelectionMode ? 'ui-primary-action' : 'ui-secondary-action'}
-        onClick={() => {
-          setPhotoSelectionMode((current) => !current);
-          setSelectedPhotoIds(new Set());
-        }}
-      >
-        {photoSelectionMode ? <X size={16} /> : <Check size={16} />}
-        {!isMobile && (photoSelectionMode
-          ? t('common.cancel', 'Cancel')
-          : t('photos.albums.select', 'Select'))}
-      </button>
-    </div>
-  ) : null;
 
   const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
     <button
       key={id}
-      onClick={() => setTab(id)}
+      onClick={() => handleTabNavigation(id)}
       className={tab === id ? 'ui-primary-action' : 'ui-secondary-action'}
       style={{
         justifyContent: 'center',
@@ -1858,13 +1887,74 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     </button>
   );
 
+  const photoNavigationHeader = (
+    <div style={{ padding: isMobile ? '12px' : '20px', paddingBottom: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          {onMenuClick && (
+            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '10px', border: 'none', color: 'var(--text-primary)', borderRadius: '8px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+              <Menu size={20} />
+            </button>
+          )}
+          <div>
+            <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <ImageIcon size={24} /> {t('sidebar.menu.photos', 'Photos')}
+            </h2>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+              {summaryText}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        className={isMobile ? 'scrollbar-hidden' : undefined}
+        style={isMobile
+          ? {
+            display: 'flex',
+            gap: '6px',
+            overflowX: 'auto',
+            marginBottom: '12px',
+            paddingBottom: '2px',
+            WebkitOverflowScrolling: 'touch',
+            scrollbarWidth: 'none',
+          }
+          : {
+            display: 'grid',
+            gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))`,
+            gap: '8px',
+            marginBottom: '14px',
+          }}
+      >
+        {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
+        {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
+        {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
+        {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
+        {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
+        {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
+      </div>
+
+      {error && (
+        <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+
   const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
     const selected = selectedPhotoIds.has(asset.id);
     return (
     <div
       key={asset.id}
       data-photo-gallery-item={asset.id}
-      onClick={() => photoSelectionMode ? togglePhotoSelection(asset.id) : openFullPreview(asset, items)}
+      data-file-id={asset.id}
+      data-file-check={photoSelectionMode ? 'true' : undefined}
+      onClick={(event) => photoSelection.activateAsset(
+        event,
+        asset.id,
+        () => openFullPreview(asset, items),
+      )}
       role="button"
       tabIndex={0}
       aria-pressed={photoSelectionMode ? selected : undefined}
@@ -1872,8 +1962,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          if (photoSelectionMode) togglePhotoSelection(asset.id);
-          else openFullPreview(asset, items);
+          photoSelection.activateAsset(event, asset.id, () => openFullPreview(asset, items));
         }
       }}
       style={{
@@ -2370,33 +2459,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   if (activeFocusPerson) {
     const activePerson = activeFocusPerson;
     const isClusterView = activeFocusType === 'cluster';
+    const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
     return (
       <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <div style={{ padding: isMobile ? '12px' : '20px', paddingBottom: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              {onMenuClick && (
-                <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '10px', border: 'none', color: 'var(--text-primary)', borderRadius: '8px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
-                  <Menu size={20} />
-                </button>
-              )}
-              <button onClick={requestClosePersonView} className="ui-secondary-action" style={{ whiteSpace: 'nowrap' }}>
-                <ArrowLeft size={16} />
-                {t('photos.personView.back', 'Back to people')}
-              </button>
-              <div style={{ minWidth: 0 }}>
-                <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                  <User size={24} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activePerson.display_name}</span>
-                </h2>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  {t('photos.personView.photosCount', { count: activePerson.asset_count, defaultValue: '{{count}} photos' })}
-                </div>
-              </div>
-            </div>
-          </div>
-          {photoSelectionActions}
-        </div>
+        {photoNavigationHeader}
 
         <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 12px 12px' : '0 20px 20px' }}>
           <main
@@ -2410,7 +2476,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             }}
           >
             <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '16px', marginBottom: '14px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '14px', alignItems: 'center', minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                   <FaceThumbnailAvatar
                     faceId={getPersonAvatarFaceId(activePerson)}
@@ -2422,117 +2488,87 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
                       {t('photos.personView.name', 'Name')}
                     </div>
-                      {canEditPeople ? (
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <input
-                            value={personNameDraft}
-                            onChange={(e) => setPersonNameDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void savePersonName();
-                              }
-                            }}
-                            className="glass-input"
-                            style={{ flex: '1 1 260px', minWidth: 0 }}
-                            placeholder={t('photos.placeholders.name', 'Name')}
-                          />
+                    {canEditPeople ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
+                        <input
+                          value={personNameDraft}
+                          onChange={(e) => setPersonNameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void savePersonName();
+                            }
+                          }}
+                          className="glass-input"
+                          style={{ width: '100%', minWidth: 0 }}
+                          placeholder={t('photos.placeholders.name', 'Name')}
+                        />
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'nowrap' }}>
+                          <button
+                            onClick={openPersonMergeModal}
+                            disabled={isClusterView ? people.length === 0 : people.length <= 1}
+                            className="ui-secondary-action"
+                            style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}
+                          >
+                            <GitMerge size={16} />
+                            {isClusterView
+                              ? t('photos.personView.assignToPerson', 'Assign to existing person')
+                              : t('photos.personView.merge', 'Merge into another person')}
+                          </button>
                           <button
                             onClick={() => void savePersonName()}
                             disabled={personNameSaving || !personNameDraft.trim() || personNameDraft.trim() === activePerson.display_name.trim()}
                             className="ui-primary-action"
-                            style={{ whiteSpace: 'nowrap' }}
+                            style={{ whiteSpace: 'nowrap', flex: '0 0 auto' }}
                           >
                             {personNameSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
                             {t('common.save', 'Save')}
                           </button>
                         </div>
-                      ) : (
-                        <div
-                          className="glass"
-                          title={activePerson.display_name}
-                          style={{
-                            padding: '12px 14px',
-                            borderRadius: '12px',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            background: 'rgba(255,255,255,0.05)',
-                            color: 'var(--text-primary)',
-                            fontSize: '14px',
-                            fontWeight: 700,
-                            lineHeight: 1.35,
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          {activePerson.display_name}
-                        </div>
-                      )}
-                    {!isClusterView && activePerson.aliases.length > 0 && (
-                      <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                        {t('photos.personView.aliases', 'Aliases')}: {activePerson.aliases.join(', ')}
+                      </div>
+                    ) : (
+                      <div
+                        className="glass"
+                        title={activePerson.display_name}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: '12px',
+                          border: '1px solid rgba(255,255,255,0.08)',
+                          background: 'rgba(255,255,255,0.05)',
+                          color: 'var(--text-primary)',
+                          fontSize: '14px',
+                          fontWeight: 700,
+                          lineHeight: 1.35,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {activePerson.display_name}
                       </div>
                     )}
                   </div>
                 </div>
-                {canEditPeople && (
-                  <button
-                    onClick={openPersonMergeModal}
-                    disabled={people.length <= 1}
-                    className="ui-secondary-action"
-                    style={{ whiteSpace: 'nowrap' }}
-                  >
-                    <GitMerge size={16} />
-                    {isClusterView
-                      ? t('photos.personView.assignToPerson', 'Assign to existing person')
-                      : t('photos.personView.merge', 'Merge into another person')}
-                  </button>
-                )}
               </div>
 
               <div style={{
-                display: 'grid',
-                gridTemplateColumns: isMobile ? 'repeat(3, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
-                gap: '10px',
-                marginTop: '14px',
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '6px 8px',
+                marginTop: '12px',
               }}>
-                <div className="glass" style={{ borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('photos.personView.photos', 'Photos')}</div>
-                  <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>{activePerson.asset_count}</div>
+                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>{t('photos.personView.photos', 'Photos')}</span>
+                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activePerson.asset_count}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('photos.personView.faces', 'Faces')}</div>
-                  <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>{activePerson.face_count}</div>
+                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>{t('photos.personView.clusters', 'Clusters')}</span>
+                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activePerson.cluster_ids.length}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('photos.personView.clusters', 'Clusters')}</div>
-                  <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>{activePerson.cluster_ids.length}</div>
-                </div>
-                <div className="glass" style={{ borderRadius: '8px', padding: '12px', textAlign: 'center' }}>
-                  <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{t('photos.personView.nameLabel', 'Name')}</div>
-                  <div style={{ fontSize: '16px', fontWeight: 800, marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {isClusterView ? activeFocusLabel : activePerson.display_name}
-                  </div>
+                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>ID</span>
+                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activeSubjectId ?? '—'}</strong>
                 </div>
               </div>
-
-              {activePerson.cluster_keys.length > 0 && (
-                <div style={{ marginTop: '12px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {activePerson.cluster_keys.map((clusterKey) => (
-                    <span
-                      key={clusterKey}
-                      style={{
-                        padding: '6px 10px',
-                        borderRadius: '999px',
-                        border: '1px solid var(--border-color)',
-                        background: 'rgba(255,255,255,0.04)',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                      }}
-                    >
-                      {clusterKey}
-                    </span>
-                  ))}
-                </div>
-              )}
             </section>
 
             <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '14px' }}>
@@ -2570,6 +2606,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             apiBasePath={apiBasePath}
           />
         )}
+        {photoSelectionToolbar}
         <AlbumPickerModal
           open={albumPickerOpen}
           apiBasePath={apiBasePath}
@@ -2577,8 +2614,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           onClose={() => setAlbumPickerOpen(false)}
           onAdded={(album) => {
             setAlbumPickerOpen(false);
-            setPhotoSelectionMode(false);
-            setSelectedPhotoIds(new Set());
+            photoSelection.clearSelection();
             setActivePersonId(null);
             setActiveClusterId(null);
             setPhotoSubjectInUrl(null, null);
@@ -2593,59 +2629,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   return (
     <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-      <div style={{ padding: isMobile ? '12px' : '20px', paddingBottom: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            {onMenuClick && (
-              <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '10px', border: 'none', color: 'var(--text-primary)', borderRadius: '8px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
-                <Menu size={20} />
-              </button>
-            )}
-            <div>
-              <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <ImageIcon size={24} /> {t('sidebar.menu.photos', 'Photos')}
-              </h2>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {summaryText}
-              </div>
-            </div>
-          </div>
-          {photoSelectionActions}
-        </div>
-
-        <div
-          className={isMobile ? 'scrollbar-hidden' : undefined}
-          style={isMobile
-            ? {
-              display: 'flex',
-              gap: '6px',
-              overflowX: 'auto',
-              marginBottom: '12px',
-              paddingBottom: '2px',
-              WebkitOverflowScrolling: 'touch',
-              scrollbarWidth: 'none',
-            }
-            : {
-              display: 'grid',
-              gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))`,
-              gap: '8px',
-              marginBottom: '14px',
-            }}
-        >
-          {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
-          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
-          {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
-          {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
-          {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
-          {tabButton('similar', <Layers size={16} />, t('photos.tabs.similar', 'Similar'))}
-        </div>
-
-        {error && (
-          <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
-            {error}
-          </div>
-        )}
-      </div>
+      {photoNavigationHeader}
 
       <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 0 12px' : '0 20px 20px' }}>
         <main
@@ -2663,11 +2647,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
           {tab === 'albums' && !isSharedGallery && (
             <AlbumsView
+              key={`albums-${navigationResetToken}`}
               apiBasePath={apiBasePath}
               isMobile={isMobile}
               gridColumns={photoGridColumns}
               gridGap={photoGridGap}
               onOpenAsset={openFullPreview}
+              selectionScrollRef={galleryScrollRef}
+              selectionToolbarAlignRight={selectionToolbarAlignRight}
             />
           )}
 
@@ -2759,99 +2746,110 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           )}
 
           {tab === 'people' && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: peopleListGridColumns,
-                gap: '14px 10px',
-                alignItems: 'start',
-              }}
-            >
-              {people.map((person) => {
-                const faceId = getPersonAvatarFaceId(person);
-                return (
-                  <button
-                    key={person.id}
-                    data-photo-gallery-item={person.id}
-                    type="button"
-                    onClick={() => openPersonView(person)}
-                    aria-label={person.display_name}
-                    title={person.display_name}
-                    style={{
-                      width: '100%',
-                      minWidth: 0,
-                      padding: 0,
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'var(--text-primary)',
-                      textAlign: 'center',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '7px',
-                    }}
-                  >
-                    <FaceThumbnailAvatar faceId={faceId} label={person.display_name} size={peopleAvatarSize} apiBasePath={apiBasePath} />
-                    <span
-                      style={{
-                        width: '100%',
-                        color: 'var(--text-primary)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        lineHeight: 1.25,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {person.display_name}
-                    </span>
-                  </button>
-                );
-              })}
-              {unnamedClusters.map((cluster) => (
-                <button
-                  key={cluster.id}
-                  data-photo-gallery-item={-cluster.id}
-                  type="button"
-                  onClick={() => openClusterAssets(cluster.id)}
-                  aria-label={cluster.cluster_key}
-                  title={cluster.cluster_key}
+            <PeopleWorkspace
+              apiBasePath={apiBasePath}
+              people={people}
+              clusters={clusters}
+              isMobile={isMobile}
+              canEdit={canEditPeople}
+              onPeopleReload={loadPeopleAndClusters}
+              overview={(
+                <div
                   style={{
-                    width: '100%',
-                    minWidth: 0,
-                    padding: 0,
-                    border: 'none',
-                    background: 'transparent',
-                    color: 'var(--text-primary)',
-                    textAlign: 'center',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '7px',
+                    display: 'grid',
+                    gridTemplateColumns: peopleListGridColumns,
+                    gap: '14px 10px',
+                    alignItems: 'start',
+                    padding: isMobile ? '0 12px' : 0,
                   }}
                 >
-                  <FaceThumbnailAvatar faceId={cluster.representative_face_id} label={cluster.cluster_key} size={peopleAvatarSize} apiBasePath={apiBasePath} />
-                  <span
-                    style={{
-                      width: '100%',
-                      color: 'var(--text-primary)',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      lineHeight: 1.25,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {cluster.cluster_key}
-                  </span>
-                </button>
-              ))}
-              {people.length === 0 && unnamedClusters.length === 0 && <EmptyState icon={<Users size={34} />} label={t('photos.empty.noPeople', 'No named people')} />}
-            </div>
+                  {people.map((person) => {
+                    const faceId = getPersonAvatarFaceId(person);
+                    return (
+                      <button
+                        key={person.id}
+                        data-photo-gallery-item={person.id}
+                        type="button"
+                        onClick={() => openPersonView(person)}
+                        aria-label={person.display_name}
+                        title={person.display_name}
+                        style={{
+                          width: '100%',
+                          minWidth: 0,
+                          padding: 0,
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--text-primary)',
+                          textAlign: 'center',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: '7px',
+                        }}
+                      >
+                        <FaceThumbnailAvatar faceId={faceId} label={person.display_name} size={peopleAvatarSize} apiBasePath={apiBasePath} />
+                        <span
+                          style={{
+                            width: '100%',
+                            color: 'var(--text-primary)',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            lineHeight: 1.25,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {person.display_name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {unnamedClusters.map((cluster) => (
+                    <button
+                      key={cluster.id}
+                      data-photo-gallery-item={-cluster.id}
+                      type="button"
+                      onClick={() => openClusterAssets(cluster.id)}
+                      aria-label={cluster.cluster_key}
+                      title={cluster.cluster_key}
+                      style={{
+                        width: '100%',
+                        minWidth: 0,
+                        padding: 0,
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'var(--text-primary)',
+                        textAlign: 'center',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '7px',
+                      }}
+                    >
+                      <FaceThumbnailAvatar faceId={cluster.representative_face_id} label={cluster.cluster_key} size={peopleAvatarSize} apiBasePath={apiBasePath} />
+                      <span
+                        style={{
+                          width: '100%',
+                          color: 'var(--text-primary)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          lineHeight: 1.25,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {cluster.cluster_key}
+                      </span>
+                    </button>
+                  ))}
+                  {people.length === 0 && unnamedClusters.length === 0 && <EmptyState icon={<Users size={34} />} label={t('photos.empty.noPeople', 'No named people')} />}
+                </div>
+              )}
+            />
           )}
 
           {tab === 'similar' && (
@@ -2885,6 +2883,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
           {tab === 'places' && !isSharedGallery && (
             <PlacesView
+              key={`places-${navigationResetToken}`}
               apiBasePath={apiBasePath}
               isMobile={isMobile}
               gridColumns={photoGridColumns}
@@ -2892,7 +2891,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               onOpenAsset={openFullPreview}
               selectionMode={photoSelectionMode}
               selectedAssetIds={selectedPhotoIds}
-              onToggleAssetSelection={togglePhotoSelection}
+              onActivateAsset={(event, asset, items) => photoSelection.activateAsset(
+                event,
+                asset.id,
+                () => openFullPreview(asset, items),
+              )}
             />
           )}
         </main>
@@ -2915,6 +2918,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         onClose={() => setMapPickerOpen(false)}
       />
 
+      {photoSelectionToolbar}
+
       <DuplicateDeleteModal
         isOpen={!!duplicateDeleteGroup}
         group={duplicateDeleteGroup}
@@ -2933,8 +2938,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         onClose={() => setAlbumPickerOpen(false)}
         onAdded={(album) => {
           setAlbumPickerOpen(false);
-          setPhotoSelectionMode(false);
-          setSelectedPhotoIds(new Set());
+          photoSelection.clearSelection();
           setActivePersonId(null);
           setActiveClusterId(null);
           setPhotoSubjectInUrl(null, null);

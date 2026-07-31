@@ -11,8 +11,8 @@ use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
     geocode_cache_key, PhotoAlbum, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
-    PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
-    PhotoStore,
+    PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoPersonGroupMember,
+    PhotoSimilarityGroup, PhotoStore,
 };
 use axum::{
     body::Body,
@@ -197,6 +197,11 @@ pub struct PhotoSearchResponse {
 }
 
 #[derive(Debug, Serialize)]
+pub struct PhotoSummaryResponse {
+    pub asset_count: usize,
+}
+
+#[derive(Debug, Serialize)]
 pub struct PhotoAlbumResponse {
     #[serde(flatten)]
     pub album: PhotoAlbum,
@@ -331,6 +336,28 @@ pub struct PatchPersonRequest {
     pub aliases: Option<Vec<String>>,
     pub primary_cluster_id: Option<i64>,
     pub cluster_ids: Option<Vec<i64>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePersonGroupRequest {
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: Option<String>,
+    pub color: Option<String>,
+    #[serde(default)]
+    pub parent_group_ids: Vec<i64>,
+    #[serde(default)]
+    pub members: Vec<PhotoPersonGroupMember>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PatchPersonGroupRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub kind: Option<String>,
+    pub color: Option<String>,
+    pub parent_group_ids: Option<Vec<i64>>,
+    pub members: Option<Vec<PhotoPersonGroupMember>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1242,6 +1269,148 @@ pub async fn list_people(
     }
 }
 
+pub async fn list_person_groups(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let people = match state.photo_store.list_people() {
+        Ok(people) => people,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let visible_person_ids = people
+        .iter()
+        .filter(|person| person_has_visible_assets(&state, person, uid))
+        .map(|person| person.id)
+        .collect::<HashSet<_>>();
+    match state.photo_store.list_person_groups() {
+        Ok(mut groups) => {
+            for group in &mut groups {
+                group
+                    .members
+                    .retain(|member| visible_person_ids.contains(&member.person_id));
+            }
+            (StatusCode::OK, Json(groups)).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn create_person_group(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<CreatePersonGroupRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !group_members_visible(&state, &payload.members, uid) {
+        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+    }
+    let member_person_ids = payload
+        .members
+        .iter()
+        .map(|member| member.person_id)
+        .collect::<Vec<_>>();
+    match state.photo_store.create_person_group(
+        payload.name,
+        payload.description,
+        payload.kind.unwrap_or_else(|| "group".to_string()),
+        payload.color.unwrap_or_else(|| "#6366f1".to_string()),
+        payload.parent_group_ids,
+        payload.members,
+    ) {
+        Ok(group) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: member_person_ids,
+                    cluster_ids: Vec::new(),
+                    reason: "person_group_created".to_string(),
+                },
+            );
+            (StatusCode::CREATED, Json(group)).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn patch_person_group(
+    headers: axum::http::HeaderMap,
+    Path(group_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<PatchPersonGroupRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if let Some(members) = payload.members.as_ref() {
+        if !group_members_visible(&state, members, uid) {
+            return (StatusCode::NOT_FOUND, "Person not found").into_response();
+        }
+    }
+    let member_person_ids = payload
+        .members
+        .as_ref()
+        .map(|members| members.iter().map(|member| member.person_id).collect())
+        .unwrap_or_default();
+    match state.photo_store.update_person_group(
+        group_id,
+        payload.name,
+        payload.description,
+        payload.kind,
+        payload.color,
+        payload.parent_group_ids,
+        payload.members,
+    ) {
+        Ok(Some(group)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: member_person_ids,
+                    cluster_ids: Vec::new(),
+                    reason: "person_group_updated".to_string(),
+                },
+            );
+            (StatusCode::OK, Json(group)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn delete_person_group(
+    Path(group_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    match state.photo_store.delete_person_group(group_id) {
+        Ok(true) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: Vec::new(),
+                    cluster_ids: Vec::new(),
+                    reason: "person_group_deleted".to_string(),
+                },
+            );
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 pub async fn list_directories(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
@@ -1279,6 +1448,25 @@ pub async fn list_directories(
         })
         .collect::<Vec<_>>();
     (StatusCode::OK, Json(nodes)).into_response()
+}
+
+pub async fn get_summary(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
+        Ok(assets) => assets,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let asset_count = assets
+        .iter()
+        .filter(|asset| asset_visible(&state, asset, uid))
+        .count();
+    (StatusCode::OK, Json(PhotoSummaryResponse { asset_count })).into_response()
 }
 
 pub async fn list_camera_options(
@@ -2822,6 +3010,33 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
         Ok(assets) => assets
             .iter()
             .any(|asset| asset_visible_in_photo_index(state, asset, uid)),
+        Err(_) => false,
+    }
+}
+
+fn group_members_visible(
+    state: &super::ApiState,
+    members: &[PhotoPersonGroupMember],
+    uid: u32,
+) -> bool {
+    let requested = members
+        .iter()
+        .map(|member| member.person_id)
+        .collect::<HashSet<_>>();
+    if requested.is_empty() {
+        return true;
+    }
+    match state.photo_store.list_people() {
+        Ok(people) => {
+            let visible = people
+                .iter()
+                .filter(|person| {
+                    requested.contains(&person.id) && person_has_visible_assets(state, person, uid)
+                })
+                .map(|person| person.id)
+                .collect::<HashSet<_>>();
+            requested == visible
+        }
         Err(_) => false,
     }
 }

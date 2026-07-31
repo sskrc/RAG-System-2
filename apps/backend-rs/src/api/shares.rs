@@ -989,6 +989,10 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(list_public_photo_assets).post(search_public_photo_assets),
         )
         .route(
+            "/api/v1/public/shares/:token/photos/summary",
+            get(get_public_photo_summary),
+        )
+        .route(
             "/api/v1/public/shares/:token/photos/cameras",
             get(list_public_photo_camera_options),
         )
@@ -1860,6 +1864,25 @@ pub async fn list_public_photo_assets(
             .into_iter()
             .map(|asset| public_photo_asset_response(&token, &root, asset))
             .collect(),
+    }))
+}
+
+pub async fn get_public_photo_summary(
+    State(state): State<Arc<ApiState>>,
+    Path(token): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let assets = state
+        .photo_store
+        .list_assets_for_index_catalog(Some(share.created_by))
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let asset_count = assets
+        .iter()
+        .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by))
+        .count();
+    Ok(Json(crate::api::photos::PhotoSummaryResponse {
+        asset_count,
     }))
 }
 
