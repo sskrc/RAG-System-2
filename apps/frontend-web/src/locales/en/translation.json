@@ -656,10 +656,41 @@
         },
         "tabs": {
             "timeline": "Timeline",
+            "albums": "Albums",
             "people": "People",
             "places": "Places",
             "search": "Search",
             "similar": "Similar"
+        },
+        "albums": {
+            "title": "Albums",
+            "albumCount": "{{count}} albums",
+            "itemCount": "{{count}} items",
+            "empty": "No albums yet",
+            "noPhotos": "This album has no photos",
+            "new": "New album",
+            "newTitle": "Album name",
+            "description": "Description (optional)",
+            "create": "Create",
+            "back": "Back to albums",
+            "select": "Select",
+            "selectedCount": "{{count}} selected",
+            "addSelected": "Add {{count}} to album",
+            "addToAlbum": "Add to album",
+            "setCover": "Set cover",
+            "remove": "Remove from album",
+            "loadMore": "Load more",
+            "confirmDelete": "Delete this album? Photos will not be deleted.",
+            "errors": {
+                "load": "Failed to load albums",
+                "loadDetail": "Failed to load album",
+                "create": "Failed to create album",
+                "update": "Failed to update album",
+                "delete": "Failed to delete album",
+                "add": "Failed to add photos to album",
+                "remove": "Failed to remove photos from album",
+                "cover": "Failed to set album cover"
+            }
         },
         "places": {
             "title": "Places",

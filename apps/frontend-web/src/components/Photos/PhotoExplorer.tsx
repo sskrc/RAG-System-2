@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowLeft,
+  FolderOpen,
   Image as ImageIcon,
   GitMerge,
   Layers,
@@ -32,8 +33,10 @@ import type { PhotoAsset } from './photoShared';
 import PlacesView from './PlacesView';
 import MapAreaPicker from './MapAreaPicker';
 import type { GpsBoundsValue } from './MapAreaPicker';
+import AlbumsView, { AlbumPickerModal } from './AlbumsView';
+import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 
-type PhotoTab = 'timeline' | 'people' | 'search' | 'similar' | 'places';
+type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 
 interface PhotoFace {
   id: number;
@@ -456,7 +459,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const locale = i18n.resolvedLanguage || i18n.language || undefined;
   const unknownDate = t('photos.unknown.date', 'Unknown date');
   const [tab, setTab] = useState<PhotoTab>(
-    () => initialPhotoSubject.personId != null || initialPhotoSubject.clusterId != null ? 'people' : 'timeline',
+    () => initialPhotoSubject.personId != null || initialPhotoSubject.clusterId != null
+      ? 'people'
+      : (!isSharedGallery && getAlbumIdFromUrl() != null ? 'albums' : 'timeline'),
   );
   const [assets, setAssets] = useState<PhotoAsset[]>([]);
   const [personAssets, setPersonAssets] = useState<PhotoAsset[]>([]);
@@ -498,6 +503,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const [duplicateDeleteGroup, setDuplicateDeleteGroup] = useState<SimilarityGroup | null>(null);
   const [duplicateKeepIds, setDuplicateKeepIds] = useState<number[]>([]);
   const [duplicateDeleting, setDuplicateDeleting] = useState(false);
+  const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
+  const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
   const [galleryZoom, setGalleryZoom] = useState(0.65);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
@@ -722,9 +730,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   useEffect(() => {
     if (activePersonId !== null || activeClusterId !== null) return;
-    if (tab === 'places') return;
+    if (tab === 'places' || tab === 'albums') return;
     loadAssets();
   }, [activeClusterId, activePersonId, loadAssets, tab]);
+
+  useEffect(() => {
+    setPhotoSelectionMode(false);
+    setSelectedPhotoIds(new Set());
+    setAlbumPickerOpen(false);
+  }, [tab]);
 
   useEffect(() => {
     if (activePersonId !== null) {
@@ -1159,6 +1173,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   };
 
   const openPersonSubject = (personId: number | null, clusterId: number | null) => {
+    setPhotoSelectionMode(false);
+    setSelectedPhotoIds(new Set());
     const target = personId != null ? `person:${personId}` : `cluster:${clusterId}`;
     const currentEntry = getPhotoUiHistoryEntry();
     if (currentEntry?.kind === 'person' && currentEntry.target === target) {
@@ -1189,6 +1205,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   };
 
   const requestClosePersonView = () => {
+    setPhotoSelectionMode(false);
+    setSelectedPhotoIds(new Set());
+    setAlbumPickerOpen(false);
     const historyEntry = personHistoryEntryRef.current;
     const currentEntry = getPhotoUiHistoryEntry();
     if (historyEntry && currentEntry?.id === historyEntry.id) {
@@ -1772,6 +1791,56 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
   const peopleListGridColumns = buildGalleryColumns(isMobile ? 104 : 197, galleryZoom, isMobile ? 48 : 72, isMobile ? 180 : 300);
   const photoGridGap = isMobile ? '1px' : '3px';
   const peopleAvatarSize = isMobile ? 'min(62%, 156px)' : 'min(78%, 252px)';
+  const canSelectPhotos = !isSharedGallery && (
+    tab === 'timeline'
+    || tab === 'search'
+    || tab === 'similar'
+    || tab === 'places'
+    || (tab === 'people' && activeFocusPerson != null)
+  );
+
+  const togglePhotoSelection = (assetId: number) => {
+    setSelectedPhotoIds((current) => {
+      const next = new Set(current);
+      if (next.has(assetId)) next.delete(assetId);
+      else next.add(assetId);
+      return next;
+    });
+  };
+
+  const photoSelectionActions = canSelectPhotos ? (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+      {photoSelectionMode && (
+        <button
+          type="button"
+          className="ui-primary-action"
+          disabled={selectedPhotoIds.size === 0}
+          onClick={() => setAlbumPickerOpen(true)}
+        >
+          <FolderOpen size={16} />
+          {isMobile
+            ? selectedPhotoIds.size
+            : t('photos.albums.addSelected', {
+              count: selectedPhotoIds.size,
+              defaultValue: 'Add {{count}} to album',
+            })}
+        </button>
+      )}
+      <button
+        type="button"
+        className={photoSelectionMode ? 'ui-primary-action' : 'ui-secondary-action'}
+        onClick={() => {
+          setPhotoSelectionMode((current) => !current);
+          setSelectedPhotoIds(new Set());
+        }}
+      >
+        {photoSelectionMode ? <X size={16} /> : <Check size={16} />}
+        {!isMobile && (photoSelectionMode
+          ? t('common.cancel', 'Cancel')
+          : t('photos.albums.select', 'Select'))}
+      </button>
+    </div>
+  ) : null;
 
   const tabButton = (id: PhotoTab, icon: React.ReactNode, label: string) => (
     <button
@@ -1789,23 +1858,27 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     </button>
   );
 
-  const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => (
+  const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
+    const selected = selectedPhotoIds.has(asset.id);
+    return (
     <div
       key={asset.id}
       data-photo-gallery-item={asset.id}
-      onClick={() => openFullPreview(asset, items)}
+      onClick={() => photoSelectionMode ? togglePhotoSelection(asset.id) : openFullPreview(asset, items)}
       role="button"
       tabIndex={0}
+      aria-pressed={photoSelectionMode ? selected : undefined}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          openFullPreview(asset, items);
+          if (photoSelectionMode) togglePhotoSelection(asset.id);
+          else openFullPreview(asset, items);
         }
       }}
       style={{
         padding: 0,
-        border: 'none',
+        border: selected ? '3px solid var(--accent-color, #60a5fa)' : 'none',
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
@@ -1836,10 +1909,32 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           durationMs={asset.duration_ms}
           label={t('preview.mediaInfo.video', 'Video')}
         />
+        {photoSelectionMode && (
+          <span
+            style={{
+              position: 'absolute',
+              top: 7,
+              right: 7,
+              zIndex: 5,
+              width: 24,
+              height: 24,
+              borderRadius: '50%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: selected ? '#2563eb' : 'rgba(0,0,0,0.62)',
+              border: '2px solid #fff',
+              color: '#fff',
+            }}
+          >
+            {selected && <Check size={15} strokeWidth={3} />}
+          </span>
+        )}
         {previewDerivativeOverlay(asset)}
       </div>
     </div>
-  );
+    );
+  };
 
   const searchPersonCandidateTile = (person: PhotoPerson) => {
     const faceId = getPersonAvatarFaceId(person);
@@ -2300,6 +2395,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               </div>
             </div>
           </div>
+          {photoSelectionActions}
         </div>
 
         <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 12px 12px' : '0 20px 20px' }}>
@@ -2474,6 +2570,22 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             apiBasePath={apiBasePath}
           />
         )}
+        <AlbumPickerModal
+          open={albumPickerOpen}
+          apiBasePath={apiBasePath}
+          assetIds={Array.from(selectedPhotoIds)}
+          onClose={() => setAlbumPickerOpen(false)}
+          onAdded={(album) => {
+            setAlbumPickerOpen(false);
+            setPhotoSelectionMode(false);
+            setSelectedPhotoIds(new Set());
+            setActivePersonId(null);
+            setActiveClusterId(null);
+            setPhotoSubjectInUrl(null, null);
+            setAlbumIdInUrl(album.id);
+            setTab('albums');
+          }}
+        />
         {previewOverlay}
       </div>
     );
@@ -2498,6 +2610,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               </div>
             </div>
           </div>
+          {photoSelectionActions}
         </div>
 
         <div
@@ -2514,12 +2627,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             }
             : {
               display: 'grid',
-              gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 5}, minmax(110px, 1fr))`,
+              gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))`,
               gap: '8px',
               marginBottom: '14px',
             }}
         >
           {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
+          {!isSharedGallery && tabButton('albums', <FolderOpen size={16} />, t('photos.tabs.albums', 'Albums'))}
           {tabButton('people', <Users size={16} />, t('photos.tabs.people', 'People'))}
           {!isSharedGallery && tabButton('places', <MapPin size={16} />, t('photos.tabs.places', 'Places'))}
           {tabButton('search', <Search size={16} />, t('photos.tabs.search', 'Search'))}
@@ -2546,6 +2660,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           }}
         >
           {tab === 'search' && filters}
+
+          {tab === 'albums' && !isSharedGallery && (
+            <AlbumsView
+              apiBasePath={apiBasePath}
+              isMobile={isMobile}
+              gridColumns={photoGridColumns}
+              gridGap={photoGridGap}
+              onOpenAsset={openFullPreview}
+            />
+          )}
 
           {tab === 'timeline' && (
             loading && assets.length === 0 ? (
@@ -2766,6 +2890,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               gridColumns={photoGridColumns}
               gridGap={photoGridGap}
               onOpenAsset={openFullPreview}
+              selectionMode={photoSelectionMode}
+              selectedAssetIds={selectedPhotoIds}
+              onToggleAssetSelection={togglePhotoSelection}
             />
           )}
         </main>
@@ -2797,6 +2924,23 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         onToggleKeep={toggleDuplicateKeep}
         onClose={closeDuplicateDelete}
         onConfirm={deleteDuplicateSelection}
+      />
+
+      <AlbumPickerModal
+        open={albumPickerOpen}
+        apiBasePath={apiBasePath}
+        assetIds={Array.from(selectedPhotoIds)}
+        onClose={() => setAlbumPickerOpen(false)}
+        onAdded={(album) => {
+          setAlbumPickerOpen(false);
+          setPhotoSelectionMode(false);
+          setSelectedPhotoIds(new Set());
+          setActivePersonId(null);
+          setActiveClusterId(null);
+          setPhotoSubjectInUrl(null, null);
+          setAlbumIdInUrl(album.id);
+          setTab('albums');
+        }}
       />
 
       {previewOverlay}

@@ -384,6 +384,24 @@ pub async fn start_api_server(
             get(photos::list_assets).post(photos::search_assets),
         )
         .route(
+            "/api/v1/internal/photos/albums",
+            get(photos::list_albums).post(photos::create_album),
+        )
+        .route(
+            "/api/v1/internal/photos/albums/:id",
+            get(photos::get_album)
+                .patch(photos::patch_album)
+                .delete(photos::delete_album),
+        )
+        .route(
+            "/api/v1/internal/photos/albums/:id/items",
+            post(photos::add_album_items).delete(photos::remove_album_items),
+        )
+        .route(
+            "/api/v1/internal/photos/albums/:id/cover",
+            put(photos::set_album_cover),
+        )
+        .route(
             "/api/v1/internal/photos/cameras",
             get(photos::list_camera_options),
         )

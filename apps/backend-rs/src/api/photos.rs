@@ -10,7 +10,7 @@ use crate::config_store::ConfigStore;
 use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
-    geocode_cache_key, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
+    geocode_cache_key, PhotoAlbum, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
     PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
     PhotoStore,
 };
@@ -194,6 +194,63 @@ pub struct PhotoSearchResponse {
     // DB offset consumed to build this page; pass back as `offset` to page.
     pub next_offset: i64,
     pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoAlbumResponse {
+    #[serde(flatten)]
+    pub album: PhotoAlbum,
+    pub cover_asset: Option<PhotoAssetResponse>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoAlbumListResponse {
+    pub albums: Vec<PhotoAlbumResponse>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoAlbumDetailResponse {
+    pub album: PhotoAlbumResponse,
+    pub assets: Vec<PhotoAssetResponse>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhotoAlbumItemsMutationResponse {
+    pub album: PhotoAlbumResponse,
+    pub changed_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PhotoAlbumListQuery {
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePhotoAlbumRequest {
+    pub title: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PatchPhotoAlbumRequest {
+    pub title: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PhotoAlbumItemsRequest {
+    #[serde(default)]
+    pub asset_ids: Vec<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetPhotoAlbumCoverRequest {
+    pub asset_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -2070,6 +2127,366 @@ pub async fn patch_similarity_group(
         Ok(None) => (StatusCode::NOT_FOUND, "Similarity group not found").into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
+}
+
+pub async fn list_albums(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Query(query): Query<PhotoAlbumListQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let page_size = query.limit.unwrap_or(100).clamp(1, 200);
+    let offset = query.offset.unwrap_or(0).max(0);
+    let mut albums = match state.photo_store.list_albums(uid, page_size + 1, offset) {
+        Ok(albums) => albums,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+    let has_more = albums.len() as i64 > page_size;
+    albums.truncate(page_size as usize);
+    let next_offset = offset + albums.len() as i64;
+    let albums = albums
+        .into_iter()
+        .map(|album| album_response(&state, album, uid))
+        .collect();
+    (
+        StatusCode::OK,
+        Json(PhotoAlbumListResponse {
+            albums,
+            next_offset,
+            has_more,
+        }),
+    )
+        .into_response()
+}
+
+pub async fn create_album(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<CreatePhotoAlbumRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let title = match normalize_album_title(&payload.title) {
+        Ok(title) => title,
+        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+    };
+    let description = match normalize_album_description(payload.description) {
+        Ok(description) => description,
+        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+    };
+    let uid = extract_uid(&headers);
+    match state.photo_store.create_album(uid, title, description) {
+        Ok(album) => (
+            StatusCode::CREATED,
+            Json(album_response(&state, album, uid)),
+        )
+            .into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+pub async fn get_album(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Query(query): Query<PhotoAlbumListQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let album = match state.photo_store.get_album(album_id, uid) {
+        Ok(Some(album)) => album,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+
+    let page_size = query.limit.unwrap_or(200).clamp(1, 500);
+    let mut next_offset = query.offset.unwrap_or(0).max(0);
+    let mut visible = Vec::new();
+    let mut has_more = false;
+    const MAX_SCAN_ROWS: i64 = 10_000;
+    let mut scanned = 0i64;
+    'scan: loop {
+        let batch = match state
+            .photo_store
+            .list_album_assets(album_id, uid, page_size, next_offset)
+        {
+            Ok(batch) => batch,
+            Err(error) => {
+                return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+            }
+        };
+        let batch_len = batch.len() as i64;
+        for (index, asset) in batch.into_iter().enumerate() {
+            if !asset_visible_in_photo_index(&state, &asset, uid) {
+                continue;
+            }
+            visible.push(asset_response(asset));
+            if visible.len() as i64 >= page_size {
+                let consumed = index as i64 + 1;
+                next_offset += consumed;
+                has_more = consumed < batch_len || batch_len >= page_size;
+                break 'scan;
+            }
+        }
+        next_offset += batch_len;
+        scanned += batch_len;
+        if batch_len < page_size {
+            break;
+        }
+        if scanned >= MAX_SCAN_ROWS {
+            has_more = true;
+            break;
+        }
+    }
+
+    (
+        StatusCode::OK,
+        Json(PhotoAlbumDetailResponse {
+            album: album_response(&state, album, uid),
+            assets: visible,
+            next_offset,
+            has_more,
+        }),
+    )
+        .into_response()
+}
+
+pub async fn patch_album(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<PatchPhotoAlbumRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let current = match state.photo_store.get_album(album_id, uid) {
+        Ok(Some(album)) => album,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+    let title = match payload.title {
+        Some(title) => match normalize_album_title(&title) {
+            Ok(title) => title,
+            Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        },
+        None => current.title,
+    };
+    let description = match payload.description {
+        Some(description) => match normalize_album_description(Some(description)) {
+            Ok(description) => description,
+            Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+        },
+        None => current.description,
+    };
+    match state
+        .photo_store
+        .update_album(album_id, uid, title, description)
+    {
+        Ok(Some(album)) => {
+            (StatusCode::OK, Json(album_response(&state, album, uid))).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+pub async fn delete_album(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    match state.photo_store.delete_album(album_id, uid) {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+pub async fn add_album_items(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<PhotoAlbumItemsRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !album_exists_for_user(&state, album_id, uid) {
+        return (StatusCode::NOT_FOUND, "Photo album not found").into_response();
+    }
+    let asset_ids = match normalize_album_asset_ids(payload.asset_ids) {
+        Ok(asset_ids) => asset_ids,
+        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+    };
+    for asset_id in &asset_ids {
+        let asset = match state.photo_store.get_asset(*asset_id) {
+            Ok(Some(asset)) => asset,
+            _ => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        };
+        if !asset_visible_in_photo_index(&state, &asset, uid) {
+            return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        }
+    }
+    let changed_count = match state.photo_store.add_album_items(album_id, uid, &asset_ids) {
+        Ok(changed_count) => changed_count,
+        Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    };
+    album_mutation_response(&state, album_id, uid, changed_count)
+}
+
+pub async fn remove_album_items(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<PhotoAlbumItemsRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !album_exists_for_user(&state, album_id, uid) {
+        return (StatusCode::NOT_FOUND, "Photo album not found").into_response();
+    }
+    let asset_ids = match normalize_album_asset_ids(payload.asset_ids) {
+        Ok(asset_ids) => asset_ids,
+        Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
+    };
+    let changed_count = match state
+        .photo_store
+        .remove_album_items(album_id, uid, &asset_ids)
+    {
+        Ok(changed_count) => changed_count,
+        Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    };
+    album_mutation_response(&state, album_id, uid, changed_count)
+}
+
+pub async fn set_album_cover(
+    headers: axum::http::HeaderMap,
+    Path(album_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<SetPhotoAlbumCoverRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if let Some(asset_id) = payload.asset_id {
+        let asset = match state.photo_store.get_asset(asset_id) {
+            Ok(Some(asset)) => asset,
+            _ => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        };
+        if !asset_visible_in_photo_index(&state, &asset, uid) {
+            return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+        }
+    }
+    match state
+        .photo_store
+        .set_album_cover(album_id, uid, payload.asset_id)
+    {
+        Ok(Some(album)) => {
+            (StatusCode::OK, Json(album_response(&state, album, uid))).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+fn album_mutation_response(
+    state: &super::ApiState,
+    album_id: i64,
+    uid: u32,
+    changed_count: usize,
+) -> axum::response::Response {
+    match state.photo_store.get_album(album_id, uid) {
+        Ok(Some(album)) => (
+            StatusCode::OK,
+            Json(PhotoAlbumItemsMutationResponse {
+                album: album_response(state, album, uid),
+                changed_count,
+            }),
+        )
+            .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+fn album_response(state: &super::ApiState, album: PhotoAlbum, uid: u32) -> PhotoAlbumResponse {
+    let cover_asset = album
+        .cover_asset_id
+        .and_then(|asset_id| state.photo_store.get_asset(asset_id).ok().flatten())
+        .filter(|asset| asset_visible_in_photo_index(state, asset, uid))
+        .map(asset_response);
+    PhotoAlbumResponse { album, cover_asset }
+}
+
+fn album_exists_for_user(state: &super::ApiState, album_id: i64, uid: u32) -> bool {
+    state
+        .photo_store
+        .get_album(album_id, uid)
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+fn normalize_album_title(value: &str) -> Result<String, &'static str> {
+    let title = value.trim().to_string();
+    let length = title.chars().count();
+    if length == 0 {
+        return Err("Album title is required");
+    }
+    if length > 100 {
+        return Err("Album title must be 100 characters or fewer");
+    }
+    Ok(title)
+}
+
+fn normalize_album_description(value: Option<String>) -> Result<Option<String>, &'static str> {
+    let description = value
+        .map(|description| description.trim().to_string())
+        .filter(|description| !description.is_empty());
+    if description
+        .as_ref()
+        .is_some_and(|description| description.chars().count() > 1000)
+    {
+        return Err("Album description must be 1000 characters or fewer");
+    }
+    Ok(description)
+}
+
+fn normalize_album_asset_ids(values: Vec<i64>) -> Result<Vec<i64>, &'static str> {
+    let mut seen = HashSet::new();
+    let values = values
+        .into_iter()
+        .filter(|asset_id| *asset_id > 0 && seen.insert(*asset_id))
+        .collect::<Vec<_>>();
+    if values.is_empty() {
+        return Err("At least one photo asset is required");
+    }
+    if values.len() > 500 {
+        return Err("At most 500 photo assets can be changed at once");
+    }
+    Ok(values)
 }
 
 fn ensure_enabled(state: &super::ApiState) -> Result<(), axum::response::Response> {

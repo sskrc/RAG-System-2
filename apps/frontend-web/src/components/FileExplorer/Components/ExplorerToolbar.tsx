@@ -87,7 +87,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             borderRadius: '12px',
                             cursor: 'pointer',
                             alignItems: 'center',
-                            justifyContent: 'center'
+                            justifyContent: 'center',
+                            flexShrink: 0
                         }}
                     >
                         <Menu size={20} />
@@ -111,13 +112,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 >
                     <ArrowLeft size={16} />
                 </button>
-                <div className="explorer-title-container" style={{ minWidth: 0, display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '0 1 auto' : 1, minWidth: 0 }}>
-                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} />
+                <div className="explorer-title-container" style={{ minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
+                        <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
                         <h2 className="explorer-title" style={{ fontSize: '18px', fontWeight: 600, userSelect: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0 }}>{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
-                        <div style={{ display: 'flex', gap: '8px', flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: '8px', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center' }}>
                             {toolbarActions}
                             {(onCreateFile || onCreateFolder) && (
                                 <div style={{ position: 'relative' }} ref={isMobile ? createMenuRef : null}>

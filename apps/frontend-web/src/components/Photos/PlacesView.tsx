@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
+import { ArrowLeft, Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
 import type { PhotoGeoAsset } from './PhotoMap';
 import { SmartThumbnailImage, VideoDurationBadge, galleryThumbnailUrl, readError } from './photoShared';
@@ -159,7 +159,19 @@ const PlacesView: React.FC<{
   gridColumns: string;
   gridGap: string;
   onOpenAsset: (asset: PhotoAsset, items: PhotoAsset[]) => void;
-}> = ({ apiBasePath, isMobile, gridColumns, gridGap, onOpenAsset }) => {
+  selectionMode?: boolean;
+  selectedAssetIds?: Set<number>;
+  onToggleAssetSelection?: (assetId: number) => void;
+}> = ({
+  apiBasePath,
+  isMobile,
+  gridColumns,
+  gridGap,
+  onOpenAsset,
+  selectionMode = false,
+  selectedAssetIds = new Set<number>(),
+  onToggleAssetSelection,
+}) => {
   const { t } = useTranslation();
   const initialHistoryEntry = getPlacesUiHistoryEntry();
   const initialSelectionEntry = initialHistoryEntry?.pathname === window.location.pathname
@@ -462,24 +474,31 @@ const PlacesView: React.FC<{
     });
   }, [openSelection]);
 
-  const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => (
+  const assetTile = (asset: PhotoAsset, items: PhotoAsset[]) => {
+    const selected = selectedAssetIds.has(asset.id);
+    const activate = () => {
+      if (selectionMode) onToggleAssetSelection?.(asset.id);
+      else onOpenAsset(asset, items);
+    };
+    return (
     <div
       key={asset.id}
       data-photo-gallery-item={asset.id}
-      onClick={() => onOpenAsset(asset, items)}
+      onClick={activate}
       role="button"
       tabIndex={0}
+      aria-pressed={selectionMode ? selected : undefined}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onOpenAsset(asset, items);
+          activate();
         }
       }}
       style={{
         position: 'relative',
         padding: 0,
-        border: 'none',
+        border: selected ? '3px solid var(--accent-color, #60a5fa)' : 'none',
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
@@ -508,8 +527,14 @@ const PlacesView: React.FC<{
         durationMs={asset.duration_ms}
         label={t('preview.mediaInfo.video', 'Video')}
       />
+      {selectionMode && (
+        <span style={{ position: 'absolute', top: 7, right: 7, zIndex: 5, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? '#2563eb' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
+          {selected && <Check size={15} strokeWidth={3} />}
+        </span>
+      )}
     </div>
-  );
+    );
+  };
 
   const errorBanner = error ? (
     <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>

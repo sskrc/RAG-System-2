@@ -656,10 +656,41 @@
         },
         "tabs": {
             "timeline": "タイムライン",
+            "albums": "アルバム",
             "people": "人物",
             "places": "場所",
             "search": "検索",
             "similar": "類似"
+        },
+        "albums": {
+            "title": "アルバム",
+            "albumCount": "{{count}}件のアルバム",
+            "itemCount": "{{count}}件",
+            "empty": "アルバムはまだありません",
+            "noPhotos": "このアルバムには写真がありません",
+            "new": "新しいアルバム",
+            "newTitle": "アルバム名",
+            "description": "説明（任意）",
+            "create": "作成",
+            "back": "アルバム一覧へ戻る",
+            "select": "選択",
+            "selectedCount": "{{count}}件を選択中",
+            "addSelected": "{{count}}件をアルバムに追加",
+            "addToAlbum": "アルバムに追加",
+            "setCover": "カバーに設定",
+            "remove": "アルバムから外す",
+            "loadMore": "さらに読み込む",
+            "confirmDelete": "このアルバムを削除しますか？写真本体は削除されません。",
+            "errors": {
+                "load": "アルバムの読み込みに失敗しました",
+                "loadDetail": "アルバムの内容を読み込めませんでした",
+                "create": "アルバムの作成に失敗しました",
+                "update": "アルバムの更新に失敗しました",
+                "delete": "アルバムの削除に失敗しました",
+                "add": "アルバムへの追加に失敗しました",
+                "remove": "アルバムから写真を外せませんでした",
+                "cover": "カバー写真を設定できませんでした"
+            }
         },
         "places": {
             "title": "場所",
