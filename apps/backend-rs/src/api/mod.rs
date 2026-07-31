@@ -472,6 +472,14 @@ pub async fn start_api_server(
             axum::routing::patch(photos::patch_person_group).delete(photos::delete_person_group),
         )
         .route(
+            "/api/v1/internal/photos/person-groups/:id/members/move",
+            post(photos::move_people_to_person_group),
+        )
+        .route(
+            "/api/v1/internal/photos/person-groups/members/unassign",
+            post(photos::unassign_people_from_person_groups),
+        )
+        .route(
             "/api/v1/internal/photos/face-clusters",
             get(photos::list_face_clusters),
         )

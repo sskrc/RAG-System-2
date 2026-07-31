@@ -1,27 +1,36 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
+  Folder,
   FolderTree,
   GitBranch,
   Loader2,
-  Network,
+  Pencil,
   Plus,
   Save,
-  ScanFace,
   ShieldX,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { readError } from './photoShared';
 
 export interface PeopleWorkspacePerson {
   id: number;
   display_name: string;
+  is_unnamed?: boolean;
   representative_face_id?: number | null;
   cluster_ids: number[];
   asset_count: number;
@@ -38,20 +47,13 @@ export interface PeopleWorkspaceCluster {
   person_name?: string | null;
 }
 
-interface PersonGroupMember {
-  person_id: number;
-  role?: string | null;
-}
-
 interface PersonGroup {
   id: number;
   name: string;
   description?: string | null;
-  kind: 'family' | 'group';
-  color: string;
   parent_group_ids: number[];
   child_group_ids: number[];
-  members: PersonGroupMember[];
+  members: number[];
 }
 
 interface ClusterFace {
@@ -69,15 +71,21 @@ interface ClusterFace {
   };
 }
 
-type PeopleSection = 'overview' | 'relationships' | 'faces';
-
 interface PeopleWorkspaceProps {
   apiBasePath: string;
   people: PeopleWorkspacePerson[];
   clusters: PeopleWorkspaceCluster[];
-  overview: React.ReactNode;
   isMobile: boolean;
   canEdit: boolean;
+  gridTemplateColumns: string;
+  avatarSize: number | string;
+  renderFaceAvatar: (
+    faceId: number | null | undefined,
+    label: string,
+    size: number | string,
+  ) => React.ReactNode;
+  onPersonOpen: (personId: number) => void;
+  onClusterOpen: (clusterId: number) => void;
   onPeopleReload: () => Promise<void> | void;
 }
 
@@ -100,13 +108,16 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   apiBasePath,
   people,
   clusters,
-  overview,
   isMobile,
   canEdit,
+  gridTemplateColumns,
+  avatarSize,
+  renderFaceAvatar,
+  onPersonOpen,
+  onClusterOpen,
   onPeopleReload,
 }) => {
   const { t } = useTranslation();
-  const [section, setSection] = useState<PeopleSection>('overview');
   const [groups, setGroups] = useState<PersonGroup[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupsLoaded, setGroupsLoaded] = useState(false);
@@ -130,91 +141,13 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   }, [apiBasePath, t]);
 
   useEffect(() => {
-    if (section === 'relationships' && !groupsLoaded) void loadGroups();
-  }, [groupsLoaded, loadGroups, section]);
-
-  const sectionButton = (
-    value: PeopleSection,
-    icon: React.ReactNode,
-    label: string,
-    description: string,
-  ) => {
-    const active = section === value;
-    return (
-      <button
-        type="button"
-        onClick={() => setSection(value)}
-        aria-pressed={active}
-        style={{
-          flex: isMobile ? '0 0 auto' : '1 1 0',
-          minWidth: isMobile ? '150px' : 0,
-          padding: isMobile ? '10px 12px' : '12px 14px',
-          borderRadius: '12px',
-          border: active ? '1px solid color-mix(in srgb, var(--accent-primary) 70%, white)' : '1px solid var(--border-color)',
-          background: active ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)' : 'var(--surface-color)',
-          color: 'var(--text-primary)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          textAlign: 'left',
-        }}
-      >
-        <span style={{
-          width: 34,
-          height: 34,
-          borderRadius: '10px',
-          display: 'grid',
-          placeItems: 'center',
-          color: active ? 'white' : 'var(--text-muted)',
-          background: active ? 'var(--accent-primary)' : 'rgba(148,163,184,0.10)',
-          flex: '0 0 auto',
-        }}>
-          {icon}
-        </span>
-        <span style={{ minWidth: 0 }}>
-          <strong style={{ display: 'block', fontSize: '13px' }}>{label}</strong>
-          {!isMobile && (
-            <span style={{ display: 'block', marginTop: '2px', fontSize: '10px', color: 'var(--text-muted)' }}>
-              {description}
-            </span>
-          )}
-        </span>
-      </button>
-    );
-  };
+    if (!groupsLoaded) {
+      void loadGroups();
+    }
+  }, [groupsLoaded, loadGroups]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0 }}>
-      <div
-        className={isMobile ? 'scrollbar-hidden' : undefined}
-        style={{
-          display: 'flex',
-          gap: '8px',
-          overflowX: isMobile ? 'auto' : 'visible',
-          padding: isMobile ? '0 12px' : 0,
-        }}
-      >
-        {sectionButton(
-          'overview',
-          <Users size={17} />,
-          t('photos.peopleWorkspace.tabs.overview', 'People'),
-          t('photos.peopleWorkspace.tabs.overviewHint', 'The familiar people list'),
-        )}
-        {sectionButton(
-          'relationships',
-          <Network size={17} />,
-          t('photos.peopleWorkspace.tabs.relationships', 'Relationships'),
-          t('photos.peopleWorkspace.tabs.relationshipsHint', 'Families and nested groups'),
-        )}
-        {canEdit && sectionButton(
-          'faces',
-          <ScanFace size={17} />,
-          t('photos.peopleWorkspace.tabs.faces', 'Organize faces'),
-          t('photos.peopleWorkspace.tabs.facesHint', 'Exclude, assign and separate'),
-        )}
-      </div>
-
       {workspaceError && (
         <div style={{
           margin: isMobile ? '0 12px' : 0,
@@ -228,30 +161,1599 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
         </div>
       )}
 
-      {section === 'overview' && overview}
-      {section === 'relationships' && (
-        <RelationshipsView
-          apiBasePath={apiBasePath}
-          people={people}
-          groups={groups}
-          loading={groupsLoading}
-          isMobile={isMobile}
-          canEdit={canEdit}
-          onReload={loadGroups}
-          onError={setWorkspaceError}
-        />
-      )}
-      {section === 'faces' && canEdit && (
-        <FaceOrganizer
-          apiBasePath={apiBasePath}
-          people={people}
-          clusters={clusters}
-          isMobile={isMobile}
-          onPeopleReload={onPeopleReload}
-          onError={setWorkspaceError}
-        />
-      )}
+      <PeopleOverview
+        apiBasePath={apiBasePath}
+        people={people}
+        clusters={clusters}
+        groups={groups}
+        loading={groupsLoading}
+        isMobile={isMobile}
+        canEdit={canEdit}
+        gridTemplateColumns={gridTemplateColumns}
+        avatarSize={avatarSize}
+        renderFaceAvatar={renderFaceAvatar}
+        onPersonOpen={onPersonOpen}
+        onClusterOpen={onClusterOpen}
+        onReload={loadGroups}
+        onPeopleReload={onPeopleReload}
+        onError={setWorkspaceError}
+      />
     </div>
+  );
+};
+
+type PeopleDropTarget =
+  | { kind: 'person'; id: number }
+  | { kind: 'cluster'; id: number }
+  | { kind: 'group'; id: number };
+
+interface PersonDragSession {
+  pointerId: number;
+  pointerType: string;
+  person: PeopleWorkspacePerson;
+  sourceGroupId: number | null;
+  sourceClusterId: number | null;
+  element: HTMLButtonElement;
+  startX: number;
+  startY: number;
+  started: boolean;
+  target: PeopleDropTarget | null;
+  outsideFolder: boolean;
+  activationTimer: number | null;
+}
+
+interface PersonDragVisual {
+  person: PeopleWorkspacePerson;
+  x: number;
+  y: number;
+  target: PeopleDropTarget | null;
+  outsideFolder: boolean;
+}
+
+const PERSON_GROUP_HISTORY_KEY = '__ragPersonGroup';
+
+const getPersonGroupHistoryId = (state: unknown = window.history.state) => {
+  if (!state || typeof state !== 'object') return null;
+  const groupId = (state as Record<string, unknown>)[PERSON_GROUP_HISTORY_KEY];
+  return typeof groupId === 'number' && Number.isSafeInteger(groupId) && groupId > 0
+    ? groupId
+    : null;
+};
+
+const writePersonGroupHistoryId = (
+  method: 'pushState' | 'replaceState',
+  groupId: number,
+) => {
+  const currentState = window.history.state;
+  const nextState = currentState && typeof currentState === 'object'
+    ? { ...currentState, [PERSON_GROUP_HISTORY_KEY]: groupId }
+    : { [PERSON_GROUP_HISTORY_KEY]: groupId };
+  window.history[method](
+    nextState,
+    '',
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+};
+
+interface PeopleOverviewProps {
+  apiBasePath: string;
+  people: PeopleWorkspacePerson[];
+  clusters: PeopleWorkspaceCluster[];
+  groups: PersonGroup[];
+  loading: boolean;
+  isMobile: boolean;
+  canEdit: boolean;
+  gridTemplateColumns: string;
+  avatarSize: number | string;
+  renderFaceAvatar: (
+    faceId: number | null | undefined,
+    label: string,
+    size: number | string,
+  ) => React.ReactNode;
+  onPersonOpen: (personId: number) => void;
+  onClusterOpen: (clusterId: number) => void;
+  onReload: () => Promise<void> | void;
+  onPeopleReload: () => Promise<void> | void;
+  onError: (message: string | null) => void;
+}
+
+const PeopleOverview: React.FC<PeopleOverviewProps> = ({
+  apiBasePath,
+  people,
+  clusters,
+  groups,
+  loading,
+  isMobile,
+  canEdit,
+  gridTemplateColumns,
+  avatarSize,
+  renderFaceAvatar,
+  onPersonOpen,
+  onClusterOpen,
+  onReload,
+  onPeopleReload,
+  onError,
+}) => {
+  const { t } = useTranslation();
+  const [openGroupId, setOpenGroupId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dragVisual, setDragVisual] = useState<PersonDragVisual | null>(null);
+  const [renamingGroupId, setRenamingGroupId] = useState<number | null>(null);
+  const [groupNameDraft, setGroupNameDraft] = useState('');
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const dragSessionRef = useRef<PersonDragSession | null>(null);
+  const suppressClickRef = useRef(false);
+  const folderDialogRef = useRef<HTMLDivElement | null>(null);
+
+  const groupById = useMemo(
+    () => new Map(groups.map((group) => [group.id, group])),
+    [groups],
+  );
+  const personById = useMemo(
+    () => new Map(people.map((person) => [person.id, person])),
+    [people],
+  );
+  const clusterById = useMemo(
+    () => new Map(clusters.map((cluster) => [cluster.id, cluster])),
+    [clusters],
+  );
+  const openGroup = openGroupId != null ? groupById.get(openGroupId) ?? null : null;
+  const rootGroups = useMemo(
+    () => groups.filter((group) => group.parent_group_ids.length === 0),
+    [groups],
+  );
+  const groupedAtRoot = useMemo(
+    () => new Set(groups.flatMap((group) => group.members)),
+    [groups],
+  );
+  const visiblePeople = people.filter((person) => !groupedAtRoot.has(person.id));
+  const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
+  const openGroupMembers = openGroup
+    ? openGroup.members
+      .map((personId) => personById.get(personId))
+      .filter((person): person is PeopleWorkspacePerson => Boolean(person))
+    : [];
+
+  useEffect(() => {
+    if (openGroupId != null && !groupById.has(openGroupId)) {
+      setOpenGroupId(null);
+      setRenamingGroupId(null);
+      setGroupNameDraft('');
+      setDeleteConfirmOpen(false);
+    }
+  }, [groupById, openGroupId]);
+
+  const returnToPeopleList = useCallback(() => {
+    setOpenGroupId(null);
+    setRenamingGroupId(null);
+    setGroupNameDraft('');
+    setDeleteConfirmOpen(false);
+    if (getPersonGroupHistoryId() != null) {
+      window.history.back();
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      setOpenGroupId(getPersonGroupHistoryId(event.state));
+      setRenamingGroupId(null);
+      setGroupNameDraft('');
+      setDeleteConfirmOpen(false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (!openGroup) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy) return;
+      if (deleteConfirmOpen) {
+        setDeleteConfirmOpen(false);
+      } else if (renamingGroupId != null) {
+        setRenamingGroupId(null);
+        setGroupNameDraft('');
+      } else {
+        returnToPeopleList();
+      }
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [busy, deleteConfirmOpen, openGroup, renamingGroupId, returnToPeopleList]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeoutId = window.setTimeout(() => setNotice(null), 3200);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
+  const getPersonFaceId = useCallback((person: PeopleWorkspacePerson) => {
+    if (person.representative_face_id) return person.representative_face_id;
+    for (const clusterId of person.cluster_ids) {
+      const faceId = clusterById.get(clusterId)?.representative_face_id;
+      if (faceId) return faceId;
+    }
+    return clusters.find(
+      (cluster) => cluster.person_id === person.id && cluster.representative_face_id,
+    )?.representative_face_id ?? null;
+  }, [clusterById, clusters]);
+
+  const showGroup = (groupId: number) => {
+    writePersonGroupHistoryId(
+      getPersonGroupHistoryId() == null ? 'pushState' : 'replaceState',
+      groupId,
+    );
+    setOpenGroupId(groupId);
+    setNotice(null);
+    setRenamingGroupId(null);
+    setGroupNameDraft('');
+    setDeleteConfirmOpen(false);
+  };
+
+  const startGroupRename = () => {
+    if (!openGroup || !canEdit || busy) return;
+    setGroupNameDraft(openGroup.name);
+    setRenamingGroupId(openGroup.id);
+  };
+
+  const cancelGroupRename = () => {
+    if (busy) return;
+    setRenamingGroupId(null);
+    setGroupNameDraft('');
+  };
+
+  const saveGroupName = async () => {
+    if (!openGroup || renamingGroupId !== openGroup.id || busy) return;
+    const nextName = groupNameDraft.trim();
+    if (!nextName) return;
+    if (nextName === openGroup.name) {
+      cancelGroupRename();
+      return;
+    }
+    setBusy(true);
+    onError(null);
+    try {
+      await axios.patch(`${apiBasePath}/person-groups/${openGroup.id}`, {
+        name: nextName,
+      });
+      await onReload();
+      setRenamingGroupId(null);
+      setGroupNameDraft('');
+      setNotice(t(
+        'photos.peopleWorkspace.overview.renamed',
+        'Renamed the group to “{{name}}”',
+        { name: nextName },
+      ));
+    } catch (error: unknown) {
+      onError(readError(
+        error,
+        t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+      ));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteOpenGroup = async () => {
+    if (!openGroup || !canEdit || busy) return;
+    const deletedGroupName = openGroup.name;
+    setBusy(true);
+    onError(null);
+    try {
+      await axios.delete(`${apiBasePath}/person-groups/${openGroup.id}`);
+      setDeleteConfirmOpen(false);
+      returnToPeopleList();
+      await onReload();
+      setNotice(t(
+        'photos.peopleWorkspace.overview.deleted',
+        'Deleted the group “{{name}}”',
+        { name: deletedGroupName },
+      ));
+    } catch (error: unknown) {
+      onError(readError(
+        error,
+        t('photos.peopleWorkspace.errors.deleteGroup', 'Failed to delete group'),
+      ));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dropTargetFromElement = (element: Element | null): PeopleDropTarget | null => {
+    const dropElement = element
+      ?.closest<HTMLElement>('[data-people-drop-kind][data-people-drop-id]');
+    const kind = dropElement?.dataset.peopleDropKind;
+    const id = Number(dropElement?.dataset.peopleDropId);
+    if (!Number.isInteger(id)) return null;
+    if (kind === 'person' || kind === 'cluster' || kind === 'group') return { kind, id };
+    return null;
+  };
+
+  const canUseDropTarget = (
+    session: PersonDragSession,
+    target: PeopleDropTarget | null,
+  ): target is PeopleDropTarget => {
+    if (!target) return false;
+    if (session.sourceGroupId != null && target.kind !== 'group') return false;
+    if (
+      target.kind === 'person'
+      && session.sourceClusterId == null
+      && target.id === session.person.id
+    ) {
+      return false;
+    }
+    if (target.kind === 'cluster' && target.id === session.sourceClusterId) {
+      return false;
+    }
+    return true;
+  };
+
+  const resolveDropTarget = (
+    session: PersonDragSession,
+    clientX: number,
+    clientY: number,
+  ): PeopleDropTarget | null => {
+    for (const element of document.elementsFromPoint(clientX, clientY)) {
+      const target = dropTargetFromElement(element);
+      if (canUseDropTarget(session, target)) return target;
+    }
+
+    // Root-level tiles behave like phone home-screen icons: overlapping the
+    // dragged tile with another tile is enough even when the pointer itself
+    // finishes just outside the target's bounds.
+    if (session.sourceGroupId != null) return null;
+    const sourceBounds = session.element.getBoundingClientRect();
+    const footprintWidth = Math.min(96, Math.max(64, sourceBounds.width * 0.78));
+    const footprintHeight = Math.min(96, Math.max(64, sourceBounds.height * 0.78));
+    const footprint = {
+      left: clientX - footprintWidth / 2,
+      right: clientX + footprintWidth / 2,
+      top: clientY - footprintHeight / 2,
+      bottom: clientY + footprintHeight / 2,
+      area: footprintWidth * footprintHeight,
+    };
+    let bestTarget: PeopleDropTarget | null = null;
+    let bestOverlapRatio = 0;
+
+    document
+      .querySelectorAll<HTMLElement>('[data-people-drop-kind][data-people-drop-id]')
+      .forEach((element) => {
+        const target = dropTargetFromElement(element);
+        if (!canUseDropTarget(session, target)) return;
+        const bounds = element.getBoundingClientRect();
+        const overlapWidth = Math.max(
+          0,
+          Math.min(footprint.right, bounds.right) - Math.max(footprint.left, bounds.left),
+        );
+        const overlapHeight = Math.max(
+          0,
+          Math.min(footprint.bottom, bounds.bottom) - Math.max(footprint.top, bounds.top),
+        );
+        const overlapArea = overlapWidth * overlapHeight;
+        const targetArea = bounds.width * bounds.height;
+        const overlapRatio = overlapArea / Math.min(footprint.area, targetArea);
+        if (overlapRatio >= 0.28 && overlapRatio > bestOverlapRatio) {
+          bestTarget = target;
+          bestOverlapRatio = overlapRatio;
+        }
+      });
+
+    return bestTarget;
+  };
+
+  const startPersonDrag = (
+    event: React.PointerEvent<HTMLButtonElement>,
+    person: PeopleWorkspacePerson,
+    sourceGroupId: number | null,
+    sourceClusterId: number | null = null,
+  ) => {
+    if (!canEdit || busy || loading) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const session: PersonDragSession = {
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      person,
+      sourceGroupId,
+      sourceClusterId,
+      element: event.currentTarget,
+      startX: event.clientX,
+      startY: event.clientY,
+      started: false,
+      target: null,
+      outsideFolder: false,
+      activationTimer: null,
+    };
+    dragSessionRef.current = session;
+    if (event.pointerType === 'mouse') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    session.activationTimer = window.setTimeout(() => {
+      if (dragSessionRef.current !== session) return;
+      session.started = true;
+      suppressClickRef.current = true;
+      try {
+        session.element.setPointerCapture(session.pointerId);
+      } catch {
+        dragSessionRef.current = null;
+        suppressClickRef.current = false;
+        return;
+      }
+      setDragVisual({
+        person: session.person,
+        x: session.startX,
+        y: session.startY,
+        target: null,
+        outsideFolder: false,
+      });
+    }, 260);
+  };
+
+  const movePersonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    const distance = Math.hypot(
+      event.clientX - session.startX,
+      event.clientY - session.startY,
+    );
+    if (!session.started) {
+      if (session.pointerType !== 'mouse') {
+        if (distance > 10) cancelPersonDrag(event.pointerId);
+        return;
+      }
+      if (distance < 7) return;
+      session.started = true;
+      suppressClickRef.current = true;
+    }
+    event.preventDefault();
+    session.target = resolveDropTarget(session, event.clientX, event.clientY);
+    const folderBounds = session.sourceGroupId != null
+      ? folderDialogRef.current?.getBoundingClientRect()
+      : null;
+    session.outsideFolder = Boolean(
+      folderBounds
+      && (
+        event.clientX < folderBounds.left
+        || event.clientX > folderBounds.right
+        || event.clientY < folderBounds.top
+        || event.clientY > folderBounds.bottom
+      ),
+    );
+    setDragVisual({
+      person: session.person,
+      x: event.clientX,
+      y: event.clientY,
+      target: session.target,
+      outsideFolder: session.outsideFolder,
+    });
+  };
+
+  const cancelPersonDrag = (pointerId: number) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== pointerId) return;
+    if (session.activationTimer != null) {
+      window.clearTimeout(session.activationTimer);
+    }
+    if (session.element.hasPointerCapture(pointerId)) {
+      session.element.releasePointerCapture(pointerId);
+    }
+    dragSessionRef.current = null;
+    setDragVisual(null);
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+  };
+
+  const materializeClusterAsPerson = async (clusterId: number) => {
+    const cluster = clusterById.get(clusterId);
+    if (!cluster) throw new Error('Face cluster not found');
+    if (cluster.person_id != null) return cluster.person_id;
+    const { data } = await axios.post<PeopleWorkspacePerson>(`${apiBasePath}/people`, {
+      display_name: cluster.cluster_key,
+      is_unnamed: true,
+      aliases: [],
+      cluster_ids: [cluster.id],
+    });
+    return data.id;
+  };
+
+  const resolveDraggedPersonId = (
+    person: PeopleWorkspacePerson,
+    clusterId: number | null,
+  ) => (clusterId == null ? Promise.resolve(person.id) : materializeClusterAsPerson(clusterId));
+
+  const visiblePersonName = (person: PeopleWorkspacePerson) => (
+    person.is_unnamed
+      ? t('photos.unknown.face', 'Unknown face')
+      : person.display_name
+  );
+
+  const dropPerson = async (
+    person: PeopleWorkspacePerson,
+    sourceClusterId: number | null,
+    target: PeopleDropTarget,
+  ) => {
+    setBusy(true);
+    setNotice(null);
+    onError(null);
+    try {
+      if (target.kind === 'person' || target.kind === 'cluster') {
+        const targetPerson = target.kind === 'person' ? personById.get(target.id) : null;
+        const targetCluster = target.kind === 'cluster' ? clusterById.get(target.id) : null;
+        if (target.kind === 'person' && !targetPerson) return;
+        if (target.kind === 'cluster' && !targetCluster) return;
+        const [sourcePersonId, targetPersonId] = await Promise.all([
+          resolveDraggedPersonId(person, sourceClusterId),
+          target.kind === 'person'
+            ? Promise.resolve(target.id)
+            : materializeClusterAsPerson(target.id),
+        ]);
+        const { data } = await axios.post<PersonGroup>(`${apiBasePath}/person-groups`, {
+          name: t('photos.peopleWorkspace.overview.newFolderName', 'New group'),
+          parent_group_ids: [],
+          members: [sourcePersonId, targetPersonId],
+          exclusive_members: true,
+        });
+        await Promise.all([onReload(), onPeopleReload()]);
+        showGroup(data.id);
+        setNotice(t(
+          'photos.peopleWorkspace.overview.created',
+          'Created a group for {{first}} and {{second}}',
+          {
+            first: visiblePersonName(person),
+            second: targetPerson
+              ? visiblePersonName(targetPerson)
+              : t('photos.unknown.face', 'Unknown face'),
+          },
+        ));
+      } else {
+        const targetGroup = groupById.get(target.id);
+        if (!targetGroup) return;
+        const sourcePersonId = await resolveDraggedPersonId(person, sourceClusterId);
+        await axios.post(`${apiBasePath}/person-groups/${targetGroup.id}/members/move`, {
+          person_ids: [sourcePersonId],
+        });
+        await Promise.all([onReload(), onPeopleReload()]);
+        showGroup(targetGroup.id);
+        setNotice(t(
+          'photos.peopleWorkspace.overview.added',
+          'Moved {{person}} to {{group}}',
+          { person: visiblePersonName(person), group: targetGroup.name },
+        ));
+      }
+    } catch (error: unknown) {
+      try {
+        await Promise.all([onReload(), onPeopleReload()]);
+      } catch {
+        // Keep the original drop error visible if refreshing the partial result also fails.
+      }
+      onError(readError(
+        error,
+        target.kind !== 'group'
+          ? t('photos.peopleWorkspace.errors.createGroup', 'Failed to create group')
+          : t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+      ));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const movePersonOutsideFolder = async (person: PeopleWorkspacePerson) => {
+    setBusy(true);
+    setNotice(null);
+    onError(null);
+    try {
+      await axios.post(`${apiBasePath}/person-groups/members/unassign`, {
+        person_ids: [person.id],
+      });
+      await onReload();
+      returnToPeopleList();
+      setNotice(t(
+        'photos.peopleWorkspace.overview.movedOutside',
+        'Moved {{person}} out of the group',
+        { person: visiblePersonName(person) },
+      ));
+    } catch (error: unknown) {
+      onError(readError(
+        error,
+        t('photos.peopleWorkspace.errors.saveGroup', 'Failed to save group'),
+      ));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishPersonDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current;
+    if (!session || session.pointerId !== event.pointerId) return;
+    const releaseTarget = session.started
+      ? resolveDropTarget(session, event.clientX, event.clientY)
+      : null;
+    if (session.activationTimer != null) {
+      window.clearTimeout(session.activationTimer);
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    dragSessionRef.current = null;
+    setDragVisual(null);
+    if (session.started) {
+      event.preventDefault();
+      if (releaseTarget) {
+        void dropPerson(session.person, session.sourceClusterId, releaseTarget);
+      } else if (session.sourceGroupId != null && session.outsideFolder) {
+        void movePersonOutsideFolder(session.person);
+      }
+    }
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+  };
+
+  const targetMatches = (kind: PeopleDropTarget['kind'], id: number) => (
+    dragVisual?.target?.kind === kind && dragVisual.target.id === id
+  );
+
+  const renderPersonTile = (
+    person: PeopleWorkspacePerson,
+    sourceGroupId: number | null = null,
+  ) => {
+    const dragging = dragVisual?.person.id === person.id;
+    const dropTarget = targetMatches('person', person.id);
+    const personLabel = visiblePersonName(person);
+    return (
+      <button
+        key={`person-${person.id}`}
+        type="button"
+        data-photo-gallery-item={person.id}
+        data-people-drop-kind="person"
+        data-people-drop-id={person.id}
+        aria-label={personLabel}
+        aria-grabbed={dragging}
+        title={canEdit
+          ? t(
+            'photos.peopleWorkspace.overview.personDragTitle',
+            'Hold and drag to move this person',
+          )
+          : personLabel}
+        onClick={(event) => {
+          if (suppressClickRef.current) {
+            event.preventDefault();
+            return;
+          }
+          onPersonOpen(person.id);
+        }}
+        onPointerDown={(event) => startPersonDrag(event, person, sourceGroupId)}
+        onPointerMove={movePersonDrag}
+        onPointerUp={finishPersonDrag}
+        onPointerCancel={(event) => cancelPersonDrag(event.pointerId)}
+        onTouchMove={(event) => {
+          if (dragSessionRef.current?.started) event.preventDefault();
+        }}
+        onDragStart={(event) => event.preventDefault()}
+        onContextMenu={(event) => canEdit && event.preventDefault()}
+        style={{
+          width: '100%',
+          minWidth: 0,
+          padding: '7px 4px 8px',
+          borderRadius: '14px',
+          border: dropTarget
+            ? '2px solid var(--accent-primary)'
+            : '2px solid transparent',
+          background: dropTarget
+            ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
+            : 'transparent',
+          color: 'var(--text-primary)',
+          textAlign: 'center',
+          cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '7px',
+          touchAction: canEdit ? 'pan-y' : 'manipulation',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          opacity: dragging ? 0.35 : 1,
+          transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
+          transition: 'transform 140ms ease, background 140ms ease, opacity 140ms ease',
+          position: 'relative',
+        }}
+      >
+        {dropTarget && (
+          <span style={{
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: 38,
+            height: 38,
+            borderRadius: '13px',
+            display: 'grid',
+            placeItems: 'center',
+            color: 'white',
+            background: 'var(--accent-primary)',
+            border: '3px solid var(--surface-color)',
+            boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
+            transform: 'translate(-50%, -65%)',
+            zIndex: 2,
+            pointerEvents: 'none',
+          }}>
+            <Folder size={20} />
+          </span>
+        )}
+        {renderFaceAvatar(
+          getPersonFaceId(person),
+          personLabel,
+          avatarSize,
+        )}
+        <span style={{
+          width: '100%',
+          minHeight: '15px',
+          color: 'var(--text-primary)',
+          fontSize: '12px',
+          fontWeight: 700,
+          lineHeight: 1.25,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          pointerEvents: 'none',
+        }}>
+          {person.is_unnamed ? '\u00a0' : person.display_name}
+        </span>
+      </button>
+    );
+  };
+
+  const renderGroupTile = (group: PersonGroup) => {
+    const previewPeople = group.members
+      .map((personId) => personById.get(personId))
+      .filter((person): person is PeopleWorkspacePerson => Boolean(person))
+      .slice(0, 4);
+    const dropTarget = targetMatches('group', group.id);
+    const cssAvatarSize = typeof avatarSize === 'number' ? `${avatarSize}px` : avatarSize;
+    return (
+      <button
+        key={`group-${group.id}`}
+        type="button"
+        data-people-drop-kind="group"
+        data-people-drop-id={group.id}
+        aria-label={t(
+          'photos.peopleWorkspace.overview.openFolder',
+          'Open {{name}}',
+          { name: group.name },
+        )}
+        onClick={() => {
+          if (!suppressClickRef.current) showGroup(group.id);
+        }}
+        style={{
+          width: '100%',
+          minWidth: 0,
+          padding: '7px 4px 8px',
+          borderRadius: '14px',
+          border: dropTarget
+            ? '2px solid var(--accent-primary)'
+            : '2px solid transparent',
+          background: dropTarget
+            ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
+            : 'transparent',
+          color: 'var(--text-primary)',
+          textAlign: 'center',
+          cursor: 'pointer',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: '7px',
+          transform: dropTarget ? 'scale(1.08)' : 'scale(1)',
+          transition: 'transform 140ms ease, background 140ms ease',
+        }}
+      >
+        <span style={{
+          width: cssAvatarSize,
+          height: typeof avatarSize === 'number' ? cssAvatarSize : undefined,
+          aspectRatio: '1 / 1',
+          borderRadius: '16px',
+          padding: '11%',
+          boxSizing: 'border-box',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gridTemplateRows: 'repeat(2, minmax(0, 1fr))',
+          gap: '5%',
+          alignItems: 'center',
+          justifyItems: 'center',
+          overflow: 'hidden',
+          background: dropTarget
+            ? 'color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color))'
+            : 'rgba(148,163,184,0.08)',
+          border: dropTarget
+            ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
+            : '1px solid var(--border-color)',
+          boxShadow: '0 8px 20px rgba(0,0,0,0.12)',
+          pointerEvents: 'none',
+        }}>
+          {previewPeople.length > 0
+            ? previewPeople.map((person) => (
+              <span
+                key={person.id}
+                style={{ width: '100%', minWidth: 0, aspectRatio: '1 / 1' }}
+              >
+                {renderFaceAvatar(
+                  getPersonFaceId(person),
+                  visiblePersonName(person),
+                  '100%',
+                )}
+              </span>
+            ))
+            : (
+              <Folder
+                size={isMobile ? 34 : 44}
+                style={{ gridColumn: '1 / -1', gridRow: '1 / -1' }}
+              />
+            )}
+        </span>
+        <span style={{
+          width: '100%',
+          color: 'var(--text-primary)',
+          fontSize: '12px',
+          fontWeight: 800,
+          lineHeight: 1.25,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          pointerEvents: 'none',
+        }}>
+          {group.name}
+        </span>
+        <span style={{
+          marginTop: '-4px',
+          color: 'var(--text-muted)',
+          fontSize: '10px',
+          pointerEvents: 'none',
+        }}>
+          {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', {
+            count: group.members.length,
+          })}
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <section style={{ padding: isMobile ? '0 12px' : 0, minWidth: 0, position: 'relative' }}>
+      {notice && (
+        <div style={{
+          marginBottom: '10px',
+          padding: '9px 11px',
+          borderRadius: '10px',
+          color: 'color-mix(in srgb, var(--accent-primary) 74%, white)',
+          background: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--accent-primary) 28%, transparent)',
+          fontSize: '11px',
+          fontWeight: 700,
+        }}>
+          {notice}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns,
+          gap: '14px 10px',
+          alignItems: 'start',
+          minHeight: isMobile ? 180 : 220,
+          opacity: busy ? 0.72 : 1,
+          transition: 'opacity 140ms ease',
+        }}
+      >
+        {rootGroups.map(renderGroupTile)}
+        {visiblePeople.map(renderPersonTile)}
+        {unnamedClusters.map((cluster) => {
+          const unknownFaceLabel = t('photos.unknown.face', 'Unknown face');
+          const dragPerson: PeopleWorkspacePerson = {
+            id: -cluster.id,
+            display_name: '',
+            is_unnamed: true,
+            representative_face_id: cluster.representative_face_id,
+            cluster_ids: [cluster.id],
+            asset_count: cluster.asset_count,
+            face_count: cluster.face_count,
+          };
+          const dragging = dragVisual?.person.id === dragPerson.id;
+          const dropTarget = targetMatches('cluster', cluster.id);
+          return (
+            <button
+              key={`cluster-${cluster.id}`}
+              data-photo-gallery-item={-cluster.id}
+              data-people-drop-kind="cluster"
+              data-people-drop-id={cluster.id}
+              type="button"
+              onClick={(event) => {
+                if (suppressClickRef.current) {
+                  event.preventDefault();
+                  return;
+                }
+                onClusterOpen(cluster.id);
+              }}
+              onPointerDown={(event) => startPersonDrag(event, dragPerson, null, cluster.id)}
+              onPointerMove={movePersonDrag}
+              onPointerUp={finishPersonDrag}
+              onPointerCancel={(event) => cancelPersonDrag(event.pointerId)}
+              onTouchMove={(event) => {
+                if (dragSessionRef.current?.started) event.preventDefault();
+              }}
+              onDragStart={(event) => event.preventDefault()}
+              onContextMenu={(event) => canEdit && event.preventDefault()}
+              aria-label={unknownFaceLabel}
+              aria-grabbed={dragging}
+              title={canEdit
+                ? t(
+                  'photos.peopleWorkspace.overview.personDragTitle',
+                  'Hold and drag to move this person',
+                )
+                : unknownFaceLabel}
+              style={{
+                width: '100%',
+                minWidth: 0,
+                padding: '7px 4px 8px',
+                border: dropTarget
+                  ? '2px solid var(--accent-primary)'
+                  : '2px solid transparent',
+                borderRadius: '14px',
+                background: dropTarget
+                  ? 'color-mix(in srgb, var(--accent-primary) 18%, transparent)'
+                  : 'transparent',
+                color: 'var(--text-primary)',
+                textAlign: 'center',
+                cursor: canEdit ? (dragging ? 'grabbing' : 'grab') : 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '7px',
+                touchAction: canEdit ? 'pan-y' : 'manipulation',
+                userSelect: 'none',
+                WebkitUserSelect: 'none',
+                opacity: dragging ? 0.35 : 1,
+                transform: dropTarget ? 'scale(1.06)' : 'scale(1)',
+                transition: 'transform 140ms ease, background 140ms ease, opacity 140ms ease',
+                position: 'relative',
+              }}
+            >
+              {dropTarget && (
+                <span style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: 38,
+                  height: 38,
+                  borderRadius: '13px',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: 'white',
+                  background: 'var(--accent-primary)',
+                  border: '3px solid var(--surface-color)',
+                  boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
+                  transform: 'translate(-50%, -65%)',
+                  zIndex: 2,
+                  pointerEvents: 'none',
+                }}>
+                  <Folder size={20} />
+                </span>
+              )}
+              {renderFaceAvatar(
+                cluster.representative_face_id,
+                unknownFaceLabel,
+                avatarSize,
+              )}
+              <span
+                aria-hidden="true"
+                style={{
+                  width: '100%',
+                  minHeight: '15px',
+                  color: 'var(--text-primary)',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  lineHeight: 1.25,
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {'\u00a0'}
+              </span>
+            </button>
+          );
+        })}
+        {rootGroups.length === 0
+          && visiblePeople.length === 0
+          && unnamedClusters.length === 0 && (
+          <div style={{
+            gridColumn: '1 / -1',
+            minHeight: isMobile ? 170 : 220,
+            borderRadius: '14px',
+            border: '1px dashed var(--border-color)',
+            color: 'var(--text-muted)',
+            display: 'grid',
+            placeItems: 'center',
+            textAlign: 'center',
+          }}>
+            <span style={{ display: 'grid', justifyItems: 'center', gap: '8px' }}>
+              <Users size={34} />
+              {t('photos.empty.noPeople', 'No named people')}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {(loading || busy) && (
+        <span
+          aria-label={busy
+            ? t('photos.peopleWorkspace.overview.moving', 'Moving')
+            : t('common.loading', 'Loading')}
+          style={{
+            position: 'absolute',
+            top: 8,
+            right: isMobile ? 20 : 8,
+            width: 30,
+            height: 30,
+            borderRadius: '999px',
+            display: 'grid',
+            placeItems: 'center',
+            color: 'var(--text-muted)',
+            background: 'color-mix(in srgb, var(--surface-color) 82%, transparent)',
+            border: '1px solid var(--border-color)',
+            zIndex: 3,
+          }}
+        >
+          <Loader2 size={15} className="animate-spin" />
+        </span>
+      )}
+
+      {openGroup && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={openGroup.name}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !dragVisual && !busy) {
+              returnToPeopleList();
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            background: dragVisual?.outsideFolder
+              ? 'rgba(4, 6, 15, 0.82)'
+              : 'rgba(4, 6, 15, 0.72)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            transition: 'background 150ms ease',
+          }}
+        >
+          <div
+            ref={folderDialogRef}
+            className="modal-content"
+            style={{
+              width: '100%',
+              maxWidth: '720px',
+              maxHeight: '90vh',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              background: 'linear-gradient(180deg, rgba(21, 24, 35, 0.98), rgba(13, 16, 24, 0.98))',
+              borderRadius: isMobile ? '16px' : '18px',
+              border: dragVisual?.outsideFolder
+                ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)'
+                : '1px solid rgba(255, 255, 255, 0.12)',
+              boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
+              transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)',
+              transition: 'border 150ms ease, transform 150ms ease',
+            }}
+          >
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              padding: isMobile ? '15px 16px' : '18px 22px',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              background: 'rgba(255, 255, 255, 0.02)',
+              color: 'white',
+            }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '11px',
+                minWidth: 0,
+                flex: '1 1 auto',
+              }}>
+                <button
+                  type="button"
+                  onClick={() => !busy && returnToPeopleList()}
+                  disabled={busy}
+                  aria-label={t(
+                    'photos.peopleWorkspace.groups.back',
+                    'Back to people',
+                  )}
+                  title={t(
+                    'photos.peopleWorkspace.groups.back',
+                    'Back to people',
+                  )}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    padding: 0,
+                    borderRadius: '9px',
+                    border: '1px solid rgba(255,255,255,0.10)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flex: '0 0 auto',
+                    background: 'rgba(255,255,255,0.04)',
+                    color: 'rgba(255,255,255,0.78)',
+                    cursor: busy ? 'default' : 'pointer',
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <span style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: '10px',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flex: '0 0 auto',
+                  color: 'white',
+                  background: 'var(--accent-primary)',
+                }}>
+                  <Folder size={18} />
+                </span>
+                <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+                  {renamingGroupId === openGroup.id ? (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      maxWidth: '420px',
+                    }}>
+                      <input
+                        type="text"
+                        value={groupNameDraft}
+                        autoFocus
+                        maxLength={100}
+                        aria-label={t('photos.peopleWorkspace.groups.name', 'Name')}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onChange={(event) => setGroupNameDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            void saveGroupName();
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            cancelGroupRename();
+                          }
+                        }}
+                        disabled={busy}
+                        style={{
+                          width: '100%',
+                          minWidth: 0,
+                          height: 32,
+                          padding: '0 9px',
+                          borderRadius: '8px',
+                          border: '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)',
+                          outline: 'none',
+                          color: 'white',
+                          background: 'rgba(255,255,255,0.08)',
+                          fontSize: '15px',
+                          fontWeight: 800,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void saveGroupName()}
+                        disabled={busy || !groupNameDraft.trim()}
+                        aria-label={t('common.save', 'Save')}
+                        title={t('common.save', 'Save')}
+                        style={{
+                          width: 30,
+                          height: 30,
+                          padding: 0,
+                          borderRadius: '8px',
+                          border: '1px solid rgba(255,255,255,0.12)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          color: 'white',
+                          background: 'var(--accent-primary)',
+                          cursor: busy || !groupNameDraft.trim() ? 'default' : 'pointer',
+                          opacity: busy || !groupNameDraft.trim() ? 0.5 : 1,
+                          flex: '0 0 auto',
+                        }}
+                      >
+                        <Check size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelGroupRename}
+                        disabled={busy}
+                        aria-label={t('common.cancel', 'Cancel')}
+                        title={t('common.cancel', 'Cancel')}
+                        style={{
+                          width: 30,
+                          height: 30,
+                          padding: 0,
+                          borderRadius: '8px',
+                          border: '1px solid rgba(255,255,255,0.12)',
+                          display: 'grid',
+                          placeItems: 'center',
+                          color: 'rgba(255,255,255,0.68)',
+                          background: 'rgba(255,255,255,0.05)',
+                          cursor: busy ? 'default' : 'pointer',
+                          flex: '0 0 auto',
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      minWidth: 0,
+                    }}>
+                      <h3 style={{
+                        margin: 0,
+                        color: 'white',
+                        fontSize: '16px',
+                        fontWeight: 800,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}>
+                        {openGroup.name}
+                      </h3>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={startGroupRename}
+                          disabled={busy}
+                          aria-label={t('common.rename', 'Rename')}
+                          title={t('common.rename', 'Rename')}
+                          style={{
+                            width: 27,
+                            height: 27,
+                            padding: 0,
+                            borderRadius: '8px',
+                            border: 'none',
+                            display: 'grid',
+                            placeItems: 'center',
+                            color: 'rgba(255,255,255,0.62)',
+                            background: 'transparent',
+                            cursor: busy ? 'default' : 'pointer',
+                            flex: '0 0 auto',
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <span style={{
+                    display: 'block',
+                    marginTop: '3px',
+                    color: 'rgba(255,255,255,0.55)',
+                    fontSize: '11px',
+                  }}>
+                    {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', {
+                      count: openGroupMembers.length,
+                    })}
+                  </span>
+                </div>
+              </div>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                flex: '0 0 auto',
+              }}>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmOpen(true)}
+                    disabled={busy}
+                    aria-label={t('common.delete', 'Delete')}
+                    title={t('common.delete', 'Delete')}
+                    style={{
+                      height: 32,
+                      padding: '0 9px',
+                      borderRadius: '9px',
+                      border: '1px solid rgba(239,68,68,0.3)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      background: 'rgba(239,68,68,0.08)',
+                      color: '#fca5a5',
+                      cursor: busy ? 'default' : 'pointer',
+                      opacity: busy ? 0.5 : 1,
+                      fontSize: '11px',
+                      fontWeight: 800,
+                    }}
+                  >
+                    <Trash2 size={16} />
+                    <span>{t('common.delete', 'Delete')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => !busy && returnToPeopleList()}
+                  disabled={busy}
+                  aria-label={t('common.close', 'Close')}
+                  title={t('common.close', 'Close')}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    padding: 0,
+                    border: 'none',
+                    display: 'grid',
+                    placeItems: 'center',
+                    background: 'transparent',
+                    color: 'rgba(255,255,255,0.55)',
+                    cursor: busy ? 'default' : 'pointer',
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                minHeight: isMobile ? 300 : 360,
+                padding: isMobile ? '18px 14px 20px' : '22px 24px 26px',
+                overflowY: 'auto',
+              }}
+            >
+              {openGroupMembers.length > 0 ? (
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: isMobile
+                    ? 'repeat(3, minmax(0, 1fr))'
+                    : 'repeat(auto-fill, minmax(128px, 1fr))',
+                  gap: isMobile ? '18px 8px' : '18px 12px',
+                  alignItems: 'start',
+                }}>
+                  {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
+                </div>
+              ) : (
+                <div style={{
+                  minHeight: isMobile ? 270 : 320,
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: 'rgba(255,255,255,0.55)',
+                  textAlign: 'center',
+                }}>
+                  <span style={{ display: 'grid', justifyItems: 'center', gap: '10px' }}>
+                    <Folder size={42} />
+                    {t('photos.peopleWorkspace.overview.emptyFolder', 'This group is empty')}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+          {dragVisual?.outsideFolder && (
+            <div style={{
+              position: 'fixed',
+              left: '50%',
+              bottom: 28,
+              transform: 'translateX(-50%)',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              color: 'white',
+              background: 'color-mix(in srgb, var(--accent-primary) 88%, #111827)',
+              border: '1px solid rgba(255,255,255,0.18)',
+              boxShadow: '0 16px 34px rgba(0,0,0,0.35)',
+              fontSize: '12px',
+              fontWeight: 800,
+              pointerEvents: 'none',
+            }}>
+              {t('photos.peopleWorkspace.overview.releaseOutside', 'Release to move outside')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {openGroup && deleteConfirmOpen && (
+        <div
+          className="modal-backdrop"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="people-group-delete-title"
+          aria-describedby="people-group-delete-description"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !busy) {
+              setDeleteConfirmOpen(false);
+            }
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10020,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px',
+            background: 'rgba(4, 6, 15, 0.78)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            className="modal-content glass"
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              padding: isMobile ? '24px 20px 20px' : '28px 26px 24px',
+              borderRadius: '18px',
+              border: '1px solid rgba(255,255,255,0.12)',
+              background: 'rgba(20, 22, 32, 0.96)',
+              boxShadow: '0 28px 60px rgba(0,0,0,0.52)',
+              color: 'white',
+            }}
+          >
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '16px',
+              textAlign: 'center',
+            }}>
+              <span style={{
+                width: 52,
+                height: 52,
+                borderRadius: '16px',
+                display: 'grid',
+                placeItems: 'center',
+                color: '#f87171',
+                background: 'rgba(239,68,68,0.12)',
+                border: '1px solid rgba(239,68,68,0.22)',
+              }}>
+                <Trash2 size={24} />
+              </span>
+              <div>
+                <h3
+                  id="people-group-delete-title"
+                  style={{
+                    margin: 0,
+                    fontSize: '18px',
+                    fontWeight: 800,
+                  }}
+                >
+                  {t('photos.peopleWorkspace.groups.deleteTitle', 'Delete group')}
+                </h3>
+                <p
+                  id="people-group-delete-description"
+                  style={{
+                    margin: '9px 0 0',
+                    color: 'rgba(255,255,255,0.66)',
+                    fontSize: '13px',
+                    lineHeight: 1.65,
+                  }}
+                >
+                  {t(
+                    'photos.peopleWorkspace.groups.deleteConfirm',
+                    'Delete “{{name}}”? People and child groups will remain.',
+                    { name: openGroup.name },
+                  )}
+                </p>
+              </div>
+              <div style={{
+                display: 'flex',
+                gap: '10px',
+                width: '100%',
+                marginTop: '4px',
+              }}>
+                <button
+                  type="button"
+                  className="ui-secondary-action"
+                  autoFocus
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  disabled={busy}
+                  style={{
+                    flex: 1,
+                    justifyContent: 'center',
+                    padding: '10px 12px',
+                  }}
+                >
+                  {t('common.cancel', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteOpenGroup()}
+                  disabled={busy}
+                  style={{
+                    flex: 1,
+                    minHeight: 40,
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid rgba(248,113,113,0.38)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    color: 'white',
+                    background: '#dc2626',
+                    boxShadow: '0 6px 18px rgba(220,38,38,0.28)',
+                    cursor: busy ? 'default' : 'pointer',
+                    opacity: busy ? 0.6 : 1,
+                    fontSize: '13px',
+                    fontWeight: 800,
+                  }}
+                >
+                  {busy
+                    ? <Loader2 size={16} className="animate-spin" />
+                    : <Trash2 size={16} />}
+                  {t('common.delete', 'Delete')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {dragVisual && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: dragVisual.x,
+            top: dragVisual.y,
+            width: isMobile ? 74 : 92,
+            padding: '8px',
+            borderRadius: '14px',
+            border: '1px solid color-mix(in srgb, var(--accent-primary) 62%, white)',
+            background: 'rgba(21, 24, 35, 0.96)',
+            boxShadow: '0 18px 42px rgba(0,0,0,0.35)',
+            color: 'white',
+            pointerEvents: 'none',
+            zIndex: 10000,
+            transform: 'translate(-50%, -62%) scale(1.02)',
+            display: 'grid',
+            justifyItems: 'center',
+            gap: '5px',
+          }}
+        >
+          {renderFaceAvatar(
+            getPersonFaceId(dragVisual.person),
+            visiblePersonName(dragVisual.person),
+            isMobile ? 48 : 58,
+          )}
+          <span style={{
+            width: '100%',
+            minHeight: '12px',
+            fontSize: '10px',
+            fontWeight: 800,
+            textAlign: 'center',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}>
+            {dragVisual.person.is_unnamed ? '\u00a0' : dragVisual.person.display_name}
+          </span>
+        </div>
+      )}
+    </section>
   );
 };
 
@@ -266,7 +1768,7 @@ interface RelationshipsViewProps {
   onError: (message: string | null) => void;
 }
 
-const RelationshipsView: React.FC<RelationshipsViewProps> = ({
+export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   apiBasePath,
   people,
   groups,
@@ -282,10 +1784,8 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [kind, setKind] = useState<'family' | 'group'>('family');
-  const [color, setColor] = useState('#6366f1');
   const [parentIds, setParentIds] = useState<number[]>([]);
-  const [members, setMembers] = useState<PersonGroupMember[]>([]);
+  const [members, setMembers] = useState<number[]>([]);
   const selectedGroup = groups.find((group) => group.id === selectedGroupId) ?? null;
   const groupById = useMemo(
     () => new Map(groups.map((group) => [group.id, group])),
@@ -296,7 +1796,7 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     [groups],
   );
   const assignedPersonIds = useMemo(
-    () => new Set(groups.flatMap((group) => group.members.map((member) => member.person_id))),
+    () => new Set(groups.flatMap((group) => group.members)),
     [groups],
   );
 
@@ -304,16 +1804,12 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     if (!selectedGroup) {
       setName('');
       setDescription('');
-      setKind('family');
-      setColor('#6366f1');
       setParentIds([]);
       setMembers([]);
       return;
     }
     setName(selectedGroup.name);
     setDescription(selectedGroup.description ?? '');
-    setKind(selectedGroup.kind);
-    setColor(selectedGroup.color);
     setParentIds(selectedGroup.parent_group_ids);
     setMembers(selectedGroup.members);
   }, [selectedGroup]);
@@ -345,8 +1841,6 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     try {
       const { data } = await axios.post<PersonGroup>(`${apiBasePath}/person-groups`, {
         name: t('photos.peopleWorkspace.groups.newName', 'New group'),
-        kind: 'family',
-        color: '#6366f1',
         parent_group_ids: parentGroupId ? [parentGroupId] : [],
         members: [],
       });
@@ -370,10 +1864,9 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
       await axios.patch(`${apiBasePath}/person-groups/${selectedGroup.id}`, {
         name: name.trim(),
         description,
-        kind,
-        color,
         parent_group_ids: parentIds,
         members,
+        exclusive_members: true,
       });
       await onReload();
     } catch (error: unknown) {
@@ -405,16 +1898,10 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 
   const toggleMember = (personId: number) => {
     setMembers((current) => (
-      current.some((member) => member.person_id === personId)
-        ? current.filter((member) => member.person_id !== personId)
-        : [...current, { person_id: personId, role: '' }]
+      current.includes(personId)
+        ? current.filter((id) => id !== personId)
+        : [...current, personId]
     ));
-  };
-
-  const setMemberRole = (personId: number, role: string) => {
-    setMembers((current) => current.map((member) => (
-      member.person_id === personId ? { ...member, role } : member
-    )));
   };
 
   const toggleParent = (groupId: number) => {
@@ -482,8 +1969,8 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 flex: 1,
                 padding: '9px 10px',
                 borderRadius: '10px',
-                border: selected ? `1px solid ${group.color}` : '1px solid transparent',
-                background: selected ? `${group.color}22` : 'rgba(148,163,184,0.06)',
+                border: selected ? '1px solid rgba(99,102,241,0.75)' : '1px solid transparent',
+                background: selected ? 'rgba(99,102,241,0.14)' : 'rgba(148,163,184,0.06)',
                 color: 'var(--text-primary)',
                 cursor: 'pointer',
                 display: 'flex',
@@ -496,7 +1983,7 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 width: 9,
                 height: 30,
                 borderRadius: '6px',
-                background: group.color,
+                background: 'var(--accent-primary)',
                 flex: '0 0 auto',
               }} />
               <span style={{ minWidth: 0, flex: 1 }}>
@@ -504,10 +1991,6 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                   {group.name}
                 </strong>
                 <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {group.kind === 'family'
-                    ? t('photos.peopleWorkspace.groups.family', 'Family')
-                    : t('photos.peopleWorkspace.groups.group', 'Group')}
-                  {' · '}
                   {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', { count: group.members.length })}
                   {group.parent_group_ids.length > 1
                     ? ` · ${t('photos.peopleWorkspace.groups.multiParent', '{{count}} parents', { count: group.parent_group_ids.length })}`
@@ -582,7 +2065,7 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           >
             <span style={{ display: 'grid', justifyItems: 'center', gap: '8px' }}>
               <FolderTree size={32} />
-              {t('photos.peopleWorkspace.groups.empty', 'Create a family or group')}
+              {t('photos.peopleWorkspace.groups.empty', 'Create a group')}
             </span>
           </button>
         ) : (
@@ -614,7 +2097,7 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <span style={{ width: 12, height: 42, borderRadius: '8px', background: color, flex: '0 0 auto' }} />
+                <span style={{ width: 12, height: 42, borderRadius: '8px', background: 'var(--accent-primary)', flex: '0 0 auto' }} />
                 <div style={{ minWidth: 0 }}>
                   <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedGroup.name}</strong>
                   <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
@@ -655,29 +2138,10 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.2fr 0.8fr 68px', gap: '9px' }}>
-              <label>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.groups.name', 'Name')}</span>
-                <input className="glass-input" value={name} onChange={(event) => setName(event.target.value)} disabled={!canEdit} />
-              </label>
-              <label>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.groups.type', 'Type')}</span>
-                <select className="glass-input" value={kind} onChange={(event) => setKind(event.target.value as 'family' | 'group')} disabled={!canEdit}>
-                  <option value="family">{t('photos.peopleWorkspace.groups.family', 'Family')}</option>
-                  <option value="group">{t('photos.peopleWorkspace.groups.group', 'Group')}</option>
-                </select>
-              </label>
-              <label>
-                <span style={labelStyle}>{t('photos.peopleWorkspace.groups.color', 'Color')}</span>
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(event) => setColor(event.target.value)}
-                  disabled={!canEdit}
-                  style={{ width: '100%', height: 42, padding: 3, borderRadius: '9px', border: '1px solid var(--border-color)', background: 'transparent' }}
-                />
-              </label>
-            </div>
+            <label>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.name', 'Name')}</span>
+              <input className="glass-input" value={name} onChange={(event) => setName(event.target.value)} disabled={!canEdit} />
+            </label>
 
             <label>
               <span style={labelStyle}>{t('photos.peopleWorkspace.groups.description', 'Description')}</span>
@@ -707,8 +2171,8 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       style={{
                         padding: '7px 9px',
                         borderRadius: '999px',
-                        border: checked ? `1px solid ${group.color}` : '1px solid var(--border-color)',
-                        background: checked ? `${group.color}22` : 'rgba(148,163,184,0.05)',
+                        border: checked ? '1px solid rgba(99,102,241,0.75)' : '1px solid var(--border-color)',
+                        background: checked ? 'rgba(99,102,241,0.14)' : 'rgba(148,163,184,0.05)',
                         color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         fontSize: '11px',
@@ -729,7 +2193,7 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             </div>
 
             <div>
-              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members', 'People and roles')}</span>
+              <span style={labelStyle}>{t('photos.peopleWorkspace.groups.members', 'People')}</span>
               <div style={{
                 display: 'grid',
                 gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(210px, 1fr))',
@@ -739,35 +2203,23 @@ const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 paddingRight: 2,
               }}>
                 {people.map((person) => {
-                  const member = members.find((candidate) => candidate.person_id === person.id);
+                  const member = members.includes(person.id);
                   return (
                     <div
                       key={person.id}
                       style={{
                         borderRadius: '10px',
-                        border: member ? `1px solid ${color}99` : '1px solid var(--border-color)',
-                        background: member ? `${color}16` : 'rgba(148,163,184,0.04)',
+                        border: member ? '1px solid rgba(99,102,241,0.6)' : '1px solid var(--border-color)',
+                        background: member ? 'rgba(99,102,241,0.10)' : 'rgba(148,163,184,0.04)',
                         padding: '8px',
                       }}
                     >
                       <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: canEdit ? 'pointer' : 'default' }}>
-                        <input type="checkbox" checked={Boolean(member)} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
+                        <input type="checkbox" checked={member} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
                         <span style={{ minWidth: 0, fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {person.display_name}
+                          {person.is_unnamed ? '\u00a0' : person.display_name}
                         </span>
                       </label>
-                      {member && (
-                        <input
-                          value={member.role ?? ''}
-                          onChange={(event) => setMemberRole(person.id, event.target.value)}
-                          disabled={!canEdit}
-                          placeholder={kind === 'family'
-                            ? t('photos.peopleWorkspace.groups.roleFamily', 'Role, e.g. parent')
-                            : t('photos.peopleWorkspace.groups.roleGroup', 'Role, e.g. member')}
-                          className="glass-input"
-                          style={{ marginTop: '7px', padding: '7px 9px', fontSize: '11px' }}
-                        />
-                      )}
                     </div>
                   );
                 })}
@@ -802,7 +2254,7 @@ interface FaceOrganizerProps {
   onError: (message: string | null) => void;
 }
 
-const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
+export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   apiBasePath,
   people,
   clusters,
@@ -1128,7 +2580,11 @@ const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     style={{ minWidth: 0 }}
                   >
                     <option value="">{t('photos.peopleWorkspace.faces.choosePerson', 'Choose person')}</option>
-                    {people.map((person) => <option key={person.id} value={person.id}>{person.display_name}</option>)}
+                    {people.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.is_unnamed ? '\u00a0' : person.display_name}
+                      </option>
+                    ))}
                   </select>
                   <button
                     type="button"

@@ -11,8 +11,8 @@ use crate::media_metadata::ensure_media_metadata;
 use crate::photo_similarity_worker::PhotoSimilarityJob;
 use crate::photo_store::{
     geocode_cache_key, PhotoAlbum, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
-    PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoPersonGroupMember,
-    PhotoSimilarityGroup, PhotoStore,
+    PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
+    PhotoStore,
 };
 use axum::{
     body::Body,
@@ -325,6 +325,8 @@ pub struct PhotoSimilarityGroupResponse {
 pub struct CreatePersonRequest {
     pub display_name: String,
     #[serde(default)]
+    pub is_unnamed: bool,
+    #[serde(default)]
     pub aliases: Vec<String>,
     #[serde(default)]
     pub cluster_ids: Vec<i64>,
@@ -339,25 +341,34 @@ pub struct PatchPersonRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreatePersonGroupRequest {
     pub name: String,
     pub description: Option<String>,
-    pub kind: Option<String>,
-    pub color: Option<String>,
     #[serde(default)]
     pub parent_group_ids: Vec<i64>,
     #[serde(default)]
-    pub members: Vec<PhotoPersonGroupMember>,
+    pub members: Vec<i64>,
+    #[serde(default)]
+    pub exclusive_members: bool,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PatchPersonGroupRequest {
     pub name: Option<String>,
     pub description: Option<String>,
-    pub kind: Option<String>,
-    pub color: Option<String>,
     pub parent_group_ids: Option<Vec<i64>>,
-    pub members: Option<Vec<PhotoPersonGroupMember>>,
+    pub members: Option<Vec<i64>>,
+    #[serde(default)]
+    pub exclusive_members: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovePeopleToPersonGroupRequest {
+    #[serde(default)]
+    pub person_ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1291,7 +1302,7 @@ pub async fn list_person_groups(
             for group in &mut groups {
                 group
                     .members
-                    .retain(|member| visible_person_ids.contains(&member.person_id));
+                    .retain(|person_id| visible_person_ids.contains(person_id));
             }
             (StatusCode::OK, Json(groups)).into_response()
         }
@@ -1311,19 +1322,25 @@ pub async fn create_person_group(
     if !group_members_visible(&state, &payload.members, uid) {
         return (StatusCode::NOT_FOUND, "Person not found").into_response();
     }
-    let member_person_ids = payload
-        .members
-        .iter()
-        .map(|member| member.person_id)
-        .collect::<Vec<_>>();
-    match state.photo_store.create_person_group(
-        payload.name,
-        payload.description,
-        payload.kind.unwrap_or_else(|| "group".to_string()),
-        payload.color.unwrap_or_else(|| "#6366f1".to_string()),
-        payload.parent_group_ids,
-        payload.members,
-    ) {
+    let member_person_ids = payload.members.clone();
+    let result = if payload.exclusive_members {
+        state
+            .photo_store
+            .create_person_group_with_exclusive_members(
+                payload.name,
+                payload.description,
+                payload.parent_group_ids,
+                payload.members,
+            )
+    } else {
+        state.photo_store.create_person_group(
+            payload.name,
+            payload.description,
+            payload.parent_group_ids,
+            payload.members,
+        )
+    };
+    match result {
         Ok(group) => {
             emit_photo_event(
                 &state,
@@ -1335,6 +1352,72 @@ pub async fn create_person_group(
                 },
             );
             (StatusCode::CREATED, Json(group)).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn move_people_to_person_group(
+    headers: axum::http::HeaderMap,
+    Path(group_id): Path<i64>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<MovePeopleToPersonGroupRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !group_members_visible(&state, &payload.person_ids, uid) {
+        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+    }
+    match state
+        .photo_store
+        .move_people_to_person_group(group_id, payload.person_ids.clone())
+    {
+        Ok(Some(group)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: payload.person_ids,
+                    cluster_ids: Vec::new(),
+                    reason: "person_group_members_moved".to_string(),
+                },
+            );
+            (StatusCode::OK, Json(group)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Person group not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn unassign_people_from_person_groups(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<MovePeopleToPersonGroupRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !group_members_visible(&state, &payload.person_ids, uid) {
+        return (StatusCode::NOT_FOUND, "Person not found").into_response();
+    }
+    match state
+        .photo_store
+        .unassign_people_from_person_groups(payload.person_ids.clone())
+    {
+        Ok(()) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: payload.person_ids,
+                    cluster_ids: Vec::new(),
+                    reason: "person_group_members_unassigned".to_string(),
+                },
+            );
+            StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
@@ -1355,20 +1438,27 @@ pub async fn patch_person_group(
             return (StatusCode::NOT_FOUND, "Person not found").into_response();
         }
     }
-    let member_person_ids = payload
-        .members
-        .as_ref()
-        .map(|members| members.iter().map(|member| member.person_id).collect())
-        .unwrap_or_default();
-    match state.photo_store.update_person_group(
-        group_id,
-        payload.name,
-        payload.description,
-        payload.kind,
-        payload.color,
-        payload.parent_group_ids,
-        payload.members,
-    ) {
+    let member_person_ids = payload.members.as_ref().cloned().unwrap_or_default();
+    let result = if payload.exclusive_members {
+        state
+            .photo_store
+            .update_person_group_with_exclusive_members(
+                group_id,
+                payload.name,
+                payload.description,
+                payload.parent_group_ids,
+                payload.members,
+            )
+    } else {
+        state.photo_store.update_person_group(
+            group_id,
+            payload.name,
+            payload.description,
+            payload.parent_group_ids,
+            payload.members,
+        )
+    };
+    match result {
         Ok(Some(group)) => {
             emit_photo_event(
                 &state,
@@ -1856,11 +1946,18 @@ pub async fn create_person(
     if !clusters_visible(&state, &payload.cluster_ids, uid) {
         return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
     }
-    match state.photo_store.create_person(
-        payload.display_name,
-        payload.aliases,
-        payload.cluster_ids,
-    ) {
+    let result = if payload.is_unnamed {
+        state.photo_store.create_unnamed_person(
+            payload.display_name,
+            payload.aliases,
+            payload.cluster_ids,
+        )
+    } else {
+        state
+            .photo_store
+            .create_person(payload.display_name, payload.aliases, payload.cluster_ids)
+    };
+    match result {
         Ok(person) => {
             emit_photo_event(
                 &state,
@@ -3014,15 +3111,8 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
     }
 }
 
-fn group_members_visible(
-    state: &super::ApiState,
-    members: &[PhotoPersonGroupMember],
-    uid: u32,
-) -> bool {
-    let requested = members
-        .iter()
-        .map(|member| member.person_id)
-        .collect::<HashSet<_>>();
+fn group_members_visible(state: &super::ApiState, members: &[i64], uid: u32) -> bool {
+    let requested = members.iter().copied().collect::<HashSet<_>>();
     if requested.is_empty() {
         return true;
     }

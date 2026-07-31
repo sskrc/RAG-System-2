@@ -51,6 +51,7 @@ interface PhotoFace {
   effective_cluster_key?: string | null;
   person_id?: number | null;
   person_name?: string | null;
+  person_is_unnamed?: boolean;
   detector_face_id?: string | null;
   bbox_x: number;
   bbox_y: number;
@@ -68,6 +69,7 @@ interface PhotoAssetDetail {
 interface PhotoPerson {
   id: number;
   display_name: string;
+  is_unnamed?: boolean;
   aliases: string[];
   primary_cluster_id?: number | null;
   representative_face_id?: number | null;
@@ -76,6 +78,10 @@ interface PhotoPerson {
   asset_count: number;
   face_count: number;
 }
+
+const visiblePhotoPersonName = (person: PhotoPerson) => (
+  person.is_unnamed ? '' : person.display_name
+);
 
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
@@ -1150,6 +1156,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
         : { asset: previewAsset, faces: [] }}
       onClose={requestCloseFullPreview}
       onPhotoFaceSelect={openPhotoSubjectFromPreview}
+      photoApiBase={apiBasePath}
+      onPhotoFacesChanged={loadPeopleAndClusters}
       onPrev={hasPreviewPrev ? () => movePreview(-1) : undefined}
       onNext={hasPreviewNext ? () => movePreview(1) : undefined}
       hasPrev={hasPreviewPrev}
@@ -1279,6 +1287,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
     return {
       id: -activeCluster.id,
       display_name: activeCluster.person_name ?? activeCluster.cluster_key,
+      is_unnamed: !activeCluster.person_name,
       aliases: activeCluster.person_name ? [activeCluster.cluster_key] : [],
       primary_cluster_id: activeCluster.id,
       cluster_ids: [activeCluster.id],
@@ -1291,7 +1300,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   useEffect(() => {
     if (activePerson) {
-      setPersonNameDraft(activePerson.display_name);
+      setPersonNameDraft(visiblePhotoPersonName(activePerson));
       return;
     }
     if (activeCluster) {
@@ -2027,14 +2036,16 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   const searchPersonCandidateTile = (person: PhotoPerson) => {
     const faceId = getPersonAvatarFaceId(person);
+    const personName = visiblePhotoPersonName(person);
+    const accessibleName = personName || t('photos.unknown.face', 'Unknown face');
     return (
       <button
         key={person.id}
         type="button"
         onClick={() => openPersonView(person)}
         className="glass"
-        aria-label={person.display_name}
-        title={person.display_name}
+        aria-label={accessibleName}
+        title={accessibleName}
         style={{
           minWidth: 0,
           minHeight: '72px',
@@ -2050,10 +2061,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           textAlign: 'left',
         }}
       >
-        <FaceThumbnailAvatar faceId={faceId} label={person.display_name} size={52} apiBasePath={apiBasePath} />
+        <FaceThumbnailAvatar faceId={faceId} label={accessibleName} size={52} apiBasePath={apiBasePath} />
         <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span style={{ fontSize: '13px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {person.display_name}
+            {personName || '\u00a0'}
           </span>
           <span style={{ color: 'var(--text-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
@@ -2069,7 +2080,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       key: `person-${person.id}`,
       kind: 'person' as const,
       id: person.id,
-      label: person.display_name,
+      label: visiblePhotoPersonName(person),
       count: person.asset_count,
       faceId: getPersonAvatarFaceId(person),
     })),
@@ -2458,6 +2469,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
 
   if (activeFocusPerson) {
     const activePerson = activeFocusPerson;
+    const activePersonName = visiblePhotoPersonName(activePerson);
+    const activePersonAccessibleName = activePersonName || t('photos.unknown.face', 'Unknown face');
     const isClusterView = activeFocusType === 'cluster';
     const activeSubjectId = isClusterView ? activeCluster?.id : activePerson.id;
     return (
@@ -2480,7 +2493,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                   <FaceThumbnailAvatar
                     faceId={getPersonAvatarFaceId(activePerson)}
-                    label={activePerson.display_name}
+                    label={activePersonAccessibleName}
                     size={80}
                     apiBasePath={apiBasePath}
                   />
@@ -2529,7 +2542,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                     ) : (
                       <div
                         className="glass"
-                        title={activePerson.display_name}
+                        title={activePersonAccessibleName}
                         style={{
                           padding: '12px 14px',
                           borderRadius: '12px',
@@ -2542,7 +2555,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                           wordBreak: 'break-word',
                         }}
                       >
-                        {activePerson.display_name}
+                        {activePersonName || '\u00a0'}
                       </div>
                     )}
                   </div>
@@ -2752,103 +2765,19 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               clusters={clusters}
               isMobile={isMobile}
               canEdit={canEditPeople}
-              onPeopleReload={loadPeopleAndClusters}
-              overview={(
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: peopleListGridColumns,
-                    gap: '14px 10px',
-                    alignItems: 'start',
-                    padding: isMobile ? '0 12px' : 0,
-                  }}
-                >
-                  {people.map((person) => {
-                    const faceId = getPersonAvatarFaceId(person);
-                    return (
-                      <button
-                        key={person.id}
-                        data-photo-gallery-item={person.id}
-                        type="button"
-                        onClick={() => openPersonView(person)}
-                        aria-label={person.display_name}
-                        title={person.display_name}
-                        style={{
-                          width: '100%',
-                          minWidth: 0,
-                          padding: 0,
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--text-primary)',
-                          textAlign: 'center',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: '7px',
-                        }}
-                      >
-                        <FaceThumbnailAvatar faceId={faceId} label={person.display_name} size={peopleAvatarSize} apiBasePath={apiBasePath} />
-                        <span
-                          style={{
-                            width: '100%',
-                            color: 'var(--text-primary)',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            lineHeight: 1.25,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {person.display_name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {unnamedClusters.map((cluster) => (
-                    <button
-                      key={cluster.id}
-                      data-photo-gallery-item={-cluster.id}
-                      type="button"
-                      onClick={() => openClusterAssets(cluster.id)}
-                      aria-label={cluster.cluster_key}
-                      title={cluster.cluster_key}
-                      style={{
-                        width: '100%',
-                        minWidth: 0,
-                        padding: 0,
-                        border: 'none',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        textAlign: 'center',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '7px',
-                      }}
-                    >
-                      <FaceThumbnailAvatar faceId={cluster.representative_face_id} label={cluster.cluster_key} size={peopleAvatarSize} apiBasePath={apiBasePath} />
-                      <span
-                        style={{
-                          width: '100%',
-                          color: 'var(--text-primary)',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          lineHeight: 1.25,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {cluster.cluster_key}
-                      </span>
-                    </button>
-                  ))}
-                  {people.length === 0 && unnamedClusters.length === 0 && <EmptyState icon={<Users size={34} />} label={t('photos.empty.noPeople', 'No named people')} />}
-                </div>
+              gridTemplateColumns={peopleListGridColumns}
+              avatarSize={peopleAvatarSize}
+              renderFaceAvatar={(faceId, label, size) => (
+                <FaceThumbnailAvatar
+                  faceId={faceId}
+                  label={label}
+                  size={size}
+                  apiBasePath={apiBasePath}
+                />
               )}
+              onPersonOpen={(personId) => openPersonSubject(personId, null)}
+              onClusterOpen={openClusterAssets}
+              onPeopleReload={loadPeopleAndClusters}
             />
           )}
 
@@ -3627,6 +3556,7 @@ const PersonMergeModal: React.FC<{
   apiBasePath,
 }) => {
   const { t } = useTranslation();
+  const currentPersonName = currentPerson ? visiblePhotoPersonName(currentPerson) : '';
 
   useEffect(() => {
     if (!isOpen) return;
@@ -3733,7 +3663,10 @@ const PersonMergeModal: React.FC<{
                       {t('photos.personView.mergeWindowTitle', 'Merge into existing person')}
                     </h3>
                     <div style={{ marginTop: '3px', fontSize: '12px', color: 'rgba(255, 255, 255, 0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t('photos.personView.mergeWindowSubtitle', { name: currentPerson.display_name, defaultValue: 'Choose a person to merge {{name}} into' })}
+                      {t('photos.personView.mergeWindowSubtitle', {
+                        name: currentPersonName || t('photos.unknown.face', 'Unknown face'),
+                        defaultValue: 'Choose a person to merge {{name}} into',
+                      })}
                     </div>
                   </div>
                 </div>
@@ -3795,6 +3728,8 @@ const PersonMergeModal: React.FC<{
                   <div style={{ display: 'grid', gridTemplateColumns: cardGridColumns, gap: '12px' }}>
                     {candidates.map((person) => {
                       const busy = busyTargetId === person.id;
+                      const personName = visiblePhotoPersonName(person);
+                      const accessibleName = personName || t('photos.unknown.face', 'Unknown face');
                       return (
                         <button
                           key={person.id}
@@ -3817,13 +3752,13 @@ const PersonMergeModal: React.FC<{
                             transition: 'all 0.18s ease',
                             textAlign: 'center',
                           }}
-                          aria-label={person.display_name}
-                          title={person.display_name}
+                          aria-label={accessibleName}
+                          title={accessibleName}
                         >
-                          <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={person.display_name} size={72} apiBasePath={apiBasePath} />
+                          <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} apiBasePath={apiBasePath} />
                           <div style={{ width: '100%', minWidth: 0 }}>
                             <div style={{ fontSize: '14px', fontWeight: 800, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {person.display_name}
+                              {personName || '\u00a0'}
                             </div>
                             <div style={{ marginTop: '5px', fontSize: '11px', color: 'rgba(255,255,255,0.55)' }}>
                               {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}

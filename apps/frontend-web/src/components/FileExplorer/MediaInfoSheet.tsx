@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+    AlertTriangle,
     Aperture,
     Camera,
+    Check,
+    ChevronRight,
     Clock,
+    ExternalLink,
     Film,
     Hash,
     Info,
+    Loader2,
     MapPin,
+    Pencil,
+    Search,
     User,
+    UserRoundX,
     X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -97,6 +106,7 @@ export interface PreviewPhotoFace {
     id: number;
     person_id?: number | null;
     person_name?: string | null;
+    person_is_unnamed?: boolean;
     effective_cluster_id?: number | null;
     effective_cluster_key?: string | null;
     cluster_key?: string | null;
@@ -112,6 +122,17 @@ export interface PreviewPhotoFace {
 export interface PreviewPhotoDetail {
     asset: PreviewPhotoAsset;
     faces: PreviewPhotoFace[];
+}
+
+export interface PreviewPhotoPerson {
+    id: number;
+    display_name: string;
+    is_unnamed?: boolean;
+    primary_cluster_id?: number | null;
+    representative_face_id?: number | null;
+    cluster_ids: number[];
+    asset_count?: number;
+    face_count?: number;
 }
 
 interface PreviewMetadata {
@@ -159,6 +180,14 @@ interface MediaInfoSheetProps {
     photoDetail?: PreviewPhotoDetail | null;
     faceThumbnailUrl?: (faceId: number) => string;
     onFaceSelect?: (face: PreviewPhotoFace) => void;
+    onFaceSetName?: (face: PreviewPhotoFace, name: string) => Promise<void>;
+    onFaceMarkNotFace?: (face: PreviewPhotoFace) => Promise<void>;
+    onFaceMoveToPerson?: (
+        face: PreviewPhotoFace,
+        person: PreviewPhotoPerson,
+    ) => Promise<void>;
+    onFaceUnassign?: (face: PreviewPhotoFace) => Promise<void>;
+    loadFacePeople?: () => Promise<PreviewPhotoPerson[]>;
     /** Session-local rotation (degrees) already applied client-side but not yet
      * reflected in the fetched metadata; shifts the displayed Orientation. */
     sessionRotationDegrees?: number;
@@ -472,7 +501,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
 const PersonFaceChip: React.FC<{
     name: string;
     thumbnailUrl: string;
-    onSelect?: () => void;
+    onSelect?: (anchor: HTMLButtonElement) => void;
     selectLabel?: string;
 }> = ({ name, thumbnailUrl, onSelect, selectLabel }) => {
     const [failed, setFailed] = useState(false);
@@ -480,8 +509,8 @@ const PersonFaceChip: React.FC<{
     return (
         <button
             type="button"
-            title={name}
-            onClick={onSelect}
+            title={selectLabel || name}
+            onClick={(event) => onSelect?.(event.currentTarget)}
             disabled={!onSelect}
             aria-label={selectLabel || name}
             className="media-info-person-chip no-preview-zoom"
@@ -537,9 +566,624 @@ const PersonFaceChip: React.FC<{
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
             }}>
-                {name}
+                {name || '\u00a0'}
             </span>
         </button>
+    );
+};
+
+type FaceMenuAnchor = {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+};
+
+type FaceActionMode = 'menu' | 'name' | 'reassign' | 'not-face';
+
+const FaceActionOverlay: React.FC<{
+    face: PreviewPhotoFace;
+    anchor: FaceMenuAnchor;
+    thumbnailUrl: string;
+    onClose: () => void;
+    onJump?: (face: PreviewPhotoFace) => void;
+    onSetName?: (face: PreviewPhotoFace, name: string) => Promise<void>;
+    onMarkNotFace?: (face: PreviewPhotoFace) => Promise<void>;
+    onMoveToPerson?: (face: PreviewPhotoFace, person: PreviewPhotoPerson) => Promise<void>;
+    onUnassign?: (face: PreviewPhotoFace) => Promise<void>;
+    loadPeople?: () => Promise<PreviewPhotoPerson[]>;
+    personThumbnailUrl: (faceId: number) => string;
+}> = ({
+    face,
+    anchor,
+    thumbnailUrl,
+    onClose,
+    onJump,
+    onSetName,
+    onMarkNotFace,
+    onMoveToPerson,
+    onUnassign,
+    loadPeople,
+    personThumbnailUrl,
+}) => {
+    const { t } = useTranslation();
+    const [mode, setMode] = useState<FaceActionMode>('menu');
+    const [nameDraft, setNameDraft] = useState('');
+    const [people, setPeople] = useState<PreviewPhotoPerson[]>([]);
+    const [peopleLoading, setPeopleLoading] = useState(false);
+    const [search, setSearch] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const personName = face.person_is_unnamed ? '' : (face.person_name?.trim() || '');
+    const isUnnamed = face.person_id == null || face.person_is_unnamed || !personName;
+    const canJump = Boolean(
+        onJump && (face.person_id != null || face.effective_cluster_id != null),
+    );
+
+    useEffect(() => {
+        if (mode !== 'reassign' || !loadPeople) return undefined;
+        let cancelled = false;
+        setPeopleLoading(true);
+        setError(null);
+        void loadPeople()
+            .then((items) => {
+                if (!cancelled) setPeople(items);
+            })
+            .catch((loadError: unknown) => {
+                if (!cancelled) {
+                    setError(loadError instanceof Error
+                        ? loadError.message
+                        : t('preview.mediaInfo.faceActions.loadPeopleFailed', 'Failed to load people'));
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setPeopleLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [loadPeople, mode, t]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !busy) onClose();
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [busy, onClose]);
+
+    const runAction = async (action: () => Promise<void>) => {
+        setBusy(true);
+        setError(null);
+        try {
+            await action();
+            onClose();
+        } catch (actionError: unknown) {
+            setError(actionError instanceof Error
+                ? actionError.message
+                : t('preview.mediaInfo.faceActions.actionFailed', 'The operation failed'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const menuButtonStyle = (danger = false): React.CSSProperties => ({
+        width: '100%',
+        minHeight: '42px',
+        padding: '10px 12px',
+        border: 'none',
+        borderRadius: '10px',
+        background: 'transparent',
+        color: danger ? '#f87171' : 'var(--text-primary)',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+        textAlign: 'left',
+        fontSize: '13px',
+        fontWeight: 700,
+        cursor: 'pointer',
+    });
+
+    if (mode === 'menu') {
+        const showBelow = anchor.top < 300;
+        const menuWidth = Math.min(312, window.innerWidth - 24);
+        const left = Math.min(
+            window.innerWidth - menuWidth - 12,
+            Math.max(12, anchor.left + anchor.width / 2 - menuWidth / 2),
+        );
+        return createPortal(
+            <>
+                <div
+                    role="presentation"
+                    onPointerDown={onClose}
+                    style={{ position: 'fixed', inset: 0, zIndex: 12040 }}
+                />
+                <motion.div
+                    role="menu"
+                    data-photo-face-action-overlay="true"
+                    initial={{ opacity: 0, scale: 0.96, y: showBelow ? -4 : 4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    className="glass no-preview-zoom"
+                    style={{
+                        position: 'fixed',
+                        zIndex: 12041,
+                        left,
+                        top: showBelow ? anchor.top + anchor.height + 8 : undefined,
+                        bottom: showBelow ? undefined : window.innerHeight - anchor.top + 8,
+                        width: menuWidth,
+                        padding: '8px',
+                        borderRadius: '14px',
+                        border: '1px solid rgba(255,255,255,0.14)',
+                        background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
+                        boxShadow: '0 22px 48px rgba(0,0,0,0.42)',
+                    }}
+                    onPointerDown={(event) => event.stopPropagation()}
+                >
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '7px 8px 10px',
+                        borderBottom: '1px solid var(--border-color)',
+                        marginBottom: '4px',
+                    }}>
+                        <span style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            overflow: 'hidden',
+                            background: 'rgba(255,255,255,0.08)',
+                            flex: '0 0 auto',
+                        }}>
+                            <DeferredThumbnailImage
+                                src={thumbnailUrl}
+                                alt=""
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                        </span>
+                        <span style={{
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            color: 'var(--text-primary)',
+                        }}>
+                            {personName || t('preview.mediaInfo.faceActions.unnamed', 'Name not set')}
+                        </span>
+                    </div>
+
+                    {isUnnamed && onSetName && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            style={menuButtonStyle()}
+                            onClick={() => {
+                                setError(null);
+                                setMode('name');
+                            }}
+                        >
+                            <Pencil size={17} />
+                            <span style={{ flex: 1 }}>
+                                {t('preview.mediaInfo.faceActions.setName', 'Set name')}
+                            </span>
+                            <ChevronRight size={16} />
+                        </button>
+                    )}
+
+                    {canJump && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            style={menuButtonStyle()}
+                            onClick={() => {
+                                onClose();
+                                onJump?.(face);
+                            }}
+                        >
+                            <ExternalLink size={17} />
+                            {t('preview.mediaInfo.faceActions.jump', 'Open in People')}
+                        </button>
+                    )}
+
+                    {onMarkNotFace && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            style={menuButtonStyle(true)}
+                            onClick={() => {
+                                setError(null);
+                                setMode('not-face');
+                            }}
+                        >
+                            <AlertTriangle size={17} />
+                            {t(
+                                'preview.mediaInfo.faceActions.notFace',
+                                'This is not a human face',
+                            )}
+                        </button>
+                    )}
+
+                    {!isUnnamed && onMoveToPerson && onUnassign && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            style={menuButtonStyle(true)}
+                            onClick={() => {
+                                setError(null);
+                                setMode('reassign');
+                            }}
+                        >
+                            <UserRoundX size={17} />
+                            <span style={{
+                                flex: 1,
+                                minWidth: 0,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                            }}>
+                                {t('preview.mediaInfo.faceActions.notPerson', {
+                                    name: personName,
+                                    defaultValue: 'This is not {{name}}',
+                                })}
+                            </span>
+                            <ChevronRight size={16} />
+                        </button>
+                    )}
+                </motion.div>
+            </>,
+            document.body,
+        );
+    }
+
+    const filteredPeople = people
+        .filter((person) => person.id !== face.person_id)
+        .filter((person) => !person.is_unnamed && person.display_name.trim())
+        .filter((person) => (
+            !search.trim()
+            || person.display_name.toLowerCase().includes(search.trim().toLowerCase())
+        ));
+    const dialogTitle = mode === 'name'
+        ? t('preview.mediaInfo.faceActions.setName', 'Set name')
+        : mode === 'not-face'
+            ? t('preview.mediaInfo.faceActions.notFace', 'This is not a human face')
+            : t('preview.mediaInfo.faceActions.notPerson', {
+                name: personName,
+                defaultValue: 'This is not {{name}}',
+            });
+
+    return createPortal(
+        <div style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 12050,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '18px',
+        }}>
+            <motion.div
+                className="modal-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                onClick={() => {
+                    if (!busy) onClose();
+                }}
+                style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'rgba(4,6,15,0.74)',
+                    backdropFilter: 'blur(8px)',
+                }}
+            />
+            <motion.div
+                role="dialog"
+                data-photo-face-action-overlay="true"
+                aria-modal="true"
+                aria-label={dialogTitle}
+                initial={{ opacity: 0, scale: 0.96, y: 14 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                className="modal-content glass"
+                onClick={(event) => event.stopPropagation()}
+                style={{
+                    position: 'relative',
+                    zIndex: 1,
+                    width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)',
+                    maxHeight: 'min(720px, calc(100vh - 36px))',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    borderRadius: '18px',
+                    border: '1px solid rgba(255,255,255,0.13)',
+                    background: 'color-mix(in srgb, var(--surface-color) 97%, #0b1020)',
+                    boxShadow: '0 28px 70px rgba(0,0,0,0.48)',
+                    overflow: 'hidden',
+                }}
+            >
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '16px 18px',
+                    borderBottom: '1px solid var(--border-color)',
+                }}>
+                    <strong style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: '15px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                    }}>
+                        {dialogTitle}
+                    </strong>
+                    <button
+                        type="button"
+                        className="ui-secondary-action"
+                        onClick={onClose}
+                        disabled={busy}
+                        aria-label={t('common.close', 'Close')}
+                        style={{ width: 34, height: 34, padding: 0, borderRadius: '9px' }}
+                    >
+                        <X size={17} />
+                    </button>
+                </div>
+
+                <div style={{
+                    padding: '18px',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '14px',
+                }}>
+                    {mode === 'name' && (
+                        <form
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                const nextName = nameDraft.trim();
+                                if (nextName && onSetName) {
+                                    void runAction(() => onSetName(face, nextName));
+                                }
+                            }}
+                            style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+                        >
+                            <input
+                                autoFocus
+                                className="glass-input"
+                                value={nameDraft}
+                                onChange={(event) => setNameDraft(event.target.value)}
+                                placeholder={t(
+                                    'preview.mediaInfo.faceActions.namePlaceholder',
+                                    'Person name',
+                                )}
+                                disabled={busy}
+                            />
+                            <button
+                                type="submit"
+                                className="ui-primary-action"
+                                disabled={busy || !nameDraft.trim()}
+                                style={{ alignSelf: 'flex-end' }}
+                            >
+                                {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                                {t('common.save', 'Save')}
+                            </button>
+                        </form>
+                    )}
+
+                    {mode === 'not-face' && (
+                        <>
+                            <p style={{
+                                margin: 0,
+                                color: 'var(--text-secondary)',
+                                fontSize: '13px',
+                                lineHeight: 1.6,
+                            }}>
+                                {t(
+                                    'preview.mediaInfo.faceActions.notFaceConfirm',
+                                    'Remove this detection from People? This only affects this face.',
+                                )}
+                            </p>
+                            <button
+                                type="button"
+                                disabled={busy || !onMarkNotFace}
+                                onClick={() => {
+                                    if (onMarkNotFace) void runAction(() => onMarkNotFace(face));
+                                }}
+                                style={{
+                                    alignSelf: 'flex-end',
+                                    minHeight: 40,
+                                    padding: '9px 13px',
+                                    borderRadius: '10px',
+                                    border: '1px solid rgba(239,68,68,0.4)',
+                                    background: 'rgba(239,68,68,0.14)',
+                                    color: '#f87171',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    fontWeight: 800,
+                                    cursor: busy ? 'wait' : 'pointer',
+                                }}
+                            >
+                                {busy ? <Loader2 size={16} className="animate-spin" /> : <AlertTriangle size={16} />}
+                                {t('preview.mediaInfo.faceActions.notFace', 'This is not a human face')}
+                            </button>
+                        </>
+                    )}
+
+                    {mode === 'reassign' && (
+                        <>
+                            <p style={{
+                                margin: 0,
+                                color: 'var(--text-secondary)',
+                                fontSize: '13px',
+                                lineHeight: 1.55,
+                            }}>
+                                {t(
+                                    'preview.mediaInfo.faceActions.chooseDestination',
+                                    'Assign this face to another person, or leave it unassigned.',
+                                )}
+                            </p>
+                            <div style={{ position: 'relative' }}>
+                                <Search
+                                    size={16}
+                                    style={{
+                                        position: 'absolute',
+                                        left: 12,
+                                        top: '50%',
+                                        transform: 'translateY(-50%)',
+                                        color: 'var(--text-muted)',
+                                        pointerEvents: 'none',
+                                    }}
+                                />
+                                <input
+                                    className="glass-input"
+                                    value={search}
+                                    onChange={(event) => setSearch(event.target.value)}
+                                    placeholder={t(
+                                        'preview.mediaInfo.faceActions.searchPeople',
+                                        'Search people',
+                                    )}
+                                    style={{ width: '100%', paddingLeft: 36 }}
+                                    disabled={busy}
+                                />
+                            </div>
+
+                            <div style={{
+                                minHeight: 120,
+                                maxHeight: 330,
+                                overflowY: 'auto',
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                                gap: '8px',
+                            }}>
+                                {peopleLoading ? (
+                                    <div style={{
+                                        gridColumn: '1 / -1',
+                                        minHeight: 120,
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        color: 'var(--text-muted)',
+                                    }}>
+                                        <Loader2 size={22} className="animate-spin" />
+                                    </div>
+                                ) : filteredPeople.length === 0 ? (
+                                    <div style={{
+                                        gridColumn: '1 / -1',
+                                        minHeight: 120,
+                                        display: 'grid',
+                                        placeItems: 'center',
+                                        color: 'var(--text-muted)',
+                                        fontSize: '13px',
+                                    }}>
+                                        {t(
+                                            'preview.mediaInfo.faceActions.noPeople',
+                                            'No other people found',
+                                        )}
+                                    </div>
+                                ) : filteredPeople.map((person) => (
+                                    <button
+                                        key={person.id}
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => {
+                                            if (onMoveToPerson) {
+                                                void runAction(() => onMoveToPerson(face, person));
+                                            }
+                                        }}
+                                        style={{
+                                            minWidth: 0,
+                                            padding: '9px',
+                                            borderRadius: '12px',
+                                            border: '1px solid var(--border-color)',
+                                            background: 'rgba(255,255,255,0.04)',
+                                            color: 'var(--text-primary)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '9px',
+                                            cursor: busy ? 'wait' : 'pointer',
+                                            textAlign: 'left',
+                                        }}
+                                    >
+                                        <span style={{
+                                            width: 38,
+                                            height: 38,
+                                            flex: '0 0 auto',
+                                            borderRadius: '50%',
+                                            overflow: 'hidden',
+                                            display: 'grid',
+                                            placeItems: 'center',
+                                            background: 'rgba(255,255,255,0.08)',
+                                        }}>
+                                            {person.representative_face_id ? (
+                                                <DeferredThumbnailImage
+                                                    src={personThumbnailUrl(person.representative_face_id)}
+                                                    alt=""
+                                                    style={{
+                                                        width: '100%',
+                                                        height: '100%',
+                                                        objectFit: 'cover',
+                                                    }}
+                                                />
+                                            ) : <User size={18} />}
+                                        </span>
+                                        <span style={{
+                                            minWidth: 0,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap',
+                                            fontSize: '12px',
+                                            fontWeight: 800,
+                                        }}>
+                                            {person.display_name}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <button
+                                type="button"
+                                disabled={busy || !onUnassign}
+                                onClick={() => {
+                                    if (onUnassign) void runAction(() => onUnassign(face));
+                                }}
+                                style={{
+                                    minHeight: 42,
+                                    padding: '9px 12px',
+                                    borderRadius: '10px',
+                                    border: '1px solid rgba(239,68,68,0.36)',
+                                    background: 'rgba(239,68,68,0.10)',
+                                    color: '#f87171',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '8px',
+                                    fontWeight: 800,
+                                    cursor: busy ? 'wait' : 'pointer',
+                                }}
+                            >
+                                {busy ? <Loader2 size={16} className="animate-spin" /> : <UserRoundX size={16} />}
+                                {t('preview.mediaInfo.faceActions.unassign', 'Leave unassigned')}
+                            </button>
+                        </>
+                    )}
+
+                    {error && (
+                        <div style={{
+                            padding: '9px 11px',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(239,68,68,0.34)',
+                            background: 'rgba(239,68,68,0.10)',
+                            color: '#fca5a5',
+                            fontSize: '12px',
+                        }}>
+                            {error}
+                        </div>
+                    )}
+                </div>
+            </motion.div>
+        </div>,
+        document.body,
     );
 };
 
@@ -552,9 +1196,18 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     photoDetail,
     faceThumbnailUrl,
     onFaceSelect,
+    onFaceSetName,
+    onFaceMarkNotFace,
+    onFaceMoveToPerson,
+    onFaceUnassign,
+    loadFacePeople,
     sessionRotationDegrees = 0,
 }) => {
     const { t } = useTranslation();
+    const [faceAction, setFaceAction] = useState<{
+        face: PreviewPhotoFace;
+        anchor: FaceMenuAnchor;
+    } | null>(null);
 
     const asset = photoDetail?.asset;
     const faces = useMemo(
@@ -681,7 +1334,10 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
         const unknownPerson = t('preview.mediaInfo.unknownPerson', 'Unknown');
         return faces.map((face) => ({
             face,
-            name: asText(face.person_name) || unknownPerson,
+            name: face.person_is_unnamed ? '' : (asText(face.person_name) || ''),
+            accessibleName: face.person_is_unnamed
+                ? unknownPerson
+                : (asText(face.person_name) || unknownPerson),
         }));
     }, [faces, t]);
     const faceTotal = peopleFaces.length || asset?.face_count || 0;
@@ -695,6 +1351,13 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     const headerDate = capturedAt || modifiedAt || null;
     const isInline = layout === 'inline';
     const shouldRender = isInline || open;
+    const hasFaceMenu = Boolean(
+        onFaceSelect
+        || onFaceSetName
+        || onFaceMarkNotFace
+        || onFaceMoveToPerson
+        || onFaceUnassign,
+    );
     const locationMap = gpsLat != null && gpsLon != null ? (
         <MapPreviewCard
             lat={gpsLat}
@@ -958,14 +1621,26 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                     key={face.face.id}
                                     name={face.name}
                                     thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(face.face.id)}
-                                    onSelect={
-                                        onFaceSelect && (face.face.person_id != null || face.face.effective_cluster_id != null)
-                                            ? () => onFaceSelect(face.face)
-                                            : undefined
-                                    }
+                                    onSelect={hasFaceMenu
+                                        ? (anchor) => {
+                                            const rect = anchor.getBoundingClientRect();
+                                            setFaceAction({
+                                                face: face.face,
+                                                anchor: {
+                                                    left: rect.left,
+                                                    top: rect.top,
+                                                    width: rect.width,
+                                                    height: rect.height,
+                                                },
+                                            });
+                                        }
+                                        : undefined}
                                     selectLabel={t(
-                                        'preview.mediaInfo.jumpToPerson',
-                                        { name: face.name, defaultValue: 'Open {{name}} in People' },
+                                        'preview.mediaInfo.faceActions.openMenu',
+                                        {
+                                            name: face.accessibleName,
+                                            defaultValue: 'Open actions for {{name}}',
+                                        },
                                     )}
                                 />
                             ))}
@@ -976,38 +1651,65 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
         </div>
     );
 
+    const visibleFaceAction = faceAction
+        && faces.some((face) => face.id === faceAction.face.id)
+        ? faceAction
+        : null;
+    const faceActionOverlay = visibleFaceAction ? (
+        <FaceActionOverlay
+            key={visibleFaceAction.face.id}
+            face={visibleFaceAction.face}
+            anchor={visibleFaceAction.anchor}
+            thumbnailUrl={(faceThumbnailUrl || faceThumbnailUrlById)(visibleFaceAction.face.id)}
+            onClose={() => setFaceAction(null)}
+            onJump={onFaceSelect}
+            onSetName={onFaceSetName}
+            onMarkNotFace={onFaceMarkNotFace}
+            onMoveToPerson={onFaceMoveToPerson}
+            onUnassign={onFaceUnassign}
+            loadPeople={loadFacePeople}
+            personThumbnailUrl={faceThumbnailUrl || faceThumbnailUrlById}
+        />
+    ) : null;
+
     if (!shouldRender) return null;
 
     if (isInline) {
         return (
-            <div className="media-info-inline" aria-label={t('preview.mediaInfo.title', 'Info')}>
-                {content}
-            </div>
+            <>
+                <div className="media-info-inline" aria-label={t('preview.mediaInfo.title', 'Info')}>
+                    {content}
+                </div>
+                {faceActionOverlay}
+            </>
         );
     }
 
     return (
-        <AnimatePresence>
-            {open && (
-                <motion.aside
-                    key="media-info-sheet"
-                    className="media-info-sheet"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={t('preview.mediaInfo.title', 'Info')}
-                    initial={{ y: '100%', opacity: 0.9 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    exit={{ y: '100%', opacity: 0.9 }}
-                    transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-                    style={{
-                        pointerEvents: 'auto',
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    {content}
-                </motion.aside>
-            )}
-        </AnimatePresence>
+        <>
+            <AnimatePresence>
+                {open && (
+                    <motion.aside
+                        key="media-info-sheet"
+                        className="media-info-sheet"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={t('preview.mediaInfo.title', 'Info')}
+                        initial={{ y: '100%', opacity: 0.9 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        exit={{ y: '100%', opacity: 0.9 }}
+                        transition={{ type: 'spring', stiffness: 320, damping: 34 }}
+                        style={{
+                            pointerEvents: 'auto',
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {content}
+                    </motion.aside>
+                )}
+            </AnimatePresence>
+            {faceActionOverlay}
+        </>
     );
 };
 

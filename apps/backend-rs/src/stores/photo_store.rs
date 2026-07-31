@@ -260,6 +260,7 @@ pub struct PhotoUserIndexSettings {
 pub struct PhotoPerson {
     pub id: i64,
     pub display_name: String,
+    pub is_unnamed: bool,
     pub normalized_name: String,
     pub aliases: Vec<String>,
     pub primary_cluster_id: Option<i64>,
@@ -272,22 +273,14 @@ pub struct PhotoPerson {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PhotoPersonGroupMember {
-    pub person_id: i64,
-    pub role: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct PhotoPersonGroup {
     pub id: i64,
     pub name: String,
     pub description: Option<String>,
-    pub kind: String,
-    pub color: String,
     pub parent_group_ids: Vec<i64>,
     pub child_group_ids: Vec<i64>,
-    pub members: Vec<PhotoPersonGroupMember>,
+    pub members: Vec<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -319,6 +312,7 @@ pub struct PhotoAssetFace {
     pub effective_cluster_key: Option<String>,
     pub person_id: Option<i64>,
     pub person_name: Option<String>,
+    pub person_is_unnamed: bool,
     pub detector_face_id: Option<String>,
     pub bbox_x: f64,
     pub bbox_y: f64,
@@ -486,6 +480,11 @@ impl PhotoStore {
                 FOREIGN KEY(primary_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
             );
 
+            CREATE TABLE IF NOT EXISTS photo_unnamed_people (
+                person_id INTEGER PRIMARY KEY,
+                FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS photo_person_clusters (
                 person_id INTEGER NOT NULL,
                 cluster_id INTEGER NOT NULL,
@@ -501,12 +500,9 @@ impl PhotoStore {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 description TEXT,
-                kind TEXT NOT NULL DEFAULT 'group',
-                color TEXT NOT NULL DEFAULT '#6366f1',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
-                CHECK(length(trim(name)) BETWEEN 1 AND 100),
-                CHECK(kind IN ('family', 'group'))
+                CHECK(length(trim(name)) BETWEEN 1 AND 100)
             );
 
             CREATE TABLE IF NOT EXISTS photo_person_group_edges (
@@ -524,7 +520,6 @@ impl PhotoStore {
             CREATE TABLE IF NOT EXISTS photo_person_group_memberships (
                 group_id INTEGER NOT NULL,
                 person_id INTEGER NOT NULL,
-                role TEXT,
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(group_id, person_id),
                 FOREIGN KEY(group_id) REFERENCES photo_person_groups(id) ON DELETE CASCADE,
@@ -1998,29 +1993,62 @@ impl PhotoStore {
         &self,
         name: String,
         description: Option<String>,
-        kind: String,
-        color: String,
         parent_group_ids: Vec<i64>,
-        members: Vec<PhotoPersonGroupMember>,
+        members: Vec<i64>,
+    ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_group_with_membership_mode(
+            name,
+            description,
+            parent_group_ids,
+            members,
+            false,
+        )
+    }
+
+    pub fn create_person_group_with_exclusive_members(
+        &self,
+        name: String,
+        description: Option<String>,
+        parent_group_ids: Vec<i64>,
+        members: Vec<i64>,
+    ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_group_with_membership_mode(
+            name,
+            description,
+            parent_group_ids,
+            members,
+            true,
+        )
+    }
+
+    fn create_person_group_with_membership_mode(
+        &self,
+        name: String,
+        description: Option<String>,
+        parent_group_ids: Vec<i64>,
+        members: Vec<i64>,
+        exclusive_members: bool,
     ) -> Result<PhotoPersonGroup, Box<dyn std::error::Error + Send + Sync>> {
         let name = clean_group_name(name)?;
         let description = clean_optional(description);
-        let kind = clean_group_kind(&kind)?.to_string();
-        let color = clean_group_color(&color)?;
         let now = unix_now();
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         tx.execute(
             r#"
             INSERT INTO photo_person_groups (
-                name, description, kind, color, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                name, description, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?3)
             "#,
-            params![name, description, kind, color, now],
+            params![name, description, now],
         )?;
         let group_id = tx.last_insert_rowid();
         replace_person_group_parents(&tx, group_id, &parent_group_ids, now)?;
-        replace_person_group_members(&tx, group_id, &members, now)?;
+        if exclusive_members {
+            move_people_to_person_group(&tx, group_id, &members, now)?;
+        } else {
+            replace_person_group_members(&tx, group_id, &members, now)?;
+        }
         let group = load_person_group(&tx, group_id)?
             .ok_or_else(|| "created person group not found".to_string())?;
         tx.commit()?;
@@ -2032,10 +2060,45 @@ impl PhotoStore {
         group_id: i64,
         name: Option<String>,
         description: Option<String>,
-        kind: Option<String>,
-        color: Option<String>,
         parent_group_ids: Option<Vec<i64>>,
-        members: Option<Vec<PhotoPersonGroupMember>>,
+        members: Option<Vec<i64>>,
+    ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        self.update_person_group_with_membership_mode(
+            group_id,
+            name,
+            description,
+            parent_group_ids,
+            members,
+            false,
+        )
+    }
+
+    pub fn update_person_group_with_exclusive_members(
+        &self,
+        group_id: i64,
+        name: Option<String>,
+        description: Option<String>,
+        parent_group_ids: Option<Vec<i64>>,
+        members: Option<Vec<i64>>,
+    ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        self.update_person_group_with_membership_mode(
+            group_id,
+            name,
+            description,
+            parent_group_ids,
+            members,
+            true,
+        )
+    }
+
+    fn update_person_group_with_membership_mode(
+        &self,
+        group_id: i64,
+        name: Option<String>,
+        description: Option<String>,
+        parent_group_ids: Option<Vec<i64>>,
+        members: Option<Vec<i64>>,
+        exclusive_members: bool,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
@@ -2049,39 +2112,57 @@ impl PhotoStore {
         let next_description = description
             .map(|value| clean_optional(Some(value)))
             .unwrap_or(current.description);
-        let next_kind = match kind {
-            Some(value) => clean_group_kind(&value)?.to_string(),
-            None => current.kind,
-        };
-        let next_color = match color {
-            Some(value) => clean_group_color(&value)?,
-            None => current.color,
-        };
         let now = unix_now();
         tx.execute(
             r#"
             UPDATE photo_person_groups
-            SET name = ?1, description = ?2, kind = ?3, color = ?4, updated_at = ?5
-            WHERE id = ?6
+            SET name = ?1, description = ?2, updated_at = ?3
+            WHERE id = ?4
             "#,
-            params![
-                next_name,
-                next_description,
-                next_kind,
-                next_color,
-                now,
-                group_id
-            ],
+            params![next_name, next_description, now, group_id],
         )?;
         if let Some(parent_group_ids) = parent_group_ids {
             replace_person_group_parents(&tx, group_id, &parent_group_ids, now)?;
         }
         if let Some(members) = members {
-            replace_person_group_members(&tx, group_id, &members, now)?;
+            if exclusive_members {
+                replace_person_group_members(&tx, group_id, &members, now)?;
+                move_people_to_person_group(&tx, group_id, &members, now)?;
+            } else {
+                replace_person_group_members(&tx, group_id, &members, now)?;
+            }
         }
         let group = load_person_group(&tx, group_id)?;
         tx.commit()?;
         Ok(group)
+    }
+
+    pub fn move_people_to_person_group(
+        &self,
+        group_id: i64,
+        person_ids: Vec<i64>,
+    ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        if load_person_group(&tx, group_id)?.is_none() {
+            return Ok(None);
+        }
+        let now = unix_now();
+        move_people_to_person_group(&tx, group_id, &person_ids, now)?;
+        let group = load_person_group(&tx, group_id)?;
+        tx.commit()?;
+        Ok(group)
+    }
+
+    pub fn unassign_people_from_person_groups(
+        &self,
+        person_ids: Vec<i64>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        unassign_people_from_person_groups(&tx, &person_ids, unix_now())?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn delete_person_group(
@@ -2101,6 +2182,25 @@ impl PhotoStore {
         aliases: Vec<String>,
         cluster_ids: Vec<i64>,
     ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_with_unnamed_state(display_name, aliases, cluster_ids, false)
+    }
+
+    pub fn create_unnamed_person(
+        &self,
+        display_name: String,
+        aliases: Vec<String>,
+        cluster_ids: Vec<i64>,
+    ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_person_with_unnamed_state(display_name, aliases, cluster_ids, true)
+    }
+
+    fn create_person_with_unnamed_state(
+        &self,
+        display_name: String,
+        aliases: Vec<String>,
+        cluster_ids: Vec<i64>,
+        is_unnamed: bool,
+    ) -> Result<PhotoPerson, Box<dyn std::error::Error + Send + Sync>> {
         let display_name = display_name.trim().to_string();
         if display_name.is_empty() {
             return Err("display_name is required".into());
@@ -2110,8 +2210,9 @@ impl PhotoStore {
         let aliases_json = serde_json::to_string(&aliases)?;
         let primary_cluster_id = cluster_ids.first().copied();
         let now = unix_now();
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
             r#"
             INSERT INTO photo_people (
                 display_name, normalized_name, aliases, primary_cluster_id, created_at, updated_at
@@ -2125,9 +2226,18 @@ impl PhotoStore {
                 now
             ],
         )?;
-        let person_id = conn.last_insert_rowid();
-        replace_person_clusters(&conn, person_id, primary_cluster_id, &cluster_ids, now)?;
-        load_person(&conn, person_id)?.ok_or_else(|| "created person not found".into())
+        let person_id = tx.last_insert_rowid();
+        if is_unnamed {
+            tx.execute(
+                "INSERT INTO photo_unnamed_people (person_id) VALUES (?1)",
+                params![person_id],
+            )?;
+        }
+        replace_person_clusters(&tx, person_id, primary_cluster_id, &cluster_ids, now)?;
+        let person =
+            load_person(&tx, person_id)?.ok_or_else(|| "created person not found".to_string())?;
+        tx.commit()?;
+        Ok(person)
     }
 
     pub fn update_person(
@@ -2142,6 +2252,10 @@ impl PhotoStore {
         let Some(current) = load_person(&conn, person_id)? else {
             return Ok(None);
         };
+        let has_explicit_name = display_name
+            .as_ref()
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
         let next_display = display_name
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
@@ -2169,6 +2283,12 @@ impl PhotoStore {
                 person_id
             ],
         )?;
+        if has_explicit_name {
+            conn.execute(
+                "DELETE FROM photo_unnamed_people WHERE person_id = ?1",
+                params![person_id],
+            )?;
+        }
         if let Some(cluster_ids) = cluster_ids {
             replace_person_clusters(&conn, person_id, next_primary, &cluster_ids, now)?;
         }
@@ -2305,8 +2425,8 @@ impl PhotoStore {
         )?;
         tx.execute(
             r#"
-            INSERT INTO photo_person_group_memberships (group_id, person_id, role, created_at)
-            SELECT group_id, ?1, role, ?2
+            INSERT INTO photo_person_group_memberships (group_id, person_id, created_at)
+            SELECT group_id, ?1, ?2
             FROM photo_person_group_memberships
             WHERE person_id = ?3
             ON CONFLICT(group_id, person_id) DO NOTHING
@@ -2372,6 +2492,7 @@ impl PhotoStore {
             recalculate_face_cluster(&tx, cluster_id, now)?;
         }
         tx.commit()?;
+        drop(conn);
         self.list_asset_faces(asset_id)
             .map(|faces| faces.into_iter().find(|face| face.id == face_id))
     }
@@ -2429,6 +2550,7 @@ impl PhotoStore {
         }
         recalculate_face_cluster(&tx, to_cluster_id, now)?;
         tx.commit()?;
+        drop(conn);
         self.list_asset_faces(asset_id)
             .map(|faces| faces.into_iter().find(|face| face.id == face_id))
     }
@@ -2503,6 +2625,7 @@ impl PhotoStore {
         }
         recalculate_face_cluster(&tx, target_cluster_id, now)?;
         tx.commit()?;
+        drop(conn);
         self.get_face_cluster(target_cluster_id)
     }
 
@@ -2563,6 +2686,7 @@ impl PhotoStore {
         }
         recalculate_face_cluster(&tx, new_cluster_id, now)?;
         tx.commit()?;
+        drop(conn);
         self.get_face_cluster(new_cluster_id)
     }
 
@@ -2821,35 +2945,6 @@ fn clean_group_name(value: String) -> Result<String, &'static str> {
     Ok(value)
 }
 
-fn clean_group_kind(value: &str) -> Result<&str, &'static str> {
-    match value.trim() {
-        "family" => Ok("family"),
-        "group" => Ok("group"),
-        _ => Err("group kind must be family or group"),
-    }
-}
-
-fn clean_group_color(value: &str) -> Result<String, &'static str> {
-    let value = value.trim();
-    if value.len() == 7
-        && value.starts_with('#')
-        && value[1..]
-            .chars()
-            .all(|character| character.is_ascii_hexdigit())
-    {
-        Ok(value.to_ascii_lowercase())
-    } else {
-        Err("group color must be a hexadecimal color such as #6366f1")
-    }
-}
-
-fn clean_group_role(value: Option<String>) -> Option<String> {
-    value.and_then(|role| {
-        let role = role.trim().chars().take(60).collect::<String>();
-        (!role.is_empty()).then_some(role)
-    })
-}
-
 fn clean_relation(value: &str) -> &str {
     match value {
         "primary" | "alias" | "confirmed" => value,
@@ -2864,7 +2959,7 @@ fn load_person_group(
     let base = conn
         .query_row(
             r#"
-            SELECT id, name, description, kind, color, created_at, updated_at
+            SELECT id, name, description, created_at, updated_at
             FROM photo_person_groups
             WHERE id = ?1
             "#,
@@ -2874,15 +2969,13 @@ fn load_person_group(
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((id, name, description, kind, color, created_at, updated_at)) = base else {
+    let Some((id, name, description, created_at, updated_at)) = base else {
         return Ok(None);
     };
     let mut parent_stmt = conn.prepare(
@@ -2899,26 +2992,19 @@ fn load_person_group(
         .collect::<Result<Vec<_>, _>>()?;
     let mut member_stmt = conn.prepare(
         r#"
-        SELECT person_id, role
+        SELECT person_id
         FROM photo_person_group_memberships
         WHERE group_id = ?1
         ORDER BY person_id
         "#,
     )?;
     let members = member_stmt
-        .query_map(params![id], |row| {
-            Ok(PhotoPersonGroupMember {
-                person_id: row.get(0)?,
-                role: row.get(1)?,
-            })
-        })?
+        .query_map(params![id], |row| row.get::<_, i64>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(PhotoPersonGroup {
         id,
         name,
         description,
-        kind,
-        color,
         parent_group_ids,
         child_group_ids,
         members,
@@ -2993,7 +3079,7 @@ fn replace_person_group_parents(
 fn replace_person_group_members(
     conn: &Connection,
     group_id: i64,
-    members: &[PhotoPersonGroupMember],
+    members: &[i64],
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     conn.execute(
@@ -3001,30 +3087,161 @@ fn replace_person_group_members(
         params![group_id],
     )?;
     let mut seen = HashSet::new();
-    for member in members {
-        if !seen.insert(member.person_id) {
+    for person_id in members {
+        if !seen.insert(*person_id) {
             continue;
         }
         let person_exists = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM photo_people WHERE id = ?1)",
-            params![member.person_id],
+            params![person_id],
             |row| row.get::<_, bool>(0),
         )?;
         if !person_exists {
-            return Err(format!("person {} not found", member.person_id).into());
+            return Err(format!("person {person_id} not found").into());
         }
         conn.execute(
             r#"
-            INSERT INTO photo_person_group_memberships (group_id, person_id, role, created_at)
-            VALUES (?1, ?2, ?3, ?4)
+            INSERT INTO photo_person_group_memberships (group_id, person_id, created_at)
+            VALUES (?1, ?2, ?3)
             "#,
-            params![
-                group_id,
-                member.person_id,
-                clean_group_role(member.role.clone()),
-                now
-            ],
+            params![group_id, person_id, now],
         )?;
+    }
+    Ok(())
+}
+
+fn move_people_to_person_group(
+    conn: &Connection,
+    group_id: i64,
+    person_ids: &[i64],
+    now: i64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let target_exists = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM photo_person_groups WHERE id = ?1)",
+        params![group_id],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !target_exists {
+        return Err(format!("person group {group_id} not found").into());
+    }
+
+    let mut seen = HashSet::new();
+    let mut people = Vec::new();
+    let mut affected_group_ids = HashSet::from([group_id]);
+    for person_id in person_ids {
+        if !seen.insert(*person_id) {
+            continue;
+        }
+        let person_exists = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM photo_people WHERE id = ?1)",
+            params![person_id],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !person_exists {
+            return Err(format!("person {person_id} not found").into());
+        }
+        let mut stmt = conn
+            .prepare("SELECT group_id FROM photo_person_group_memberships WHERE person_id = ?1")?;
+        let existing_group_ids = stmt
+            .query_map(params![person_id], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        affected_group_ids.extend(existing_group_ids);
+        people.push(*person_id);
+    }
+
+    for person_id in people {
+        conn.execute(
+            "DELETE FROM photo_person_group_memberships WHERE person_id = ?1",
+            params![person_id],
+        )?;
+        conn.execute(
+            r#"
+            INSERT INTO photo_person_group_memberships (group_id, person_id, created_at)
+            VALUES (?1, ?2, ?3)
+            "#,
+            params![group_id, person_id, now],
+        )?;
+    }
+    for affected_group_id in affected_group_ids {
+        conn.execute(
+            "UPDATE photo_person_groups SET updated_at = ?1 WHERE id = ?2",
+            params![now, affected_group_id],
+        )?;
+    }
+    delete_empty_person_groups(conn, Some(group_id))?;
+    Ok(())
+}
+
+fn unassign_people_from_person_groups(
+    conn: &Connection,
+    person_ids: &[i64],
+    now: i64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut seen = HashSet::new();
+    let mut people = Vec::new();
+    let mut affected_group_ids = HashSet::new();
+    for person_id in person_ids {
+        if !seen.insert(*person_id) {
+            continue;
+        }
+        let person_exists = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM photo_people WHERE id = ?1)",
+            params![person_id],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !person_exists {
+            return Err(format!("person {person_id} not found").into());
+        }
+        let mut stmt = conn
+            .prepare("SELECT group_id FROM photo_person_group_memberships WHERE person_id = ?1")?;
+        let existing_group_ids = stmt
+            .query_map(params![person_id], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        affected_group_ids.extend(existing_group_ids);
+        people.push(*person_id);
+    }
+
+    for person_id in people {
+        conn.execute(
+            "DELETE FROM photo_person_group_memberships WHERE person_id = ?1",
+            params![person_id],
+        )?;
+    }
+    for group_id in affected_group_ids {
+        conn.execute(
+            "UPDATE photo_person_groups SET updated_at = ?1 WHERE id = ?2",
+            params![now, group_id],
+        )?;
+    }
+    delete_empty_person_groups(conn, None)?;
+    Ok(())
+}
+
+fn delete_empty_person_groups(
+    conn: &Connection,
+    protected_group_id: Option<i64>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    loop {
+        let deleted = conn.execute(
+            r#"
+            DELETE FROM photo_person_groups
+            WHERE (?1 IS NULL OR id != ?1)
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM photo_person_group_memberships membership
+                  WHERE membership.group_id = photo_person_groups.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM photo_person_group_edges edge
+                  WHERE edge.parent_group_id = photo_person_groups.id
+              )
+            "#,
+            params![protected_group_id],
+        )?;
+        if deleted == 0 {
+            break;
+        }
     }
     Ok(())
 }
@@ -3115,20 +3332,29 @@ fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result<Option<Pho
     let base = conn
         .query_row(
             r#"
-            SELECT id, display_name, normalized_name, aliases, primary_cluster_id, created_at, updated_at
-            FROM photo_people
-            WHERE id = ?1
+            SELECT
+                p.id,
+                p.display_name,
+                EXISTS(SELECT 1 FROM photo_unnamed_people unnamed WHERE unnamed.person_id = p.id),
+                p.normalized_name,
+                p.aliases,
+                p.primary_cluster_id,
+                p.created_at,
+                p.updated_at
+            FROM photo_people p
+            WHERE p.id = ?1
             "#,
             params![person_id],
             |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, i64>(5)?,
+                    row.get::<_, bool>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
                     row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(7)?,
                 ))
             },
         )
@@ -3136,6 +3362,7 @@ fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result<Option<Pho
     let Some((
         id,
         display_name,
+        is_unnamed,
         normalized_name,
         aliases,
         primary_cluster_id,
@@ -3200,6 +3427,7 @@ fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result<Option<Pho
     Ok(Some(PhotoPerson {
         id,
         display_name,
+        is_unnamed,
         normalized_name,
         aliases: aliases_from_db(aliases),
         primary_cluster_id,
@@ -3296,6 +3524,13 @@ fn asset_face_select_sql(tail: &str) -> String {
                 ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
                 LIMIT 1
             ) AS person_name,
+            EXISTS(
+                SELECT 1
+                FROM photo_person_clusters pc
+                JOIN photo_unnamed_people unnamed ON unnamed.person_id = pc.person_id
+                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                LIMIT 1
+            ) AS person_is_unnamed,
             f.detector_face_id,
             f.bbox_x,
             f.bbox_y,
@@ -3326,17 +3561,18 @@ fn map_asset_face(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAssetFace> {
         effective_cluster_key: row.get(6)?,
         person_id: row.get(7)?,
         person_name: row.get(8)?,
-        detector_face_id: row.get(9)?,
-        bbox_x: row.get(10)?,
-        bbox_y: row.get(11)?,
-        bbox_w: row.get(12)?,
-        bbox_h: row.get(13)?,
-        confidence: row.get(14)?,
-        embedding_model: row.get(15)?,
-        manual_cluster_id: row.get(16)?,
-        manual_status: row.get(17)?,
-        created_at: row.get(18)?,
-        updated_at: row.get(19)?,
+        person_is_unnamed: row.get(9)?,
+        detector_face_id: row.get(10)?,
+        bbox_x: row.get(11)?,
+        bbox_y: row.get(12)?,
+        bbox_w: row.get(13)?,
+        bbox_h: row.get(14)?,
+        confidence: row.get(15)?,
+        embedding_model: row.get(16)?,
+        manual_cluster_id: row.get(17)?,
+        manual_status: row.get(18)?,
+        created_at: row.get(19)?,
+        updated_at: row.get(20)?,
     })
 }
 
@@ -4988,50 +5224,21 @@ mod tests {
             .create_person("Alice".to_string(), Vec::new(), Vec::new())
             .unwrap();
         let root_family = store
-            .create_person_group(
-                "Family".to_string(),
-                None,
-                "family".to_string(),
-                "#6366f1".to_string(),
-                Vec::new(),
-                vec![PhotoPersonGroupMember {
-                    person_id: alice.id,
-                    role: Some("parent".to_string()),
-                }],
-            )
+            .create_person_group("Family".to_string(), None, Vec::new(), vec![alice.id])
             .unwrap();
         let root_friends = store
-            .create_person_group(
-                "Friends".to_string(),
-                None,
-                "group".to_string(),
-                "#22c55e".to_string(),
-                Vec::new(),
-                vec![PhotoPersonGroupMember {
-                    person_id: alice.id,
-                    role: Some("member".to_string()),
-                }],
-            )
+            .create_person_group("Friends".to_string(), None, Vec::new(), vec![alice.id])
             .unwrap();
         let child = store
             .create_person_group(
                 "Tokyo".to_string(),
                 None,
-                "group".to_string(),
-                "#0ea5e9".to_string(),
                 vec![root_family.id, root_friends.id],
                 Vec::new(),
             )
             .unwrap();
         let grandchild = store
-            .create_person_group(
-                "School".to_string(),
-                None,
-                "group".to_string(),
-                "#f59e0b".to_string(),
-                vec![child.id],
-                Vec::new(),
-            )
+            .create_person_group("School".to_string(), None, vec![child.id], Vec::new())
             .unwrap();
 
         let groups = store.list_person_groups().unwrap();
@@ -5043,25 +5250,13 @@ mod tests {
         assert_eq!(
             groups
                 .iter()
-                .filter(|group| {
-                    group
-                        .members
-                        .iter()
-                        .any(|member| member.person_id == alice.id)
-                })
+                .filter(|group| { group.members.contains(&alice.id) })
                 .count(),
             2
         );
 
-        let cycle = store.update_person_group(
-            root_family.id,
-            None,
-            None,
-            None,
-            None,
-            Some(vec![grandchild.id]),
-            None,
-        );
+        let cycle =
+            store.update_person_group(root_family.id, None, None, Some(vec![grandchild.id]), None);
         assert!(cycle.is_err());
         assert!(cycle.unwrap_err().to_string().contains("cycle"));
 
@@ -5077,6 +5272,177 @@ mod tests {
             .unwrap()
             .iter()
             .any(|person| person.id == alice.id));
+    }
+
+    #[test]
+    fn exclusive_person_group_actions_move_members_between_groups() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let alice = store
+            .create_person("Alice".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        let bob = store
+            .create_person("Bob".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        let first = store
+            .create_person_group("First".to_string(), None, Vec::new(), vec![alice.id])
+            .unwrap();
+        let second = store
+            .create_person_group("Second".to_string(), None, Vec::new(), vec![bob.id])
+            .unwrap();
+
+        store
+            .move_people_to_person_group(second.id, vec![alice.id])
+            .unwrap()
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != first.id));
+        let loaded_second = groups.iter().find(|group| group.id == second.id).unwrap();
+        assert!(loaded_second.members.contains(&alice.id));
+        assert!(loaded_second.members.contains(&bob.id));
+
+        let third = store
+            .create_person_group_with_exclusive_members(
+                "Third".to_string(),
+                None,
+                Vec::new(),
+                vec![alice.id, bob.id],
+            )
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != second.id));
+        assert_eq!(
+            groups
+                .iter()
+                .find(|group| group.id == third.id)
+                .unwrap()
+                .members
+                .len(),
+            2
+        );
+
+        let fourth = store
+            .create_person_group("Fourth".to_string(), None, Vec::new(), Vec::new())
+            .unwrap();
+        store
+            .update_person_group_with_exclusive_members(
+                fourth.id,
+                None,
+                None,
+                None,
+                Some(vec![alice.id]),
+            )
+            .unwrap()
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|group| group.members.contains(&alice.id))
+                .count(),
+            1
+        );
+        assert!(groups
+            .iter()
+            .find(|group| group.id == fourth.id)
+            .unwrap()
+            .members
+            .contains(&alice.id));
+        assert!(groups
+            .iter()
+            .find(|group| group.id == third.id)
+            .unwrap()
+            .members
+            .contains(&bob.id));
+
+        store
+            .unassign_people_from_person_groups(vec![bob.id])
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != third.id));
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|group| group.members.contains(&bob.id))
+                .count(),
+            0
+        );
+
+        let unnamed = store
+            .create_unnamed_person("face_internal".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        assert!(unnamed.is_unnamed);
+        assert!(!alice.is_unnamed);
+        let renamed = store
+            .update_person(
+                unnamed.id,
+                Some("Named person".to_string()),
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(!renamed.is_unnamed);
+    }
+
+    #[test]
+    fn face_correction_actions_release_connection_before_reloading_results() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let asset = store
+            .upsert_asset(test_asset_upsert(
+                "face-corrections",
+                501,
+                "face-corrections.jpg",
+            ))
+            .unwrap();
+        let now = unix_now();
+        let (cluster_ids, face_ids) = {
+            let conn = store.conn.lock().unwrap();
+            let mut cluster_ids = Vec::new();
+            let mut face_ids = Vec::new();
+            for index in 0..3 {
+                conn.execute(
+                    "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES (?1, ?2, ?2)",
+                    params![format!("correction-cluster-{index}"), now],
+                )
+                .unwrap();
+                let cluster_id = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at) VALUES (?1, ?2, 0.1, 0.1, 0.2, 0.2, ?3, ?3)",
+                    params![asset.id, cluster_id, now],
+                )
+                .unwrap();
+                cluster_ids.push(cluster_id);
+                face_ids.push(conn.last_insert_rowid());
+            }
+            (cluster_ids, face_ids)
+        };
+
+        let confirmed = store
+            .set_face_manual_status(face_ids[0], "confirmed", 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(confirmed.manual_status, "confirmed");
+
+        let moved = store
+            .move_face_to_cluster(face_ids[0], Some(cluster_ids[1]), 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved.effective_cluster_id, Some(cluster_ids[1]));
+
+        let merged = store
+            .merge_clusters(cluster_ids[1], vec![cluster_ids[2]], 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(merged.id, cluster_ids[1]);
+
+        let split = store
+            .split_faces(vec![face_ids[0]], 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_ne!(split.id, cluster_ids[1]);
+        assert_eq!(split.face_count, 1);
+        assert_eq!(store.list_asset_faces(asset.id).unwrap().len(), 3);
     }
 
     #[test]

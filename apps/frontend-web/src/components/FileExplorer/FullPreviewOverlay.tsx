@@ -6,7 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { FileIcon } from './Components/FileIcon';
 import { Thumbnail } from './Components/Thumbnail';
 import PreviewSourceMenu from './Viewers/Common/PreviewSourceMenu';
-import MediaInfoSheet, { type PreviewPhotoDetail, type PreviewPhotoFace } from './MediaInfoSheet';
+import MediaInfoSheet, {
+    type PreviewPhotoDetail,
+    type PreviewPhotoFace,
+    type PreviewPhotoPerson,
+} from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { VIEWER_REGISTRY } from './Viewers/Registry';
@@ -1962,6 +1966,8 @@ interface FullPreviewOverlayProps {
     sidebarVideoRef?: React.RefObject<HTMLVideoElement>;
     photoDetail?: PreviewPhotoDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
+    photoApiBase?: string;
+    onPhotoFacesChanged?: () => void | Promise<void>;
     forceEmulatorActive?: boolean;
     setForceEmulatorActive?: (active: boolean) => void;
     midiHandoff?: { tick: number, isPlaying: boolean };
@@ -1991,7 +1997,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         editContent, setEditContent, archiveEntries = EMPTY_ARCHIVE_ENTRIES,
         sidebarMediaPlaying, setSidebarMediaPlaying,
         sidebarAudioRef, sidebarVideoRef,
-        photoDetail, onPhotoFaceSelect,
+        photoDetail, onPhotoFaceSelect, photoApiBase = '/api/fs/photos', onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,
@@ -2002,6 +2008,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
     const actualFilename = file?.name || filename || 'File';
+    const photoApiBasePath = photoApiBase.replace(/\/$/, '');
     const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename)) || isVideoFile(actualFilename);
     const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
@@ -2021,6 +2028,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [localOcrMetadata, setLocalOcrMetadata] = useState<PreviewOcrMetadata | null>(null);
     const [localOcrMetadataStatus, setLocalOcrMetadataStatus] = useState<OcrMetadataStatus>('idle');
     const [localPhotoDetail, setLocalPhotoDetail] = useState<PreviewPhotoDetail | null>(null);
+    const [actionPhotoDetail, setActionPhotoDetail] = useState<{
+        fileUuid: string;
+        detail: PreviewPhotoDetail;
+    } | null>(null);
     const [localPhotoDetailStatus, setLocalPhotoDetailStatus] = useState<PhotoDetailLoadStatus>('idle');
     const [localArchiveEntries, setLocalArchiveEntries] = useState<ArchiveEntry[]>(EMPTY_ARCHIVE_ENTRIES);
     const [isDirty, setIsDirty] = useState(false);
@@ -2396,6 +2407,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             const isEditingTarget = isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement);
+            if (document.querySelector('[data-photo-face-action-overlay="true"]')) return;
 
             if (e.key === 'Escape') {
                 e.preventDefault();
@@ -2618,7 +2630,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const finalRichMetadata = richMetadata || localRichMetadata;
     const finalOcrMetadata = localOcrMetadata;
-    const finalPhotoDetail = photoDetail ?? localPhotoDetail;
+    const finalPhotoDetail = actionPhotoDetail?.fileUuid === lookupPhotoFileUuid
+        ? actionPhotoDetail.detail
+        : (photoDetail ?? localPhotoDetail);
     const filePreviewUrls = file as (Inode & { preview_url?: string | null; thumbnail_url?: string | null }) | undefined;
     const photoPreviewUrl = finalPhotoDetail?.asset?.preview_url || filePreviewUrls?.preview_url || null;
     const photoPreviewPosterUrl = finalPhotoDetail?.asset?.thumbnail_url || filePreviewUrls?.thumbnail_url || null;
@@ -2889,6 +2903,137 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         }
         window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
     }, [isShareMode, onPhotoFaceSelect]);
+
+    const requestPhotoApi = useCallback(async (
+        path: string,
+        init?: RequestInit,
+    ): Promise<unknown> => {
+        const headers = new Headers(init?.headers);
+        if (init?.body && !headers.has('Content-Type')) {
+            headers.set('Content-Type', 'application/json');
+        }
+        const response = await fetch(`${photoApiBasePath}${path}`, {
+            ...init,
+            credentials: 'include',
+            headers,
+        });
+        if (!response.ok) {
+            const message = (await response.text()).trim();
+            throw new Error(message || t(
+                'preview.mediaInfo.faceActions.actionFailed',
+                'The operation failed',
+            ));
+        }
+        if (response.status === 204) return null;
+        return response.json();
+    }, [photoApiBasePath, t]);
+
+    const refreshAfterFaceAction = useCallback(async () => {
+        const detailFileUuid = lookupPhotoFileUuid;
+        if (detailFileUuid) {
+            const detail = await requestPhotoApi(
+                `/assets/by-file/${encodeURIComponent(detailFileUuid)}`,
+            ) as PreviewPhotoDetail;
+            setActionPhotoDetail({ fileUuid: detailFileUuid, detail });
+        }
+        if (onPhotoFacesChanged) {
+            try {
+                await onPhotoFacesChanged();
+            } catch {
+                // The preview detail is already refreshed; background consumers may catch up via SSE.
+            }
+        }
+    }, [lookupPhotoFileUuid, onPhotoFacesChanged, requestPhotoApi]);
+
+    const loadFacePeople = useCallback(async (): Promise<PreviewPhotoPerson[]> => {
+        const data = await requestPhotoApi('/people');
+        return Array.isArray(data) ? data as PreviewPhotoPerson[] : [];
+    }, [requestPhotoApi]);
+
+    const handleFaceSetName = useCallback(async (
+        face: PreviewPhotoFace,
+        name: string,
+    ) => {
+        if (face.person_id != null) {
+            await requestPhotoApi(`/people/${face.person_id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ display_name: name }),
+            });
+        } else {
+            if (face.effective_cluster_id == null) {
+                throw new Error(t(
+                    'preview.mediaInfo.faceActions.noCluster',
+                    'This face has no assignable face group',
+                ));
+            }
+            await requestPhotoApi('/people', {
+                method: 'POST',
+                body: JSON.stringify({
+                    display_name: name,
+                    aliases: [],
+                    cluster_ids: [face.effective_cluster_id],
+                }),
+            });
+        }
+        await refreshAfterFaceAction();
+    }, [refreshAfterFaceAction, requestPhotoApi, t]);
+
+    const handleFaceMarkNotFace = useCallback(async (face: PreviewPhotoFace) => {
+        await requestPhotoApi(`/faces/${face.id}/not-a-face`, {
+            method: 'POST',
+            body: JSON.stringify({ note: 'full_preview_not_a_face' }),
+        });
+        await refreshAfterFaceAction();
+    }, [refreshAfterFaceAction, requestPhotoApi]);
+
+    const handleFaceMoveToPerson = useCallback(async (
+        face: PreviewPhotoFace,
+        person: PreviewPhotoPerson,
+    ) => {
+        let targetClusterId: number | null = (
+            person.primary_cluster_id ?? person.cluster_ids[0] ?? null
+        );
+        if (targetClusterId == null) {
+            const moved = await requestPhotoApi(`/faces/${face.id}/move`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    target_cluster_id: null,
+                    note: 'full_preview_reassigned',
+                }),
+            }) as PreviewPhotoFace;
+            targetClusterId = moved.effective_cluster_id ?? null;
+            if (targetClusterId == null) {
+                throw new Error(t(
+                    'preview.mediaInfo.faceActions.noCluster',
+                    'This face has no assignable face group',
+                ));
+            }
+            await requestPhotoApi(`/face-clusters/${targetClusterId}/person`, {
+                method: 'POST',
+                body: JSON.stringify({ person_id: person.id, relation: 'confirmed' }),
+            });
+        } else {
+            await requestPhotoApi(`/faces/${face.id}/move`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    target_cluster_id: targetClusterId,
+                    note: 'full_preview_reassigned',
+                }),
+            });
+        }
+        await refreshAfterFaceAction();
+    }, [refreshAfterFaceAction, requestPhotoApi, t]);
+
+    const handleFaceUnassign = useCallback(async (face: PreviewPhotoFace) => {
+        await requestPhotoApi(`/faces/${face.id}/move`, {
+            method: 'POST',
+            body: JSON.stringify({
+                target_cluster_id: null,
+                note: 'full_preview_unassigned',
+            }),
+        });
+        await refreshAfterFaceAction();
+    }, [refreshAfterFaceAction, requestPhotoApi]);
 
     const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
         container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'
@@ -3289,6 +3434,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 photoDetail={finalPhotoDetail}
                                                 faceThumbnailUrl={mediaInfoFaceThumbnailUrl}
                                                 onFaceSelect={isShareMode ? undefined : handleFaceSelect}
+                                                onFaceSetName={isShareMode ? undefined : handleFaceSetName}
+                                                onFaceMarkNotFace={isShareMode ? undefined : handleFaceMarkNotFace}
+                                                onFaceMoveToPerson={isShareMode ? undefined : handleFaceMoveToPerson}
+                                                onFaceUnassign={isShareMode ? undefined : handleFaceUnassign}
+                                                loadFacePeople={isShareMode ? undefined : loadFacePeople}
                                                 sessionRotationDegrees={rotationDegrees}
                                             />
                                         </section>
