@@ -1161,18 +1161,18 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         </div>
       </div>
 
-      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
-          <Server size={22} /> {t('setup.sections.external')}
-        </h3>
-        <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(300px, 1fr))'), gap: isMobile ? '16px' : '25px' }}>
-          {mode === 'bootstrap' && (
+      {mode === 'bootstrap' && (
+        <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+            <Server size={22} /> {t('setup.sections.external')}
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(300px, 1fr))'), gap: isMobile ? '16px' : '25px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'center' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="dedup_secure_verify" checked={config.dedup_secure_verify} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.dedup')}</div></label>
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
         <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>

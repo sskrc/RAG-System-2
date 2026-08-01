@@ -969,6 +969,15 @@ pub async fn start_photo_index_worker(
                     }
                 }
                 PhotoCoordinationOutcome::Completed(Err(error)) => {
+                    // The asset/file being gone is a legitimate outcome
+                    // (deleted while queued) — complete instead of parking a
+                    // failed task.
+                    if error.contains("photo asset not found")
+                        || error.contains("photo file not found")
+                    {
+                        let _ = task_queue.complete(&task.id);
+                        continue;
+                    }
                     eprintln!(
                         "Photo index worker failed for task {}: {}",
                         task.id, error

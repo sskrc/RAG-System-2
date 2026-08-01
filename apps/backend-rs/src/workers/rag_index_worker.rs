@@ -4690,19 +4690,23 @@ async fn process_ingestion(
     let resolved = match backend.resolve_virtual_metadata(&file_uuid).await {
         Ok(Some(value)) => value,
         Ok(None) => {
+            // The file was deleted while the task sat in the queue: nothing
+            // to index. Clean up any stale vectors and complete the task
+            // instead of retrying.
+            let _ = qdrant.delete_by_uuid(&file_uuid).await;
             log_index_event(
                 backend,
-                "ERROR",
+                "SKIPPED",
                 Some(&file_uuid),
                 Some(&task_filename),
                 task_path.as_deref(),
                 Some(task_id),
                 None,
-                1,
-                Some("failed to resolve virtual path from backend metadata"),
+                0,
+                Some("file no longer exists; skipping index"),
             )
             .await;
-            return false;
+            return true;
         }
         Err(error) => {
             log_index_event(
@@ -5460,6 +5464,29 @@ async fn process_ingestion(
             "vector": vector,
             "payload": payload,
         }));
+    }
+
+    // The file may have been deleted while the models were working on it;
+    // re-check just before the vectors land so we never leave orphaned
+    // points for a file that no longer exists.
+    match backend.resolve_virtual_metadata(&file_uuid).await {
+        Ok(None) => {
+            let _ = qdrant.delete_by_uuid(&file_uuid).await;
+            log_index_event(
+                backend,
+                "SKIPPED",
+                Some(&file_uuid),
+                Some(&filename),
+                Some(&path),
+                Some(task_id),
+                Some("upsert"),
+                0,
+                Some("file was deleted during indexing; dropping results"),
+            )
+            .await;
+            return true;
+        }
+        Ok(Some(_)) | Err(_) => {}
     }
 
     log_index_event(

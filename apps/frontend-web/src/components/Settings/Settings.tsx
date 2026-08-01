@@ -42,6 +42,47 @@ interface PhotoIndexSettings {
   extensions: PhotoIndexExtensionSetting[];
 }
 
+const PhotoRuleCheckbox: React.FC<{
+  mode: PhotoIndexMode;
+  enabled: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+}> = ({ mode, enabled, onEnabledChange }) => {
+  const selected = mode === 'whitelist' ? enabled : !enabled;
+  const isWhitelist = mode === 'whitelist';
+  const activeColor = isWhitelist ? '#4ade80' : '#f87171';
+  const activeBackground = isWhitelist ? 'rgba(34, 197, 94, 0.16)' : 'rgba(239, 68, 68, 0.16)';
+  const activeBorder = isWhitelist ? 'rgba(34, 197, 94, 0.7)' : 'rgba(239, 68, 68, 0.7)';
+
+  return (
+    <>
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={(event) => onEnabledChange(isWhitelist ? event.target.checked : !event.target.checked)}
+        style={{ position: 'absolute', width: '1px', height: '1px', opacity: 0, pointerEvents: 'none' }}
+      />
+      <span
+        aria-hidden="true"
+        style={{
+          width: '22px',
+          height: '22px',
+          flexShrink: 0,
+          borderRadius: '6px',
+          border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
+          background: selected ? activeBackground : 'rgba(255,255,255,0.04)',
+          color: selected ? activeColor : 'transparent',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          transition: 'background 0.15s ease, border-color 0.15s ease, color 0.15s ease',
+        }}
+      >
+        {selected && (isWhitelist ? <Check size={15} strokeWidth={3} /> : <X size={15} strokeWidth={3} />)}
+      </span>
+    </>
+  );
+};
+
 const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
   const { t } = useTranslation();
   const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
@@ -628,6 +669,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                           style={{ minHeight: '34px', justifyContent: 'center' }}
                         >
                           {mode === 'blacklist'
+                            ? <X size={16} strokeWidth={3} style={{ color: '#f87171' }} />
+                            : <Check size={16} strokeWidth={3} style={{ color: '#4ade80' }} />}
+                          {mode === 'blacklist'
                             ? t('settings.photo_index.blacklist', 'ブラックリスト')
                             : t('settings.photo_index.whitelist', 'ホワイトリスト')}
                         </button>
@@ -665,10 +709,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                               cursor: 'pointer',
                             }}
                           >
-                            <input
-                              type="checkbox"
-                              checked={item.enabled}
-                              onChange={(e) => togglePhotoExtension(item.extension, e.target.checked)}
+                            <PhotoRuleCheckbox
+                              mode={photoSettings.mode}
+                              enabled={item.enabled}
+                              onEnabledChange={(enabled) => togglePhotoExtension(item.extension, enabled)}
                             />
                             <span style={{ fontWeight: 700 }}>.{item.extension}</span>
                             <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{item.asset_count}</span>
@@ -700,10 +744,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             color: 'var(--text-primary)',
                           }}
                         >
-                          <input
-                            type="checkbox"
-                            checked={dir.enabled}
-                            onChange={(e) => togglePhotoDirectory(dir.path, e.target.checked)}
+                          <PhotoRuleCheckbox
+                            mode={photoSettings.mode}
+                            enabled={dir.enabled}
+                            onEnabledChange={(enabled) => togglePhotoDirectory(dir.path, enabled)}
                           />
                           <FolderTree size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                           <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
