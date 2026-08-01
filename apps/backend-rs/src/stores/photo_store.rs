@@ -177,7 +177,7 @@ impl PhotoAssetUpsert {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhotoIndexFaceInput {
     pub frame_ms: Option<i64>,
     pub detector_face_id: Option<String>,

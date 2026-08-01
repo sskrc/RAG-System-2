@@ -76,6 +76,7 @@ impl ConfigStore {
             ai_processing_enabled: get_b("ai_processing_enabled"),
             image_ai_processing_enabled: get_b("image_ai_processing_enabled"),
             yomitoku_ocr_enabled: get_b("yomitoku_ocr_enabled"),
+            whisper_transcription_enabled: get_b("whisper_transcription_enabled"),
             ai_chat_provider: get_s("ai_chat_provider"),
             ai_caption_provider: get_s("ai_caption_provider"),
             ai_embedding_provider: get_s("ai_embedding_provider"),
@@ -204,6 +205,10 @@ impl ConfigStore {
         upsert(
             "yomitoku_ocr_enabled",
             config.yomitoku_ocr_enabled.map(|b| b.to_string()),
+        )?;
+        upsert(
+            "whisper_transcription_enabled",
+            config.whisper_transcription_enabled.map(|b| b.to_string()),
         )?;
         upsert("ai_chat_provider", config.ai_chat_provider.clone())?;
         upsert("ai_caption_provider", config.ai_caption_provider.clone())?;

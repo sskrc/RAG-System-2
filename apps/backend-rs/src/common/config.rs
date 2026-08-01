@@ -8,7 +8,7 @@ pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
 pub const DEFAULT_AI_INDEX_BATCH_SIZE: u64 = 128;
 /// 0 = auto: one slot per detected GPU.
 pub const DEFAULT_AI_GPU_CONCURRENCY: u64 = 0;
-pub const DEFAULT_AI_QUEUE_GROUPS: &str = "rag_index=gpu,photo_index=gpu";
+pub const DEFAULT_AI_QUEUE_GROUPS: &str = "ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu";
 pub const DEFAULT_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 
 /// Parse a comma/whitespace separated endpoint list ("http://a:8000, http://b:8000").
@@ -38,6 +38,7 @@ pub struct Config {
     pub ai_processing_enabled: Option<bool>,
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
+    pub whisper_transcription_enabled: Option<bool>,
     pub ai_chat_provider: Option<String>,
     pub ai_caption_provider: Option<String>,
     pub ai_embedding_provider: Option<String>,
@@ -145,6 +146,9 @@ impl Config {
         let yomitoku_ocr_enabled = std::env::var("FS_YOMITOKU_OCR_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
+        let whisper_transcription_enabled = std::env::var("FS_WHISPER_TRANSCRIPTION_ENABLED")
+            .ok()
+            .and_then(|s| s.parse().ok());
         let ai_chat_provider = std::env::var("AI_CHAT_PROVIDER").ok();
         let ai_caption_provider = std::env::var("AI_CAPTION_PROVIDER").ok();
         let ai_embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER").ok();
@@ -247,6 +251,7 @@ impl Config {
             ai_processing_enabled,
             image_ai_processing_enabled,
             yomitoku_ocr_enabled,
+            whisper_transcription_enabled,
             ai_chat_provider,
             ai_caption_provider,
             ai_embedding_provider,

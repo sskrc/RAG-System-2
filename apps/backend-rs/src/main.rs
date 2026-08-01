@@ -289,6 +289,7 @@ fn main() {
             config.ai_processing_enabled = Some(payload.ai_processing_enabled);
             config.image_ai_processing_enabled = Some(payload.image_ai_processing_enabled);
             config.yomitoku_ocr_enabled = Some(payload.yomitoku_ocr_enabled);
+            config.whisper_transcription_enabled = Some(payload.whisper_transcription_enabled);
             config.ai_chat_provider = Some(payload.ai_chat_provider);
             config.ai_caption_provider = Some(payload.ai_caption_provider);
             config.ai_embedding_provider = Some(payload.ai_embedding_provider);

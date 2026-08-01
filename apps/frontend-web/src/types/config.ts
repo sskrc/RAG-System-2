@@ -36,6 +36,7 @@ export interface UnifiedConfig {
   ai_processing_enabled: boolean;
   image_ai_processing_enabled: boolean;
   yomitoku_ocr_enabled: boolean;
+  whisper_transcription_enabled: boolean;
   ai_index_device_policy: string;
   ai_index_require_idle: boolean;
   ai_index_idle_grace_seconds: number;
@@ -98,6 +99,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   ai_processing_enabled: true,
   image_ai_processing_enabled: true,
   yomitoku_ocr_enabled: true,
+  whisper_transcription_enabled: true,
   ai_index_device_policy: 'auto',
   ai_index_require_idle: true,
   ai_index_idle_grace_seconds: 30,
@@ -105,7 +107,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   ai_index_video_frame_interval_seconds: 60,
   ai_index_batch_size: 128,
   ai_gpu_concurrency: 0,
-  ai_queue_groups: 'rag_index=gpu,photo_index=gpu',
+  ai_queue_groups: 'ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu',
   ai_worker_urls: 'http://127.0.0.1:8000',
   ollama_base_url: 'http://127.0.0.1:11434',
   ollama_chat_model: 'llama3.2:3b',

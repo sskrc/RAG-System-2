@@ -1100,13 +1100,40 @@
             "fuseOverhead": "FUSE Overhead",
             "rawPerformance": "Raw Disk Performance"
         },
-        "taskMonitor": {
-            "title": "Real-Time Task Monitor",
-            "pending": "{{count}} Pending",
-            "scheduled": "Scheduled",
-            "noTasks": "No pending tasks in queue.",
-            "id": "ID",
-            "target": "Target"
+        "queueMonitor": {
+            "title": "Processing Queues",
+            "activeCount": "{{count}} active",
+            "chatPriority": "AI chat priority",
+            "pendingShort": "Waiting",
+            "runningShort": "Running",
+            "failedShort": "Failed",
+            "oldestWait": "Oldest",
+            "gpuSlots": "GPU slots",
+            "pausedForChat": "paused for chat",
+            "worker": "Worker",
+            "attempt": "attempt {{count}}",
+            "recentFailures": "Recent failures",
+            "noTasks": "All queues are idle",
+            "queueNames": {
+                "rag_index": "RAG Coordinator",
+                "rag_delete": "RAG Deletion",
+                "photo_index": "Photo Coordinator",
+                "ollama": "Caption (Ollama)",
+                "yomitoku": "OCR (Yomitoku)",
+                "whisper": "Transcribe (Whisper)",
+                "face": "Face Detection",
+                "clip": "Image Embedding (CLIP)"
+            },
+            "state": {
+                "running": "Running",
+                "paused": "Paused for chat",
+                "waitingGpu": "Waiting for GPU",
+                "queued": "Queued",
+                "idle": "Idle"
+            },
+            "workerEndpoint": "Worker",
+            "emptyQueue": "No tasks",
+            "waitingChildren": "Awaiting models"
         },
         "overview": {
             "title": "System Overview",
@@ -1374,24 +1401,15 @@
             "sectionTitle": "AI Settings",
             "processingEnabled": "RAG AI Processing",
             "processingDescription": "Enable the AI worker and unlock the nested image/OCR and Ollama settings.",
-            "imageOcrGroupTitle": "Image / OCR",
             "imageAnalysisEnabled": "Image/OCR Analysis",
-            "imageOcrDescription": "Analyze images during indexing and extract OCR text when available.",
             "imageAnalysisEnabledDesc": "Enable vision-based analysis for image files.",
             "yomitokuOcrEnabled": "Yomitoku OCR Engine",
             "yomitokuOcrEnabledDesc": "Use Yomitoku to extract text from images.",
-            "mediaToolsGroupTitle": "Media Tools",
-            "mediaToolsDescription": "Control whether the UI exposes media conversion and image upscaling actions.",
-            "mediaConversionEnabled": "Media Conversion",
-            "mediaConversionEnabledDesc": "Show the media conversion menu item and enable the conversion endpoints.",
-            "imageUpscaleEnabled": "Image Upscaling",
-            "imageUpscaleEnabledDesc": "Show the image upscaling menu item and enable the high-resolution tools.",
             "photoExplorerEnabled": "Photo Explorer",
             "photoExplorerDescription": "Controls face grouping, duplicate detection, lightweight previews, and video face analysis. RAG image/OCR indexing follows the Image / OCR settings above.",
             "photoFaceDetectionEnabled": "Face Detection",
             "photoDerivativeGenerationEnabled": "Generate lightweight previews",
             "photoHeicHighQualityEnabled": "Generate high-quality HEIC PNG",
-            "photoHeicHighQualityDescription": "Stores a full-resolution lossless PNG for loading fine detail in the photo viewer.",
             "photoSimilarityDetectionEnabled": "Similarity Detection",
             "photoVideoAnalysisEnabled": "Video Analysis",
             "photoPreviewTuningTitle": "Preview Tuning",
@@ -1450,7 +1468,11 @@
             "queueGroupsDescription": "queue=group pairs (comma separated). Queues in the same group never exceed the group concurrency; unlisted queues run unrestricted.",
             "requireIdleBeforeIndexing": "Require Idle Before Indexing",
             "indexingDeviceNoteTitle": "Indexing Device Note",
-            "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed."
+            "indexingDeviceNote": "The AI worker will prefer the configured device policy, then fall back to CPU when needed.",
+            "mediaProcessingGroupTitle": "Media Processing",
+            "mediaProcessingDescription": "Per-model switches for indexing: image captioning, OCR and audio/video transcription.",
+            "whisperTranscriptionEnabled": "Whisper Transcription",
+            "whisperTranscriptionEnabledDesc": "Transcribe audio and video files with whisper.cpp during indexing."
         },
         "retry_connection": "Retry Connection",
         "ai_enabled": "General AI Processing",
@@ -1479,7 +1501,15 @@
         },
         "save_data": "Data Saver (Save-Data)",
         "effective_type": "Effective Type",
-        "connection_type": "Connection Type"
+        "connection_type": "Connection Type",
+        "mediaTools": {
+            "title": "Media Tools",
+            "description": "Control whether the UI exposes media conversion and image upscaling actions.",
+            "mediaConversionEnabled": "Media Conversion",
+            "mediaConversionEnabledDesc": "Show the media conversion menu item and enable the conversion endpoints.",
+            "imageUpscaleEnabled": "Image Upscaling",
+            "imageUpscaleEnabledDesc": "Show the image upscaling menu item and enable the high-resolution tools."
+        }
     },
     "setup": {
         "title": "RAG-System Initialization",

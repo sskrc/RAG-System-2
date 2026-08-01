@@ -20,7 +20,7 @@ pub fn queue_name_for_type(task_type: &str) -> String {
 
 /// Default queue → concurrency-group assignment. Queues in the same group
 /// share the group's slot limit; unlisted queues run unrestricted.
-pub const DEFAULT_QUEUE_GROUPS: &str = "rag_index=gpu,photo_index=gpu";
+pub const DEFAULT_QUEUE_GROUPS: &str = "ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu";
 pub const GPU_GROUP: &str = "gpu";
 
 /// Parse "queue=group,queue=group" (queue names given without the "tasks:"
@@ -180,6 +180,33 @@ impl TaskQueue {
 
     pub fn group_priority_active(&self, group: &str) -> Result<bool, rusqlite::Error> {
         self.store.group_priority_active(group)
+    }
+
+    pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
+        self.store.queue_status()
+    }
+
+    pub fn spawn_children(
+        &self,
+        parent_id: &str,
+        children: &[(String, Task)],
+    ) -> Result<(), rusqlite::Error> {
+        self.store.spawn_children(parent_id, children)
+    }
+
+    pub fn complete_child(&self, child_id: &str, result: &str) -> Result<(), rusqlite::Error> {
+        self.store.complete_child(child_id, result)
+    }
+
+    pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
+        self.store.reset_worker(worker)
+    }
+
+    pub fn child_results(
+        &self,
+        parent_id: &str,
+    ) -> Result<Vec<(String, String)>, rusqlite::Error> {
+        self.store.child_results(parent_id)
     }
 }
 

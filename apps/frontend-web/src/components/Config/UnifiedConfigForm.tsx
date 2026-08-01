@@ -761,9 +761,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <Cpu size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('imageOcrGroupTitle', 'Image / OCR')}</div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('mediaProcessingGroupTitle', 'Media Processing')}</div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      {ai('imageOcrDescription', 'Analyze images during indexing and extract OCR text when available.')}
+                      {ai('mediaProcessingDescription', 'Per-model switches for indexing: image captioning, OCR and audio/video transcription.')}
                     </div>
                   </div>
                 </div>
@@ -786,54 +786,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     disabled={disableAiChildren}
                     compact
                   />
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: isMobile ? '16px' : '18px',
-                  borderRadius: '16px',
-                  background: 'rgba(0, 0, 0, 0.18)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(251, 191, 36, 0.16)', color: '#fbbf24', flexShrink: 0 }}>
-                    <Settings size={16} />
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
-                      {ai('mediaToolsGroupTitle', 'Media Tools')}
-                    </div>
-                    <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      {ai(
-                        'mediaToolsDescription',
-                        'Control whether the UI exposes media conversion and image upscaling actions.'
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <ToggleRow
-                    name="media_conversion_enabled"
-                    checked={config.media_conversion_enabled}
+                    name="whisper_transcription_enabled"
+                    checked={config.whisper_transcription_enabled}
                     onChange={handleChange}
-                    label={ai('mediaConversionEnabled', 'Media Conversion')}
-                    description={ai(
-                      'mediaConversionEnabledDesc',
-                      'Show the media conversion menu item and enable the conversion endpoints.'
-                    )}
-                    compact
-                  />
-                  <ToggleRow
-                    name="image_upscale_enabled"
-                    checked={config.image_upscale_enabled}
-                    onChange={handleChange}
-                    label={ai('imageUpscaleEnabled', 'Image Upscaling')}
-                    description={ai(
-                      'imageUpscaleEnabledDesc',
-                      'Show the image upscaling menu item and enable the high-resolution tools.'
-                    )}
+                    label={ai('whisperTranscriptionEnabled', 'Whisper Transcription')}
+                    description={ai('whisperTranscriptionEnabledDesc', 'Transcribe audio and video files with whisper.cpp during indexing.')}
+                    disabled={disableAiChildren}
                     compact
                   />
                 </div>
@@ -1053,10 +1012,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 checked={config.photo_heic_high_quality_enabled}
                 onChange={handleChange}
                 label={ai('photoHeicHighQualityEnabled', 'Generate high-quality HEIC PNG')}
-                description={ai(
-                  'photoHeicHighQualityDescription',
-                  'Keeps a full-resolution lossless PNG for loading fine detail in the photo viewer.'
-                )}
                 disabled={disablePhotoChildren}
                 compact
               />
@@ -1165,6 +1120,35 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: '#60a5fa' }}>
+          <Settings size={22} /> {t('settings.mediaTools.title', 'Media Tools')}
+        </h3>
+        <div className="glass" style={{ padding: formPadding, borderRadius: '20px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: '14px' }}>
+            {t('settings.mediaTools.description', 'Control whether the UI exposes media conversion and image upscaling actions.')}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <ToggleRow
+              name="media_conversion_enabled"
+              checked={config.media_conversion_enabled}
+              onChange={handleChange}
+              label={t('settings.mediaTools.mediaConversionEnabled', 'Media Conversion')}
+              description={t('settings.mediaTools.mediaConversionEnabledDesc', 'Show the media conversion menu item and enable the conversion endpoints.')}
+              compact
+            />
+            <ToggleRow
+              name="image_upscale_enabled"
+              checked={config.image_upscale_enabled}
+              onChange={handleChange}
+              label={t('settings.mediaTools.imageUpscaleEnabled', 'Image Upscaling')}
+              description={t('settings.mediaTools.imageUpscaleEnabledDesc', 'Show the image upscaling menu item and enable the high-resolution tools.')}
+              compact
+            />
           </div>
         </div>
       </div>

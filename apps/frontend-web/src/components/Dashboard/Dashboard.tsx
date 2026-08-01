@@ -27,6 +27,74 @@ import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfi
 import BenchmarkCard from './BenchmarkCard';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
+interface QueueSummary {
+    queue: string;
+    pending: number;
+    deferred: number;
+    running: number;
+    failed: number;
+    waiting?: number;
+    oldest_pending_seconds: number | null;
+}
+
+interface QueueTaskRow {
+    id: string;
+    queue: string;
+    task_type: string;
+    payload: any;
+    claimed_by?: string | null;
+    attempts?: number;
+    running_seconds?: number | null;
+    lease_remaining_seconds?: number | null;
+    last_error?: string | null;
+    age_seconds?: number;
+}
+
+interface QueueSlot {
+    group: string;
+    holder: string;
+    slot: number;
+    yielded: boolean;
+    expires_in_seconds: number;
+    ollama_endpoint?: string;
+    ai_worker_endpoint?: string;
+}
+
+interface QueueStatus {
+    queues: (QueueSummary & { group?: string | null })[];
+    running: QueueTaskRow[];
+    next_pending: QueueTaskRow[];
+    failed: QueueTaskRow[];
+    slots: QueueSlot[];
+    chat_priority_active: boolean;
+    endpoints?: { ollama: string[]; ai_worker: string[] };
+}
+
+const queueTaskTarget = (payload: any): string => {
+    if (!payload || typeof payload !== 'object') return 'N/A';
+    return payload.path || payload.filename || payload.uuid || 'N/A';
+};
+
+const shortEndpoint = (url: string | undefined): string =>
+    (url || '').replace(/^https?:\/\//, '');
+
+type QueueRunState = 'running' | 'paused' | 'waitingGpu' | 'queued' | 'idle';
+
+const QUEUE_STATE_COLORS: Record<QueueRunState, string> = {
+    running: '#4ade80',
+    paused: '#fbbf24',
+    waitingGpu: '#fbbf24',
+    queued: '#94a3b8',
+    idle: '#64748b',
+};
+
+const formatQueueDuration = (seconds: number | null | undefined): string => {
+    if (seconds === null || seconds === undefined || seconds < 0) return '';
+    if (seconds < 60) return `${Math.floor(seconds)}s`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+    return `${Math.floor(seconds / 3600)}h${Math.floor((seconds % 3600) / 60)}m`;
+};
+
 const formatBytes = (bytes: number) => {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -182,7 +250,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [status, setStatus] = useState<any>(null);
     const [systemStats, setSystemStats] = useState<any>(null);
     const [diskUsage, setDiskUsage] = useState<any>(null);
-    const [pendingTasks, setPendingTasks] = useState<any[]>([]);
+    const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
     const [publishedPages, setPublishedPages] = useState<PublishedPage[]>([]);
     const [publishedPagesLoading, setPublishedPagesLoading] = useState(false);
     const [publishedPagesError, setPublishedPagesError] = useState<string | null>(null);
@@ -294,16 +362,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     useEffect(() => {
         if (!isAdmin) return;
 
-        // [Problem 13] Initial fetch to avoid 2s delay
-        const fetchInitialTasks = async () => {
+        // Initial fetch to avoid the 2s SSE delay
+        const fetchInitialStatus = async () => {
             try {
-                const res = await axios.get('/api/fs/tasks/pending');
-                setPendingTasks(res.data);
+                const res = await axios.get('/api/fs/tasks/status');
+                setQueueStatus(res.data);
             } catch (e) {
-                console.error('Failed to fetch initial tasks', e);
+                console.error('Failed to fetch initial queue status', e);
             }
         };
-        fetchInitialTasks();
+        fetchInitialStatus();
 
         console.log('Connecting to Task SSE...');
         const eventSource = new EventSource('/api/fs/tasks/events', { withCredentials: true });
@@ -314,7 +382,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 if (data.error) {
                     console.error('SSE Error from server:', data.error);
                 } else {
-                    setPendingTasks(data);
+                    setQueueStatus(data);
                     // Use SSE success to infer Rust API is up
                     setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
                 }
@@ -1122,88 +1190,181 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                     {isAdmin && (
                         <div className="glass" style={{ padding: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                                <h3 style={{ fontSize: '16px', fontWeight: 600 }}>{t('dashboard.taskMonitor.title')}</h3>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <span style={{
-                                        width: '6px',
-                                        height: '6px',
-                                        borderRadius: '50%',
-                                        background: '#4ade80',
-                                        boxShadow: '0 0 6px #4ade80',
-                                        display: 'inline-block'
-                                    }}></span>
-                                    <span style={{
-                                        fontSize: '11px',
-                                        background: 'var(--accent-primary)',
-                                        color: 'white',
-                                        padding: '2px 8px',
-                                        borderRadius: '10px'
-                                    }}>
-                                        {t('dashboard.taskMonitor.pending', { count: pendingTasks.length })}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
+                                <h3 style={{ fontSize: '16px', fontWeight: 600 }}>{t('dashboard.queueMonitor.title')}</h3>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    {queueStatus?.chat_priority_active && (
+                                        <span style={{ fontSize: '11px', background: 'rgba(168, 85, 247, 0.25)', color: '#d8b4fe', padding: '2px 8px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                            <Zap size={11} />
+                                            {t('dashboard.queueMonitor.chatPriority')}
+                                        </span>
+                                    )}
+                                    <span style={{ fontSize: '11px', background: 'var(--accent-primary)', color: 'white', padding: '2px 8px', borderRadius: '10px' }}>
+                                        {t('dashboard.queueMonitor.activeCount', {
+                                            count: (queueStatus?.queues || []).reduce((sum, q) => sum + q.pending + q.deferred + q.running, 0),
+                                        })}
                                     </span>
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '300px', overflowY: 'auto', paddingRight: '4px' }}>
-                                <AnimatePresence initial={false}>
-                                    {pendingTasks.length > 0 ? pendingTasks.map((task, idx) => (
-                                        <motion.div
-                                            key={task.id || idx}
-                                            layout
-                                            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-                                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                                            exit={{ opacity: 0, scale: 0.95, x: -20, transition: { duration: 0.2 } }}
-                                            style={{
-                                                padding: '12px',
-                                                background: 'rgba(255,255,255,0.02)',
-                                                border: '1px solid var(--border-color)',
-                                                borderRadius: '10px',
-                                                display: 'flex',
-                                                justifyContent: 'space-between',
-                                                alignItems: 'flex-start',
-                                                gap: '12px',
-                                                flexWrap: 'wrap'
-                                            }}
-                                        >
-                                            <div style={{ minWidth: 0, flex: 1 }}>
-                                                <div style={{ fontSize: '13px', fontWeight: 600 }}>{task.task_type.toUpperCase()}</div>
-                                                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('dashboard.taskMonitor.id')}: {task.id}</div>
-                                            </div>
-                                            <div style={{ textAlign: 'right', fontSize: '12px', minWidth: 0, flex: '1 1 220px' }}>
-                                                <div
-                                                    title={task.payload.path || task.payload.uuid || 'N/A'}
-                                                    style={{
-                                                        fontWeight: 500,
-                                                        overflow: 'hidden',
-                                                        textOverflow: 'ellipsis',
-                                                        whiteSpace: 'nowrap'
-                                                    }}
-                                                >
-                                                    {t('dashboard.taskMonitor.target')}: {task.payload.path || task.payload.uuid || 'N/A'}
+
+                            {(queueStatus?.queues?.length || 0) === 0 ? (
+                                <p style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}>
+                                    {t('dashboard.queueMonitor.noTasks')}
+                                </p>
+                            ) : (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', alignItems: 'start' }}>
+                                    {(queueStatus?.queues || []).map((q) => {
+                                        const key = q.queue.replace(/^tasks:/, '');
+                                        const running = (queueStatus?.running || []).filter((task) => task.queue === q.queue);
+                                        const pending = (queueStatus?.next_pending || []).filter((task) => task.queue === q.queue);
+                                        const failed = (queueStatus?.failed || []).filter((task) => task.queue === q.queue).slice(0, 3);
+                                        const workers = new Set(running.map((task) => task.claimed_by).filter(Boolean));
+                                        const mySlots = (queueStatus?.slots || []).filter((slot) => workers.has(slot.holder));
+                                        const activeSlot = mySlots.find((slot) => !slot.yielded);
+                                        const pausedSlot = mySlots.find((slot) => slot.yielded);
+                                        const otherHoldsGpu = (queueStatus?.slots || []).some((slot) => !workers.has(slot.holder));
+                                        let state: QueueRunState;
+                                        if (running.length > 0) {
+                                            if (activeSlot || !q.group) state = 'running';
+                                            else if (pausedSlot) state = 'paused';
+                                            else if (otherHoldsGpu || queueStatus?.chat_priority_active) state = 'waitingGpu';
+                                            else state = 'running';
+                                        } else if (q.pending + q.deferred > 0) {
+                                            state = 'queued';
+                                        } else {
+                                            state = 'idle';
+                                        }
+                                        const stateColor = QUEUE_STATE_COLORS[state];
+                                        const multiOllama = (queueStatus?.endpoints?.ollama?.length || 0) > 1;
+                                        const multiWorker = (queueStatus?.endpoints?.ai_worker?.length || 0) > 1;
+                                        return (
+                                            <div
+                                                key={q.queue}
+                                                style={{
+                                                    padding: '12px',
+                                                    background: state === 'running' ? 'rgba(74, 222, 128, 0.04)' : 'rgba(255,255,255,0.02)',
+                                                    border: `1px solid ${state === 'running' ? 'rgba(74, 222, 128, 0.35)' : state === 'paused' || state === 'waitingGpu' ? 'rgba(251, 191, 36, 0.3)' : 'var(--border-color)'}`,
+                                                    borderRadius: '12px',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: '10px',
+                                                }}
+                                            >
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                    <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                                                        {t(`dashboard.queueMonitor.queueNames.${key}`, key)}
+                                                    </div>
+                                                    <span style={{ fontSize: '10px', display: 'flex', alignItems: 'center', gap: '5px', color: stateColor, fontWeight: 600 }}>
+                                                        <span style={{
+                                                            width: '6px', height: '6px', borderRadius: '50%', background: stateColor,
+                                                            animation: state === 'running' ? 'pulse 1.5s infinite' : undefined,
+                                                            display: 'inline-block',
+                                                        }}></span>
+                                                        {t(`dashboard.queueMonitor.state.${state}`)}
+                                                    </span>
                                                 </div>
-                                                <div style={{ color: '#fbbf24', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
-                                                    <span style={{
-                                                        width: '4px',
-                                                        height: '4px',
-                                                        borderRadius: '50%',
-                                                        background: '#fbbf24',
-                                                        animation: 'pulse 1.5s infinite'
-                                                    }}></span>
-                                                    {t('dashboard.taskMonitor.scheduled')}
+
+                                                {mySlots.length > 0 && (
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                        {mySlots.map((slot) => (
+                                                            <div key={slot.holder} style={{ fontSize: '10px', color: slot.yielded ? '#fbbf24' : 'var(--text-muted)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                                <span style={{
+                                                                    padding: '1px 6px', borderRadius: '8px', fontWeight: 600,
+                                                                    background: slot.yielded ? 'rgba(251, 191, 36, 0.15)' : 'rgba(74, 222, 128, 0.15)',
+                                                                    color: slot.yielded ? '#fbbf24' : '#4ade80',
+                                                                }}>
+                                                                    GPU #{slot.slot}
+                                                                </span>
+                                                                {multiOllama && key === 'ollama' && slot.ollama_endpoint && (
+                                                                    <span title={slot.ollama_endpoint}>Ollama: {shortEndpoint(slot.ollama_endpoint)}</span>
+                                                                )}
+                                                                {multiWorker && ['yomitoku', 'face', 'clip'].includes(key) && slot.ai_worker_endpoint && (
+                                                                    <span title={slot.ai_worker_endpoint}>{t('dashboard.queueMonitor.workerEndpoint')}: {shortEndpoint(slot.ai_worker_endpoint)}</span>
+                                                                )}
+                                                                {slot.yielded && <span>{t('dashboard.queueMonitor.pausedForChat')}</span>}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                <div style={{ display: 'flex', gap: '10px', fontSize: '11px', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: '#fbbf24', fontWeight: 600 }}>{q.pending + q.deferred}</span></span>
+                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: '#4ade80', fontWeight: 600 }}>{q.running}</span></span>
+                                                    {(q.waiting || 0) > 0 && (
+                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: '#93c5fd', fontWeight: 600 }}>{q.waiting}</span></span>
+                                                    )}
+                                                    {q.failed > 0 && (
+                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: '#f87171', fontWeight: 600 }}>{q.failed}</span></span>
+                                                    )}
+                                                    {q.oldest_pending_seconds !== null && q.oldest_pending_seconds !== undefined && (q.pending + q.deferred) > 0 && (
+                                                        <span>{t('dashboard.queueMonitor.oldestWait')}: {formatQueueDuration(q.oldest_pending_seconds)}</span>
+                                                    )}
+                                                </div>
+
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto', paddingRight: '2px' }}>
+                                                    <AnimatePresence initial={false}>
+                                                        {running.map((task) => (
+                                                            <motion.div
+                                                                key={task.id}
+                                                                layout
+                                                                initial={{ opacity: 0, scale: 0.97 }}
+                                                                animate={{ opacity: 1, scale: 1 }}
+                                                                exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
+                                                                style={{ padding: '7px 9px', background: 'rgba(74, 222, 128, 0.06)', border: '1px solid rgba(74, 222, 128, 0.18)', borderRadius: '8px' }}
+                                                            >
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#4ade80', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
+                                                                    <span title={queueTaskTarget(task.payload)} style={{ fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                                                                        {queueTaskTarget(task.payload)}
+                                                                    </span>
+                                                                    <span style={{ fontSize: '9px', color: 'var(--text-muted)', flexShrink: 0 }}>
+                                                                        {formatQueueDuration(task.running_seconds)}
+                                                                        {(task.attempts || 0) > 1 ? ` · ${t('dashboard.queueMonitor.attempt', { count: task.attempts })}` : ''}
+                                                                    </span>
+                                                                </div>
+                                                            </motion.div>
+                                                        ))}
+                                                        {pending.map((task) => (
+                                                            <motion.div
+                                                                key={task.id}
+                                                                layout
+                                                                initial={{ opacity: 0 }}
+                                                                animate={{ opacity: 1 }}
+                                                                exit={{ opacity: 0, transition: { duration: 0.15 } }}
+                                                                style={{ padding: '6px 9px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '8px', opacity: 0.7 }}
+                                                            >
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                                                    <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#fbbf24', flexShrink: 0 }}></span>
+                                                                    <span title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                        {queueTaskTarget(task.payload)}
+                                                                    </span>
+                                                                </div>
+                                                            </motion.div>
+                                                        ))}
+                                                    </AnimatePresence>
+                                                    {failed.map((task) => (
+                                                        <div key={task.id} style={{ padding: '6px 9px', background: 'rgba(248, 113, 113, 0.06)', border: '1px solid rgba(248, 113, 113, 0.25)', borderRadius: '8px' }}>
+                                                            <div title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                {queueTaskTarget(task.payload)}
+                                                            </div>
+                                                            {task.last_error && (
+                                                                <div title={task.last_error} style={{ fontSize: '9px', color: '#f87171', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                    {task.last_error}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ))}
+                                                    {running.length === 0 && pending.length === 0 && failed.length === 0 && (
+                                                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
+                                                            {t('dashboard.queueMonitor.emptyQueue')}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
-                                        </motion.div>
-                                    )) : (
-                                        <motion.p
-                                            initial={{ opacity: 0 }}
-                                            animate={{ opacity: 1 }}
-                                            style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}
-                                        >
-                                            {t('dashboard.taskMonitor.noTasks')}
-                                        </motion.p>
-                                    )}
-                                </AnimatePresence>
-                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

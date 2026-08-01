@@ -149,6 +149,17 @@ impl PhotoIndexAiClient {
             .await
             .map_err(|error| error.to_string())
     }
+
+    /// Drop the AI worker's loaded models right away (used when yielding
+    /// the GPU to an interactive chat turn).
+    async fn unload(&self) {
+        let url = format!("{}/api/ai/unload", self.base_url.trim_end_matches('/'));
+        let mut request = self.client.post(url).timeout(Duration::from_secs(60));
+        if let Some(token) = &self.internal_token {
+            request = request.header("X-Internal-Token", token);
+        }
+        let _ = request.send().await;
+    }
 }
 
 fn env_string(name: &str, default: &str) -> String {
@@ -562,171 +573,248 @@ async fn extract_video_frames(path: &Path, max_frames: usize) -> Result<Vec<Vide
     Ok(frames)
 }
 
-async fn analyze_image_task(
+/// Run the face-detection child task: analyze the image (or every sampled
+/// video frame) with only face outputs enabled.
+async fn process_face_child(
     ai_client: &PhotoIndexAiClient,
     storage: &Storage,
     context: &PhotoIndexTaskContext,
-    face_enabled: bool,
-    similarity_enabled: bool,
-) -> Result<PhotoIndexResult, String> {
-    let image_bytes =
-        load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension).await?;
-    let analysis = ai_client
-        .analyze_image(
-            &image_bytes,
-            None,
-            similarity_enabled,
-            face_enabled,
-            similarity_enabled,
-        )
-        .await?;
-
-    let mut result = build_base_result(context);
-    result.status = Some("ready".to_string());
-    result.image_embedding_model = analysis.image_embedding_model;
-    result.image_embedding = analysis.image_embedding;
-    result.perceptual_hash = analysis.perceptual_hash;
-    result.faces = analysis.faces;
-    Ok(result)
-}
-
-async fn analyze_video_task(
-    ai_client: &PhotoIndexAiClient,
-    storage: &Storage,
-    context: &PhotoIndexTaskContext,
-    face_enabled: bool,
-    similarity_enabled: bool,
-) -> Result<PhotoIndexResult, String> {
-    let read_path = storage
-        .get_read_path(&context.file_uuid)
-        .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
-    let frames = extract_video_frames(&read_path, photo_video_max_frames()).await?;
-    let Some(first_frame) = frames.first() else {
-        return Err("no decodable frames".to_string());
-    };
-
-    let first_analysis = ai_client
-        .analyze_image(
-            &first_frame.bytes,
-            first_frame.frame_ms,
-            similarity_enabled,
-            face_enabled,
-            similarity_enabled,
-        )
-        .await?;
-
-    let mut faces = first_analysis.faces;
-    for frame in frames.iter().skip(1) {
+) -> Result<serde_json::Value, String> {
+    let is_video = is_video_media(&context.media_type, &context.filename);
+    let mut faces: Vec<PhotoIndexFaceInput> = Vec::new();
+    if is_video {
+        let read_path = storage
+            .get_read_path(&context.file_uuid)
+            .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
+        let frames = extract_video_frames(&read_path, photo_video_max_frames()).await?;
+        if frames.is_empty() {
+            return Err("no decodable frames".to_string());
+        }
+        for frame in &frames {
+            let analysis = ai_client
+                .analyze_image(&frame.bytes, frame.frame_ms, false, true, false)
+                .await?;
+            faces.extend(analysis.faces);
+        }
+    } else {
+        let image_bytes =
+            load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension).await?;
         let analysis = ai_client
-            .analyze_image(&frame.bytes, frame.frame_ms, false, face_enabled, false)
+            .analyze_image(&image_bytes, None, false, true, false)
             .await?;
-        faces.extend(analysis.faces);
+        faces = analysis.faces;
     }
-
-    let mut result = build_base_result(context);
-    result.status = Some("ready".to_string());
-    result.image_embedding_model = first_analysis.image_embedding_model;
-    result.image_embedding = first_analysis.image_embedding;
-    result.perceptual_hash = first_analysis.perceptual_hash;
-    result.faces = faces;
-    Ok(result)
+    Ok(serde_json::json!({"faces": faces}))
 }
 
-async fn process_photo_index_task(
+/// Run the CLIP child task: image embedding + perceptual hash from the
+/// image itself (or the first decodable video frame).
+async fn process_clip_child(
     ai_client: &PhotoIndexAiClient,
+    storage: &Storage,
+    context: &PhotoIndexTaskContext,
+) -> Result<serde_json::Value, String> {
+    let is_video = is_video_media(&context.media_type, &context.filename);
+    let (bytes, frame_ms) = if is_video {
+        let read_path = storage
+            .get_read_path(&context.file_uuid)
+            .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
+        let frames = extract_video_frames(&read_path, 1).await?;
+        let frame = frames
+            .into_iter()
+            .next()
+            .ok_or_else(|| "no decodable frames".to_string())?;
+        (frame.bytes, frame.frame_ms)
+    } else {
+        (
+            load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension).await?,
+            None,
+        )
+    };
+    let analysis = ai_client
+        .analyze_image(&bytes, frame_ms, true, false, true)
+        .await?;
+    Ok(serde_json::json!({
+        "image_embedding_model": analysis.image_embedding_model,
+        "image_embedding": analysis.image_embedding,
+        "perceptual_hash": analysis.perceptual_hash,
+    }))
+}
+
+enum PhotoCoordinationOutcome {
+    Completed(Result<(), String>),
+    SpawnedChildren,
+}
+
+/// Phase 1: decide which model queues (face / clip) this asset needs and
+/// fan out child tasks. Phase 2 (child results present): combine them into
+/// the final index result and apply it.
+async fn coordinate_photo_task(
+    task_queue: &TaskQueue,
     config_store: &ConfigStore,
     photo_store: Arc<PhotoStore>,
-    storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     task: &Task,
-) -> Result<(), String> {
-    let context = resolve_task_context(task)?;
-    let config: Config = config_store
-        .load()
-        .map_err(|error| error.to_string())?
-        .unwrap_or_default();
+) -> PhotoCoordinationOutcome {
+    let context = match resolve_task_context(task) {
+        Ok(context) => context,
+        Err(error) => return PhotoCoordinationOutcome::Completed(Err(error)),
+    };
+    let config: Config = match config_store.load() {
+        Ok(config) => config.unwrap_or_default(),
+        Err(error) => return PhotoCoordinationOutcome::Completed(Err(error.to_string())),
+    };
+
+    // Phase 2: all child results are in — combine and apply.
+    let results = task_queue.child_results(&task.id).unwrap_or_default();
+    if !results.is_empty() {
+        let mut result = build_base_result(&context);
+        result.status = Some("ready".to_string());
+        let mut errors: Vec<String> = Vec::new();
+        let mut any_success = false;
+        for (kind, raw) in results {
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
+                errors.push(format!("{kind}: {error}"));
+                continue;
+            }
+            match kind.as_str() {
+                "face" => {
+                    result.faces = value
+                        .get("faces")
+                        .cloned()
+                        .and_then(|faces| serde_json::from_value(faces).ok())
+                        .unwrap_or_default();
+                    any_success = true;
+                }
+                "clip" => {
+                    result.image_embedding_model = value
+                        .get("image_embedding_model")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string);
+                    result.image_embedding = value
+                        .get("image_embedding")
+                        .cloned()
+                        .and_then(|embedding| serde_json::from_value(embedding).ok());
+                    result.perceptual_hash = value
+                        .get("perceptual_hash")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string);
+                    any_success = true;
+                }
+                _ => {}
+            }
+        }
+        let result = if !errors.is_empty() && !any_success {
+            build_error_result(&context, errors.join("; "))
+        } else {
+            if !errors.is_empty() {
+                result.error = Some(errors.join("; "));
+            }
+            result
+        };
+        let applied = apply_index_result(photo_store, event_tx, context.asset_id, result).await;
+        return PhotoCoordinationOutcome::Completed(applied);
+    }
+
+    // Phase 1: the existing eligibility rules decide what to spawn.
+    let apply_skip = |reason: String| async {
+        let result = build_skipped_result(&context, reason);
+        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await
+    };
 
     if !config.ai_processing_enabled.unwrap_or(true) {
-        let result = build_skipped_result(&context, "AI processing is disabled".to_string());
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-        return Ok(());
+        return PhotoCoordinationOutcome::Completed(
+            apply_skip("AI processing is disabled".to_string()).await,
+        );
     }
     if !config.photo_explorer_enabled.unwrap_or(true) {
-        let result = build_skipped_result(&context, "Photo Explorer is disabled".to_string());
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-        return Ok(());
+        return PhotoCoordinationOutcome::Completed(
+            apply_skip("Photo Explorer is disabled".to_string()).await,
+        );
     }
 
     let face_enabled = config.photo_face_detection_enabled.unwrap_or(true);
     let similarity_enabled = config.photo_similarity_detection_enabled.unwrap_or(true);
     let video_enabled = config.photo_video_analysis_enabled.unwrap_or(true);
-
     let is_image = is_image_media(&context.media_type, &context.filename);
     let is_video = is_video_media(&context.media_type, &context.filename);
     let video_face_enabled = is_video && face_enabled && video_enabled;
-    let should_analyze_image = is_image && (face_enabled || similarity_enabled);
-    let should_analyze_video = is_video && video_face_enabled;
 
     if is_video && !video_face_enabled {
-        let result = build_skipped_result(
-            &context,
-            "photo video face analysis is disabled".to_string(),
+        return PhotoCoordinationOutcome::Completed(
+            apply_skip("photo video face analysis is disabled".to_string()).await,
         );
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-        return Ok(());
     }
     if !is_supported_photo_media(&context.media_type, &context.filename) {
-        let result = build_skipped_result(
-            &context,
-            format!(
+        return PhotoCoordinationOutcome::Completed(
+            apply_skip(format!(
                 "unsupported photo media type: {}",
                 if context.media_type.is_empty() {
                     context.extension.clone()
                 } else {
                     context.media_type.clone()
                 }
-            ),
+            ))
+            .await,
         );
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-        return Ok(());
-    }
-    if !should_analyze_image && !should_analyze_video {
-        let result = build_skipped_result(
-            &context,
-            "no Photo Explorer analysis features are enabled".to_string(),
-        );
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-        return Ok(());
     }
 
-    let result = match if is_video {
-        analyze_video_task(
-            ai_client,
-            storage,
-            &context,
-            face_enabled,
-            similarity_enabled,
+    let mut children: Vec<(String, Task)> = Vec::new();
+    let spawn = |model: &str| {
+        (
+            format!("tasks:{model}"),
+            Task {
+                id: format!("{}-{}", task.id, model),
+                task_type: model.to_string(),
+                payload: task.payload.clone(),
+            },
         )
-        .await
-    } else {
-        analyze_image_task(
-            ai_client,
-            storage,
-            &context,
-            face_enabled,
-            similarity_enabled,
-        )
-        .await
-    } {
-        Ok(result) => result,
-        Err(error) => {
-            let result = build_error_result(&context, error.clone());
-            apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await?;
-            return Err(error);
-        }
     };
+    if (is_image && face_enabled) || video_face_enabled {
+        children.push(spawn("face"));
+    }
+    if similarity_enabled && (is_image || video_face_enabled) {
+        children.push(spawn("clip"));
+    }
+    if children.is_empty() {
+        return PhotoCoordinationOutcome::Completed(
+            apply_skip("no Photo Explorer analysis features are enabled".to_string()).await,
+        );
+    }
+    match task_queue.spawn_children(&task.id, &children) {
+        Ok(()) => PhotoCoordinationOutcome::SpawnedChildren,
+        Err(error) => PhotoCoordinationOutcome::Completed(Err(format!(
+            "failed to spawn photo child tasks: {error}"
+        ))),
+    }
+}
 
-    apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await
+/// Pause between items while an interactive chat turn holds the GPU
+/// priority claim, publishing a yield marker so the chat UI knows the GPU
+/// is free even though this worker still holds its queue slot.
+async fn pause_photo_for_chat_priority(
+    task_queue: &TaskQueue,
+    group: &str,
+    worker_id: &str,
+    ai_client: &PhotoIndexAiClient,
+) {
+    if !task_queue.group_priority_active(group).unwrap_or(false) {
+        return;
+    }
+    println!("Photo worker pausing: AI chat holds GPU priority");
+    ai_client.unload().await;
+    let yield_group = format!("yield:{group}");
+    let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
+    loop {
+        sleep(Duration::from_secs(2)).await;
+        let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
+        if !task_queue.group_priority_active(group).unwrap_or(false) {
+            let _ = task_queue.release_slot(&yield_group, worker_id);
+            println!("Photo worker resuming: GPU priority released");
+            return;
+        }
+    }
 }
 
 /// Pick the AI-worker endpoint for this slot ordinal. Falls back to the
@@ -772,139 +860,187 @@ pub async fn start_photo_index_worker(
     };
     let queue_name = photo_index_queue_name();
     let mut last_busy_end: Option<std::time::Instant> = None;
-    let worker_id = format!("photo-index-{}", std::process::id());
+    // Stable across restarts so a new incarnation reclaims its
+    // predecessor's tasks and slots immediately.
+    let worker_id = "photo-index-worker".to_string();
+    if let Err(error) = task_queue.reset_worker(&worker_id) {
+        eprintln!("Photo index worker startup reset failed: {}", error);
+    }
     // Long enough for multi-frame video analysis; expires automatically if
     // this process dies so the task is redelivered.
     const TASK_LEASE_SECONDS: u64 = 1800;
 
-    println!("Photo index worker started, listening to {}...", queue_name);
+    println!(
+        "Photo index worker started, coordinating {} into face/clip queues...",
+        queue_name
+    );
 
     loop {
-        let claimed = match task_queue.claim(
-            std::slice::from_ref(&queue_name),
-            &worker_id,
-            TASK_LEASE_SECONDS,
-        ) {
-            Ok(claimed) => claimed,
-            Err(error) => {
-                eprintln!("Photo index worker queue error: {}", error);
-                sleep(Duration::from_secs(2)).await;
-                continue;
-            }
-        };
-        let Some(task) = claimed else {
-            sleep(Duration::from_secs(2)).await;
-            continue;
-        };
-
-        let filename = task
-            .payload
-            .as_object()
-            .and_then(|payload| payload.get("filename"))
-            .and_then(|value| value.as_str())
-            .or_else(|| {
-                task.payload
-                    .as_object()
-                    .and_then(|payload| payload.get("uuid"))
-                    .and_then(|value| value.as_str())
-            })
-            .unwrap_or("unknown")
-            .to_string();
-
-        if task.task_type != "photo_index" {
-            eprintln!(
-                "Photo index worker received unsupported task type: {}",
-                task.task_type
-            );
-            let _ = task_queue.fail(&task.id, "unsupported task type", false);
-            continue;
-        }
-
         let config = config_store.load().ok().flatten().unwrap_or_default();
-        if let Some(reason) = index_block_reason(&config, &conversion_manager, &mut last_busy_end) {
-            if let Err(error) = task_queue.release(&task.id, 2) {
-                eprintln!(
-                    "Photo index worker failed to defer task {} due to {}: {}",
-                    task.id, reason, error
-                );
-            }
+        if let Some(_reason) = index_block_reason(&config, &conversion_manager, &mut last_busy_end)
+        {
             sleep(Duration::from_secs(2)).await;
             continue;
         }
-
-        // Queues in the same concurrency group (default: everything GPU-heavy)
-        // must not run at the same time beyond the group limit — on a single
-        // GPU this keeps photo analysis and RAG indexing strictly serialized.
+        let batch_limit = config.ai_index_batch_size.unwrap_or(128).max(1) as usize;
         let group_spec = config
             .ai_queue_groups
             .clone()
             .unwrap_or_else(|| DEFAULT_QUEUE_GROUPS.to_string());
-        let slot_group = parse_queue_groups(&group_spec).get("photo_index").cloned();
-        let mut slot_index: u64 = 0;
-        if let Some(group) = slot_group.as_deref() {
-            let limit = group_slot_limit(group, config.ai_gpu_concurrency.unwrap_or(0));
-            let mut waited = 0u64;
-            slot_index = loop {
-                match task_queue.acquire_slot(group, &worker_id, limit, TASK_LEASE_SECONDS) {
-                    Ok(Some(slot)) => break slot,
-                    Ok(None) => {}
-                    Err(error) => {
-                        eprintln!("Photo index worker slot error: {}", error);
-                    }
-                }
-                sleep(Duration::from_secs(2)).await;
-                waited += 2;
-                if waited % 60 == 0 {
-                    let _ = task_queue.heartbeat(
-                        std::slice::from_ref(&task.id),
-                        &worker_id,
-                        TASK_LEASE_SECONDS,
-                    );
+        let groups = parse_queue_groups(&group_spec);
+        let mut progressed = false;
+
+        // Coordinator / finalize pass: fan assets out into the face / clip
+        // queues, or apply the combined result once both models reported.
+        let mut handled = 0usize;
+        while handled < batch_limit {
+            let claimed = match task_queue.claim(
+                std::slice::from_ref(&queue_name),
+                &worker_id,
+                TASK_LEASE_SECONDS,
+            ) {
+                Ok(claimed) => claimed,
+                Err(error) => {
+                    eprintln!("Photo index worker queue error: {}", error);
+                    break;
                 }
             };
-        }
-
-        // Several AI-worker instances may be configured; pick one by slot
-        // ordinal so concurrent slots use different workers (= GPUs/hosts).
-        let task_ai_client = select_ai_client(&ai_client, &config, slot_index);
-
-        println!(
-            "Worker: Processing task {} - {} ({}) from {}",
-            task.id, task.task_type, filename, queue_name
-        );
-
-        let result = process_photo_index_task(
-            &task_ai_client,
-            &config_store,
-            photo_store.clone(),
-            &storage,
-            &event_tx,
-            &task,
-        )
-        .await;
-
-        if let Some(group) = slot_group.as_deref() {
-            let _ = task_queue.release_slot(group, &worker_id);
-        }
-
-        match result {
-            Ok(()) => {
-                if let Err(error) = task_queue.complete(&task.id) {
+            let Some(task) = claimed else { break };
+            handled += 1;
+            progressed = true;
+            if task.task_type != "photo_index" {
+                let _ = task_queue.fail(&task.id, "unsupported task type", false);
+                continue;
+            }
+            match coordinate_photo_task(
+                &task_queue,
+                &config_store,
+                photo_store.clone(),
+                &event_tx,
+                &task,
+            )
+            .await
+            {
+                PhotoCoordinationOutcome::Completed(Ok(())) => {
+                    if let Err(error) = task_queue.complete(&task.id) {
+                        eprintln!("Photo index worker failed to ack {}: {}", task.id, error);
+                    }
+                }
+                PhotoCoordinationOutcome::Completed(Err(error)) => {
                     eprintln!(
-                        "Photo index worker failed to ack task {}: {}",
+                        "Photo index worker failed for task {}: {}",
                         task.id, error
                     );
+                    let _ = task_queue.fail(&task.id, &error, false);
+                }
+                PhotoCoordinationOutcome::SpawnedChildren => {}
+            }
+        }
+
+        // Model queues: one model at a time, with that queue's own slot.
+        for model_queue in ["face", "clip"] {
+            let queue_key = format!("tasks:{model_queue}");
+            let mut batch: Vec<Task> = Vec::new();
+            while batch.len() < batch_limit {
+                match task_queue.claim(
+                    std::slice::from_ref(&queue_key),
+                    &worker_id,
+                    TASK_LEASE_SECONDS,
+                ) {
+                    Ok(Some(task)) => batch.push(task),
+                    Ok(None) => break,
+                    Err(error) => {
+                        eprintln!("Photo index worker queue error: {}", error);
+                        break;
+                    }
                 }
             }
-            Err(error) => {
-                eprintln!(
-                    "Photo index worker failed for task {} ({}): {}",
-                    task.id, filename, error
-                );
-                // The error is already recorded on the asset; do not retry
-                // endlessly on data-dependent failures.
-                let _ = task_queue.fail(&task.id, &error, false);
+            if batch.is_empty() {
+                continue;
             }
+            progressed = true;
+            println!(
+                "Photo index worker claimed {} {} task(s)",
+                batch.len(),
+                model_queue
+            );
+
+            let slot_group = groups.get(model_queue).cloned();
+            let mut slot_index: u64 = 0;
+            if let Some(group) = slot_group.as_deref() {
+                let limit = group_slot_limit(group, config.ai_gpu_concurrency.unwrap_or(0));
+                let mut waited = 0u64;
+                slot_index = loop {
+                    match task_queue.acquire_slot(group, &worker_id, limit, TASK_LEASE_SECONDS) {
+                        Ok(Some(slot)) => break slot,
+                        Ok(None) => {}
+                        Err(error) => {
+                            eprintln!("Photo index worker slot error: {}", error);
+                        }
+                    }
+                    sleep(Duration::from_secs(2)).await;
+                    waited += 2;
+                    if waited % 60 == 0 {
+                        let ids: Vec<String> =
+                            batch.iter().map(|task| task.id.clone()).collect();
+                        let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+                    }
+                };
+            }
+            let task_ai_client = select_ai_client(&ai_client, &config, slot_index);
+
+            for (index, task) in batch.iter().enumerate() {
+                if let Some(group) = slot_group.as_deref() {
+                    pause_photo_for_chat_priority(&task_queue, group, &worker_id, &task_ai_client)
+                        .await;
+                    let _ =
+                        task_queue.acquire_slot(group, &worker_id, u64::MAX, TASK_LEASE_SECONDS);
+                }
+                if index % 10 == 0 {
+                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+                    let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+                }
+                let context = match resolve_task_context(task) {
+                    Ok(context) => context,
+                    Err(error) => {
+                        let _ = task_queue.fail(&task.id, &error, false);
+                        continue;
+                    }
+                };
+                let outcome = match model_queue {
+                    "face" => process_face_child(&task_ai_client, &storage, &context).await,
+                    _ => process_clip_child(&task_ai_client, &storage, &context).await,
+                };
+                match outcome {
+                    Ok(result) => {
+                        if let Err(error) =
+                            task_queue.complete_child(&task.id, &result.to_string())
+                        {
+                            eprintln!(
+                                "Photo index worker failed to report {} result: {}",
+                                model_queue, error
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "Photo {} analysis failed for {}: {}",
+                            model_queue, context.filename, error
+                        );
+                        // Retries with backoff; the terminal failure becomes
+                        // an error result so the parent still finalizes.
+                        let _ = task_queue.fail(&task.id, &error, true);
+                    }
+                }
+            }
+
+            if let Some(group) = slot_group.as_deref() {
+                let _ = task_queue.release_slot(group, &worker_id);
+            }
+        }
+
+        if !progressed {
+            sleep(Duration::from_secs(2)).await;
         }
     }
 }

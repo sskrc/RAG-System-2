@@ -596,8 +596,28 @@ pub async fn start_api_server(
             post(tasks::set_gpu_yield),
         )
         .route(
+            "/api/v1/internal/tasks/spawn-children",
+            post(tasks::spawn_children),
+        )
+        .route(
+            "/api/v1/internal/tasks/worker-reset",
+            post(tasks::reset_worker),
+        )
+        .route(
+            "/api/v1/internal/tasks/complete-child",
+            post(tasks::complete_child_task),
+        )
+        .route(
+            "/api/v1/internal/tasks/results",
+            get(tasks::get_child_results),
+        )
+        .route(
             "/api/v1/internal/tasks/pending",
             get(tasks::get_pending_tasks),
+        )
+        .route(
+            "/api/v1/internal/tasks/status",
+            get(tasks::get_queue_status),
         )
         .route("/api/v1/internal/tasks/events", get(tasks::task_events))
         .route(

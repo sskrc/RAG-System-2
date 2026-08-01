@@ -1100,13 +1100,40 @@
             "fuseOverhead": "FUSEオーバーヘッド",
             "rawPerformance": "RAWディスクパフォーマンス"
         },
-        "taskMonitor": {
-            "title": "リアルタイム・タスクモニター",
-            "pending": "{{count}} 件の保留中",
-            "scheduled": "予約済み",
-            "noTasks": "保留中のタスクはありません。",
-            "id": "ID",
-            "target": "対象"
+        "queueMonitor": {
+            "title": "処理キュー",
+            "activeCount": "{{count}} 件",
+            "chatPriority": "AIチャット優先中",
+            "pendingShort": "待機",
+            "runningShort": "実行中",
+            "failedShort": "失敗",
+            "oldestWait": "最古",
+            "gpuSlots": "GPUスロット",
+            "pausedForChat": "チャット優先で一時停止中",
+            "worker": "ワーカー",
+            "attempt": "{{count}}回目",
+            "recentFailures": "最近の失敗",
+            "noTasks": "すべてのキューはアイドルです",
+            "queueNames": {
+                "rag_index": "RAG統合",
+                "rag_delete": "RAG削除",
+                "photo_index": "写真統合",
+                "ollama": "キャプション (Ollama)",
+                "yomitoku": "OCR (Yomitoku)",
+                "whisper": "文字起こし (Whisper)",
+                "face": "顔検出",
+                "clip": "画像埋め込み (CLIP)"
+            },
+            "state": {
+                "running": "実行中",
+                "paused": "チャット優先で一時停止",
+                "waitingGpu": "GPU待ち",
+                "queued": "待機中",
+                "idle": "アイドル"
+            },
+            "workerEndpoint": "ワーカー",
+            "emptyQueue": "タスクなし",
+            "waitingChildren": "モデル待ち"
         },
         "overview": {
             "title": "システム概要",
@@ -1374,24 +1401,15 @@
             "sectionTitle": "AI 設定",
             "processingEnabled": "RAG AI 処理",
             "processingDescription": "AI worker を有効にし、下の画像 / OCR と Ollama 設定を使えるようにします。",
-            "imageOcrGroupTitle": "画像 / OCR",
             "imageAnalysisEnabled": "画像 / OCR 解析",
-            "imageOcrDescription": "インデックス時に画像解析と OCR を行います。",
             "imageAnalysisEnabledDesc": "画像ファイルに対するビジョン解析を有効にします。",
             "yomitokuOcrEnabled": "Yomitoku OCR エンジン",
             "yomitokuOcrEnabledDesc": "Yomitoku を使って画像からテキストを抽出します。",
-            "mediaToolsGroupTitle": "メディアツール",
-            "mediaToolsDescription": "メディア変換と画像高解像度化の操作を UI に表示するかを制御します。",
-            "mediaConversionEnabled": "メディア変換",
-            "mediaConversionEnabledDesc": "メディア変換のメニュー項目を表示し、変換エンドポイントを有効にします。",
-            "imageUpscaleEnabled": "画像高解像度化",
-            "imageUpscaleEnabledDesc": "画像高解像度化のメニュー項目を表示し、高解像度化ツールを有効にします。",
             "photoExplorerEnabled": "写真エクスプローラー",
             "photoExplorerDescription": "顔分類、類似/重複検知、軽量プレビュー、動画の顔解析を制御します。RAG の画像/OCR インデックスは上の画像 / OCR 設定に従います。",
             "photoFaceDetectionEnabled": "顔検出",
             "photoDerivativeGenerationEnabled": "軽量プレビューを生成",
             "photoHeicHighQualityEnabled": "HEICの高品質PNGを生成",
-            "photoHeicHighQualityDescription": "写真ビューアで細部を表示するため、フル解像度のロスレスPNGを別途保存します。",
             "photoSimilarityDetectionEnabled": "類似画像検出",
             "photoVideoAnalysisEnabled": "動画解析",
             "photoPreviewTuningTitle": "プレビュー調整",
@@ -1450,7 +1468,11 @@
             "queueGroupsDescription": "queue=group をカンマ区切りで指定。同じグループのキューは同時実行数の上限を共有し、未指定のキューは無制限に動作します。",
             "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
             "indexingDeviceNoteTitle": "インデックス用デバイスの注意",
-            "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。"
+            "indexingDeviceNote": "AI worker は設定されたデバイスポリシーを優先し、必要に応じて CPU にフォールバックします。",
+            "mediaProcessingGroupTitle": "メディア処理",
+            "mediaProcessingDescription": "インデックス時のモデル別スイッチ: 画像キャプション・OCR・音声/動画の文字起こし。",
+            "whisperTranscriptionEnabled": "Whisper 文字起こし",
+            "whisperTranscriptionEnabledDesc": "インデックス時に whisper.cpp で音声・動画ファイルを文字起こしします。"
         },
         "retry_connection": "再接続",
         "ai_enabled": "全般的なAI処理",
@@ -1479,7 +1501,15 @@
         },
         "save_data": "データセーバー (Save-Data)",
         "effective_type": "有効な接続種別",
-        "connection_type": "接続種別"
+        "connection_type": "接続種別",
+        "mediaTools": {
+            "title": "メディアツール",
+            "description": "メディア変換と画像高解像度化の操作を UI に表示するかを制御します。",
+            "mediaConversionEnabled": "メディア変換",
+            "mediaConversionEnabledDesc": "メディア変換メニューの表示と変換エンドポイントを有効にします。",
+            "imageUpscaleEnabled": "画像高解像度化",
+            "imageUpscaleEnabledDesc": "画像高解像度化メニューの表示と高解像度化ツールを有効にします。"
+        }
     },
     "setup": {
         "title": "RAG-System 初期セットアップ",

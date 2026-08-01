@@ -66,11 +66,34 @@ impl TaskQueueStore {
             );
             "#,
         )?;
-        // Idempotent migration for tables created before slot_index existed.
+        // Idempotent migrations for tables created before these columns existed.
         let _ = conn.execute(
             "ALTER TABLE queue_slots ADD COLUMN slot_index INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE task_queue ADD COLUMN claimed_at INTEGER",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE task_queue ADD COLUMN parent_id TEXT",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE task_queue ADD COLUMN pending_children INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS task_results (
+                parent_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                result TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (parent_id, kind)
+            );
+            "#,
+        )?;
         let store = Self {
             conn: Mutex::new(conn),
         };
@@ -159,7 +182,8 @@ impl TaskQueueStore {
             if let Some((id, payload)) = row {
                 tx.execute(
                     "UPDATE task_queue SET status = 'running', claimed_by = ?2,
-                            attempts = attempts + 1, lease_expires_at = ?3, updated_at = ?4
+                            attempts = attempts + 1, lease_expires_at = ?3, updated_at = ?4,
+                            claimed_at = ?4
                      WHERE id = ?1",
                     params![id, worker, now + lease_seconds as i64, now],
                 )?;
@@ -188,7 +212,127 @@ impl TaskQueueStore {
     pub fn complete(&self, task_id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;
+        conn.execute(
+            "DELETE FROM task_results WHERE parent_id = ?1",
+            params![task_id],
+        )?;
         Ok(())
+    }
+
+    /// Fan a claimed coordinator task out into per-model child tasks. The
+    /// parent switches to 'waiting' and re-activates automatically when the
+    /// last child reports its result. Child ids are derived from the parent
+    /// id, so re-spawning after a crash is idempotent (stale partial results
+    /// are discarded).
+    pub fn spawn_children(
+        &self,
+        parent_id: &str,
+        children: &[(String, Task)],
+    ) -> Result<(), rusqlite::Error> {
+        let now = now_epoch();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM task_results WHERE parent_id = ?1",
+            params![parent_id],
+        )?;
+        for (queue, task) in children {
+            let payload = serde_json::to_string(task)
+                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+            tx.execute(
+                r#"
+                INSERT INTO task_queue (id, queue, task_type, payload, status, attempts,
+                                        available_at, created_at, updated_at, parent_id)
+                VALUES (?1, ?2, ?3, ?4, 'pending', 0, 0, ?5, ?5, ?6)
+                ON CONFLICT(id) DO UPDATE SET
+                    queue = excluded.queue,
+                    task_type = excluded.task_type,
+                    payload = excluded.payload,
+                    status = 'pending',
+                    attempts = 0,
+                    claimed_by = NULL,
+                    lease_expires_at = NULL,
+                    available_at = 0,
+                    updated_at = excluded.updated_at,
+                    parent_id = excluded.parent_id
+                "#,
+                params![task.id, queue, task.task_type, payload, now, parent_id],
+            )?;
+        }
+        tx.execute(
+            "UPDATE task_queue SET status = 'waiting', pending_children = ?2,
+                    claimed_by = NULL, lease_expires_at = NULL, updated_at = ?3
+             WHERE id = ?1",
+            params![parent_id, children.len() as i64, now],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Store a child task's result and re-activate the parent when it was
+    /// the last outstanding child.
+    pub fn complete_child(&self, child_id: &str, result: &str) -> Result<(), rusqlite::Error> {
+        let now = now_epoch();
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        Self::complete_child_in_tx(&tx, child_id, result, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn complete_child_in_tx(
+        tx: &rusqlite::Transaction<'_>,
+        child_id: &str,
+        result: &str,
+        now: i64,
+    ) -> Result<(), rusqlite::Error> {
+        let row: Option<(Option<String>, String)> = tx
+            .query_row(
+                "SELECT parent_id, task_type FROM task_queue WHERE id = ?1",
+                params![child_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((parent_id, kind)) = row else {
+            return Ok(());
+        };
+        tx.execute("DELETE FROM task_queue WHERE id = ?1", params![child_id])?;
+        let Some(parent_id) = parent_id else {
+            return Ok(());
+        };
+        tx.execute(
+            "INSERT OR REPLACE INTO task_results (parent_id, kind, result, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![parent_id, kind, result, now],
+        )?;
+        tx.execute(
+            "UPDATE task_queue SET pending_children = pending_children - 1, updated_at = ?2
+             WHERE id = ?1",
+            params![parent_id, now],
+        )?;
+        tx.execute(
+            "UPDATE task_queue SET status = 'pending', available_at = 0, claimed_by = NULL,
+                    lease_expires_at = NULL, updated_at = ?2
+             WHERE id = ?1 AND status = 'waiting' AND pending_children <= 0",
+            params![parent_id, now],
+        )?;
+        Ok(())
+    }
+
+    /// Results reported by a parent task's children, as (kind, result JSON).
+    pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT kind, result FROM task_results WHERE parent_id = ?1 ORDER BY kind",
+        )?;
+        let rows = statement.query_map(params![parent_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        Ok(results)
     }
 
     /// Record a processing failure. The task is retried with linear backoff
@@ -201,7 +345,27 @@ impl TaskQueueStore {
         requeue: bool,
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let mut conn = self.conn.lock().unwrap();
+        // A child task that is out of retries must not be parked as 'failed'
+        // (that would leave the parent waiting forever): record the error as
+        // its result so the parent finalizes with a warning instead.
+        let child: Option<(Option<String>, i64)> = conn
+            .query_row(
+                "SELECT parent_id, attempts FROM task_queue WHERE id = ?1",
+                params![task_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((Some(_), attempts)) = child {
+            if !requeue || attempts >= DEFAULT_MAX_ATTEMPTS {
+                let tx = conn.transaction()?;
+                let result = serde_json::json!({"error": error_message}).to_string();
+                Self::complete_child_in_tx(&tx, task_id, &result, now)?;
+                tx.commit()?;
+                return Ok(());
+            }
+        }
+        let conn = &*conn;
         if requeue {
             conn.execute(
                 "UPDATE task_queue SET
@@ -262,7 +426,7 @@ impl TaskQueueStore {
     pub fn list_active(&self) -> Result<Vec<Task>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut statement = conn.prepare(
-            "SELECT payload FROM task_queue WHERE status IN ('pending', 'running')
+            "SELECT payload FROM task_queue WHERE status IN ('pending', 'running', 'waiting')
              ORDER BY created_at, id",
         )?;
         let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
@@ -440,6 +604,226 @@ impl TaskQueueStore {
         Ok(count > 0)
     }
 
+    /// Aggregated queue snapshot for the dashboard queue monitor.
+    pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
+        use serde_json::json;
+        let now = now_epoch();
+        let conn = self.conn.lock().unwrap();
+
+        let mut queues = Vec::new();
+        {
+            let mut statement = conn.prepare(
+                "SELECT queue,
+                        SUM(CASE WHEN status = 'pending' AND available_at <= ?1 THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN status = 'pending' AND available_at > ?1 THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END),
+                        SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
+                        MIN(CASE WHEN status = 'pending' THEN created_at END),
+                        SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END)
+                 FROM task_queue GROUP BY queue ORDER BY queue",
+            )?;
+            let rows = statement.query_map(params![now], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, i64>(6)?,
+                ))
+            })?;
+            for row in rows {
+                let (queue, pending, deferred, running, failed, oldest, waiting) = row?;
+                queues.push(json!({
+                    "queue": queue,
+                    "pending": pending,
+                    "deferred": deferred,
+                    "running": running,
+                    "failed": failed,
+                    "waiting": waiting,
+                    "oldest_pending_seconds": oldest.map(|created| (now - created).max(0)),
+                }));
+            }
+        }
+
+        let parse_payload = |payload: String| {
+            serde_json::from_str::<serde_json::Value>(&payload)
+                .ok()
+                .and_then(|task| task.get("payload").cloned())
+                .unwrap_or(serde_json::Value::Null)
+        };
+
+        let mut running = Vec::new();
+        {
+            let mut statement = conn.prepare(
+                "SELECT id, queue, task_type, payload, claimed_by, attempts,
+                        lease_expires_at, claimed_at
+                 FROM task_queue WHERE status = 'running'
+                 ORDER BY claimed_at LIMIT 20",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, Option<i64>>(7)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, queue, task_type, payload, claimed_by, attempts, lease, claimed_at) =
+                    row?;
+                running.push(json!({
+                    "id": id,
+                    "queue": queue,
+                    "task_type": task_type,
+                    "payload": parse_payload(payload),
+                    "claimed_by": claimed_by,
+                    "attempts": attempts,
+                    "running_seconds": claimed_at.map(|at| (now - at).max(0)),
+                    "lease_remaining_seconds": lease.map(|at| at - now),
+                }));
+            }
+        }
+
+        let mut next_pending = Vec::new();
+        {
+            let mut statement = conn.prepare(
+                "SELECT id, queue, task_type, payload FROM (
+                     SELECT id, queue, task_type, payload, created_at,
+                            ROW_NUMBER() OVER (PARTITION BY queue ORDER BY created_at, id) AS rank
+                     FROM task_queue WHERE status = 'pending'
+                 ) WHERE rank <= 5 ORDER BY queue, created_at, id",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, queue, task_type, payload) = row?;
+                next_pending.push(json!({
+                    "id": id,
+                    "queue": queue,
+                    "task_type": task_type,
+                    "payload": parse_payload(payload),
+                }));
+            }
+        }
+
+        let mut failed = Vec::new();
+        {
+            let mut statement = conn.prepare(
+                "SELECT id, queue, task_type, payload, attempts, last_error, updated_at
+                 FROM task_queue WHERE status = 'failed'
+                 ORDER BY updated_at DESC LIMIT 10",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, i64>(6)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, queue, task_type, payload, attempts, last_error, updated_at) = row?;
+                failed.push(json!({
+                    "id": id,
+                    "queue": queue,
+                    "task_type": task_type,
+                    "payload": parse_payload(payload),
+                    "attempts": attempts,
+                    "last_error": last_error,
+                    "age_seconds": (now - updated_at).max(0),
+                }));
+            }
+        }
+
+        conn.execute(
+            "DELETE FROM queue_slots WHERE expires_at < ?1",
+            params![now],
+        )?;
+        let mut slots = Vec::new();
+        let mut yielded_holders: Vec<String> = Vec::new();
+        let mut chat_priority_active = false;
+        {
+            let mut statement = conn.prepare(
+                "SELECT group_name, holder, slot_index, expires_at FROM queue_slots
+                 ORDER BY group_name, slot_index",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })?;
+            let mut raw = Vec::new();
+            for row in rows {
+                let (group, holder, slot_index, expires_at) = row?;
+                if let Some(rest) = group.strip_prefix("priority:") {
+                    if rest == "gpu" {
+                        chat_priority_active = true;
+                    }
+                } else if group.strip_prefix("yield:").is_some() {
+                    yielded_holders.push(holder);
+                } else {
+                    raw.push((group, holder, slot_index, expires_at));
+                }
+            }
+            for (group, holder, slot_index, expires_at) in raw {
+                let yielded = yielded_holders.iter().any(|value| value == &holder);
+                slots.push(json!({
+                    "group": group,
+                    "holder": holder,
+                    "slot": slot_index,
+                    "yielded": yielded,
+                    "expires_in_seconds": expires_at - now,
+                }));
+            }
+        }
+
+        Ok(json!({
+            "queues": queues,
+            "running": running,
+            "next_pending": next_pending,
+            "failed": failed,
+            "slots": slots,
+            "chat_priority_active": chat_priority_active,
+        }))
+    }
+
+    /// Startup recovery for a restarted worker: return its still-"running"
+    /// tasks to the queue and drop any slots/markers it held, instead of
+    /// waiting for the leases to expire.
+    pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
+        let now = now_epoch();
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
+                    lease_expires_at = NULL, updated_at = ?2
+             WHERE claimed_by = ?1 AND status = 'running'",
+            params![worker, now],
+        )?;
+        conn.execute(
+            "DELETE FROM queue_slots WHERE holder = ?1",
+            params![worker],
+        )?;
+        Ok(())
+    }
+
     fn prune_failed(&self) -> Result<(), rusqlite::Error> {
         let cutoff = now_epoch() - FAILED_TASK_TTL_SECONDS;
         let conn = self.conn.lock().unwrap();
@@ -574,6 +958,86 @@ mod tests {
         store.release_slot("gpu", "worker-b").unwrap();
         store.release_slot("gpu", "worker-c").unwrap();
         assert_eq!(store.acquire_slot("gpu", "worker-d", 1, 60).unwrap(), Some(0));
+    }
+
+    #[test]
+    fn parent_waits_for_children_and_reactivates() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        store
+            .enqueue("tasks:rag_index", &make_task("parent", "rag_index"))
+            .unwrap();
+        let queues = vec!["tasks:rag_index".to_string()];
+        let parent = store.claim(&queues, "w1", 60).unwrap().unwrap();
+
+        let children = vec![
+            (
+                "tasks:ollama".to_string(),
+                make_task("parent-ollama", "ollama"),
+            ),
+            (
+                "tasks:yomitoku".to_string(),
+                make_task("parent-yomitoku", "yomitoku"),
+            ),
+        ];
+        store.spawn_children(&parent.id, &children).unwrap();
+
+        // Parent is waiting: not claimable, but still listed as active.
+        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+        assert_eq!(store.list_active().unwrap().len(), 3);
+
+        let ollama_queues = vec!["tasks:ollama".to_string()];
+        let child = store.claim(&ollama_queues, "w1", 60).unwrap().unwrap();
+        store
+            .complete_child(&child.id, "{\"caption_text\":\"a cat\"}")
+            .unwrap();
+        // One child left: parent still waiting.
+        assert!(store.claim(&queues, "w1", 60).unwrap().is_none());
+
+        let yomitoku_queues = vec!["tasks:yomitoku".to_string()];
+        let child = store.claim(&yomitoku_queues, "w1", 60).unwrap().unwrap();
+        store.complete_child(&child.id, "{\"text\":\"ocr\"}").unwrap();
+
+        // All children done: parent is claimable again with its results.
+        let reactivated = store.claim(&queues, "w2", 60).unwrap().unwrap();
+        assert_eq!(reactivated.id, "parent");
+        let results = store.child_results(&reactivated.id).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].0, "ollama");
+
+        // Completing the parent cleans up its results.
+        store.complete(&reactivated.id).unwrap();
+        assert!(store.child_results("parent").unwrap().is_empty());
+    }
+
+    #[test]
+    fn terminal_child_failure_becomes_error_result() {
+        let store = TaskQueueStore::new_in_memory().unwrap();
+        store
+            .enqueue("tasks:rag_index", &make_task("p2", "rag_index"))
+            .unwrap();
+        let queues = vec!["tasks:rag_index".to_string()];
+        let parent = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        store
+            .spawn_children(
+                &parent.id,
+                &[(
+                    "tasks:whisper".to_string(),
+                    make_task("p2-whisper", "whisper"),
+                )],
+            )
+            .unwrap();
+
+        let whisper_queues = vec!["tasks:whisper".to_string()];
+        let child = store.claim(&whisper_queues, "w1", 60).unwrap().unwrap();
+        // Non-retryable failure: the parent must still reactivate, with the
+        // error recorded as the child's result.
+        store.fail(&child.id, "model exploded", false).unwrap();
+
+        let reactivated = store.claim(&queues, "w1", 60).unwrap().unwrap();
+        assert_eq!(reactivated.id, "p2");
+        let results = store.child_results("p2").unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].1.contains("model exploded"));
     }
 
     #[test]

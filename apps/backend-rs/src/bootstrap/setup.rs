@@ -42,6 +42,10 @@ fn default_ai_index_video_frame_interval_seconds() -> u64 {
     DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS
 }
 
+fn default_whisper_transcription_enabled() -> bool {
+    true
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct SetupPayload {
     pub mount_point: String,
@@ -67,6 +71,8 @@ pub struct SetupPayload {
     pub ai_processing_enabled: bool,
     pub image_ai_processing_enabled: bool,
     pub yomitoku_ocr_enabled: bool,
+    #[serde(default = "default_whisper_transcription_enabled")]
+    pub whisper_transcription_enabled: bool,
     pub ai_chat_provider: String,
     pub ai_caption_provider: String,
     pub ai_embedding_provider: String,
@@ -268,6 +274,7 @@ struct SetupDefaultsResponse {
     ai_processing_enabled: bool,
     image_ai_processing_enabled: bool,
     yomitoku_ocr_enabled: bool,
+    whisper_transcription_enabled: bool,
     ai_chat_provider: String,
     ai_caption_provider: String,
     ai_embedding_provider: String,
@@ -338,6 +345,7 @@ async fn get_setup_defaults() -> impl IntoResponse {
         ai_processing_enabled: cfg.ai_processing_enabled.unwrap_or(true),
         image_ai_processing_enabled: cfg.image_ai_processing_enabled.unwrap_or(true),
         yomitoku_ocr_enabled: cfg.yomitoku_ocr_enabled.unwrap_or(true),
+        whisper_transcription_enabled: cfg.whisper_transcription_enabled.unwrap_or(true),
         ai_chat_provider: cfg.ai_chat_provider.unwrap_or_else(|| "ollama".to_string()),
         ai_caption_provider: cfg
             .ai_caption_provider
