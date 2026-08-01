@@ -90,7 +90,6 @@ pub struct SetupPayload {
     pub default_language: String,
     pub instance_name: String,
     pub dedup_secure_verify: bool,
-    pub redis_url: String,
     pub oidc_issuer_url: String,
     pub oidc_client_id: String,
     pub oidc_client_secret: String,
@@ -288,7 +287,6 @@ struct SetupDefaultsResponse {
     default_language: String,
     instance_name: String,
     dedup_secure_verify: bool,
-    redis_url: String,
     oidc_issuer_url: String,
     oidc_client_id: String,
     oidc_client_secret: String,
@@ -386,9 +384,6 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .instance_name
             .unwrap_or_else(|| "RAG-System".to_string()),
         dedup_secure_verify: cfg.dedup_secure_verify.unwrap_or(true),
-        redis_url: cfg
-            .redis_url
-            .unwrap_or_else(|| "redis://127.0.0.1/".to_string()),
         oidc_issuer_url: cfg.oidc_issuer_url.unwrap_or_default(),
         oidc_client_id: cfg.oidc_client_id.unwrap_or_default(),
         oidc_client_secret: cfg.oidc_client_secret.unwrap_or_default(),

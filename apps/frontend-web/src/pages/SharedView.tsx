@@ -28,6 +28,7 @@ interface SharedItemInfo {
     mime_type?: string;
     allow_write?: boolean;
     allow_photo_mode?: boolean;
+    is_photo_album?: boolean;
     [key: string]: unknown;
 }
 
@@ -450,7 +451,8 @@ const SharedView: React.FC = () => {
 
     const ui = useMemo(() => getUiText(t), [t]);
     const canWriteShare = Boolean(info?.is_dir && info.allow_write);
-    const canUsePhotoMode = Boolean(info?.is_dir && info.allow_photo_mode);
+    const isPhotoAlbumShare = Boolean(info?.is_photo_album);
+    const canUsePhotoMode = Boolean(info?.allow_photo_mode && (info.is_dir || isPhotoAlbumShare));
     const sharedPages = useMemo(() => {
         const pages: Array<{ key: 'download' | 'files' | 'photos'; label: string }> = [
             { key: 'download', label: ui.pages.download },

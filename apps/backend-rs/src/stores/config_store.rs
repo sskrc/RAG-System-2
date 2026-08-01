@@ -62,7 +62,6 @@ impl ConfigStore {
         Ok(Some(Config {
             mount_point: get_s("mount_point").unwrap_or_default(),
             dedup_secure_verify: get_b("dedup_secure_verify"),
-            redis_url: get_s("redis_url"),
             auth_enabled: get_b("auth_enabled"),
             allow_sharing: get_b("allow_sharing"),
             allow_publishing: get_b("allow_publishing"),
@@ -87,6 +86,10 @@ impl ConfigStore {
             ai_index_idle_grace_seconds: get_u64("ai_index_idle_grace_seconds"),
             ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
             ai_index_video_frame_interval_seconds: get_u64("ai_index_video_frame_interval_seconds"),
+            ai_index_batch_size: get_u64("ai_index_batch_size"),
+            ai_gpu_concurrency: get_u64("ai_gpu_concurrency"),
+            ai_queue_groups: get_s("ai_queue_groups"),
+            ai_worker_urls: get_s("ai_worker_urls"),
             ollama_base_url: get_s("ollama_base_url"),
             ollama_chat_model: get_s("ollama_chat_model"),
             ollama_vision_model: get_s("ollama_vision_model"),
@@ -133,7 +136,8 @@ impl ConfigStore {
             "dedup_secure_verify",
             config.dedup_secure_verify.map(|b| b.to_string()),
         )?;
-        upsert("redis_url", config.redis_url.clone())?;
+        // Redis has been replaced by the SQLite-backed task queue.
+        tx.execute("DELETE FROM config WHERE key = 'redis_url'", params![])?;
         const LEGACY_INDEX_CONFIG_KEY: &str = concat!("auto", "_", "index");
         tx.execute(
             "DELETE FROM config WHERE key = ?1",
@@ -231,6 +235,16 @@ impl ConfigStore {
                 .ai_index_video_frame_interval_seconds
                 .map(|v| v.to_string()),
         )?;
+        upsert(
+            "ai_index_batch_size",
+            config.ai_index_batch_size.map(|v| v.to_string()),
+        )?;
+        upsert(
+            "ai_gpu_concurrency",
+            config.ai_gpu_concurrency.map(|v| v.to_string()),
+        )?;
+        upsert("ai_queue_groups", config.ai_queue_groups.clone())?;
+        upsert("ai_worker_urls", config.ai_worker_urls.clone())?;
         upsert("ollama_base_url", config.ollama_base_url.clone())?;
         upsert("ollama_chat_model", config.ollama_chat_model.clone())?;
         upsert("ollama_vision_model", config.ollama_vision_model.clone())?;

@@ -135,6 +135,7 @@ impl SqliteMetadataStore {
                 created_by INTEGER NOT NULL,
                 allow_write INTEGER NOT NULL DEFAULT 0,
                 allow_photo_mode INTEGER NOT NULL DEFAULT 0,
+                photo_album_id INTEGER,
                 FOREIGN KEY (inode_id) REFERENCES inodes(id) ON DELETE CASCADE
             );
             CREATE INDEX IF NOT EXISTS idx_shares_inode ON shares(inode_id);
@@ -170,6 +171,11 @@ impl SqliteMetadataStore {
         );
         let _ = conn.execute(
             "ALTER TABLE shares ADD COLUMN allow_photo_mode INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute("ALTER TABLE shares ADD COLUMN photo_album_id INTEGER", []);
+        let _ = conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_shares_photo_album ON shares(photo_album_id)",
             [],
         );
 
@@ -1006,7 +1012,7 @@ impl MetadataStore for SqliteMetadataStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO shares (token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO shares (token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode, photo_album_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 share.token,
                 share.inode_id,
@@ -1016,6 +1022,7 @@ impl MetadataStore for SqliteMetadataStore {
                 share.created_by,
                 if share.allow_write { 1 } else { 0 },
                 if share.allow_photo_mode { 1 } else { 0 },
+                share.photo_album_id,
             ],
         )?;
         Ok(())
@@ -1028,7 +1035,7 @@ impl MetadataStore for SqliteMetadataStore {
     {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode FROM shares WHERE token = ?1",
+            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode, photo_album_id FROM shares WHERE token = ?1",
         )?;
 
         let share = stmt
@@ -1043,6 +1050,7 @@ impl MetadataStore for SqliteMetadataStore {
                     created_by: row.get::<_, u32>(5)?,
                     allow_write: row.get::<_, i64>(6)? != 0,
                     allow_photo_mode: row.get::<_, i64>(7)? != 0,
+                    photo_album_id: row.get(8)?,
                 })
             })
             .optional()?;
@@ -1062,7 +1070,7 @@ impl MetadataStore for SqliteMetadataStore {
     ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode FROM shares WHERE inode_id = ?1 ORDER BY created_at DESC",
+            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode, photo_album_id FROM shares WHERE inode_id = ?1 AND photo_album_id IS NULL ORDER BY created_at DESC",
         )?;
 
         let rows = stmt.query_map(params![inode_id], |row| {
@@ -1076,6 +1084,7 @@ impl MetadataStore for SqliteMetadataStore {
                 created_by: row.get::<_, u32>(5)?,
                 allow_write: row.get::<_, i64>(6)? != 0,
                 allow_photo_mode: row.get::<_, i64>(7)? != 0,
+                photo_album_id: row.get(8)?,
             })
         })?;
 
@@ -1086,12 +1095,37 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(shares)
     }
 
+    fn list_shares_for_photo_album(
+        &self,
+        album_id: i64,
+    ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode, photo_album_id FROM shares WHERE photo_album_id = ?1 ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map(params![album_id], |row| {
+            let expires_at_val: Option<i64> = row.get(3)?;
+            Ok(crate::common::metadata::Share {
+                token: row.get(0)?,
+                inode_id: row.get(1)?,
+                password_hash: row.get(2)?,
+                expires_at: expires_at_val.map(|value| value as u64),
+                created_at: row.get::<_, i64>(4)? as u64,
+                created_by: row.get::<_, u32>(5)?,
+                allow_write: row.get::<_, i64>(6)? != 0,
+                allow_photo_mode: row.get::<_, i64>(7)? != 0,
+                photo_album_id: row.get(8)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     fn list_all_shares(
         &self,
     ) -> Result<Vec<crate::common::metadata::Share>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode FROM shares ORDER BY created_at DESC",
+            "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, allow_write, allow_photo_mode, photo_album_id FROM shares ORDER BY created_at DESC",
         )?;
 
         let rows = stmt.query_map([], |row| {
@@ -1105,6 +1139,7 @@ impl MetadataStore for SqliteMetadataStore {
                 created_by: row.get::<_, u32>(5)?,
                 allow_write: row.get::<_, i64>(6)? != 0,
                 allow_photo_mode: row.get::<_, i64>(7)? != 0,
+                photo_album_id: row.get(8)?,
             })
         })?;
 
@@ -1292,6 +1327,33 @@ mod tests {
         let r_after = store.get_inode(1).unwrap().unwrap();
         assert!(r_after.visible_users.contains_key("1001"));
         assert_eq!(*r_after.visible_users.get("1001").unwrap(), 1);
+    }
+
+    #[test]
+    fn photo_album_share_round_trips_without_appearing_as_an_inode_share() {
+        let store = SqliteMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+        store
+            .create_share(crate::common::metadata::Share {
+                token: "album-share".to_string(),
+                inode_id: crate::common::metadata::ROOT_INODE,
+                password_hash: Some("hashed".to_string()),
+                expires_at: Some(12345),
+                created_at: 100,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: Some(42),
+            })
+            .unwrap();
+
+        let loaded = store.get_share("album-share").unwrap().unwrap();
+        assert_eq!(loaded.photo_album_id, Some(42));
+        assert!(loaded.allow_photo_mode);
+        assert!(store
+            .list_shares_for_inode(crate::common::metadata::ROOT_INODE)
+            .unwrap()
+            .is_empty());
+        assert_eq!(store.list_shares_for_photo_album(42).unwrap().len(), 1);
     }
 
     fn create_test_inode(id: u64) -> Inode {

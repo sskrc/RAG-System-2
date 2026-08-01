@@ -1,1 +1,1 @@
-pub use crate::ai_chat::{chat, execute_operation, status};
+pub use crate::ai_chat::{chat, chat_activity, execute_operation, status};

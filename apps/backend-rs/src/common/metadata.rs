@@ -29,6 +29,11 @@ pub struct Share {
     pub allow_write: bool,
     #[serde(default)]
     pub allow_photo_mode: bool,
+    /// When present, this share exposes the owner's photo album instead of
+    /// the inode subtree. `inode_id` remains as a storage anchor for metadata
+    /// backends whose share records require an inode foreign key.
+    #[serde(default)]
+    pub photo_album_id: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -218,6 +223,16 @@ pub trait MetadataStore: Send + Sync {
         inode_id: u64,
     ) -> Result<Vec<Share>, Box<dyn std::error::Error + Send + Sync>>;
     fn list_all_shares(&self) -> Result<Vec<Share>, Box<dyn std::error::Error + Send + Sync>>;
+    fn list_shares_for_photo_album(
+        &self,
+        album_id: i64,
+    ) -> Result<Vec<Share>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self
+            .list_all_shares()?
+            .into_iter()
+            .filter(|share| share.photo_album_id == Some(album_id))
+            .collect())
+    }
 
     // Web Publishing
     fn upsert_page(

@@ -37,7 +37,6 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 
 | サービス | ポート | 役割 |
 | --- | --- | --- |
-| app-redis | 127.0.0.1:6379 | タスクキュー・キャッシュ |
 | qdrant | 127.0.0.1:6333 | RAG のベクトルデータベース |
 | searxng-core (+valkey) | — | AI チャットの Web 検索 (MCP ツール `web_search`) |
 | collabora | 127.0.0.1:9980 | Office 文書のブラウザ編集 (WOPI) |

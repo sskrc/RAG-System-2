@@ -234,6 +234,8 @@ pub struct PhotoAssetQuery {
     pub person_id_groups: Vec<Vec<i64>>,
     pub cluster_ids: Vec<i64>,
     pub cluster_keys: Vec<String>,
+    pub album_id: Option<i64>,
+    pub album_owner_uid: Option<u32>,
     pub index_uid: Option<u32>,
     pub limit: i64,
     pub offset: i64,
@@ -964,6 +966,27 @@ impl PhotoStore {
         Ok(assets)
     }
 
+    pub fn list_album_asset_ids(
+        &self,
+        album_id: i64,
+        owner_uid: u32,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT i.asset_id
+            FROM photo_album_items i
+            JOIN photo_albums album ON album.id = i.album_id
+            WHERE i.album_id = ?1 AND album.owner_uid = ?2
+            ORDER BY i.position ASC, i.asset_id ASC
+            "#,
+        )?;
+        let asset_ids = stmt
+            .query_map(params![album_id, owner_uid as i64], |row| row.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(asset_ids)
+    }
+
     /// 永続化済みの逆ジオコーディング結果を返す。
     pub fn list_geocode_metadata(
         &self,
@@ -1685,6 +1708,19 @@ impl PhotoStore {
             for file_uuid in file_uuids {
                 params.push(Box::new(file_uuid));
             }
+        }
+
+        if let (Some(album_id), Some(owner_uid)) = (query.album_id, query.album_owner_uid) {
+            sql.push_str(
+                " AND id IN (
+                    SELECT i.asset_id
+                    FROM photo_album_items i
+                    JOIN photo_albums album ON album.id = i.album_id
+                    WHERE i.album_id = ? AND album.owner_uid = ?
+                )",
+            );
+            params.push(Box::new(album_id));
+            params.push(Box::new(owner_uid as i64));
         }
 
         if let Some(date_from) = clean_optional(query.date_from) {
@@ -5187,6 +5223,34 @@ mod tests {
             assets.iter().map(|asset| asset.id).collect::<Vec<_>>(),
             vec![second.id, first.id]
         );
+        assert_eq!(
+            store.list_album_asset_ids(album.id, 1000).unwrap(),
+            vec![second.id, first.id]
+        );
+        let scoped_assets = store
+            .list_assets(PhotoAssetQuery {
+                album_id: Some(album.id),
+                album_owner_uid: Some(1000),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            scoped_assets
+                .iter()
+                .map(|asset| asset.id)
+                .collect::<HashSet<_>>(),
+            HashSet::from([first.id, second.id])
+        );
+        assert!(store
+            .list_assets(PhotoAssetQuery {
+                album_id: Some(album.id),
+                album_owner_uid: Some(2000),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap()
+            .is_empty());
 
         let covered = store
             .set_album_cover(album.id, 1000, Some(second.id))

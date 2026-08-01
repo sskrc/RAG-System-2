@@ -778,13 +778,221 @@ fn is_generic_help_reply(content: &str) -> bool {
         || text.contains("what would you like")
 }
 
+const CHAT_GPU_PRIORITY_LEASE_SECONDS: u64 = 30;
+const CHAT_GPU_PRIORITY_REFRESH_SECONDS: u64 = 10;
+
+fn chat_gpu_priority_enabled() -> bool {
+    std::env::var("AI_CHAT_GPU_PRIORITY")
+        .map(|value| !matches!(value.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .unwrap_or(true)
+}
+
+fn chat_gpu_priority_linger_seconds() -> u64 {
+    std::env::var("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(15)
+}
+
+/// Marks the GPU group as interactively busy for the duration of a chat
+/// turn. Batch index workers refuse new slot grants and pause at their next
+/// item boundary while the claim is live, so the chat model gets the GPU as
+/// soon as the currently running item finishes. The claim leases out after
+/// 30s if this process dies, and lingers briefly after the turn so
+/// back-to-back conversation turns are not interleaved with batch work.
+struct ChatGpuPriorityGuard {
+    state: Arc<ApiState>,
+    holder: String,
+    refresher: tokio::task::JoinHandle<()>,
+}
+
+impl ChatGpuPriorityGuard {
+    fn start(state: Arc<ApiState>) -> Option<Self> {
+        if !chat_gpu_priority_enabled() {
+            return None;
+        }
+        let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
+        if let Err(error) = state.task_queue.set_group_priority(
+            crate::task_queue::GPU_GROUP,
+            &holder,
+            CHAT_GPU_PRIORITY_LEASE_SECONDS,
+        ) {
+            eprintln!("AI chat failed to raise GPU priority: {error}");
+            return None;
+        }
+        let refresher = tokio::spawn({
+            let state = state.clone();
+            let holder = holder.clone();
+            async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(CHAT_GPU_PRIORITY_REFRESH_SECONDS))
+                        .await;
+                    let _ = state.task_queue.set_group_priority(
+                        crate::task_queue::GPU_GROUP,
+                        &holder,
+                        CHAT_GPU_PRIORITY_LEASE_SECONDS,
+                    );
+                }
+            }
+        });
+        Some(Self {
+            state,
+            holder,
+            refresher,
+        })
+    }
+
+    fn finish(self) {
+        self.refresher.abort();
+        let _ = self.state.task_queue.clear_group_priority(
+            crate::task_queue::GPU_GROUP,
+            &self.holder,
+            chat_gpu_priority_linger_seconds(),
+        );
+    }
+}
+
+fn chat_typing_standby_seconds() -> u64 {
+    std::env::var("AI_CHAT_TYPING_STANDBY_SECONDS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(15)
+}
+
+/// Called by the frontend while the user is typing in the chat box. Raises
+/// the GPU priority claim ahead of the actual request so the batch workers
+/// are already paused (and models unloaded) by the time the user hits send.
+/// The claim expires on its own once the input has been quiet for the
+/// standby window, so no explicit release is needed.
+pub async fn chat_activity(State(state): State<Arc<ApiState>>) -> StatusCode {
+    if !chat_gpu_priority_enabled() {
+        return StatusCode::OK;
+    }
+    if let Err(error) = state.task_queue.set_group_priority(
+        crate::task_queue::GPU_GROUP,
+        "ai-chat-typing",
+        chat_typing_standby_seconds(),
+    ) {
+        eprintln!("AI chat typing standby failed: {error}");
+    }
+    StatusCode::OK
+}
+
+fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
+    let _ = tx.try_send(json!({"type": "status", "stage": stage}));
+}
+
+/// GPU slot holders that have not yet yielded to the chat turn. A batch
+/// worker keeps its slot while paused (to resume in place) but publishes a
+/// "yield" marker, so busy = held - yielded.
+fn gpu_busy_holders(state: &Arc<ApiState>) -> i64 {
+    let held = state
+        .task_queue
+        .group_slot_count(crate::task_queue::GPU_GROUP)
+        .unwrap_or(0);
+    let yielded = state
+        .task_queue
+        .group_slot_count(&format!("yield:{}", crate::task_queue::GPU_GROUP))
+        .unwrap_or(0);
+    held - yielded
+}
+
+/// Report "queue_wait" while batch workers still hold the GPU, waiting
+/// (bounded) for them to reach an item boundary and yield.
+async fn wait_for_gpu_slots(state: &Arc<ApiState>, tx: &mpsc::Sender<Value>) {
+    if gpu_busy_holders(state) <= 0 {
+        return;
+    }
+    send_status_stage(tx, "queue_wait");
+    for _ in 0..120 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if gpu_busy_holders(state) <= 0 {
+            return;
+        }
+    }
+}
+
+fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
+    let normalize = |name: &str| name.trim().trim_end_matches(":latest").to_string();
+    normalize(loaded) == normalize(wanted)
+}
+
+/// Emit "model_loading" until Ollama reports the target model resident,
+/// then emit "inference" (prompt evaluation before the first token). The
+/// frontend ignores status events once real tokens arrive, so this poller
+/// can run concurrently with the actual chat request.
+fn spawn_model_status_poller(
+    state: Arc<ApiState>,
+    tx: mpsc::Sender<Value>,
+    wants_vision: bool,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let cfg = resolve_state_config(&state);
+        let target_model = if wants_vision {
+            cfg.vision_model.clone()
+        } else {
+            cfg.chat_model.clone()
+        };
+        let client = reqwest::Client::new();
+        let ps_url = ollama_url(&cfg.base_url, "api/ps");
+        let mut announced_loading = false;
+        for _ in 0..240 {
+            let loaded = match client
+                .get(&ps_url)
+                .timeout(Duration::from_secs(5))
+                .send()
+                .await
+            {
+                Ok(response) => response
+                    .json::<Value>()
+                    .await
+                    .ok()
+                    .and_then(|payload| {
+                        payload.get("models").and_then(Value::as_array).map(|models| {
+                            models.iter().any(|model| {
+                                model
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .map(|name| ollama_model_matches(name, &target_model))
+                                    .unwrap_or(false)
+                            })
+                        })
+                    })
+                    .unwrap_or(false),
+                Err(_) => false,
+            };
+            if loaded {
+                send_status_stage(&tx, "inference");
+                return;
+            }
+            if !announced_loading {
+                send_status_stage(&tx, "model_loading");
+                announced_loading = true;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    })
+}
+
 pub(super) async fn chat_stream_inner(
     state: Arc<ApiState>,
     uid: u32,
     request: ChatRequest,
     tx: mpsc::Sender<Value>,
 ) {
+    let priority = ChatGpuPriorityGuard::start(state.clone());
+    // Batch workers pause at the next item boundary once the priority claim
+    // is up; surface that as "queue_wait" until they let go of the GPU.
+    if priority.is_some() {
+        wait_for_gpu_slots(&state, &tx).await;
+    }
+    let wants_vision = request.image.is_some();
+    let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), wants_vision);
     run_chat_request(state, uid, request, tx).await;
+    status_poller.abort();
+    if let Some(priority) = priority {
+        priority.finish();
+    }
 }
 
 pub(super) async fn with_sse_stream(

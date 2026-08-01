@@ -1285,6 +1285,8 @@ fn photo_person_has_visible_assets(
             person_id_groups: Vec::new(),
             cluster_ids: Vec::new(),
             cluster_keys: Vec::new(),
+            album_id: None,
+            album_owner_uid: None,
             index_uid: Some(uid),
             limit: 24,
             offset: 0,

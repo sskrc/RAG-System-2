@@ -569,6 +569,32 @@ pub async fn start_api_server(
         )
         .route("/api/v1/internal/files/:ino/acl", put(files::update_acl))
         .route("/api/v1/internal/tasks", post(tasks::enqueue_task))
+        .route("/api/v1/internal/tasks/claim", post(tasks::claim_task))
+        .route(
+            "/api/v1/internal/tasks/complete",
+            post(tasks::complete_task),
+        )
+        .route("/api/v1/internal/tasks/fail", post(tasks::fail_task))
+        .route(
+            "/api/v1/internal/tasks/heartbeat",
+            post(tasks::heartbeat_tasks),
+        )
+        .route(
+            "/api/v1/internal/tasks/slots/acquire",
+            post(tasks::acquire_queue_slot),
+        )
+        .route(
+            "/api/v1/internal/tasks/slots/release",
+            post(tasks::release_queue_slot),
+        )
+        .route(
+            "/api/v1/internal/tasks/priority",
+            get(tasks::get_queue_priority),
+        )
+        .route(
+            "/api/v1/internal/tasks/gpu-yield",
+            post(tasks::set_gpu_yield),
+        )
         .route(
             "/api/v1/internal/tasks/pending",
             get(tasks::get_pending_tasks),
@@ -638,6 +664,10 @@ pub async fn start_api_server(
         )
         .merge(crate::google_oauth::runtime_start_router())
         .route("/api/v1/internal/ai/chat", post(ai_chat::chat))
+        .route(
+            "/api/v1/internal/ai/chat/activity",
+            post(ai_chat::chat_activity),
+        )
         .route(
             "/api/v1/internal/ai/operations/execute",
             post(ai_chat::execute_operation),

@@ -12,7 +12,7 @@ use image::ImageFormat;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
@@ -241,7 +241,6 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 struct RuntimeConfig {
-    redis_url: String,
     internal_api_url: String,
     internal_api_token: Option<String>,
     ocr_api_url: String,
@@ -263,6 +262,8 @@ struct RemoteFlags {
     yomitoku_ocr_enabled: bool,
     ai_index_max_image_pixels: u64,
     ai_index_video_frame_interval_seconds: u64,
+    ai_index_batch_size: u64,
+    ai_worker_urls: String,
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
@@ -277,6 +278,14 @@ impl Default for RemoteFlags {
             yomitoku_ocr_enabled: true,
             ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
             ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
+            ai_index_batch_size: crate::common::config::DEFAULT_AI_INDEX_BATCH_SIZE,
+            ai_worker_urls: env_string(
+                "AI_WORKER_URLS",
+                &env_string(
+                    "INTERNAL_AI_WORKER_URL",
+                    crate::common::config::DEFAULT_AI_WORKER_URL,
+                ),
+            ),
             ollama_base_url: DEFAULT_OLLAMA_BASE_URL.to_string(),
             ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
             ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
@@ -1143,36 +1152,21 @@ fn build_text_units_from_text(
         .collect()
 }
 
-async fn build_image_units(
+struct ImagePayload {
+    bytes: Vec<u8>,
+    mime: String,
+    warning: Option<String>,
+}
+
+/// Fetch the original image and downscale it for AI analysis, falling back
+/// to the backend thumbnail (and finally the original bytes) on failure.
+async fn fetch_image_payload(
     backend: &BackendClient,
-    ocr_client: &BackendClient,
-    ollama_client: &reqwest::Client,
     file_uuid: &str,
-    filename: &str,
-    _path: Option<&str>,
-    task_id: &str,
-    remote_flags: &RemoteFlags,
-    media_metadata: Option<&Value>,
-    caption_selection: &CaptionModelSelection,
-) -> Vec<IndexUnit> {
-    let mut units = vec![build_path_only_unit(filename, _path, "image")];
-
-    if !caption_selection.warnings.is_empty() {
-        eprintln!(
-            "Image caption model selection warnings for {}: {}",
-            filename,
-            caption_selection.warnings.join("; ")
-        );
-    }
-
-    let use_caption = caption_selection.model.is_some();
-    let use_ocr = remote_flags.yomitoku_ocr_enabled;
-    if !use_caption && !use_ocr {
-        return units;
-    }
-
+    max_pixels: u64,
+) -> Result<ImagePayload, ()> {
     let Ok((image_bytes, content_type)) = fetch_index_image_bytes(backend, file_uuid).await else {
-        return units;
+        return Err(());
     };
 
     let mut indexable_bytes = image_bytes.clone();
@@ -1182,7 +1176,7 @@ async fn build_image_units(
         content_type.clone()
     };
     let mut prepared_bytes_warning = None;
-    match prepare_indexable_image_bytes(&image_bytes, remote_flags.ai_index_max_image_pixels) {
+    match prepare_indexable_image_bytes(&image_bytes, max_pixels) {
         Ok(bytes) => {
             indexable_bytes = bytes;
             indexable_mime = "image/png".to_string();
@@ -1217,125 +1211,270 @@ async fn build_image_units(
         }
     }
 
+    let bytes = if indexable_bytes.is_empty() {
+        image_bytes
+    } else {
+        indexable_bytes
+    };
+    Ok(ImagePayload {
+        bytes,
+        mime: indexable_mime,
+        warning: prepared_bytes_warning,
+    })
+}
+
+async fn caption_image_payload(
+    backend: &BackendClient,
+    ollama_client: &reqwest::Client,
+    file_uuid: &str,
+    filename: &str,
+    path: Option<&str>,
+    task_id: &str,
+    remote_flags: &RemoteFlags,
+    media_metadata: Option<&Value>,
+    model: &str,
+    payload: &[u8],
+) -> (String, Vec<String>) {
     let analysis_context = build_image_analysis_context(filename, media_metadata);
     let mut caption_text = String::new();
     let mut caption_warnings = Vec::new();
-    let mut ocr_text = String::new();
-    let mut ocr_warnings = Vec::new();
-    let mut ocr_provider = "disabled".to_string();
-    let mut ocr_device = "disabled".to_string();
+    let caption_started_at = Instant::now();
+    match analyze_image_with_ollama(
+        ollama_client,
+        &remote_flags.ollama_base_url,
+        model,
+        payload,
+        &analysis_context,
+        &remote_flags.default_language,
+    )
+    .await
+    {
+        Ok(text) => {
+            caption_text = normalize_whitespace(&text);
+            log_index_event(
+                backend,
+                "CAPTION",
+                Some(file_uuid),
+                Some(filename),
+                path,
+                Some(task_id),
+                Some("caption"),
+                0,
+                Some(&format!(
+                    "duration_ms={}; provider=ollama; model={}; caption_chars={}",
+                    elapsed_ms(&caption_started_at),
+                    model,
+                    caption_text.chars().count()
+                )),
+            )
+            .await;
+        }
+        Err(error) => {
+            let duration_ms = elapsed_ms(&caption_started_at);
+            caption_warnings.push(error.clone());
+            log_index_event(
+                backend,
+                "CAPTION",
+                Some(file_uuid),
+                Some(filename),
+                path,
+                Some(task_id),
+                Some("caption"),
+                1,
+                Some(&format!("duration_ms={duration_ms}; error={error}")),
+            )
+            .await;
+        }
+    }
+    (caption_text, caption_warnings)
+}
 
-    if let Some(model) = caption_selection.model.as_ref() {
-        let caption_payload = if indexable_bytes.is_empty() {
-            &image_bytes
-        } else {
-            &indexable_bytes
-        };
-        let caption_started_at = Instant::now();
-        match analyze_image_with_ollama(
-            ollama_client,
-            &remote_flags.ollama_base_url,
-            model,
-            caption_payload,
-            &analysis_context,
-            &remote_flags.default_language,
+#[derive(Clone)]
+struct OcrOutcome {
+    text: String,
+    provider: String,
+    device: String,
+    warnings: Vec<String>,
+}
+
+impl Default for OcrOutcome {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            provider: "disabled".to_string(),
+            device: "disabled".to_string(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+async fn ocr_image_payload(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    file_uuid: &str,
+    filename: &str,
+    payload: &[u8],
+    mime: &str,
+) -> OcrOutcome {
+    let mut outcome = OcrOutcome::default();
+    let ocr_request = json!({
+        "image_b64": BASE64_STANDARD.encode(payload),
+        "filename": filename,
+        "mime": mime,
+    });
+    match ocr_client
+        .post_json_value(
+            "api/ai/ocr",
+            &ocr_request,
+            Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
         )
         .await
-        {
-            Ok(text) => {
-                caption_text = normalize_whitespace(&text);
-                log_index_event(
-                    backend,
-                    "CAPTION",
-                    Some(&file_uuid),
-                    Some(&filename),
-                    _path,
-                    Some(task_id),
-                    Some("caption"),
-                    0,
-                    Some(&format!(
-                        "duration_ms={}; provider=ollama; model={}; caption_chars={}",
-                        elapsed_ms(&caption_started_at),
-                        model,
-                        caption_text.chars().count()
-                    )),
-                )
-                .await;
+    {
+        Ok(Some(value)) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
+            Ok(response) => {
+                if response.provider != "disabled" {
+                    if let Err(error) = backend
+                        .post_json(
+                            &format!("files/{file_uuid}/metadata/transcription"),
+                            &value,
+                            Duration::from_secs(10),
+                        )
+                        .await
+                    {
+                        outcome
+                            .warnings
+                            .push(format!("failed to persist OCR layout metadata: {error}"));
+                    }
+                }
+                outcome.text = response.text.trim().to_string();
+                outcome.provider = response.provider.trim().to_string();
+                outcome.device = response.device.trim().to_string();
+                outcome.warnings.extend(
+                    response
+                        .warnings
+                        .into_iter()
+                        .map(|warning| warning.trim().to_string()),
+                );
             }
-            Err(error) => {
-                let duration_ms = elapsed_ms(&caption_started_at);
-                caption_warnings.push(error.clone());
-                log_index_event(
-                    backend,
-                    "CAPTION",
-                    Some(&file_uuid),
-                    Some(&filename),
-                    _path,
-                    Some(task_id),
-                    Some("caption"),
-                    1,
-                    Some(&format!("duration_ms={duration_ms}; error={error}")),
-                )
-                .await;
-            }
-        }
+            Err(error) => outcome
+                .warnings
+                .push(format!("failed to parse OCR response: {error}")),
+        },
+        Ok(None) => {}
+        Err(error) => outcome.warnings.push(error),
+    }
+    outcome
+}
+
+/// Results of the batch caption / OCR stage passes for one file, computed
+/// while the corresponding model was resident so the per-file pass never
+/// touches Ollama or the OCR worker again.
+#[derive(Clone)]
+struct PrecomputedImage {
+    caption_selection: CaptionModelSelection,
+    caption_text: String,
+    caption_warnings: Vec<String>,
+    ocr: OcrOutcome,
+}
+
+struct PrecomputedVideo {
+    temp_path: PathBuf,
+    frame_units: Vec<IndexUnit>,
+}
+
+#[derive(Default)]
+struct PrecomputedMedia {
+    image: Option<PrecomputedImage>,
+    video: Option<PrecomputedVideo>,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn build_image_units(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    ollama_client: &reqwest::Client,
+    file_uuid: &str,
+    filename: &str,
+    _path: Option<&str>,
+    task_id: &str,
+    remote_flags: &RemoteFlags,
+    media_metadata: Option<&Value>,
+    caption_selection: &CaptionModelSelection,
+    precomputed: Option<PrecomputedImage>,
+) -> Vec<IndexUnit> {
+    let mut units = vec![build_path_only_unit(filename, _path, "image")];
+
+    if !caption_selection.warnings.is_empty() {
+        eprintln!(
+            "Image caption model selection warnings for {}: {}",
+            filename,
+            caption_selection.warnings.join("; ")
+        );
     }
 
-    if use_ocr {
-        let ocr_payload = if indexable_bytes.is_empty() {
-            &image_bytes
-        } else {
-            &indexable_bytes
+    let use_caption = caption_selection.model.is_some();
+    let use_ocr = remote_flags.yomitoku_ocr_enabled;
+    if !use_caption && !use_ocr {
+        return units;
+    }
+
+    let (caption_text, caption_warnings, ocr) = if let Some(pre) = precomputed {
+        (pre.caption_text, pre.caption_warnings, pre.ocr)
+    } else {
+        let Ok(payload) = fetch_image_payload(
+            backend,
+            file_uuid,
+            remote_flags.ai_index_max_image_pixels,
+        )
+        .await
+        else {
+            return units;
         };
-        let ocr_request = json!({
-            "image_b64": BASE64_STANDARD.encode(ocr_payload),
-            "filename": filename,
-            "mime": indexable_mime,
-        });
-        match ocr_client
-            .post_json_value(
-                "api/ai/ocr",
-                &ocr_request,
-                Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
+
+        let mut caption_text = String::new();
+        let mut caption_warnings = Vec::new();
+        if let Some(model) = caption_selection.model.as_ref() {
+            let (text, warnings) = caption_image_payload(
+                backend,
+                ollama_client,
+                file_uuid,
+                filename,
+                _path,
+                task_id,
+                remote_flags,
+                media_metadata,
+                model,
+                &payload.bytes,
+            )
+            .await;
+            caption_text = text;
+            caption_warnings = warnings;
+        }
+
+        let mut ocr = if use_ocr {
+            ocr_image_payload(
+                backend,
+                ocr_client,
+                file_uuid,
+                filename,
+                &payload.bytes,
+                &payload.mime,
             )
             .await
-        {
-            Ok(Some(value)) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
-                Ok(response) => {
-                    if response.provider != "disabled" {
-                        if let Err(error) = backend
-                            .post_json(
-                                &format!("files/{file_uuid}/metadata/transcription"),
-                                &value,
-                                Duration::from_secs(10),
-                            )
-                            .await
-                        {
-                            ocr_warnings
-                                .push(format!("failed to persist OCR layout metadata: {error}"));
-                        }
-                    }
-                    ocr_text = response.text.trim().to_string();
-                    ocr_provider = response.provider.trim().to_string();
-                    ocr_device = response.device.trim().to_string();
-                    ocr_warnings.extend(
-                        response
-                            .warnings
-                            .into_iter()
-                            .map(|warning| warning.trim().to_string()),
-                    );
-                }
-                Err(error) => ocr_warnings.push(format!("failed to parse OCR response: {error}")),
-            },
-            Ok(None) => {}
-            Err(error) => ocr_warnings.push(error),
-        }
-    }
+        } else {
+            OcrOutcome::default()
+        };
 
-    if let Some(warning) = prepared_bytes_warning {
-        caption_warnings.push(warning.clone());
-        ocr_warnings.push(warning);
-    }
+        if let Some(warning) = payload.warning {
+            caption_warnings.push(warning.clone());
+            ocr.warnings.push(warning);
+        }
+        (caption_text, caption_warnings, ocr)
+    };
+    let ocr_text = ocr.text;
+    let ocr_provider = ocr.provider;
+    let ocr_device = ocr.device;
+    let ocr_warnings = ocr.warnings;
 
     let japanese_output = language_is_japanese(&remote_flags.default_language);
     let caption_heading = if japanese_output {
@@ -1599,6 +1738,14 @@ async fn build_video_frame_caption_units(
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
+        pause_for_interactive_gpu(
+            backend,
+            ollama_client,
+            &remote_flags.ollama_base_url,
+            Some(model.as_str()),
+            None,
+        )
+        .await;
         let frame_started_at = Instant::now();
         let frame_bytes = match extract_video_frame(video_path, timestamp_seconds, duration_seconds)
             .await
@@ -1987,7 +2134,6 @@ impl RuntimeConfig {
         let embedding = EmbeddingRuntime::from_env();
 
         Self {
-            redis_url: env_string("FS_REDIS_URL", "redis://127.0.0.1:6379"),
             internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
             internal_api_token: env_optional_string("FS_INTERNAL_API_TOKEN"),
             ocr_api_url: env_string("INTERNAL_AI_WORKER_URL", DEFAULT_INTERNAL_AI_WORKER_URL),
@@ -2177,6 +2323,138 @@ impl BackendClient {
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         Ok(Some(value))
+    }
+
+    async fn claim_task(
+        &self,
+        queues: &[&str],
+        worker_id: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<Task>, String> {
+        let body = json!({
+            "queues": queues,
+            "worker_id": worker_id,
+            "lease_seconds": lease_seconds,
+        });
+        match self
+            .post_json_value("tasks/claim", &body, Duration::from_secs(30))
+            .await?
+        {
+            Some(value) => serde_json::from_value::<Task>(value)
+                .map(Some)
+                .map_err(|error| format!("failed to parse claimed task: {error}")),
+            None => Ok(None),
+        }
+    }
+
+    async fn complete_task(&self, task_id: &str) -> Result<(), String> {
+        self.post_json(
+            "tasks/complete",
+            &json!({"id": task_id}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn fail_task(&self, task_id: &str, error_message: &str, requeue: bool) -> Result<(), String> {
+        self.post_json(
+            "tasks/fail",
+            &json!({"id": task_id, "error": error_message, "requeue": requeue}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    async fn heartbeat_tasks(
+        &self,
+        task_ids: &[String],
+        worker_id: &str,
+        lease_seconds: u64,
+    ) -> Result<(), String> {
+        self.post_json(
+            "tasks/heartbeat",
+            &json!({"ids": task_ids, "worker_id": worker_id, "lease_seconds": lease_seconds}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Ask the backend for a concurrency slot for `queue`. The backend maps
+    /// the queue to its group (e.g. "gpu") and applies the configured limit,
+    /// so this worker never needs the group configuration itself. Returns
+    /// the slot ordinal when granted; it selects the endpoint when several
+    /// Ollama / AI-worker instances are configured.
+    async fn acquire_queue_slot(
+        &self,
+        queue: &str,
+        holder: &str,
+        lease_seconds: u64,
+    ) -> Result<Option<u64>, String> {
+        let value = self
+            .post_json_value(
+                "tasks/slots/acquire",
+                &json!({"queue": queue, "holder": holder, "lease_seconds": lease_seconds}),
+                Duration::from_secs(30),
+            )
+            .await?;
+        let granted = value
+            .as_ref()
+            .and_then(|value| value.get("granted"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !granted {
+            return Ok(None);
+        }
+        Ok(Some(
+            value
+                .as_ref()
+                .and_then(|value| value.get("slot"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
+        ))
+    }
+
+    async fn release_queue_slot(&self, queue: &str, holder: &str) -> Result<(), String> {
+        self.post_json(
+            "tasks/slots/release",
+            &json!({"queue": queue, "holder": holder}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Publish (or clear) this worker's "yielded" marker: the batch slot is
+    /// still held, but the GPU itself has been handed to interactive chat.
+    async fn set_gpu_yield(
+        &self,
+        holder: &str,
+        yielded: bool,
+        lease_seconds: u64,
+    ) -> Result<(), String> {
+        self.post_json(
+            "tasks/gpu-yield",
+            &json!({"holder": holder, "yielded": yielded, "lease_seconds": lease_seconds}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Whether an interactive priority claim (AI chat) is live for the GPU
+    /// group. Treated as inactive on transport errors so indexing never
+    /// deadlocks on a broken backend.
+    async fn gpu_priority_active(&self) -> bool {
+        match self.get_json("tasks/priority?group=gpu").await {
+            Ok(Some(value)) => value
+                .get("active")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            _ => false,
+        }
     }
 
     async fn push_summary_event(&self, file_uuid: &str, event: Value) {
@@ -2996,6 +3274,17 @@ async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> R
         {
             flags.ai_index_video_frame_interval_seconds = interval_seconds.max(1);
         }
+        if let Some(batch_size) = value.get("ai_index_batch_size").and_then(Value::as_u64) {
+            flags.ai_index_batch_size = batch_size.max(1);
+        }
+        if let Some(urls) = value
+            .get("ai_worker_urls")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            flags.ai_worker_urls = urls.to_string();
+        }
         if let Some(base_url) = value
             .get("ollama_base_url")
             .and_then(Value::as_str)
@@ -3405,6 +3694,349 @@ async fn log_index_event(
         .await;
 }
 
+/// Stable identity of this worker process (also the queue-slot holder).
+fn worker_identity() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| format!("rag-index-{}", std::process::id()))
+        .as_str()
+}
+
+/// Pause at an item boundary while AI chat holds the GPU priority claim.
+///
+/// Called between batch items so an interactive chat turn only ever waits
+/// for the single in-flight item. When pausing, the resident stage model is
+/// unloaded immediately (Ollama via keep_alive 0, the AI worker via its
+/// unload endpoint) so the chat model gets the VRAM without evictions.
+async fn pause_for_interactive_gpu(
+    backend: &BackendClient,
+    ollama_client: &reqwest::Client,
+    ollama_base_url: &str,
+    stage_model: Option<&str>,
+    ocr_client: Option<&BackendClient>,
+) {
+    if !backend.gpu_priority_active().await {
+        return;
+    }
+    println!("Index batch pausing: AI chat holds GPU priority");
+    if let Some(model) = stage_model {
+        unload_ollama_model(ollama_client, ollama_base_url, model).await;
+    }
+    if let Some(ocr_client) = ocr_client {
+        unload_ai_worker_models(ocr_client).await;
+    }
+    // Mark this holder as yielded so the chat UI knows the GPU is free even
+    // though the batch slot is still held for the resume.
+    let _ = backend.set_gpu_yield(worker_identity(), true, 120).await;
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let _ = backend.set_gpu_yield(worker_identity(), true, 120).await;
+        if !backend.gpu_priority_active().await {
+            let _ = backend.set_gpu_yield(worker_identity(), false, 0).await;
+            // The chat model is likely resident now; clear Ollama (verified)
+            // so the resuming stage never overlaps it in VRAM.
+            unload_all_ollama_models(ollama_client, ollama_base_url).await;
+            println!("Index batch resuming: GPU priority released");
+            return;
+        }
+    }
+}
+
+/// Ask Ollama to unload the model right away (empty chat with keep_alive 0)
+/// so the next stage gets the VRAM instead of waiting for Ollama's timer.
+async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
+    let body = json!({
+        "model": model,
+        "messages": [],
+        "keep_alive": 0,
+        "stream": false,
+    });
+    let _ = client
+        .post(format!("{}/api/chat", base_url.trim_end_matches('/')))
+        .json(&body)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await;
+}
+
+/// Models currently resident in Ollama (via /api/ps).
+async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> Vec<String> {
+    match client
+        .get(format!("{}/api/ps", base_url.trim_end_matches('/')))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+    {
+        Ok(response) => response
+            .json::<Value>()
+            .await
+            .ok()
+            .and_then(|payload| {
+                payload.get("models").and_then(Value::as_array).map(|models| {
+                    models
+                        .iter()
+                        .filter_map(|model| model.get("name").and_then(Value::as_str))
+                        .map(str::to_string)
+                        .collect()
+                })
+            })
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Unload EVERY model resident in Ollama (the AI-chat model included) and
+/// wait until /api/ps reports none, so the next stage never overlaps another
+/// model in VRAM. Bounded so a wedged Ollama cannot stall the worker.
+async fn unload_all_ollama_models(client: &reqwest::Client, base_url: &str) {
+    for _ in 0..30 {
+        let loaded = loaded_ollama_models(client, base_url).await;
+        if loaded.is_empty() {
+            return;
+        }
+        for model in &loaded {
+            unload_ollama_model(client, base_url, model).await;
+        }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+    }
+    eprintln!("Ollama still reports resident models after unload requests; continuing");
+}
+
+/// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
+/// waiting for its idle unloader.
+async fn unload_ai_worker_models(ocr_client: &BackendClient) {
+    let _ = ocr_client
+        .post_json_value("api/ai/unload", &json!({}), Duration::from_secs(60))
+        .await;
+}
+
+/// Stage-major batch pre-processing.
+///
+/// Instead of running caption -> OCR per file (which keeps every model
+/// resident for the whole batch), this captions ALL files while the Ollama
+/// vision model is loaded, unloads it, then OCRs ALL files while Yomitoku is
+/// loaded, and unloads that too. On a single GPU only one heavy model is
+/// resident at any moment, and model loads are amortized over the batch.
+async fn run_batch_media_passes(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    ollama_client: &reqwest::Client,
+    tasks: &[Task],
+    remote_flags: &RemoteFlags,
+) -> HashMap<String, PrecomputedMedia> {
+    let mut precomputed: HashMap<String, PrecomputedMedia> = HashMap::new();
+    if !remote_flags.ai_processing_enabled {
+        return precomputed;
+    }
+
+    struct MediaWork {
+        task_id: String,
+        file_uuid: String,
+        filename: String,
+        path: String,
+        is_video: bool,
+    }
+
+    let mut works: Vec<MediaWork> = Vec::new();
+    for task in tasks {
+        let Some(file_uuid) = task.payload.get("uuid").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(Some(resolved)) = backend.resolve_virtual_metadata(file_uuid).await else {
+            continue;
+        };
+        let kind = media_types::media_kind_for_name(&resolved.filename);
+        let is_image = kind == Some("image");
+        let is_video = kind == Some("video");
+        if !is_image && !is_video {
+            continue;
+        }
+        works.push(MediaWork {
+            task_id: task.id.clone(),
+            file_uuid: file_uuid.to_string(),
+            filename: resolved.filename,
+            path: resolved.path,
+            is_video,
+        });
+    }
+    if works.is_empty() {
+        return precomputed;
+    }
+
+    let caption_selection = if remote_flags.image_ai_processing_enabled {
+        select_caption_model(
+            ollama_client,
+            &remote_flags.ollama_base_url,
+            &remote_flags.ollama_chat_model,
+            &remote_flags.ollama_vision_model,
+        )
+        .await
+    } else {
+        CaptionModelSelection {
+            model: None,
+            warnings: Vec::new(),
+        }
+    };
+    let use_caption = caption_selection.model.is_some();
+    let use_ocr = remote_flags.yomitoku_ocr_enabled;
+    if !use_caption && !use_ocr {
+        return precomputed;
+    }
+
+    // A chat model may still be resident from an earlier conversation;
+    // clear Ollama (verified) before the GPU stages begin.
+    unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
+
+    // Pass 0 (CPU only): fetch and downscale every image once; the payload
+    // is shared by the caption and OCR passes.
+    let mut image_payloads: HashMap<String, ImagePayload> = HashMap::new();
+    for work in works.iter().filter(|work| !work.is_video) {
+        if let Ok(payload) = fetch_image_payload(
+            backend,
+            &work.file_uuid,
+            remote_flags.ai_index_max_image_pixels,
+        )
+        .await
+        {
+            image_payloads.insert(work.file_uuid.clone(), payload);
+        }
+    }
+
+    // Pass 1: captions (Ollama vision model resident alone).
+    if let Some(model) = caption_selection.model.as_ref() {
+        for work in &works {
+            pause_for_interactive_gpu(
+                backend,
+                ollama_client,
+                &remote_flags.ollama_base_url,
+                Some(model.as_str()),
+                None,
+            )
+            .await;
+            let media_metadata = backend
+                .get_media_metadata(&work.file_uuid)
+                .await
+                .unwrap_or(None);
+            if work.is_video {
+                let ext = file_ext_lower(&work.filename);
+                let suffix = if ext.is_empty() {
+                    ".bin".to_string()
+                } else {
+                    format!(".{ext}")
+                };
+                let Ok(Some(temp_path)) = backend
+                    .download_to_temp(
+                        &format!("files/{}", work.file_uuid),
+                        &suffix,
+                        Duration::from_secs(300),
+                    )
+                    .await
+                else {
+                    continue;
+                };
+                let frame_units = build_video_frame_caption_units(
+                    backend,
+                    ollama_client,
+                    &temp_path,
+                    &work.file_uuid,
+                    &work.filename,
+                    Some(&work.path),
+                    &work.task_id,
+                    remote_flags,
+                    media_metadata.as_ref(),
+                    &caption_selection,
+                )
+                .await;
+                precomputed.entry(work.file_uuid.clone()).or_default().video =
+                    Some(PrecomputedVideo {
+                        temp_path,
+                        frame_units,
+                    });
+            } else if let Some(payload) = image_payloads.get(&work.file_uuid) {
+                let (caption_text, caption_warnings) = caption_image_payload(
+                    backend,
+                    ollama_client,
+                    &work.file_uuid,
+                    &work.filename,
+                    Some(&work.path),
+                    &work.task_id,
+                    remote_flags,
+                    media_metadata.as_ref(),
+                    model,
+                    &payload.bytes,
+                )
+                .await;
+                precomputed.entry(work.file_uuid.clone()).or_default().image =
+                    Some(PrecomputedImage {
+                        caption_selection: caption_selection.clone(),
+                        caption_text,
+                        caption_warnings,
+                        ocr: OcrOutcome::default(),
+                    });
+            }
+        }
+        // Verified unload (chat model included) before the OCR stage loads.
+        unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
+    }
+
+    // Pass 2: OCR (Yomitoku resident alone).
+    if use_ocr {
+        let mut ocr_ran = false;
+        for work in works.iter().filter(|work| !work.is_video) {
+            let Some(payload) = image_payloads.get(&work.file_uuid) else {
+                continue;
+            };
+            pause_for_interactive_gpu(
+                backend,
+                ollama_client,
+                &remote_flags.ollama_base_url,
+                None,
+                Some(ocr_client),
+            )
+            .await;
+            let ocr = ocr_image_payload(
+                backend,
+                ocr_client,
+                &work.file_uuid,
+                &work.filename,
+                &payload.bytes,
+                &payload.mime,
+            )
+            .await;
+            ocr_ran = true;
+            let entry = precomputed.entry(work.file_uuid.clone()).or_default();
+            match entry.image.as_mut() {
+                Some(image) => image.ocr = ocr,
+                None => {
+                    entry.image = Some(PrecomputedImage {
+                        caption_selection: caption_selection.clone(),
+                        caption_text: String::new(),
+                        caption_warnings: Vec::new(),
+                        ocr,
+                    })
+                }
+            }
+        }
+        if ocr_ran {
+            unload_ai_worker_models(ocr_client).await;
+        }
+    }
+
+    // Surface the prepared-payload warnings exactly like the inline path.
+    for (file_uuid, payload) in image_payloads {
+        if let Some(warning) = payload.warning {
+            if let Some(image) = precomputed
+                .get_mut(&file_uuid)
+                .and_then(|media| media.image.as_mut())
+            {
+                image.caption_warnings.push(warning.clone());
+                image.ocr.warnings.push(warning);
+            }
+        }
+    }
+
+    precomputed
+}
+
 async fn process_ingestion(
     config: &RuntimeConfig,
     backend: &BackendClient,
@@ -3413,7 +4045,9 @@ async fn process_ingestion(
     embedding_client: &reqwest::Client,
     task: &Task,
     remote_flags: &RemoteFlags,
+    precomputed: Option<PrecomputedMedia>,
 ) -> bool {
+    let mut precomputed = precomputed.unwrap_or_default();
     let task_id = task.id.as_str();
     let payload = task.payload.as_object().cloned().unwrap_or_default();
     let file_uuid = payload
@@ -3541,7 +4175,10 @@ async fn process_ingestion(
     let mut stage = "fetch";
 
     let units = if is_image {
-        let caption_selection = if remote_flags.image_ai_processing_enabled {
+        let precomputed_image = precomputed.image.take();
+        let caption_selection = if let Some(pre) = precomputed_image.as_ref() {
+            pre.caption_selection.clone()
+        } else if remote_flags.image_ai_processing_enabled {
             select_caption_model(
                 embedding_client,
                 &remote_flags.ollama_base_url,
@@ -3622,6 +4259,7 @@ async fn process_ingestion(
                 remote_flags,
                 media_metadata.as_ref(),
                 &caption_selection,
+                precomputed_image,
             )
             .await
         }
@@ -3816,29 +4454,35 @@ async fn process_ingestion(
             } else {
                 format!(".{ext}")
             };
-            let downloaded_path = match backend
-                .download_to_temp(
-                    &format!("files/{file_uuid}"),
-                    &suffix,
-                    Duration::from_secs(300),
-                )
-                .await
-            {
-                Ok(temp_path) => temp_path,
-                Err(error) => {
-                    log_index_event(
-                        backend,
-                        "ERROR",
-                        Some(&file_uuid),
-                        Some(&filename),
-                        Some(&path),
-                        Some(task_id),
-                        Some(stage),
-                        1,
-                        Some(&error),
+            // The stage pass may already have downloaded this media file for
+            // frame captioning; reuse its temp file instead of re-downloading.
+            let downloaded_path = if let Some(pre) = precomputed.video.as_ref() {
+                Some(pre.temp_path.clone())
+            } else {
+                match backend
+                    .download_to_temp(
+                        &format!("files/{file_uuid}"),
+                        &suffix,
+                        Duration::from_secs(300),
                     )
-                    .await;
-                    None
+                    .await
+                {
+                    Ok(temp_path) => temp_path,
+                    Err(error) => {
+                        log_index_event(
+                            backend,
+                            "ERROR",
+                            Some(&file_uuid),
+                            Some(&filename),
+                            Some(&path),
+                            Some(task_id),
+                            Some(stage),
+                            1,
+                            Some(&error),
+                        )
+                        .await;
+                        None
+                    }
                 }
             };
 
@@ -3935,7 +4579,12 @@ async fn process_ingestion(
                 )
             };
 
-            if media_kind == "video" && remote_flags.image_ai_processing_enabled {
+            if let Some(pre) = precomputed.video.take() {
+                // Frame captions were produced during the batch caption pass
+                // while the Ollama model was resident.
+                let mut frame_units = pre.frame_units;
+                media_units.append(&mut frame_units);
+            } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
                 let caption_selection = select_caption_model(
                     embedding_client,
                     &remote_flags.ollama_base_url,
@@ -4409,8 +5058,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     )?;
     qdrant.ensure_collection().await?;
 
-    let redis_client = redis::Client::open(config.redis_url.clone())?;
-    let mut redis_conn = redis_client.get_multiplexed_async_connection().await?;
     let embedding_client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .pool_idle_timeout(Duration::from_secs(60))
@@ -4426,9 +5073,17 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .unwrap_or_else(Instant::now);
 
     println!(
-        "RAG index worker started. Listening to {} and {}",
+        "RAG index worker started. Polling {} and {}",
         DELETE_QUEUE_NAME, INDEX_QUEUE_NAME
     );
+
+    let worker_id = worker_identity().to_string();
+    // Long enough to cover a whole stage-major batch (video transcription
+    // included); a background heartbeat renews it, and it expires on crash
+    // so tasks are redelivered.
+    const TASK_LEASE_SECONDS: u64 = 3600;
+    const DELETE_LEASE_SECONDS: u64 = 600;
+    const IDLE_POLL_SECONDS: u64 = 2;
 
     loop {
         if last_remote_refresh.elapsed()
@@ -4438,66 +5093,188 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             last_remote_refresh = Instant::now();
         }
 
-        let result: Result<Option<(String, String)>, redis::RedisError> = redis::cmd("BRPOP")
-            .arg(&[DELETE_QUEUE_NAME, INDEX_QUEUE_NAME])
-            .arg(5)
-            .query_async(&mut redis_conn)
-            .await;
-        let Some((queue_name, message)) = (match result {
-            Ok(Some(pair)) => Some(pair),
-            Ok(None) => None,
-            Err(error) => {
-                eprintln!("RAG index worker Redis error: {error}");
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                redis_conn = redis_client.get_multiplexed_async_connection().await?;
-                continue;
+        // Deletions first: cheap, no GPU involved, highest priority.
+        loop {
+            match backend
+                .claim_task(&[DELETE_QUEUE_NAME], &worker_id, DELETE_LEASE_SECONDS)
+                .await
+            {
+                Ok(Some(task)) => {
+                    let success = process_deletion(&backend, &qdrant, &task).await;
+                    let ack = if success {
+                        backend.complete_task(&task.id).await
+                    } else {
+                        backend.fail_task(&task.id, "rag_delete failed", true).await
+                    };
+                    if let Err(error) = ack {
+                        eprintln!("RAG index worker failed to ack delete task: {error}");
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("RAG index worker claim error: {error}");
+                    tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                    break;
+                }
             }
-        }) else {
+        }
+
+        // Claim a batch of index tasks so the stage passes can amortize
+        // model loads over many files.
+        let batch_limit = remote_flags.ai_index_batch_size.max(1) as usize;
+        let mut batch: Vec<Task> = Vec::new();
+        while batch.len() < batch_limit {
+            match backend
+                .claim_task(&[INDEX_QUEUE_NAME], &worker_id, TASK_LEASE_SECONDS)
+                .await
+            {
+                Ok(Some(task)) => batch.push(task),
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("RAG index worker claim error: {error}");
+                    break;
+                }
+            }
+        }
+        if batch.is_empty() {
+            tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
             continue;
-        };
-
-        let task: Task = match serde_json::from_str(&message) {
-            Ok(task) => task,
-            Err(error) => {
-                eprintln!("RAG index worker failed to parse task from {queue_name}: {error}");
-                continue;
-            }
-        };
-
-        let payload = task.payload.as_object().cloned().unwrap_or_default();
-        let filename = payload
-            .get("filename")
-            .and_then(Value::as_str)
-            .or_else(|| payload.get("uuid").and_then(Value::as_str))
-            .unwrap_or("unknown")
-            .to_string();
+        }
         println!(
-            "Worker: Processing task {} - {} ({}) from {}",
-            task.id, task.task_type, filename, queue_name
+            "RAG index worker claimed a batch of {} task(s)",
+            batch.len()
         );
 
-        let success = match task.task_type.as_str() {
-            "rag_index" => {
-                process_ingestion(
-                    &config,
-                    &backend,
-                    &ocr_client,
-                    &qdrant,
-                    &embedding_client,
-                    &task,
-                    &remote_flags,
-                )
+        // Wait for the GPU-group slot. The backend maps the queue to its
+        // concurrency group and enforces the limit (defaults to the number
+        // of GPUs), so on a single-GPU host this worker and the photo
+        // analysis worker never run heavy models at the same time.
+        let mut waited = 0u64;
+        let slot = loop {
+            match backend
+                .acquire_queue_slot("rag_index", &worker_id, TASK_LEASE_SECONDS)
                 .await
+            {
+                Ok(Some(slot)) => break slot,
+                Ok(None) => {}
+                Err(error) => eprintln!("RAG index worker slot error: {error}"),
             }
-            "rag_delete" => process_deletion(&backend, &qdrant, &task).await,
-            other => {
-                eprintln!("RAG index worker received unsupported task type: {other}");
-                false
+            tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+            waited += IDLE_POLL_SECONDS;
+            if waited % 60 == 0 {
+                let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+                let _ = backend
+                    .heartbeat_tasks(&ids, &worker_id, TASK_LEASE_SECONDS)
+                    .await;
             }
         };
 
-        if !success {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+        // Endpoint selection when several instances are configured. Chat
+        // always uses the FIRST Ollama endpoint, so batch slots fill the
+        // list from the END; AI-worker endpoints are taken in order.
+        let batch_flags = {
+            let mut flags = remote_flags.clone();
+            let ollama_endpoints =
+                crate::common::config::parse_endpoint_list(&flags.ollama_base_url);
+            if ollama_endpoints.len() > 1 {
+                let count = ollama_endpoints.len();
+                flags.ollama_base_url =
+                    ollama_endpoints[count - 1 - (slot as usize % count)].clone();
+            } else if let Some(endpoint) = ollama_endpoints.first() {
+                flags.ollama_base_url = endpoint.clone();
+            }
+            flags
+        };
+        let ocr_endpoints = crate::common::config::parse_endpoint_list(&batch_flags.ai_worker_urls);
+        let batch_ocr_client = if ocr_endpoints.is_empty() {
+            None
+        } else {
+            let endpoint = ocr_endpoints[slot as usize % ocr_endpoints.len()].clone();
+            BackendClient::new(endpoint, config.internal_api_token.clone()).ok()
+        };
+        let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
+
+        // Renew task leases and the GPU slot in the background while the
+        // batch is being processed.
+        let heartbeat_ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+        let heartbeat_backend = backend.clone();
+        let heartbeat_worker = worker_id.clone();
+        let heartbeat = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(120)).await;
+                let _ = heartbeat_backend
+                    .heartbeat_tasks(&heartbeat_ids, &heartbeat_worker, TASK_LEASE_SECONDS)
+                    .await;
+                let _ = heartbeat_backend
+                    .acquire_queue_slot("rag_index", &heartbeat_worker, TASK_LEASE_SECONDS)
+                    .await;
+            }
+        });
+
+        // Stage-major passes: caption every file while Ollama is resident,
+        // then OCR every file while Yomitoku is resident, unloading each
+        // model when its stage ends so only one heavy model occupies the
+        // GPU at any time.
+        let mut precomputed = run_batch_media_passes(
+            &backend,
+            batch_ocr_client,
+            &embedding_client,
+            &batch,
+            &batch_flags,
+        )
+        .await;
+
+        for task in &batch {
+            let file_uuid = task
+                .payload
+                .get("uuid")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let filename = task
+                .payload
+                .get("filename")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            // Whisper transcription and embedding also use the GPU; yield to
+            // an interactive chat turn before starting the next file.
+            pause_for_interactive_gpu(
+                &backend,
+                &embedding_client,
+                &batch_flags.ollama_base_url,
+                None,
+                None,
+            )
+            .await;
+            println!(
+                "Worker: Processing task {} - {} ({})",
+                task.id, task.task_type, filename
+            );
+            let pre = precomputed.remove(&file_uuid);
+            let success = process_ingestion(
+                &config,
+                &backend,
+                batch_ocr_client,
+                &qdrant,
+                &embedding_client,
+                task,
+                &batch_flags,
+                pre,
+            )
+            .await;
+            let ack = if success {
+                backend.complete_task(&task.id).await
+            } else {
+                backend.fail_task(&task.id, "rag_index failed", true).await
+            };
+            if let Err(error) = ack {
+                eprintln!("RAG index worker failed to ack task {}: {error}", task.id);
+            }
+        }
+
+        heartbeat.abort();
+        if let Err(error) = backend.release_queue_slot("rag_index", &worker_id).await {
+            eprintln!("RAG index worker failed to release slot: {error}");
         }
     }
 }

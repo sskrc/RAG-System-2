@@ -694,6 +694,24 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                           placeholder="http://127.0.0.1:11434"
                           disabled={disableAiChildren}
                         />
+                        <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                          {ai('ollamaBaseUrlDescription', 'Multiple instances may be given, comma separated. Chat uses the first; indexing fills from the last.')}
+                        </div>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('aiWorkerUrls', 'AI Worker URLs')}</label>
+                        <input
+                          type="text"
+                          name="ai_worker_urls"
+                          value={config.ai_worker_urls}
+                          onChange={handleChange}
+                          className="glass-input"
+                          placeholder="http://127.0.0.1:8000"
+                          disabled={disableAiChildren}
+                        />
+                        <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                          {ai('aiWorkerUrlsDescription', 'OCR / photo analysis workers. Multiple instances may be given, comma separated; concurrent queue slots use different workers.')}
+                        </div>
                       </div>
                       <div>
                         <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaChatModel', 'Ollama Chat Model')}</label>
@@ -903,6 +921,69 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       )}
                     </div>
                   </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+                      {ai('indexBatchSize', 'Index Batch Size')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      name="ai_index_batch_size"
+                      value={config.ai_index_batch_size}
+                      onChange={handleChange}
+                      className="glass-input"
+                      required
+                      disabled={disableAiChildren}
+                    />
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai(
+                        'indexBatchSizeDescription',
+                        'Files indexed per stage-major batch: all captions run first, then all OCR, so only one heavy model is loaded at a time.'
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+                      {ai('gpuConcurrency', 'GPU Queue Concurrency')}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1}
+                      name="ai_gpu_concurrency"
+                      value={config.ai_gpu_concurrency}
+                      onChange={handleChange}
+                      className="glass-input"
+                      required
+                      disabled={disableAiChildren}
+                    />
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai(
+                        'gpuConcurrencyDescription',
+                        'How many GPU-group queues may run at the same time. 0 = automatic (one per detected GPU).'
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
+                      {ai('queueGroups', 'Queue Concurrency Groups')}
+                    </label>
+                    <input
+                      type="text"
+                      name="ai_queue_groups"
+                      value={config.ai_queue_groups}
+                      onChange={handleChange}
+                      className="glass-input"
+                      disabled={disableAiChildren}
+                    />
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {ai(
+                        'queueGroupsDescription',
+                        'queue=group pairs (comma separated). Queues in the same group never exceed the group concurrency; unlisted queues run unrestricted.'
+                      )}
+                    </div>
+                  </div>
                   <ToggleRow
                     name="ai_index_require_idle"
                     checked={config.ai_index_require_idle}
@@ -1093,7 +1174,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <Server size={22} /> {t('setup.sections.external')}
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(300px, 1fr))'), gap: isMobile ? '16px' : '25px' }}>
-          <div><label style={{ display: 'block', fontSize: '12px', marginBottom: '6px' }}>{t('setup.fields.redisUrl')}</label><input type="text" name="redis_url" value={config.redis_url} onChange={handleChange} className="glass-input" /></div>
           {mode === 'bootstrap' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'center' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="dedup_secure_verify" checked={config.dedup_secure_verify} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.dedup')}</div></label>

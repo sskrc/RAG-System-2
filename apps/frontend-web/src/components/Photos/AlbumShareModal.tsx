@@ -1,0 +1,375 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
+import {
+  Calendar,
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  Loader2,
+  Lock,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
+import { readError } from './photoShared';
+import type { PhotoAlbum } from './AlbumsView';
+
+interface AlbumShare {
+  token: string;
+  has_password: boolean;
+  expires_at: number | null;
+  created_at: number;
+}
+
+interface AlbumShareModalProps {
+  open: boolean;
+  album: PhotoAlbum;
+  apiBasePath: string;
+  onClose: () => void;
+}
+
+const copyText = async (value: string) => {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
+  const input = document.createElement('textarea');
+  input.value = value;
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  document.execCommand('copy');
+  input.remove();
+};
+
+const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
+  open,
+  album,
+  apiBasePath,
+  onClose,
+}) => {
+  const { t } = useTranslation();
+  const [shares, setShares] = useState<AlbumShare[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [usePassword, setUsePassword] = useState(false);
+  const [password, setPassword] = useState('');
+  const [expiryDays, setExpiryDays] = useState<number | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [deleteToken, setDeleteToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const endpoint = `${apiBasePath}/albums/${album.id}/shares`;
+
+  const loadShares = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data } = await axios.get<AlbumShare[]>(endpoint);
+      setShares(Array.isArray(data) ? data : []);
+    } catch (requestError: unknown) {
+      setError(readError(
+        requestError,
+        t('photos.albums.shareErrors.load', 'Failed to load share links'),
+      ));
+    } finally {
+      setLoading(false);
+    }
+  }, [endpoint, t]);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadShares();
+  }, [loadShares, open]);
+
+  if (!open) return null;
+
+  const resetForm = () => {
+    setUsePassword(false);
+    setPassword('');
+    setExpiryDays(null);
+    setCreateOpen(false);
+  };
+
+  const createShare = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const { data } = await axios.post<AlbumShare>(endpoint, {
+        password: usePassword ? password : null,
+        expires_in_seconds: expiryDays == null ? null : expiryDays * 24 * 60 * 60,
+      });
+      resetForm();
+      await loadShares();
+      const token = data?.token;
+      if (token) {
+        try {
+          await copyText(`${window.location.origin}/share/${token}`);
+          setCopiedToken(token);
+          window.setTimeout(() => setCopiedToken(null), 2000);
+        } catch {
+          setError(t('photos.albums.shareErrors.copy', 'Failed to copy share link'));
+        }
+      }
+    } catch (requestError: unknown) {
+      setError(readError(
+        requestError,
+        t('photos.albums.shareErrors.create', 'Failed to create share link'),
+      ));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const copyShare = async (token: string) => {
+    try {
+      await copyText(`${window.location.origin}/share/${token}`);
+      setCopiedToken(token);
+      window.setTimeout(() => setCopiedToken(null), 2000);
+    } catch {
+      setError(t('photos.albums.shareErrors.copy', 'Failed to copy share link'));
+    }
+  };
+
+  const deleteShare = async () => {
+    if (!deleteToken) return;
+    try {
+      await axios.delete(`/api/fs/shares/${deleteToken}`);
+      setDeleteToken(null);
+      await loadShares();
+    } catch (requestError: unknown) {
+      setError(readError(
+        requestError,
+        t('photos.albums.shareErrors.delete', 'Failed to delete share link'),
+      ));
+    }
+  };
+
+  const modal = (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('photos.albums.shareTitle', 'Share album')}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9000,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+        background: 'rgba(0,0,0,0.72)',
+      }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="glass"
+        style={{
+          width: 'min(560px, 100%)',
+          maxHeight: 'min(760px, 92vh)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          borderRadius: '14px',
+          border: '1px solid rgba(255,255,255,0.12)',
+        }}
+      >
+        <header style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <span style={{ width: 38, height: 38, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)', background: 'rgba(99,102,241,0.14)', flexShrink: 0 }}>
+            <Link2 size={20} />
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <strong style={{ display: 'block', fontSize: '17px' }}>
+              {t('photos.albums.shareTitle', 'Share album')}
+            </strong>
+            <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '12px', overflowWrap: 'anywhere' }}>
+              {album.title}
+            </span>
+          </div>
+          <button type="button" className="ui-secondary-action" onClick={onClose} aria-label={t('common.close', 'Close')}>
+            <X size={17} />
+          </button>
+        </header>
+
+        <div style={{ overflowY: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div>
+              <strong style={{ fontSize: '14px' }}>{t('photos.albums.shareLinks', 'Share links')}</strong>
+              <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '2px' }}>
+                {t('photos.albums.shareHint', 'Only photos in this album are visible.')}
+              </div>
+            </div>
+            <button type="button" className="ui-primary-action" onClick={() => setCreateOpen((current) => !current)}>
+              {createOpen ? <X size={16} /> : <Plus size={16} />}
+              {createOpen
+                ? t('common.cancel', 'Cancel')
+                : t('photos.albums.createShare', 'Create link')}
+            </button>
+          </div>
+
+          {createOpen && (
+            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '14px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.09)', background: 'rgba(255,255,255,0.025)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '13px', fontWeight: 600 }}>
+                <Lock size={15} color="var(--accent-primary)" />
+                {t('sidebar.passwordProtection', 'Password protection')}
+                <input
+                  type="checkbox"
+                  checked={usePassword}
+                  onChange={(event) => setUsePassword(event.target.checked)}
+                  style={{ marginLeft: 'auto' }}
+                />
+              </label>
+              {usePassword && (
+                <input
+                  type="password"
+                  className="glass-input"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder={t('sidebar.optionalPassword', 'Password')}
+                  autoComplete="new-password"
+                />
+              )}
+
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '12px', fontWeight: 600 }}>
+                  <Calendar size={14} />
+                  {t('sidebar.expiresIn', 'Expires in')}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
+                  {[
+                    { label: '24h', value: 1 },
+                    { label: '7d', value: 7 },
+                    { label: '30d', value: 30 },
+                    { label: t('sidebar.noExpiry', 'Never'), value: null },
+                  ].map((option) => (
+                    <button
+                      type="button"
+                      key={option.value ?? 'never'}
+                      className={expiryDays === option.value ? 'ui-primary-action' : 'ui-secondary-action'}
+                      onClick={() => setExpiryDays(option.value)}
+                      style={{ justifyContent: 'center', minWidth: 0, padding: '7px 4px' }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="ui-primary-action"
+                disabled={creating || (usePassword && !password)}
+                onClick={() => void createShare()}
+                style={{ alignSelf: 'flex-end' }}
+              >
+                {creating ? <Loader2 size={16} className="animate-spin" /> : <Link2 size={16} />}
+                {t('photos.albums.createShare', 'Create link')}
+              </button>
+            </div>
+          )}
+
+          {error && (
+            <div style={{ padding: '10px 12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)' }}>
+              {error}
+            </div>
+          )}
+
+          {loading && shares.length === 0 && (
+            <div style={{ padding: '28px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              <Loader2 size={21} className="animate-spin" />
+            </div>
+          )}
+
+          {!loading && shares.length === 0 && !createOpen && (
+            <div style={{ padding: '30px 14px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              {t('photos.albums.noShareLinks', 'No share links yet')}
+            </div>
+          )}
+
+          {shares.map((share) => (
+            <div
+              key={share.token}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) auto',
+                alignItems: 'center',
+                gap: '10px',
+                padding: '11px 12px',
+                borderRadius: '9px',
+                border: '1px solid rgba(255,255,255,0.08)',
+                background: 'rgba(255,255,255,0.025)',
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: '"JetBrains Mono", monospace', fontSize: '12px' }}>
+                  {`${window.location.origin}/share/${share.token}`}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginTop: '5px', color: 'var(--text-muted)', fontSize: '11px' }}>
+                  {share.has_password && <span><Lock size={11} /> {t('photos.albums.passwordProtected', 'Password')}</span>}
+                  <span>
+                    <Calendar size={11} />{' '}
+                    {share.expires_at
+                      ? new Date(share.expires_at * 1000).toLocaleString()
+                      : t('sidebar.noExpiry', 'Never')}
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <a
+                  href={`/share/${share.token}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ui-secondary-action"
+                  aria-label={t('common.open', 'Open')}
+                  style={{ padding: '7px', textDecoration: 'none' }}
+                >
+                  <ExternalLink size={15} />
+                </a>
+                <button
+                  type="button"
+                  className="ui-secondary-action"
+                  onClick={() => void copyShare(share.token)}
+                  aria-label={t('sidebar.copyToClipboard', 'Copy')}
+                  style={{ padding: '7px' }}
+                >
+                  {copiedToken === share.token ? <Check size={15} color="#34d399" /> : <Copy size={15} />}
+                </button>
+                <button
+                  type="button"
+                  className="ui-secondary-action"
+                  onClick={() => setDeleteToken(share.token)}
+                  aria-label={t('sidebar.deleteShare', 'Delete share')}
+                  style={{ padding: '7px', color: '#f87171' }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+
+  return (
+    <>
+      {createPortal(modal, document.body)}
+      <ShareDeleteConfirmModal
+        isOpen={deleteToken != null}
+        token={deleteToken ?? ''}
+        onClose={() => setDeleteToken(null)}
+        onConfirm={() => void deleteShare()}
+      />
+    </>
+  );
+};
+
+export default AlbumShareModal;

@@ -341,7 +341,7 @@ use ollama::*;
 use operations::*;
 use prompt::*;
 use rag_search::*;
-pub use runtime::{chat, execute_operation, status};
+pub use runtime::{chat, chat_activity, execute_operation, status};
 use safety::*;
 use schema::*;
 use searxng::*;

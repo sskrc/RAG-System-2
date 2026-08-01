@@ -634,6 +634,14 @@ impl MetadataStore for RoutingMetadataStore {
         &self,
         mut share: crate::common::metadata::Share,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if share.photo_album_id.is_some() {
+            let backend = self
+                .backends
+                .first()
+                .ok_or("No metadata backend is available")?;
+            share.inode_id = crate::common::metadata::ROOT_INODE;
+            return backend.create_share(share);
+        }
         let idx = match self.get_backend_index(share.inode_id) {
             Some(i) if i < self.backends.len() => i,
             _ => return Err("Cannot share virtual root".into()),

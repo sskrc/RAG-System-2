@@ -66,6 +66,7 @@ interface Message {
     context?: string;
     rawDetails?: Record<string, unknown>;
     isStreaming?: boolean;
+    statusStage?: string;
 }
 
 type ChatHistoryEntry = {
@@ -697,6 +698,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [expandedTraceThinking, setExpandedTraceThinking] = useState<Set<string>>(new Set());
     const scrollRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    // Any edit in the chat box puts the GPU queues on standby so the answer
+    // starts immediately; the claim expires by itself after ~15s of silence.
+    const lastTypingPingRef = useRef(0);
+    const notifyChatActivity = () => {
+        const now = Date.now();
+        if (now - lastTypingPingRef.current < 4000) return;
+        lastTypingPingRef.current = now;
+        void fetch('/api/fs/ai/chat/activity', { method: 'POST' }).catch(() => {});
+    };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const noticeTimerRef = useRef<number | null>(null);
     const registeredAiJobIdsRef = useRef<Set<string>>(new Set());
@@ -1040,6 +1050,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
 
     const applyStreamPayload = (parsed: any, fullContentRef: { current: string }) => {
         if (!parsed || typeof parsed !== 'object') return;
+
+        if (parsed.type === 'status') {
+            const stage = typeof parsed.stage === 'string' ? parsed.stage : '';
+            updateLastAssistantMessage((message) => ({ ...message, statusStage: stage }));
+            return;
+        }
 
         if (parsed.type === 'metadata') {
             const stateJobs = parsed.raw_outputs?.workflow_state?.ffmpeg_jobs;
@@ -3266,7 +3282,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <GrowiMarkdownPreview content={msg.content} variant="dark" />
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
-                                        <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontStyle: 'italic' }}>{t('chat.thinking')}</div>
+                                        <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontStyle: 'italic' }}>
+                                            {msg.statusStage === 'queue_wait'
+                                                ? t('chat.stageQueueWait', 'Waiting for the GPU queue...')
+                                                : msg.statusStage === 'model_loading'
+                                                    ? t('chat.stageModelLoading', 'Loading the model...')
+                                                    : t('chat.thinking')}
+                                        </div>
                                     )}
                                 </div>
 
@@ -3320,7 +3342,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             className="glass-input chat-input"
                             ref={textareaRef}
                             value={input}
-                            onChange={(e) => setInput(e.target.value)}
+                            onChange={(e) => { setInput(e.target.value); notifyChatActivity(); }}
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter' && !e.shiftKey) {
                                     e.preventDefault();

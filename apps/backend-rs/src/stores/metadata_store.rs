@@ -287,7 +287,7 @@ impl MetadataStore for JsonMetadataStore {
         let mut result: Vec<_> = meta
             .shares
             .values()
-            .filter(|s| s.inode_id == inode_id)
+            .filter(|s| s.inode_id == inode_id && s.photo_album_id.is_none())
             .cloned()
             .collect();
         result.sort_by(|a, b| b.created_at.cmp(&a.created_at));

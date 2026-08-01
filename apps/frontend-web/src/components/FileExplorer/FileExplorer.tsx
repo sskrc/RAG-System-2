@@ -1453,7 +1453,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     if (isQueued) {
                         setSummaryStatus('queued');
                     } else {
-                        // Optimized: even if not in pending list, it might be currently processing (popped from redis)
+                        // Optimized: even if not in pending list, it might be currently processing (claimed from the task queue)
                         // So we still set to 'queued' to allow SSE to pick up 'generating' or 'token' events.
                         setSummaryStatus('queued');
                     }

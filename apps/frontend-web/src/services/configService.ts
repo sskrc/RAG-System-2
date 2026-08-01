@@ -135,6 +135,14 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
     ) {
       return 'Video frame interval seconds must be a whole number of at least 1';
     }
+
+    if (!Number.isInteger(config.ai_index_batch_size) || config.ai_index_batch_size < 1) {
+      return 'Index batch size must be a whole number of at least 1';
+    }
+
+    if (!Number.isInteger(config.ai_gpu_concurrency) || config.ai_gpu_concurrency < 0) {
+      return 'GPU queue concurrency must be a whole number of 0 or greater (0 = auto)';
+    }
   }
 
   if (!Number.isInteger(config.photo_preview_max_edge) || config.photo_preview_max_edge < 0) {

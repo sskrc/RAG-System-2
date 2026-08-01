@@ -5,7 +5,9 @@ use crate::common::media_types::media_kind_for_name;
 use crate::config_store::ConfigStore;
 use crate::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
 use crate::storage::Storage;
-use crate::task_queue::{Task, TaskQueue};
+use crate::task_queue::{
+    group_slot_limit, parse_queue_groups, Task, TaskQueue, DEFAULT_QUEUE_GROUPS,
+};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -727,6 +729,26 @@ async fn process_photo_index_task(
     apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await
 }
 
+/// Pick the AI-worker endpoint for this slot ordinal. Falls back to the
+/// default client when a single endpoint is configured or the URL is bad.
+fn select_ai_client(
+    default_client: &PhotoIndexAiClient,
+    config: &Config,
+    slot_index: u64,
+) -> PhotoIndexAiClient {
+    let spec = config
+        .ai_worker_urls
+        .clone()
+        .unwrap_or_else(|| env_string(INTERNAL_AI_WORKER_URL_ENV, DEFAULT_INTERNAL_AI_WORKER_URL));
+    let endpoints = crate::common::config::parse_endpoint_list(&spec);
+    if endpoints.len() <= 1 {
+        return default_client.clone();
+    }
+    let endpoint = endpoints[slot_index as usize % endpoints.len()].clone();
+    PhotoIndexAiClient::new(endpoint, internal_api_token())
+        .unwrap_or_else(|_| default_client.clone())
+}
+
 pub async fn start_photo_index_worker(
     task_queue: Arc<TaskQueue>,
     config_store: Arc<ConfigStore>,
@@ -750,26 +772,29 @@ pub async fn start_photo_index_worker(
     };
     let queue_name = photo_index_queue_name();
     let mut last_busy_end: Option<std::time::Instant> = None;
+    let worker_id = format!("photo-index-{}", std::process::id());
+    // Long enough for multi-frame video analysis; expires automatically if
+    // this process dies so the task is redelivered.
+    const TASK_LEASE_SECONDS: u64 = 1800;
 
     println!("Photo index worker started, listening to {}...", queue_name);
 
     loop {
-        let message = match task_queue.brpop_message(&queue_name, 5).await {
-            Ok(Some(message)) => message,
-            Ok(None) => continue,
+        let claimed = match task_queue.claim(
+            std::slice::from_ref(&queue_name),
+            &worker_id,
+            TASK_LEASE_SECONDS,
+        ) {
+            Ok(claimed) => claimed,
             Err(error) => {
-                eprintln!("Photo index worker Redis error: {}", error);
-                sleep(Duration::from_secs(1)).await;
+                eprintln!("Photo index worker queue error: {}", error);
+                sleep(Duration::from_secs(2)).await;
                 continue;
             }
         };
-
-        let task: Task = match serde_json::from_str(&message) {
-            Ok(task) => task,
-            Err(error) => {
-                eprintln!("Photo index worker failed to parse task: {}", error);
-                continue;
-            }
+        let Some(task) = claimed else {
+            sleep(Duration::from_secs(2)).await;
+            continue;
         };
 
         let filename = task
@@ -785,46 +810,101 @@ pub async fn start_photo_index_worker(
             })
             .unwrap_or("unknown")
             .to_string();
-        println!(
-            "Worker: Processing task {} - {} ({}) from {}",
-            task.id, task.task_type, filename, queue_name
-        );
 
         if task.task_type != "photo_index" {
             eprintln!(
                 "Photo index worker received unsupported task type: {}",
                 task.task_type
             );
+            let _ = task_queue.fail(&task.id, "unsupported task type", false);
             continue;
         }
 
         let config = config_store.load().ok().flatten().unwrap_or_default();
         if let Some(reason) = index_block_reason(&config, &conversion_manager, &mut last_busy_end) {
-            if let Err(error) = task_queue.enqueue(&task).await {
+            if let Err(error) = task_queue.release(&task.id, 2) {
                 eprintln!(
                     "Photo index worker failed to defer task {} due to {}: {}",
                     task.id, reason, error
                 );
-            } else {
-                sleep(Duration::from_secs(2)).await;
             }
+            sleep(Duration::from_secs(2)).await;
             continue;
         }
 
-        if let Err(error) = process_photo_index_task(
-            &ai_client,
+        // Queues in the same concurrency group (default: everything GPU-heavy)
+        // must not run at the same time beyond the group limit — on a single
+        // GPU this keeps photo analysis and RAG indexing strictly serialized.
+        let group_spec = config
+            .ai_queue_groups
+            .clone()
+            .unwrap_or_else(|| DEFAULT_QUEUE_GROUPS.to_string());
+        let slot_group = parse_queue_groups(&group_spec).get("photo_index").cloned();
+        let mut slot_index: u64 = 0;
+        if let Some(group) = slot_group.as_deref() {
+            let limit = group_slot_limit(group, config.ai_gpu_concurrency.unwrap_or(0));
+            let mut waited = 0u64;
+            slot_index = loop {
+                match task_queue.acquire_slot(group, &worker_id, limit, TASK_LEASE_SECONDS) {
+                    Ok(Some(slot)) => break slot,
+                    Ok(None) => {}
+                    Err(error) => {
+                        eprintln!("Photo index worker slot error: {}", error);
+                    }
+                }
+                sleep(Duration::from_secs(2)).await;
+                waited += 2;
+                if waited % 60 == 0 {
+                    let _ = task_queue.heartbeat(
+                        std::slice::from_ref(&task.id),
+                        &worker_id,
+                        TASK_LEASE_SECONDS,
+                    );
+                }
+            };
+        }
+
+        // Several AI-worker instances may be configured; pick one by slot
+        // ordinal so concurrent slots use different workers (= GPUs/hosts).
+        let task_ai_client = select_ai_client(&ai_client, &config, slot_index);
+
+        println!(
+            "Worker: Processing task {} - {} ({}) from {}",
+            task.id, task.task_type, filename, queue_name
+        );
+
+        let result = process_photo_index_task(
+            &task_ai_client,
             &config_store,
             photo_store.clone(),
             &storage,
             &event_tx,
             &task,
         )
-        .await
-        {
-            eprintln!(
-                "Photo index worker failed for task {} ({}): {}",
-                task.id, filename, error
-            );
+        .await;
+
+        if let Some(group) = slot_group.as_deref() {
+            let _ = task_queue.release_slot(group, &worker_id);
+        }
+
+        match result {
+            Ok(()) => {
+                if let Err(error) = task_queue.complete(&task.id) {
+                    eprintln!(
+                        "Photo index worker failed to ack task {}: {}",
+                        task.id, error
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!(
+                    "Photo index worker failed for task {} ({}): {}",
+                    task.id, filename, error
+                );
+                // The error is already recorded on the asset; do not retry
+                // endlessly on data-dependent failures.
+                let _ = task_queue.fail(&task.id, &error, false);
+            }
         }
     }
 }

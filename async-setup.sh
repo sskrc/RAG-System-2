@@ -443,7 +443,6 @@ source_config() {
   : "${AUTHENTIK_OUTPOST_IMAGE:=ghcr.io/goauthentik/ldap:2026.5.2}"
   : "${AUTHENTIK_POSTGRES_IMAGE:=docker.io/library/postgres:16-alpine}"
   : "${AUTHENTIK_WAIT_TIMEOUT_SECONDS:=900}"
-  : "${APP_REDIS_IMAGE:=docker.io/library/redis:latest}"
   : "${QDRANT_IMAGE:=docker.io/qdrant/qdrant:latest}"
   : "${COLLABORA_IMAGE:=docker.io/collabora/code:latest}"
 
@@ -475,7 +474,6 @@ source_config() {
   : "${FS_API_PORT:=3000}"
   : "${FS_API_BIND_HOST:=127.0.0.1}"
   : "${FS_MOUNT_POINT:=/mnt/rag}"
-  : "${FS_REDIS_URL:=redis://127.0.0.1:6379}"
   : "${FS_SYSTEM_CONFIG_DB:=$RAG_CONTAINER_DATA_DIR/system/system_config.db}"
   if [[ -z "${FS_BACKENDS:-}" ]]; then
     FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"db_connection\":\"$RAG_CONTAINER_DATA_DIR/metadata/metadata.db\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
@@ -601,6 +599,9 @@ PY
   : "${AI_INDEX_MAX_UNITS_PER_FILE:=2}"
   : "${AI_INDEX_MAX_IMAGE_PIXELS:=1572864}"
   : "${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS:=60}"
+  : "${AI_INDEX_BATCH_SIZE:=128}"
+  : "${AI_GPU_CONCURRENCY:=0}"
+  : "${AI_QUEUE_GROUPS:=rag_index=gpu,photo_index=gpu}"
   : "${AI_INDEX_DEVICE_POLICY:=auto}"
   : "${OLLAMA_VERSION:=}"
   : "${OLLAMA_HOST:=127.0.0.1:11434}"
@@ -613,6 +614,7 @@ PY
   : "${OLLAMA_VISION_MODEL:=llava:7b}"
   : "${INTERNAL_BACKEND_API_URL:=http://127.0.0.1:3000/api/v1/internal}"
   : "${INTERNAL_AI_WORKER_URL:=http://127.0.0.1:8000}"
+  : "${AI_WORKER_URLS:=$INTERNAL_AI_WORKER_URL}"
   : "${SSSD_DOMAIN:=authentik}"
   : "${SSSD_LDAP_URI:=ldap://127.0.0.1:389}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
@@ -878,7 +880,6 @@ AUTHENTIK_IMAGE=${AUTHENTIK_IMAGE@Q}
 AUTHENTIK_TAG=${AUTHENTIK_TAG@Q}
 AUTHENTIK_OUTPOST_IMAGE=${AUTHENTIK_OUTPOST_IMAGE@Q}
 AUTHENTIK_POSTGRES_IMAGE=${AUTHENTIK_POSTGRES_IMAGE@Q}
-APP_REDIS_IMAGE=${APP_REDIS_IMAGE@Q}
 QDRANT_IMAGE=${QDRANT_IMAGE@Q}
 COLLABORA_IMAGE=${COLLABORA_IMAGE@Q}
 AUTHENTIK_BOOTSTRAP_USERNAME=${AUTHENTIK_BOOTSTRAP_USERNAME@Q}
@@ -908,7 +909,6 @@ FS_API_PORT=${FS_API_PORT@Q}
 FS_API_BIND_HOST=${FS_API_BIND_HOST@Q}
 FS_MOUNT_POINT=${FS_MOUNT_POINT@Q}
 FS_SYSTEM_CONFIG_DB=${FS_SYSTEM_CONFIG_DB@Q}
-FS_REDIS_URL=${FS_REDIS_URL@Q}
 FS_BACKENDS=${FS_BACKENDS@Q}
 FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
 FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
@@ -1018,6 +1018,7 @@ OLLAMA_CHAT_MODEL=${OLLAMA_CHAT_MODEL@Q}
 OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL@Q}
 INTERNAL_BACKEND_API_URL=${INTERNAL_BACKEND_API_URL@Q}
 INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
+AI_WORKER_URLS=${AI_WORKER_URLS@Q}
 SSSD_DOMAIN=${SSSD_DOMAIN@Q}
 SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}
 SSSD_WAIT_TIMEOUT_SECONDS=${SSSD_WAIT_TIMEOUT_SECONDS@Q}
@@ -1652,7 +1653,6 @@ prepare_data_dirs() {
     "$RAG_CONTAINER_DATA_DIR/metadata" \
     "$RAG_CONTAINER_DATA_DIR/system" \
     "$RAG_CONTAINER_DATA_DIR/qdrant" \
-    "$RAG_CONTAINER_DATA_DIR/redis" \
     "$RAG_CONTAINER_DATA_DIR/search/searxng/core-data" \
     "$RAG_CONTAINER_DATA_DIR/search/searxng/valkey-data" \
     "$RAG_CONTAINER_DATA_DIR/identity/postgresql" \
@@ -1666,10 +1666,9 @@ prepare_data_dirs() {
 write_support_compose() {
   log "Writing support-services Docker Compose"
   mkdir -p /opt/rag-system/deploy/support-services
-  local redis_volume qdrant_volume searxng_core_volume searxng_valkey_volume
+  local qdrant_volume searxng_core_volume searxng_valkey_volume
   local authentik_db_volume authentik_data_volume authentik_certs_volume authentik_templates_volume
   local searxng_config_dir searxng_settings_path
-  redis_volume="$RAG_CONTAINER_DATA_DIR/redis:/data"
   qdrant_volume="$RAG_CONTAINER_DATA_DIR/qdrant:/qdrant/storage"
   searxng_core_volume="$RAG_CONTAINER_DATA_DIR/search/searxng/core-data:/var/cache/searxng"
   searxng_valkey_volume="$RAG_CONTAINER_DATA_DIR/search/searxng/valkey-data:/data"
@@ -1710,14 +1709,6 @@ valkey:
 EOF
   cat >/opt/rag-system/deploy/support-services/docker-compose.yml <<EOF
 services:
-  app-redis:
-    image: ${APP_REDIS_IMAGE}
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - "${redis_volume}"
-
   qdrant:
     image: ${QDRANT_IMAGE}
     restart: unless-stopped
@@ -1830,7 +1821,7 @@ EOF
 }
 
 start_support_services() {
-  log "Starting Redis, Qdrant, SearXNG, Collabora, and Authentik"
+  log "Starting Qdrant, SearXNG, Collabora, and Authentik"
   docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml pull
   docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml up -d
 }
@@ -2197,7 +2188,6 @@ FS_API_PORT=${FS_API_PORT@Q}
 FS_API_BIND_HOST=${FS_API_BIND_HOST@Q}
 FS_MOUNT_POINT=${FS_MOUNT_POINT@Q}
 FS_SYSTEM_CONFIG_DB=${FS_SYSTEM_CONFIG_DB@Q}
-FS_REDIS_URL=${FS_REDIS_URL@Q}
 FS_BACKENDS=${FS_BACKENDS@Q}
 FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
 FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
@@ -2243,6 +2233,9 @@ AI_INDEX_REQUIRE_IDLE=${AI_INDEX_REQUIRE_IDLE@Q}
 AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
 AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
+AI_INDEX_BATCH_SIZE=${AI_INDEX_BATCH_SIZE@Q}
+AI_GPU_CONCURRENCY=${AI_GPU_CONCURRENCY@Q}
+AI_QUEUE_GROUPS=${AI_QUEUE_GROUPS@Q}
 AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
 WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
 WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
@@ -2289,6 +2282,7 @@ QDRANT_URL=${QDRANT_URL@Q}
 QDRANT_API_KEY=${QDRANT_API_KEY@Q}
 RAG_COLLECTION_NAME=${RAG_COLLECTION_NAME@Q}
 INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
+AI_WORKER_URLS=${AI_WORKER_URLS@Q}
 EOF
   chmod 0600 /etc/rag-system/backend.env
 }
@@ -2296,6 +2290,9 @@ EOF
 write_ai_env() {
   log "Writing AI Worker environment"
   cat >/etc/rag-system/ai-worker.env <<EOF
+# Limit glibc malloc arenas so freed model memory can actually be trimmed
+# back to the OS instead of lingering as per-thread arena fragmentation.
+MALLOC_ARENA_MAX='2'
 RAG_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
 INTERNAL_BACKEND_API_URL=${INTERNAL_BACKEND_API_URL@Q}
 FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}

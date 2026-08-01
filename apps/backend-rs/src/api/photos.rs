@@ -646,6 +646,8 @@ pub async fn list_assets(
         person_id_groups: Vec::new(),
         cluster_ids: parse_i64_list(query.cluster_id),
         cluster_keys: parse_string_list(query.cluster_key),
+        album_id: None,
+        album_owner_uid: None,
         index_uid: Some(uid),
         limit: query.limit.unwrap_or(120),
         offset: query.offset.unwrap_or(0),
@@ -1017,6 +1019,8 @@ pub async fn search_assets(
         person_id_groups: Vec::new(),
         cluster_ids: payload.cluster_ids,
         cluster_keys: cluster_keys.clone(),
+        album_id: None,
+        album_owner_uid: None,
         index_uid: Some(uid),
         limit: page_size,
         offset: 0,
@@ -2599,7 +2603,10 @@ pub async fn delete_album(
     }
     let uid = extract_uid(&headers);
     match state.photo_store.delete_album(album_id, uid) {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
+            crate::api::shares::delete_photo_album_shares(&state, album_id);
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(false) => (StatusCode::NOT_FOUND, "Photo album not found").into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
@@ -3064,6 +3071,8 @@ fn cluster_has_visible_assets(state: &super::ApiState, cluster_id: i64, uid: u32
         person_id_groups: Vec::new(),
         cluster_ids: vec![cluster_id],
         cluster_keys: Vec::new(),
+        album_id: None,
+        album_owner_uid: None,
         index_uid: Some(uid),
         limit: 24,
         offset: 0,
@@ -3099,6 +3108,8 @@ fn person_has_visible_assets(state: &super::ApiState, person: &PhotoPerson, uid:
         person_id_groups: Vec::new(),
         cluster_ids: Vec::new(),
         cluster_keys: Vec::new(),
+        album_id: None,
+        album_owner_uid: None,
         index_uid: Some(uid),
         limit: 24,
         offset: 0,

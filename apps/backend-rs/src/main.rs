@@ -20,14 +20,6 @@ fn is_config_complete(config: &Config) -> bool {
     if config.mount_point.trim().is_empty() {
         return false;
     }
-    if config
-        .redis_url
-        .as_ref()
-        .map(|v| v.trim().is_empty())
-        .unwrap_or(true)
-    {
-        return false;
-    }
     if config.api_port.is_none() {
         return false;
     }
@@ -142,9 +134,7 @@ fn auxiliary_metadata_db_path(config_db_path: &Path) -> PathBuf {
 }
 
 fn is_env_config_explicitly_complete() -> bool {
-    let common_required = env_var_non_empty("FS_MOUNT_POINT")
-        && env_var_non_empty("FS_REDIS_URL")
-        && env_var_non_empty("FS_API_PORT");
+    let common_required = env_var_non_empty("FS_MOUNT_POINT") && env_var_non_empty("FS_API_PORT");
     if !common_required {
         return false;
     }
@@ -248,7 +238,6 @@ fn main() {
 
             config.mount_point = payload.mount_point.clone();
             config.dedup_secure_verify = Some(payload.dedup_secure_verify);
-            config.redis_url = Some(payload.redis_url);
             config.default_language = Some(payload.default_language);
             config.instance_name = if payload.instance_name.trim().is_empty() {
                 Some("RAG-System".to_string())
@@ -588,13 +577,12 @@ fn main() {
 
     let dedup_secure_verify = config.dedup_secure_verify.unwrap_or(true);
 
-    // Initialize TaskQueue (Redis)
-    let redis_url = config
-        .redis_url
-        .clone()
-        .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
-    let task_queue =
-        Arc::new(fs::task_queue::TaskQueue::new(&redis_url).expect("Failed to connect to Redis"));
+    // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
+    let task_queue_store = Arc::new(
+        fs::task_queue_store::TaskQueueStore::new(runtime_metadata_db.clone())
+            .expect("Failed to initialize task queue store"),
+    );
+    let task_queue = Arc::new(fs::task_queue::TaskQueue::new(task_queue_store));
 
     // Initialize Event Bus
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);

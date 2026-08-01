@@ -9,6 +9,7 @@ import {
   Images,
   Loader2,
   Plus,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import type { PhotoAsset } from './photoShared';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
+import AlbumShareModal from './AlbumShareModal';
 
 export interface PhotoAlbum {
   id: number;
@@ -286,6 +288,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   const [titleDraft, setTitleDraft] = useState('');
   const [descriptionDraft, setDescriptionDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const selectionContainerRef = useRef<HTMLDivElement | null>(null);
@@ -369,6 +372,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setActiveAlbumId(null);
     setDetail(null);
     setEditing(false);
+    setShareOpen(false);
     albumSelection.clearSelection();
     setAlbumIdInUrl(null);
     void loadAlbums();
@@ -530,6 +534,9 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                     </p>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', paddingTop: '10px', flexWrap: 'wrap' }}>
+                    <button type="button" className="ui-secondary-action" onClick={() => setShareOpen(true)}>
+                      <Share2 size={16} /> {t('photos.albums.share', 'Share')}
+                    </button>
                     <button type="button" className="ui-secondary-action" onClick={() => setEditing(true)}>
                       <Edit3 size={16} /> {t('common.edit', 'Edit')}
                     </button>
@@ -540,6 +547,13 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
               )}
             </section>
+
+            <AlbumShareModal
+              open={shareOpen}
+              album={detail.album}
+              apiBasePath={apiBasePath}
+              onClose={() => setShareOpen(false)}
+            />
 
             <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: gridGap }}>
               {assets.map((asset) => {

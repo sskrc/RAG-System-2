@@ -21,6 +21,7 @@ pub use storage::{
 pub use stores::{
     audit_store, config_store, dedup_stats, dedup_stats_multiplexed, dedup_stats_sqlite,
     media_metadata, metadata_store, metadata_store_multiplexed, metadata_store_sqlite, photo_store,
+    task_queue_store,
 };
 pub use vfs::{def, VirtualFS};
 pub use workers::{

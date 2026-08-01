@@ -8,3 +8,4 @@ pub mod metadata_store;
 pub mod metadata_store_multiplexed;
 pub mod metadata_store_sqlite;
 pub mod photo_store;
+pub mod task_queue_store;

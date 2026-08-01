@@ -11,7 +11,7 @@
 | ai-worker | Python / FastAPI ([apps/ai-worker/](../apps/ai-worker/)) | OCR (Yomitoku)・顔検出/埋め込み (InsightFace)・画像埋め込み (CLIP) |
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
 | native-stack | llama.cpp / whisper.cpp ([native-stack/](../native-stack/)) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
-| サポートサービス | Docker Compose | Redis (タスクキュー)、Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証)、SearXNG (Web 検索) |
+| サポートサービス | Docker Compose | Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証)、SearXNG (Web 検索) |
 | Caddy | リバースプロキシ | フロントエンド配信・API プロキシ。内部 API (`/api/v1/internal*` 等) への外部アクセスを遮断 |
 
 ## backend-rs の内部構成
@@ -42,7 +42,7 @@ backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです
 
 ### 3. バックグラウンドワーカー
 
-Redis のタスクキュー (`tasks:<type>`) とファイルシステムイベントを起点に動作します。
+SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 方式) とファイルシステムイベントを起点に動作します。クラッシュや強制再起動でもタスクは失われず、リース期限切れで自動的に再配布されます。`rag_index_worker` は内部 HTTP API (claim/complete/fail/heartbeat) 経由でキューへアクセスするため、将来 AI 処理サーバーを分離できます。GPU を使うキューは同一の同時実行グループ (既定: `rag_index=gpu,photo_index=gpu`) に属し、グループの同時実行数 (既定: GPU 枚数) を超えて同時に動きません。
 
 | ワーカー | 役割 |
 | --- | --- |
@@ -74,7 +74,7 @@ ffmpeg / ffprobe / exiftool / ImageMagick / pdftotext / soffice / yt-dlp はシ�
                      ├→ ai-worker (OCR・顔認識)          [内部トークン認証]
                      ├→ Ollama (チャット・ビジョン)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
-                     └→ Redis / Qdrant / SearXNG
+                     └→ Qdrant / SearXNG
 ```
 
 内部 API (`/api/v1/internal*`, `/api/ai*`) は Caddy が外部アクセスを遮断し、サービス間は `X-Internal-Token` (`FS_INTERNAL_API_TOKEN`) で認証します。
