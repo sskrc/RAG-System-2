@@ -56,27 +56,23 @@ interface QueueSlot {
     slot: number;
     yielded: boolean;
     expires_in_seconds: number;
-    ollama_endpoint?: string;
-    ai_worker_endpoint?: string;
 }
 
+const MODEL_QUEUES = ['ollama', 'yomitoku', 'whisper', 'face', 'clip'];
+
 interface QueueStatus {
-    queues: (QueueSummary & { group?: string | null })[];
+    queues: QueueSummary[];
     running: QueueTaskRow[];
     next_pending: QueueTaskRow[];
     failed: QueueTaskRow[];
     slots: QueueSlot[];
     chat_priority_active: boolean;
-    endpoints?: { ollama: string[]; ai_worker: string[] };
 }
 
 const queueTaskTarget = (payload: any): string => {
     if (!payload || typeof payload !== 'object') return 'N/A';
     return payload.path || payload.filename || payload.uuid || 'N/A';
 };
-
-const shortEndpoint = (url: string | undefined): string =>
-    (url || '').replace(/^https?:\/\//, '');
 
 type QueueRunState = 'running' | 'paused' | 'waitingGpu' | 'queued' | 'idle';
 
@@ -1223,9 +1219,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const activeSlot = mySlots.find((slot) => !slot.yielded);
                                         const pausedSlot = mySlots.find((slot) => slot.yielded);
                                         const otherHoldsGpu = (queueStatus?.slots || []).some((slot) => !workers.has(slot.holder));
+                                        const isModelQueue = MODEL_QUEUES.includes(key);
                                         let state: QueueRunState;
                                         if (running.length > 0) {
-                                            if (activeSlot || !q.group) state = 'running';
+                                            if (activeSlot || !isModelQueue) state = 'running';
                                             else if (pausedSlot) state = 'paused';
                                             else if (otherHoldsGpu || queueStatus?.chat_priority_active) state = 'waitingGpu';
                                             else state = 'running';
@@ -1235,8 +1232,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             state = 'idle';
                                         }
                                         const stateColor = QUEUE_STATE_COLORS[state];
-                                        const multiOllama = (queueStatus?.endpoints?.ollama?.length || 0) > 1;
-                                        const multiWorker = (queueStatus?.endpoints?.ai_worker?.length || 0) > 1;
                                         return (
                                             <div
                                                 key={q.queue}
@@ -1273,14 +1268,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                     background: slot.yielded ? 'rgba(251, 191, 36, 0.15)' : 'rgba(74, 222, 128, 0.15)',
                                                                     color: slot.yielded ? '#fbbf24' : '#4ade80',
                                                                 }}>
-                                                                    GPU #{slot.slot}
+                                                                    {slot.group}
                                                                 </span>
-                                                                {multiOllama && key === 'ollama' && slot.ollama_endpoint && (
-                                                                    <span title={slot.ollama_endpoint}>Ollama: {shortEndpoint(slot.ollama_endpoint)}</span>
-                                                                )}
-                                                                {multiWorker && ['yomitoku', 'face', 'clip'].includes(key) && slot.ai_worker_endpoint && (
-                                                                    <span title={slot.ai_worker_endpoint}>{t('dashboard.queueMonitor.workerEndpoint')}: {shortEndpoint(slot.ai_worker_endpoint)}</span>
-                                                                )}
                                                                 {slot.yielded && <span>{t('dashboard.queueMonitor.pausedForChat')}</span>}
                                                             </div>
                                                         ))}

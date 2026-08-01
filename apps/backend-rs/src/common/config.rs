@@ -8,15 +8,103 @@ pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
 pub const DEFAULT_AI_INDEX_BATCH_SIZE: u64 = 128;
 /// 0 = auto: one slot per detected GPU.
 pub const DEFAULT_AI_GPU_CONCURRENCY: u64 = 0;
-pub const DEFAULT_AI_QUEUE_GROUPS: &str = "ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu";
-pub const DEFAULT_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
+/// Default resource group for AI endpoints. Groups are admin-defined labels
+/// (gpu1, remote1, ...); endpoints sharing a group never run concurrently.
+pub const DEFAULT_AI_ENDPOINT_GROUP: &str = "gpu1";
+pub const AI_ENDPOINT_SERVICES: &[&str] = &["ollama", "whisper", "yomitoku", "face", "clip"];
 
-/// Parse a comma/whitespace separated endpoint list ("http://a:8000, http://b:8000").
-pub fn parse_endpoint_list(spec: &str) -> Vec<String> {
-    spec.split([',', ' '])
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .map(|item| item.trim_end_matches('/').to_string())
+/// One AI service endpoint: which model service it is, where it listens,
+/// and which physical resource (group) it occupies while working.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiEndpoint {
+    pub service: String,
+    pub url: String,
+    pub group: String,
+}
+
+pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
+    serde_json::from_str::<Vec<AiEndpoint>>(spec)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|mut endpoint| {
+            endpoint.service = endpoint.service.trim().to_lowercase();
+            endpoint.url = endpoint.url.trim().trim_end_matches('/').to_string();
+            endpoint.group = endpoint.group.trim().to_string();
+            if endpoint.url.is_empty() || !AI_ENDPOINT_SERVICES.contains(&endpoint.service.as_str())
+            {
+                return None;
+            }
+            if endpoint.group.is_empty() {
+                endpoint.group = DEFAULT_AI_ENDPOINT_GROUP.to_string();
+            }
+            Some(endpoint)
+        })
+        .collect()
+}
+
+/// Default endpoint table: every service local, sharing one group. The URLs
+/// honor the classic env overrides so env-only deployments keep working.
+pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
+    let env_url = |name: &str, default: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default.to_string())
+    };
+    let entry = |service: &str, url: String| AiEndpoint {
+        service: service.to_string(),
+        url,
+        group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
+    };
+    vec![
+        entry("ollama", env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434")),
+        entry(
+            "whisper",
+            env_url("WHISPER_SERVICE_URL", "http://127.0.0.1:8604"),
+        ),
+        entry(
+            "yomitoku",
+            env_url("YOMITOKU_SERVICE_URL", "http://127.0.0.1:8601"),
+        ),
+        entry("face", env_url("FACE_SERVICE_URL", "http://127.0.0.1:8602")),
+        entry("clip", env_url("CLIP_SERVICE_URL", "http://127.0.0.1:8603")),
+    ]
+}
+
+pub fn default_ai_endpoints_json() -> String {
+    serde_json::to_string(&default_ai_endpoints()).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// Endpoint table from an optional stored JSON spec, falling back to the
+/// defaults when unset/empty/unparsable.
+pub fn resolve_ai_endpoints(spec: Option<&str>) -> Vec<AiEndpoint> {
+    let parsed = spec.map(parse_ai_endpoints).unwrap_or_default();
+    if parsed.is_empty() {
+        default_ai_endpoints()
+    } else {
+        parsed
+    }
+}
+
+/// The Ollama endpoint AI chat uses: always the FIRST configured ollama
+/// entry (batch scheduling prefers other entries when several exist).
+pub fn chat_ollama_endpoint(spec: Option<&str>) -> AiEndpoint {
+    resolve_ai_endpoints(spec)
+        .into_iter()
+        .find(|endpoint| endpoint.service == "ollama")
+        .unwrap_or_else(|| AiEndpoint {
+            service: "ollama".to_string(),
+            url: "http://127.0.0.1:11434".to_string(),
+            group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
+        })
+}
+
+pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiEndpoint> {
+    endpoints
+        .iter()
+        .filter(|endpoint| endpoint.service == service)
+        .cloned()
         .collect()
 }
 
@@ -50,10 +138,7 @@ pub struct Config {
     pub ai_index_max_image_pixels: Option<u64>,
     pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ai_index_batch_size: Option<u64>,
-    pub ai_gpu_concurrency: Option<u64>,
-    pub ai_queue_groups: Option<String>,
-    pub ai_worker_urls: Option<String>,
-    pub ollama_base_url: Option<String>,
+    pub ai_endpoints: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
@@ -173,19 +258,10 @@ impl Config {
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .filter(|value| *value > 0);
-        let ai_gpu_concurrency = std::env::var("AI_GPU_CONCURRENCY")
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok());
-        let ai_queue_groups = std::env::var("AI_QUEUE_GROUPS")
+        let ai_endpoints = std::env::var("AI_ENDPOINTS")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let ai_worker_urls = std::env::var("AI_WORKER_URLS")
-            .ok()
-            .or_else(|| std::env::var("INTERNAL_AI_WORKER_URL").ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let ollama_base_url = std::env::var("OLLAMA_BASE_URL").ok();
         let ollama_chat_model = std::env::var("OLLAMA_CHAT_MODEL").ok();
         let ollama_vision_model = std::env::var("OLLAMA_VISION_MODEL").ok();
         let photo_preview_max_edge = std::env::var("PHOTO_PREVIEW_MAX_EDGE")
@@ -263,10 +339,7 @@ impl Config {
             ai_index_max_image_pixels,
             ai_index_video_frame_interval_seconds,
             ai_index_batch_size,
-            ai_gpu_concurrency,
-            ai_queue_groups,
-            ai_worker_urls,
-            ollama_base_url,
+            ai_endpoints,
             ollama_chat_model,
             ollama_vision_model,
             photo_preview_max_edge,

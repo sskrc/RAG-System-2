@@ -78,15 +78,8 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
         .ai_index_batch_size
         .filter(|value| *value > 0)
         .unwrap_or(app.ai_index_batch_size);
-    app.ai_gpu_concurrency = cfg.ai_gpu_concurrency.unwrap_or(app.ai_gpu_concurrency);
-    if let Some(value) = cfg.ai_queue_groups {
-        app.ai_queue_groups = value;
-    }
-    if let Some(value) = cfg.ai_worker_urls {
-        app.ai_worker_urls = value;
-    }
-    if let Some(value) = cfg.ollama_base_url {
-        app.ollama_base_url = value;
+    if let Some(value) = cfg.ai_endpoints {
+        app.ai_endpoints = value;
     }
     if let Some(value) = cfg.ollama_chat_model {
         app.ollama_chat_model = value;
@@ -232,10 +225,7 @@ pub struct PatchConfig {
     pub ai_index_max_image_pixels: Option<u64>,
     pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ai_index_batch_size: Option<u64>,
-    pub ai_gpu_concurrency: Option<u64>,
-    pub ai_queue_groups: Option<String>,
-    pub ai_worker_urls: Option<String>,
-    pub ollama_base_url: Option<String>,
+    pub ai_endpoints: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
@@ -382,25 +372,18 @@ pub async fn update_config(
         }
         cfg.ai_index_batch_size = Some(val);
     }
-    if let Some(val) = payload.ai_gpu_concurrency {
-        cfg.ai_gpu_concurrency = Some(val);
-    }
-    if let Some(val) = payload.ai_queue_groups {
-        cfg.ai_queue_groups = Some(val.trim().to_string());
-    }
-    if let Some(val) = payload.ai_worker_urls {
+    if let Some(val) = payload.ai_endpoints {
         let trimmed = val.trim().to_string();
-        if trimmed.is_empty() {
+        let parsed = crate::common::config::parse_ai_endpoints(&trimmed);
+        if parsed.is_empty() {
             return (
                 axum::http::StatusCode::BAD_REQUEST,
-                "AI worker URLs must contain at least one endpoint".to_string(),
+                "AI endpoints must contain at least one valid {service, url, group} entry"
+                    .to_string(),
             )
                 .into_response();
         }
-        cfg.ai_worker_urls = Some(trimmed);
-    }
-    if let Some(val) = payload.ollama_base_url {
-        cfg.ollama_base_url = Some(val);
+        cfg.ai_endpoints = serde_json::to_string(&parsed).ok();
     }
     if let Some(val) = payload.ollama_chat_model {
         cfg.ollama_chat_model = Some(val);

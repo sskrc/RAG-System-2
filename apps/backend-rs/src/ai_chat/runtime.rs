@@ -800,8 +800,19 @@ fn chat_gpu_priority_linger_seconds() -> u64 {
 /// soon as the currently running item finishes. The claim leases out after
 /// 30s if this process dies, and lingers briefly after the turn so
 /// back-to-back conversation turns are not interleaved with batch work.
+/// Resource group of the Ollama endpoint AI chat uses (from the endpoint
+/// table); batch workers on this group yield to interactive turns.
+pub(super) fn chat_gpu_group(state: &ApiState) -> String {
+    let config = state.config_store.load().ok().flatten();
+    crate::common::config::chat_ollama_endpoint(
+        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    )
+    .group
+}
+
 struct ChatGpuPriorityGuard {
     state: Arc<ApiState>,
+    group: String,
     holder: String,
     refresher: tokio::task::JoinHandle<()>,
 }
@@ -811,9 +822,10 @@ impl ChatGpuPriorityGuard {
         if !chat_gpu_priority_enabled() {
             return None;
         }
+        let group = chat_gpu_group(&state);
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
         if let Err(error) = state.task_queue.set_group_priority(
-            crate::task_queue::GPU_GROUP,
+            &group,
             &holder,
             CHAT_GPU_PRIORITY_LEASE_SECONDS,
         ) {
@@ -822,13 +834,14 @@ impl ChatGpuPriorityGuard {
         }
         let refresher = tokio::spawn({
             let state = state.clone();
+            let group = group.clone();
             let holder = holder.clone();
             async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(CHAT_GPU_PRIORITY_REFRESH_SECONDS))
                         .await;
                     let _ = state.task_queue.set_group_priority(
-                        crate::task_queue::GPU_GROUP,
+                        &group,
                         &holder,
                         CHAT_GPU_PRIORITY_LEASE_SECONDS,
                     );
@@ -837,6 +850,7 @@ impl ChatGpuPriorityGuard {
         });
         Some(Self {
             state,
+            group,
             holder,
             refresher,
         })
@@ -845,7 +859,7 @@ impl ChatGpuPriorityGuard {
     fn finish(self) {
         self.refresher.abort();
         let _ = self.state.task_queue.clear_group_priority(
-            crate::task_queue::GPU_GROUP,
+            &self.group,
             &self.holder,
             chat_gpu_priority_linger_seconds(),
         );
@@ -868,8 +882,9 @@ pub async fn chat_activity(State(state): State<Arc<ApiState>>) -> StatusCode {
     if !chat_gpu_priority_enabled() {
         return StatusCode::OK;
     }
+    let group = chat_gpu_group(&state);
     if let Err(error) = state.task_queue.set_group_priority(
-        crate::task_queue::GPU_GROUP,
+        &group,
         "ai-chat-typing",
         chat_typing_standby_seconds(),
     ) {
@@ -886,13 +901,11 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
 fn gpu_busy_holders(state: &Arc<ApiState>) -> i64 {
-    let held = state
-        .task_queue
-        .group_slot_count(crate::task_queue::GPU_GROUP)
-        .unwrap_or(0);
+    let group = chat_gpu_group(state);
+    let held = state.task_queue.group_slot_count(&group).unwrap_or(0);
     let yielded = state
         .task_queue
-        .group_slot_count(&format!("yield:{}", crate::task_queue::GPU_GROUP))
+        .group_slot_count(&format!("yield:{group}"))
         .unwrap_or(0);
     held - yielded
 }

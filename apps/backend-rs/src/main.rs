@@ -301,7 +301,6 @@ fn main() {
             config.ai_index_max_image_pixels = Some(payload.ai_index_max_image_pixels);
             config.ai_index_video_frame_interval_seconds =
                 Some(payload.ai_index_video_frame_interval_seconds.max(1));
-            config.ollama_base_url = Some(payload.ollama_base_url);
             config.ollama_chat_model = Some(payload.ollama_chat_model);
             config.ollama_vision_model = Some(payload.ollama_vision_model);
 

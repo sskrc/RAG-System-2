@@ -287,18 +287,12 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
-    let base_url = config
-        .as_ref()
-        .map(|cfg| {
-            cfg.ollama_base_url
-                .as_deref()
-                .unwrap_or("")
-                .trim()
-                .trim_end_matches('/')
-                .to_string()
-        })
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
+    let base_url = crate::common::config::chat_ollama_endpoint(
+        config
+            .as_ref()
+            .and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    )
+    .url;
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
             .or_else(|| native_binaries::resolve_llama_embedding_binary())
@@ -358,10 +352,15 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_QDRANT_URL.to_string());
     let qdrant = probe_qdrant(state, &qdrant_base_url).await;
-    let ai_worker_base_url = std::env::var("INTERNAL_AI_WORKER_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
+    // Probe the OCR service (the face/clip services expose the same status
+    // shape; OCR is the representative one for the status card).
+    let endpoints = crate::common::config::resolve_ai_endpoints(
+        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    );
+    let ai_worker_base_url = endpoints
+        .iter()
+        .find(|endpoint| endpoint.service == "yomitoku")
+        .map(|endpoint| endpoint.url.clone())
         .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string());
     let ai_worker = probe_ai_worker(state, &ai_worker_base_url).await;
     let benchmarks = state

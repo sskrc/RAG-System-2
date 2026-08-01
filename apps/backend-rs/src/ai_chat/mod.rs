@@ -42,7 +42,6 @@ use crate::api::files::delete_recursive;
 const DEFAULT_AGENT_MAX_STEPS: usize = 40;
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_VISION_MODEL: &str = "llava:7b";
-const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_MAX_SEARCH_RESULTS: usize = 12;
 const DEFAULT_MAX_SCAN_DIRS: usize = 500;
 const DEFAULT_MAX_SEARCH_DEPTH: usize = 8;

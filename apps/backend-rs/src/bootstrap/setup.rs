@@ -84,7 +84,6 @@ pub struct SetupPayload {
     pub ai_index_max_image_pixels: u64,
     #[serde(default = "default_ai_index_video_frame_interval_seconds")]
     pub ai_index_video_frame_interval_seconds: u64,
-    pub ollama_base_url: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
     #[serde(default = "default_photo_preview_max_edge")]
@@ -285,7 +284,6 @@ struct SetupDefaultsResponse {
     ai_index_idle_grace_seconds: u64,
     ai_index_max_image_pixels: u64,
     ai_index_video_frame_interval_seconds: u64,
-    ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
     photo_preview_max_edge: u32,
@@ -369,9 +367,6 @@ async fn get_setup_defaults() -> impl IntoResponse {
             .ai_index_video_frame_interval_seconds
             .filter(|value| *value > 0)
             .unwrap_or(DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS),
-        ollama_base_url: cfg
-            .ollama_base_url
-            .unwrap_or_else(|| "http://127.0.0.1:11434".to_string()),
         ollama_chat_model: cfg
             .ollama_chat_model
             .unwrap_or_else(|| "llama3.2:3b".to_string()),

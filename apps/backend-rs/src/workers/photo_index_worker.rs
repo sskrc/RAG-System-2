@@ -5,9 +5,8 @@ use crate::common::media_types::media_kind_for_name;
 use crate::config_store::ConfigStore;
 use crate::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
 use crate::storage::Storage;
-use crate::task_queue::{
-    group_slot_limit, parse_queue_groups, Task, TaskQueue, DEFAULT_QUEUE_GROUPS,
-};
+use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
+use crate::task_queue::{Task, TaskQueue};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -148,6 +147,16 @@ impl PhotoIndexAiClient {
             .json::<PhotoAnalyzeResponse>()
             .await
             .map_err(|error| error.to_string())
+    }
+
+    /// Warm this service's model ahead of a batch.
+    async fn load(&self) {
+        let url = format!("{}/api/ai/load", self.base_url.trim_end_matches('/'));
+        let mut request = self.client.post(url).timeout(Duration::from_secs(600));
+        if let Some(token) = &self.internal_token {
+            request = request.header("X-Internal-Token", token);
+        }
+        let _ = request.send().await;
     }
 
     /// Drop the AI worker's loaded models right away (used when yielding
@@ -817,24 +826,61 @@ async fn pause_photo_for_chat_priority(
     }
 }
 
-/// Pick the AI-worker endpoint for this slot ordinal. Falls back to the
-/// default client when a single endpoint is configured or the URL is bad.
-fn select_ai_client(
-    default_client: &PhotoIndexAiClient,
-    config: &Config,
-    slot_index: u64,
-) -> PhotoIndexAiClient {
-    let spec = config
-        .ai_worker_urls
-        .clone()
-        .unwrap_or_else(|| env_string(INTERNAL_AI_WORKER_URL_ENV, DEFAULT_INTERNAL_AI_WORKER_URL));
-    let endpoints = crate::common::config::parse_endpoint_list(&spec);
-    if endpoints.len() <= 1 {
-        return default_client.clone();
+/// Evict every OTHER endpoint sharing the chosen endpoint's group before a
+/// batch starts: a group is one physical resource, so whatever another
+/// service left resident there must go first.
+async fn unload_group_neighbors(
+    http: &Client,
+    endpoints: &[AiEndpoint],
+    chosen: &AiEndpoint,
+    token: &Option<String>,
+) {
+    for endpoint in endpoints {
+        if endpoint.group != chosen.group || endpoint.url == chosen.url {
+            continue;
+        }
+        if endpoint.service == "ollama" {
+            // Ask Ollama which models are resident and evict them all.
+            if let Ok(response) = http
+                .get(format!("{}/api/ps", endpoint.url))
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+            {
+                if let Ok(payload) = response.json::<serde_json::Value>().await {
+                    let models: Vec<String> = payload
+                        .get("models")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|models| {
+                            models
+                                .iter()
+                                .filter_map(|model| model.get("name").and_then(serde_json::Value::as_str))
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for model in models {
+                        let _ = http
+                            .post(format!("{}/api/chat", endpoint.url))
+                            .json(&serde_json::json!({
+                                "model": model, "messages": [], "keep_alive": 0, "stream": false,
+                            }))
+                            .timeout(Duration::from_secs(60))
+                            .send()
+                            .await;
+                    }
+                }
+            }
+        } else {
+            let mut request = http
+                .post(format!("{}/api/ai/unload", endpoint.url))
+                .timeout(Duration::from_secs(60));
+            if let Some(token) = token {
+                request = request.header("X-Internal-Token", token);
+            }
+            let _ = request.send().await;
+        }
     }
-    let endpoint = endpoints[slot_index as usize % endpoints.len()].clone();
-    PhotoIndexAiClient::new(endpoint, internal_api_token())
-        .unwrap_or_else(|_| default_client.clone())
 }
 
 pub async fn start_photo_index_worker(
@@ -883,11 +929,7 @@ pub async fn start_photo_index_worker(
             continue;
         }
         let batch_limit = config.ai_index_batch_size.unwrap_or(128).max(1) as usize;
-        let group_spec = config
-            .ai_queue_groups
-            .clone()
-            .unwrap_or_else(|| DEFAULT_QUEUE_GROUPS.to_string());
-        let groups = parse_queue_groups(&group_spec);
+        let all_endpoints = resolve_ai_endpoints(config.ai_endpoints.as_deref());
         let mut progressed = false;
 
         // Coordinator / finalize pass: fan assets out into the face / clip
@@ -965,29 +1007,59 @@ pub async fn start_photo_index_worker(
                 model_queue
             );
 
-            let slot_group = groups.get(model_queue).cloned();
-            let mut slot_index: u64 = 0;
-            if let Some(group) = slot_group.as_deref() {
-                let limit = group_slot_limit(group, config.ai_gpu_concurrency.unwrap_or(0));
-                let mut waited = 0u64;
-                slot_index = loop {
-                    match task_queue.acquire_slot(group, &worker_id, limit, TASK_LEASE_SECONDS) {
-                        Ok(Some(slot)) => break slot,
+            // Pick an endpoint for this service whose resource group is
+            // free; a group is one physical resource (concurrency 1).
+            let service_endpoints = {
+                let list = endpoints_for_service(&all_endpoints, model_queue);
+                if list.is_empty() {
+                    vec![AiEndpoint {
+                        service: model_queue.to_string(),
+                        url: env_string(INTERNAL_AI_WORKER_URL_ENV, DEFAULT_INTERNAL_AI_WORKER_URL),
+                        group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
+                    }]
+                } else {
+                    list
+                }
+            };
+            let mut waited = 0u64;
+            let chosen = loop {
+                let mut chosen = None;
+                for endpoint in &service_endpoints {
+                    match task_queue.acquire_slot(&endpoint.group, &worker_id, 1, TASK_LEASE_SECONDS)
+                    {
+                        Ok(Some(_)) => {
+                            chosen = Some(endpoint.clone());
+                            break;
+                        }
                         Ok(None) => {}
                         Err(error) => {
                             eprintln!("Photo index worker slot error: {}", error);
                         }
                     }
-                    sleep(Duration::from_secs(2)).await;
-                    waited += 2;
-                    if waited % 60 == 0 {
-                        let ids: Vec<String> =
-                            batch.iter().map(|task| task.id.clone()).collect();
-                        let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
-                    }
-                };
-            }
-            let task_ai_client = select_ai_client(&ai_client, &config, slot_index);
+                }
+                if let Some(chosen) = chosen {
+                    break chosen;
+                }
+                sleep(Duration::from_secs(2)).await;
+                waited += 2;
+                if waited % 60 == 0 {
+                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+                    let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+                }
+            };
+            let slot_group = Some(chosen.group.clone());
+            let task_ai_client = PhotoIndexAiClient::new(chosen.url.clone(), internal_api_token())
+                .unwrap_or_else(|_| ai_client.clone());
+            // Whatever another service left on this resource must go first;
+            // then warm our own model.
+            unload_group_neighbors(
+                &task_ai_client.client,
+                &all_endpoints,
+                &chosen,
+                &task_ai_client.internal_token,
+            )
+            .await;
+            task_ai_client.load().await;
 
             for (index, task) in batch.iter().enumerate() {
                 if let Some(group) = slot_group.as_deref() {
@@ -1034,6 +1106,8 @@ pub async fn start_photo_index_worker(
                 }
             }
 
+            // Free the model before releasing the resource to other queues.
+            task_ai_client.unload().await;
             if let Some(group) = slot_group.as_deref() {
                 let _ = task_queue.release_slot(group, &worker_id);
             }

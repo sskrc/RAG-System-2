@@ -21,6 +21,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import type { UnifiedConfig } from '../../types/config';
+import { AI_ENDPOINT_SERVICES, parseAiEndpoints } from '../../types/config';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { applyBrandingFavicon } from '../../utils/favicon';
@@ -681,70 +682,38 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                 </div>
                 <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
-                  <div style={{ padding: '16px', borderRadius: '14px', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(3, minmax(0, 1fr))'), gap: '12px' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaBaseUrl', 'Ollama Base URL')}</label>
-                        <input
-                          type="text"
-                          name="ollama_base_url"
-                          value={config.ollama_base_url}
-                          onChange={handleChange}
-                          className="glass-input"
-                          placeholder="http://127.0.0.1:11434"
-                          disabled={disableAiChildren}
-                        />
-                        <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                          {ai('ollamaBaseUrlDescription', 'Multiple instances may be given, comma separated. Chat uses the first; indexing fills from the last.')}
-                        </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(2, minmax(0, 1fr))'), gap: '12px' }}>
+                    <div style={{ padding: '16px', borderRadius: '14px', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaChatModel', 'Chat Model')}</label>
+                      <input
+                        type="text"
+                        name="ollama_chat_model"
+                        value={config.ollama_chat_model}
+                        onChange={handleChange}
+                        className="glass-input"
+                        placeholder="llama3.2:3b"
+                        disabled={disableAiChildren}
+                      />
+                      <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        {ai('ollamaChatModelDesc', 'Used for AI chat and agent tool calling.')}
                       </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('aiWorkerUrls', 'AI Worker URLs')}</label>
-                        <input
-                          type="text"
-                          name="ai_worker_urls"
-                          value={config.ai_worker_urls}
-                          onChange={handleChange}
-                          className="glass-input"
-                          placeholder="http://127.0.0.1:8000"
-                          disabled={disableAiChildren}
-                        />
-                        <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                          {ai('aiWorkerUrlsDescription', 'OCR / photo analysis workers. Multiple instances may be given, comma separated; concurrent queue slots use different workers.')}
-                        </div>
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaChatModel', 'Ollama Chat Model')}</label>
-                        <input
-                          type="text"
-                          name="ollama_chat_model"
-                          value={config.ollama_chat_model}
-                          onChange={handleChange}
-                          className="glass-input"
-                          placeholder="llama3.2:3b"
-                          disabled={disableAiChildren}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaVisionModel', 'Ollama Vision Model')}</label>
-                        <input
-                          type="text"
-                          name="ollama_vision_model"
-                          value={config.ollama_vision_model}
-                          onChange={handleChange}
-                          className="glass-input"
-                          placeholder="llava:7b"
-                          disabled={disableAiChildren}
-                        />
+                    </div>
+                    <div style={{ padding: '16px', borderRadius: '14px', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaVisionModel', 'Vision Model')}</label>
+                      <input
+                        type="text"
+                        name="ollama_vision_model"
+                        value={config.ollama_vision_model}
+                        onChange={handleChange}
+                        className="glass-input"
+                        placeholder="llava:7b"
+                        disabled={disableAiChildren}
+                      />
+                      <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        {ai('ollamaVisionModelDesc', 'Used for image captioning and video frame analysis during indexing.')}
                       </div>
                     </div>
                   </div>
-                </div>
-                <div style={{ marginTop: '16px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  {ai(
-                    'ollamaRuntimeNote',
-                    'Ollama is fixed for chat, caption, and embedding. Only the base URL and model names below are configurable.'
-                  )}
                 </div>
               </div>
 
@@ -904,42 +873,81 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-                      {ai('gpuConcurrency', 'GPU Queue Concurrency')}
+                      {ai('aiEndpoints', 'AI Service Endpoints')}
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      name="ai_gpu_concurrency"
-                      value={config.ai_gpu_concurrency}
-                      onChange={handleChange}
-                      className="glass-input"
-                      required
-                      disabled={disableAiChildren}
-                    />
-                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      {ai(
-                        'gpuConcurrencyDescription',
-                        'How many GPU-group queues may run at the same time. 0 = automatic (one per detected GPU).'
-                      )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {parseAiEndpoints(config.ai_endpoints).map((entry, index, entries) => (
+                        <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 120px) 1fr minmax(70px, 110px) 32px', gap: '8px', alignItems: 'center' }}>
+                          <select
+                            className="glass-input"
+                            value={entry.service}
+                            disabled={disableAiChildren}
+                            onChange={(e) => {
+                              const next = entries.map((row, i) => (i === index ? { ...row, service: e.target.value } : row));
+                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                            }}
+                            style={{ padding: '8px' }}
+                          >
+                            {AI_ENDPOINT_SERVICES.map((service) => (
+                              <option key={service} value={service}>{service}</option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            className="glass-input"
+                            value={entry.url}
+                            placeholder="http://127.0.0.1:11434"
+                            disabled={disableAiChildren}
+                            onChange={(e) => {
+                              const next = entries.map((row, i) => (i === index ? { ...row, url: e.target.value } : row));
+                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                            }}
+                          />
+                          <input
+                            type="text"
+                            className="glass-input"
+                            value={entry.group}
+                            placeholder="gpu1"
+                            disabled={disableAiChildren}
+                            onChange={(e) => {
+                              const next = entries.map((row, i) => (i === index ? { ...row, group: e.target.value } : row));
+                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = entries.filter((_, i) => i !== index);
+                              setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                            }}
+                            disabled={disableAiChildren}
+                            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
+                            title={ai('aiEndpointRemove', 'Remove endpoint')}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [
+                            ...parseAiEndpoints(config.ai_endpoints),
+                            { service: 'ollama', url: '', group: 'gpu1' },
+                          ];
+                          setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                        }}
+                        disabled={disableAiChildren}
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', padding: '8px 12px', fontSize: '12px', width: 'fit-content' }}
+                      >
+                        <Plus size={14} />
+                        {ai('aiEndpointAdd', 'Add endpoint')}
+                      </button>
                     </div>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-                      {ai('queueGroups', 'Queue Concurrency Groups')}
-                    </label>
-                    <input
-                      type="text"
-                      name="ai_queue_groups"
-                      value={config.ai_queue_groups}
-                      onChange={handleChange}
-                      className="glass-input"
-                      disabled={disableAiChildren}
-                    />
                     <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                       {ai(
-                        'queueGroupsDescription',
-                        'queue=group pairs (comma separated). Queues in the same group never exceed the group concurrency; unlisted queues run unrestricted.'
+                        'aiEndpointsDescription',
+                        'Each AI service runs as its own process. Endpoints sharing a group (gpu1, remote1, ...) never run at the same time: the scheduler evicts the previous model before the next one loads. Chat always uses the first ollama entry.'
                       )}
                     </div>
                   </div>

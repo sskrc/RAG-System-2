@@ -11,8 +11,6 @@ use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::StreamExt;
 
-use crate::common::config::parse_endpoint_list;
-use crate::task_queue::{group_slot_limit, parse_queue_groups};
 
 const DEFAULT_CLAIM_LEASE_SECONDS: u64 = 600;
 const MAX_LEASE_SECONDS: u64 = 4 * 3600;
@@ -121,21 +119,12 @@ pub async fn heartbeat_tasks(
 
 #[derive(Deserialize)]
 pub struct SlotRequest {
-    /// Queue name without the "tasks:" prefix (e.g. "rag_index"). The
-    /// backend maps it to its concurrency group and applies the group limit,
-    /// so consumers do not need to know the group configuration.
-    pub queue: String,
+    /// Resource group of the chosen endpoint (admin-defined: gpu1, remote1,
+    /// ...). A group is one physical resource, so its concurrency is 1.
+    pub group: String,
     pub holder: String,
     #[serde(default)]
     pub lease_seconds: Option<u64>,
-}
-
-fn resolve_queue_group(state: &super::ApiState, queue: &str) -> Option<String> {
-    let app = super::config::resolve_app_config(state);
-    let groups = parse_queue_groups(&app.ai_queue_groups);
-    groups
-        .get(queue.trim().trim_start_matches("tasks:"))
-        .cloned()
 }
 
 pub async fn acquire_queue_slot(
@@ -146,22 +135,15 @@ pub async fn acquire_queue_slot(
         .lease_seconds
         .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
         .clamp(1, MAX_LEASE_SECONDS);
-    let Some(group) = resolve_queue_group(&state, &request.queue) else {
-        // Ungrouped queues run unrestricted.
-        return Json(serde_json::json!({"granted": true, "group": null, "slot": 0})).into_response();
-    };
-    let app = super::config::resolve_app_config(&state);
-    let limit = group_slot_limit(&group, app.ai_gpu_concurrency);
     match state
         .task_queue
-        .acquire_slot(&group, &request.holder, limit, lease)
+        .acquire_slot(&request.group, &request.holder, 1, lease)
     {
-        Ok(Some(slot)) => Json(
-            serde_json::json!({"granted": true, "group": group, "slot": slot}),
-        )
-        .into_response(),
+        Ok(Some(_)) => {
+            Json(serde_json::json!({"granted": true, "group": request.group})).into_response()
+        }
         Ok(None) => {
-            Json(serde_json::json!({"granted": false, "group": group})).into_response()
+            Json(serde_json::json!({"granted": false, "group": request.group})).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -260,6 +242,7 @@ pub async fn get_child_results(
 
 #[derive(Deserialize)]
 pub struct GpuYieldRequest {
+    pub group: String,
     pub holder: String,
     pub yielded: bool,
     #[serde(default)]
@@ -274,7 +257,7 @@ pub async fn set_gpu_yield(
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<GpuYieldRequest>,
 ) -> impl IntoResponse {
-    let group = format!("yield:{}", crate::task_queue::GPU_GROUP);
+    let group = format!("yield:{}", request.group);
     let result = if request.yielded {
         let lease = request
             .lease_seconds
@@ -305,9 +288,10 @@ pub async fn get_queue_priority(
     axum::extract::Query(query): axum::extract::Query<PriorityQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let group = query
-        .group
-        .unwrap_or_else(|| crate::task_queue::GPU_GROUP.to_string());
+    let group = query.group.unwrap_or_else(|| {
+        let app = super::config::resolve_app_config(&state);
+        crate::common::config::chat_ollama_endpoint(Some(&app.ai_endpoints)).group
+    });
     match state.task_queue.group_priority_active(&group) {
         Ok(active) => Json(serde_json::json!({"active": active, "group": group})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -318,43 +302,15 @@ pub async fn release_queue_slot(
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<SlotRequest>,
 ) -> impl IntoResponse {
-    let Some(group) = resolve_queue_group(&state, &request.queue) else {
-        return StatusCode::OK.into_response();
-    };
-    match state.task_queue.release_slot(&group, &request.holder) {
+    match state.task_queue.release_slot(&request.group, &request.holder) {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
-/// Annotate the raw store snapshot with configuration-derived context:
-/// which concurrency group each queue belongs to, and which Ollama /
-/// AI-worker endpoint each occupied slot resolves to (multi-backend
-/// visibility on the dashboard).
-fn enrich_queue_status(state: &super::ApiState, mut status: serde_json::Value) -> serde_json::Value {
-    let app = super::config::resolve_app_config(state);
-    let ollama_endpoints = parse_endpoint_list(&app.ollama_base_url);
-    let worker_endpoints = parse_endpoint_list(&app.ai_worker_urls);
-    let groups = parse_queue_groups(&app.ai_queue_groups);
-
-    if let Some(slots) = status.get_mut("slots").and_then(serde_json::Value::as_array_mut) {
-        for slot in slots {
-            let index = slot.get("slot").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
-            if !ollama_endpoints.is_empty() {
-                // Batch slots fill the Ollama list from the END (chat owns
-                // the first endpoint) — mirror the worker-side selection.
-                let count = ollama_endpoints.len();
-                slot["ollama_endpoint"] =
-                    serde_json::json!(ollama_endpoints[count - 1 - (index % count)]);
-            }
-            if !worker_endpoints.is_empty() {
-                slot["ai_worker_endpoint"] =
-                    serde_json::json!(worker_endpoints[index % worker_endpoints.len()]);
-            }
-        }
-    }
-    // Always show the full queue roster (models first), including queues
-    // that currently have no tasks.
+/// Ensure the dashboard always sees the full queue roster (models first),
+/// including queues that currently have no tasks.
+fn enrich_queue_status(_state: &super::ApiState, mut status: serde_json::Value) -> serde_json::Value {
     const KNOWN_QUEUES: &[&str] = &[
         "ollama",
         "yomitoku",
@@ -370,7 +326,6 @@ fn enrich_queue_status(state: &super::ApiState, mut status: serde_json::Value) -
         .and_then(serde_json::Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let mut ordered: Vec<serde_json::Value> = Vec::new();
     let queue_key = |entry: &serde_json::Value| {
         entry
             .get("queue")
@@ -379,6 +334,7 @@ fn enrich_queue_status(state: &super::ApiState, mut status: serde_json::Value) -
             .trim_start_matches("tasks:")
             .to_string()
     };
+    let mut ordered: Vec<serde_json::Value> = Vec::new();
     for known in KNOWN_QUEUES {
         let entry = existing
             .iter()
@@ -402,15 +358,7 @@ fn enrich_queue_status(state: &super::ApiState, mut status: serde_json::Value) -
             ordered.push(entry);
         }
     }
-    for queue in &mut ordered {
-        let name = queue_key(queue);
-        queue["group"] = serde_json::json!(groups.get(&name));
-    }
     status["queues"] = serde_json::json!(ordered);
-    status["endpoints"] = serde_json::json!({
-        "ollama": ollama_endpoints,
-        "ai_worker": worker_endpoints,
-    });
     status
 }
 

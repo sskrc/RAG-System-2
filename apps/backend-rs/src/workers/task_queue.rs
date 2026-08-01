@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::OnceLock;
 
 use crate::stores::task_queue_store::TaskQueueStore;
 
@@ -16,68 +14,6 @@ pub struct Task {
 /// key naming, so env overrides like AI_PHOTO_INDEX_QUEUE keep working).
 pub fn queue_name_for_type(task_type: &str) -> String {
     format!("tasks:{task_type}")
-}
-
-/// Default queue → concurrency-group assignment. Queues in the same group
-/// share the group's slot limit; unlisted queues run unrestricted.
-pub const DEFAULT_QUEUE_GROUPS: &str = "ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu";
-pub const GPU_GROUP: &str = "gpu";
-
-/// Parse "queue=group,queue=group" (queue names given without the "tasks:"
-/// prefix). Empty group means unrestricted.
-pub fn parse_queue_groups(spec: &str) -> HashMap<String, String> {
-    let mut groups = HashMap::new();
-    for entry in spec.split(',') {
-        let entry = entry.trim();
-        if entry.is_empty() {
-            continue;
-        }
-        let Some((queue, group)) = entry.split_once('=') else {
-            continue;
-        };
-        let queue = queue.trim().trim_start_matches("tasks:").to_string();
-        let group = group.trim().to_string();
-        if !queue.is_empty() && !group.is_empty() {
-            groups.insert(queue, group);
-        }
-    }
-    groups
-}
-
-/// Number of GPUs visible to this host (for the automatic gpu-group limit).
-/// Detected once via nvidia-smi so no CUDA context is created; hosts without
-/// NVIDIA GPUs (or with the AI stack on another machine) count as 1 so the
-/// gpu group still serializes.
-pub fn detect_gpu_count() -> u64 {
-    static GPU_COUNT: OnceLock<u64> = OnceLock::new();
-    *GPU_COUNT.get_or_init(|| {
-        std::process::Command::new("nvidia-smi")
-            .arg("--list-gpus")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .filter(|line| !line.trim().is_empty())
-                    .count() as u64
-            })
-            .filter(|count| *count > 0)
-            .unwrap_or(1)
-    })
-}
-
-/// Effective slot limit for a group. `configured` = 0 means "auto":
-/// the number of GPUs for the gpu group, otherwise 1.
-pub fn group_slot_limit(group: &str, configured: u64) -> u64 {
-    if configured > 0 {
-        return configured;
-    }
-    if group == GPU_GROUP {
-        detect_gpu_count().max(1)
-    } else {
-        1
-    }
 }
 
 /// Durable task queue facade shared by API handlers and in-process workers.
@@ -210,23 +146,3 @@ impl TaskQueue {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_queue_groups_handles_prefixes_and_blanks() {
-        let groups = parse_queue_groups("rag_index=gpu, tasks:photo_index=gpu ,bad,x=,=y");
-        assert_eq!(groups.get("rag_index").map(String::as_str), Some("gpu"));
-        assert_eq!(groups.get("photo_index").map(String::as_str), Some("gpu"));
-        assert_eq!(groups.len(), 2);
-    }
-
-    #[test]
-    fn group_slot_limit_prefers_configured_value() {
-        assert_eq!(group_slot_limit("gpu", 3), 3);
-        assert_eq!(group_slot_limit("other", 2), 2);
-        assert_eq!(group_slot_limit("other", 0), 1);
-        assert!(group_slot_limit("gpu", 0) >= 1);
-    }
-}

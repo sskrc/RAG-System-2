@@ -88,10 +88,7 @@ impl ConfigStore {
             ai_index_max_image_pixels: get_u64("ai_index_max_image_pixels"),
             ai_index_video_frame_interval_seconds: get_u64("ai_index_video_frame_interval_seconds"),
             ai_index_batch_size: get_u64("ai_index_batch_size"),
-            ai_gpu_concurrency: get_u64("ai_gpu_concurrency"),
-            ai_queue_groups: get_s("ai_queue_groups"),
-            ai_worker_urls: get_s("ai_worker_urls"),
-            ollama_base_url: get_s("ollama_base_url"),
+            ai_endpoints: get_s("ai_endpoints"),
             ollama_chat_model: get_s("ollama_chat_model"),
             ollama_vision_model: get_s("ollama_vision_model"),
             photo_preview_max_edge: get_s("photo_preview_max_edge")
@@ -244,13 +241,7 @@ impl ConfigStore {
             "ai_index_batch_size",
             config.ai_index_batch_size.map(|v| v.to_string()),
         )?;
-        upsert(
-            "ai_gpu_concurrency",
-            config.ai_gpu_concurrency.map(|v| v.to_string()),
-        )?;
-        upsert("ai_queue_groups", config.ai_queue_groups.clone())?;
-        upsert("ai_worker_urls", config.ai_worker_urls.clone())?;
-        upsert("ollama_base_url", config.ollama_base_url.clone())?;
+        upsert("ai_endpoints", config.ai_endpoints.clone())?;
         upsert("ollama_chat_model", config.ollama_chat_model.clone())?;
         upsert("ollama_vision_model", config.ollama_vision_model.clone())?;
         upsert(

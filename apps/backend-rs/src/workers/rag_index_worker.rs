@@ -34,7 +34,6 @@ const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
 const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
 const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
 const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
-const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
@@ -264,7 +263,11 @@ struct RemoteFlags {
     ai_index_max_image_pixels: u64,
     ai_index_video_frame_interval_seconds: u64,
     ai_index_batch_size: u64,
-    ai_worker_urls: String,
+    /// AI endpoint table (JSON: [{service, url, group}]).
+    ai_endpoints: String,
+    /// Resource group the current batch runs on (set per batch; defaults to
+    /// the chat Ollama endpoint's group).
+    active_group: String,
     ollama_base_url: String,
     ollama_chat_model: String,
     ollama_vision_model: String,
@@ -281,14 +284,9 @@ impl Default for RemoteFlags {
             ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
             ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ai_index_batch_size: crate::common::config::DEFAULT_AI_INDEX_BATCH_SIZE,
-            ai_worker_urls: env_string(
-                "AI_WORKER_URLS",
-                &env_string(
-                    "INTERNAL_AI_WORKER_URL",
-                    crate::common::config::DEFAULT_AI_WORKER_URL,
-                ),
-            ),
-            ollama_base_url: DEFAULT_OLLAMA_BASE_URL.to_string(),
+            ai_endpoints: crate::common::config::default_ai_endpoints_json(),
+            active_group: crate::common::config::chat_ollama_endpoint(None).group,
+            ollama_base_url: crate::common::config::chat_ollama_endpoint(None).url,
             ollama_chat_model: DEFAULT_OLLAMA_CHAT_MODEL.to_string(),
             ollama_vision_model: DEFAULT_OLLAMA_VISION_MODEL.to_string(),
             default_language: "ja".to_string(),
@@ -339,7 +337,7 @@ impl WhisperCandidate {
 }
 
 #[derive(Debug, Clone)]
-struct WhisperRuntime {
+pub(crate) struct WhisperRuntime {
     enabled: bool,
     candidates: Vec<WhisperCandidate>,
     model: Option<String>,
@@ -347,9 +345,6 @@ struct WhisperRuntime {
     max_len: usize,
     no_gpu: bool,
     backend_state_dir: Option<PathBuf>,
-    /// Prefer the whisper-server (one model load per batch) over spawning
-    /// whisper-cli per file. Falls back to the CLI automatically.
-    server_enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -377,14 +372,14 @@ struct DocumentTextResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct TranscriptionChunk {
+pub(crate) struct TranscriptionChunk {
     text: String,
     start: f64,
     end: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct TranscriptionResult {
+pub(crate) struct TranscriptionResult {
     text: String,
     language: String,
     provider: String,
@@ -1744,14 +1739,7 @@ async fn build_video_frame_caption_units(
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
-        pause_for_interactive_gpu(
-            backend,
-            ollama_client,
-            &remote_flags.ollama_base_url,
-            Some(model.as_str()),
-            None,
-        )
-        .await;
+        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let frame_started_at = Instant::now();
         let frame_bytes = match extract_video_frame(video_path, timestamp_seconds, duration_seconds)
             .await
@@ -2388,45 +2376,32 @@ impl BackendClient {
         .map(|_| ())
     }
 
-    /// Ask the backend for a concurrency slot for `queue`. The backend maps
-    /// the queue to its group (e.g. "gpu") and applies the configured limit,
-    /// so this worker never needs the group configuration itself. Returns
-    /// the slot ordinal when granted; it selects the endpoint when several
-    /// Ollama / AI-worker instances are configured.
-    async fn acquire_queue_slot(
+    /// Take the exclusive slot for a resource group (gpu1, remote1, ...);
+    /// a group is one physical resource, so concurrency is always 1.
+    async fn acquire_group_slot(
         &self,
-        queue: &str,
+        group: &str,
         holder: &str,
         lease_seconds: u64,
-    ) -> Result<Option<u64>, String> {
+    ) -> Result<bool, String> {
         let value = self
             .post_json_value(
                 "tasks/slots/acquire",
-                &json!({"queue": queue, "holder": holder, "lease_seconds": lease_seconds}),
+                &json!({"group": group, "holder": holder, "lease_seconds": lease_seconds}),
                 Duration::from_secs(30),
             )
             .await?;
-        let granted = value
+        Ok(value
             .as_ref()
             .and_then(|value| value.get("granted"))
             .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !granted {
-            return Ok(None);
-        }
-        Ok(Some(
-            value
-                .as_ref()
-                .and_then(|value| value.get("slot"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0),
-        ))
+            .unwrap_or(false))
     }
 
-    async fn release_queue_slot(&self, queue: &str, holder: &str) -> Result<(), String> {
+    async fn release_group_slot(&self, group: &str, holder: &str) -> Result<(), String> {
         self.post_json(
             "tasks/slots/release",
-            &json!({"queue": queue, "holder": holder}),
+            &json!({"group": group, "holder": holder}),
             Duration::from_secs(30),
         )
         .await
@@ -2484,13 +2459,14 @@ impl BackendClient {
     /// still held, but the GPU itself has been handed to interactive chat.
     async fn set_gpu_yield(
         &self,
+        group: &str,
         holder: &str,
         yielded: bool,
         lease_seconds: u64,
     ) -> Result<(), String> {
         self.post_json(
             "tasks/gpu-yield",
-            &json!({"holder": holder, "yielded": yielded, "lease_seconds": lease_seconds}),
+            &json!({"group": group, "holder": holder, "yielded": yielded, "lease_seconds": lease_seconds}),
             Duration::from_secs(30),
         )
         .await
@@ -2500,8 +2476,11 @@ impl BackendClient {
     /// Whether an interactive priority claim (AI chat) is live for the GPU
     /// group. Treated as inactive on transport errors so indexing never
     /// deadlocks on a broken backend.
-    async fn gpu_priority_active(&self) -> bool {
-        match self.get_json("tasks/priority?group=gpu").await {
+    async fn gpu_priority_active(&self, group: &str) -> bool {
+        match self
+            .get_json(&format!("tasks/priority?group={group}"))
+            .await
+        {
             Ok(Some(value)) => value
                 .get("active")
                 .and_then(Value::as_bool)
@@ -2829,36 +2808,22 @@ pub(crate) struct WhisperServerSession {
 }
 
 impl WhisperServerSession {
-    async fn shutdown(mut self) {
+    pub(crate) async fn shutdown(mut self) {
         let _ = self.child.start_kill();
         let _ = self.child.wait().await;
     }
 }
 
-/// Per-batch whisper-server state: lazily started, disabled for the rest of
-/// the batch after a failure so a broken server cannot thrash.
-#[derive(Default)]
-pub(crate) struct WhisperBatchSession {
-    session: Option<WhisperServerSession>,
-    server_failed: bool,
-}
-
-impl WhisperBatchSession {
-    /// Stop the server (e.g. when yielding the GPU to chat); it restarts
-    /// lazily on the next item.
-    pub(crate) async fn suspend(&mut self) {
-        if let Some(session) = self.session.take() {
-            session.shutdown().await;
-        }
-    }
-
-    pub(crate) async fn finish(mut self) {
-        self.suspend().await;
-    }
-}
-
 impl WhisperRuntime {
-    fn from_env() -> Self {
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub(crate) fn model_path(&self) -> Option<String> {
+        self.model.clone()
+    }
+
+    pub(crate) fn from_env() -> Self {
         let model = prefer_existing_path(
             env_optional_string("WHISPER_CPP_MODEL")
                 .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
@@ -2915,13 +2880,12 @@ impl WhisperRuntime {
                 "WHISPER_CPP_BACKEND_STATE_DIR",
                 Some("GGML_BACKEND_STATE_DIR"),
             ),
-            server_enabled: env_bool("WHISPER_CPP_SERVER_ENABLED", true),
         }
     }
 
     /// Start a whisper-server next to the first usable candidate binary so
     /// the model is loaded once for a whole batch instead of once per file.
-    async fn start_server(&self) -> Option<WhisperServerSession> {
+    pub(crate) async fn start_server(&self) -> Option<WhisperServerSession> {
         let model = self.model.clone()?;
         if !Path::new(&model).exists() {
             return None;
@@ -3011,7 +2975,7 @@ impl WhisperRuntime {
         None
     }
 
-    async fn transcribe_via_server(
+    pub(crate) async fn transcribe_via_server(
         &self,
         session: &WhisperServerSession,
         source_path: &Path,
@@ -3075,44 +3039,6 @@ impl WhisperRuntime {
         })
     }
 
-    /// Batch-aware transcription: use the shared whisper-server when
-    /// available (model loaded once per batch), falling back to the per-file
-    /// CLI on any failure.
-    pub(crate) async fn transcribe_batched(
-        &self,
-        batch: &mut WhisperBatchSession,
-        source_path: &Path,
-        filename: &str,
-        media_kind: &str,
-    ) -> Result<TranscriptionResult, String> {
-        if self.enabled && self.server_enabled && !batch.server_failed {
-            if batch.session.is_none() {
-                batch.session = self.start_server().await;
-                if batch.session.is_none() {
-                    batch.server_failed = true;
-                    eprintln!("whisper-server unavailable; using whisper-cli per file");
-                }
-            }
-            let outcome = match batch.session.as_ref() {
-                Some(session) => Some(self.transcribe_via_server(session, source_path).await),
-                None => None,
-            };
-            match outcome {
-                Some(Ok(transcription)) => return Ok(transcription),
-                Some(Err(error)) => {
-                    eprintln!(
-                        "whisper-server transcription failed ({error}); falling back to whisper-cli"
-                    );
-                    batch.server_failed = true;
-                    batch.suspend().await;
-                }
-                None => {}
-            }
-        }
-        self.transcribe_media_file(source_path, filename, media_kind)
-            .await
-    }
-
     /// Device the given run actually used. The process output is the most
     /// reliable signal (ggml prints which backend devices it initialized);
     /// the state dir works when the binaries were built with the backend
@@ -3136,7 +3062,7 @@ impl WhisperRuntime {
         "cpu".to_string()
     }
 
-    async fn transcribe_media_file(
+    pub(crate) async fn transcribe_media_file(
         &self,
         source_path: &Path,
         _filename: &str,
@@ -3581,22 +3507,18 @@ async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> R
         if let Some(batch_size) = value.get("ai_index_batch_size").and_then(Value::as_u64) {
             flags.ai_index_batch_size = batch_size.max(1);
         }
-        if let Some(urls) = value
-            .get("ai_worker_urls")
+        if let Some(endpoints) = value
+            .get("ai_endpoints")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            flags.ai_worker_urls = urls.to_string();
+            flags.ai_endpoints = endpoints.to_string();
         }
-        if let Some(base_url) = value
-            .get("ollama_base_url")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            flags.ollama_base_url = base_url.to_string();
-        }
+        let chat_endpoint =
+            crate::common::config::chat_ollama_endpoint(Some(&flags.ai_endpoints));
+        flags.ollama_base_url = chat_endpoint.url;
+        flags.active_group = chat_endpoint.group;
         if let Some(model) = value
             .get("ollama_chat_model")
             .and_then(Value::as_str)
@@ -4008,41 +3930,57 @@ fn worker_identity() -> &'static str {
         .as_str()
 }
 
-/// Pause at an item boundary while AI chat holds the GPU priority claim.
+/// Evict whatever is resident on every endpoint of `group` (Ollama models
+/// via keep_alive 0, service processes via their unload API).
+async fn unload_group_endpoints(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    flags: &RemoteFlags,
+    group: &str,
+) {
+    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
+    for endpoint in endpoints {
+        if endpoint.group != group {
+            continue;
+        }
+        if endpoint.service == "ollama" {
+            unload_all_ollama_models(http, &endpoint.url).await;
+        } else {
+            let mut request = http
+                .post(format!("{}/api/ai/unload", endpoint.url))
+                .timeout(Duration::from_secs(120));
+            if let Some(token) = token {
+                request = request.header("X-Internal-Token", token);
+            }
+            let _ = request.send().await;
+        }
+    }
+}
+
+/// Pause at an item boundary while AI chat holds the priority claim for the
+/// group this batch is running on.
 ///
 /// Called between batch items so an interactive chat turn only ever waits
-/// for the single in-flight item. When pausing, the resident stage model is
-/// unloaded immediately (Ollama via keep_alive 0, the AI worker via its
-/// unload endpoint) so the chat model gets the VRAM without evictions.
-async fn pause_for_interactive_gpu(
-    backend: &BackendClient,
-    ollama_client: &reqwest::Client,
-    ollama_base_url: &str,
-    stage_model: Option<&str>,
-    ocr_client: Option<&BackendClient>,
-) {
-    if !backend.gpu_priority_active().await {
+/// for the single in-flight item. When pausing (and again when resuming,
+/// because the chat model is then resident), every endpoint in the group is
+/// evicted so models never overlap on the resource.
+async fn pause_for_interactive_gpu(backend: &BackendClient, http: &reqwest::Client, flags: &RemoteFlags) {
+    let group = flags.active_group.as_str();
+    if !backend.gpu_priority_active(group).await {
         return;
     }
-    println!("Index batch pausing: AI chat holds GPU priority");
-    if let Some(model) = stage_model {
-        unload_ollama_model(ollama_client, ollama_base_url, model).await;
-    }
-    if let Some(ocr_client) = ocr_client {
-        unload_ai_worker_models(ocr_client).await;
-    }
-    // Mark this holder as yielded so the chat UI knows the GPU is free even
-    // though the batch slot is still held for the resume.
-    let _ = backend.set_gpu_yield(worker_identity(), true, 120).await;
+    println!("Index batch pausing: AI chat holds priority on {group}");
+    unload_group_endpoints(http, &backend.internal_token, flags, group).await;
+    // Mark this holder as yielded so the chat UI knows the resource is free
+    // even though the batch slot is still held for the resume.
+    let _ = backend.set_gpu_yield(group, worker_identity(), true, 120).await;
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let _ = backend.set_gpu_yield(worker_identity(), true, 120).await;
-        if !backend.gpu_priority_active().await {
-            let _ = backend.set_gpu_yield(worker_identity(), false, 0).await;
-            // The chat model is likely resident now; clear Ollama (verified)
-            // so the resuming stage never overlaps it in VRAM.
-            unload_all_ollama_models(ollama_client, ollama_base_url).await;
-            println!("Index batch resuming: GPU priority released");
+        let _ = backend.set_gpu_yield(group, worker_identity(), true, 120).await;
+        if !backend.gpu_priority_active(group).await {
+            let _ = backend.set_gpu_yield(group, worker_identity(), false, 0).await;
+            unload_group_endpoints(http, &backend.internal_token, flags, group).await;
+            println!("Index batch resuming: priority released on {group}");
             return;
         }
     }
@@ -4419,14 +4357,7 @@ async fn process_ollama_batch(
         let (file_uuid, filename, path) = child_payload_fields(task);
         let is_video = task.payload.get("media").and_then(Value::as_str) == Some("video");
         let result = if let Some(model) = caption_selection.model.as_ref() {
-            pause_for_interactive_gpu(
-                backend,
-                ollama_client,
-                &remote_flags.ollama_base_url,
-                Some(model.as_str()),
-                None,
-            )
-            .await;
+            pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
             let media_metadata = backend.get_media_metadata(&file_uuid).await.unwrap_or(None);
             if is_video {
                 let ext = file_ext_lower(&filename);
@@ -4541,14 +4472,7 @@ async fn process_yomitoku_batch(
     let mut ocr_ran = false;
     for task in tasks {
         let (file_uuid, filename, _path) = child_payload_fields(task);
-        pause_for_interactive_gpu(
-            backend,
-            ollama_client,
-            &remote_flags.ollama_base_url,
-            None,
-            Some(ocr_client),
-        )
-        .await;
+        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let result = if remote_flags.yomitoku_ocr_enabled {
             match fetch_image_payload(backend, &file_uuid, remote_flags.ai_index_max_image_pixels)
                 .await
@@ -4591,39 +4515,59 @@ async fn process_yomitoku_batch(
     }
 }
 
-/// Transcribe every claimed whisper task (whisper.cpp loads per invocation,
-/// so there is no residency to manage beyond the GPU slot).
+/// Send one media file to the standalone whisper service.
+async fn transcribe_via_whisper_service(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    service_url: &str,
+    media_path: &Path,
+    filename: &str,
+) -> Result<TranscriptionResult, String> {
+    let file = tokio::fs::File::open(media_path)
+        .await
+        .map_err(|error| format!("failed to open media file: {error}"))?;
+    let stream = tokio_util::io::ReaderStream::new(file);
+    let part = reqwest::multipart::Part::stream(reqwest::Body::wrap_stream(stream))
+        .file_name(filename.to_string());
+    let form = reqwest::multipart::Form::new().part("file", part);
+    let mut request = http
+        .post(format!(
+            "{}/api/ai/transcribe",
+            service_url.trim_end_matches('/')
+        ))
+        .multipart(form)
+        .timeout(Duration::from_secs(3600));
+    if let Some(token) = token {
+        request = request.header("X-Internal-Token", token);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| format!("whisper service request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("whisper service failed: HTTP {status}: {body}"));
+    }
+    response
+        .json::<TranscriptionResult>()
+        .await
+        .map_err(|error| format!("whisper service returned invalid JSON: {error}"))
+}
+
+/// Transcribe every claimed whisper task through the standalone whisper
+/// service (it keeps the model resident for the whole batch and evicts it
+/// on the trailing unload).
 async fn process_whisper_batch(
-    config: &RuntimeConfig,
     backend: &BackendClient,
     ollama_client: &reqwest::Client,
+    service_url: &str,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
-    // One whisper-server per batch: the model loads once and serves every
-    // file over HTTP; the CLI path remains as an automatic fallback.
-    let mut whisper_session = WhisperBatchSession::default();
     for task in tasks {
         let (file_uuid, filename, path) = child_payload_fields(task);
-        if backend.gpu_priority_active().await {
-            // Free the model before yielding the GPU to the chat turn; the
-            // server restarts lazily on the next item.
-            whisper_session.suspend().await;
-        }
-        pause_for_interactive_gpu(
-            backend,
-            ollama_client,
-            &remote_flags.ollama_base_url,
-            None,
-            None,
-        )
-        .await;
-        let media_kind = task
-            .payload
-            .get("media")
-            .and_then(Value::as_str)
-            .unwrap_or("audio")
-            .to_string();
+        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let ext = file_ext_lower(&filename);
         let suffix = if ext.is_empty() {
             ".bin".to_string()
@@ -4640,10 +4584,14 @@ async fn process_whisper_batch(
             .await
         {
             Ok(Some(temp_path)) => {
-                let outcome = config
-                    .whisper
-                    .transcribe_batched(&mut whisper_session, &temp_path, &filename, &media_kind)
-                    .await;
+                let outcome = transcribe_via_whisper_service(
+                    ollama_client,
+                    &backend.internal_token,
+                    service_url,
+                    &temp_path,
+                    &filename,
+                )
+                .await;
                 let _ = fs::remove_file(&temp_path).await;
                 match outcome {
                     Ok(transcription) => {
@@ -4694,7 +4642,6 @@ async fn process_whisper_batch(
             eprintln!("RAG index worker failed to report whisper result: {error}");
         }
     }
-    whisper_session.finish().await;
 }
 
 async fn process_ingestion(
@@ -5908,16 +5855,48 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 model_queue
             );
 
-            // Wait for this model queue's concurrency slot.
+            // Pick an endpoint for this service whose resource group is
+            // free (a group is one physical resource, concurrency 1).
+            let service_endpoints = {
+                let all =
+                    crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
+                let list = crate::common::config::endpoints_for_service(&all, model_queue);
+                if list.is_empty() {
+                    crate::common::config::endpoints_for_service(
+                        &crate::common::config::default_ai_endpoints(),
+                        model_queue,
+                    )
+                } else {
+                    list
+                }
+            };
+            if service_endpoints.is_empty() {
+                eprintln!("No endpoint configured for service {model_queue}; releasing batch");
+                for task in &batch {
+                    let _ = backend
+                        .fail_task(&task.id, "no endpoint configured", true)
+                        .await;
+                }
+                continue;
+            }
             let mut waited = 0u64;
-            let slot = loop {
-                match backend
-                    .acquire_queue_slot(model_queue, &worker_id, TASK_LEASE_SECONDS)
-                    .await
-                {
-                    Ok(Some(slot)) => break slot,
-                    Ok(None) => {}
-                    Err(error) => eprintln!("RAG index worker slot error: {error}"),
+            let chosen = loop {
+                let mut chosen = None;
+                for endpoint in &service_endpoints {
+                    match backend
+                        .acquire_group_slot(&endpoint.group, &worker_id, TASK_LEASE_SECONDS)
+                        .await
+                    {
+                        Ok(true) => {
+                            chosen = Some(endpoint.clone());
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(error) => eprintln!("RAG index worker slot error: {error}"),
+                    }
+                }
+                if let Some(chosen) = chosen {
+                    break chosen;
                 }
                 tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
                 waited += IDLE_POLL_SECONDS;
@@ -5928,38 +5907,46 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .await;
                 }
             };
+            println!(
+                "RAG index worker running {} batch on {} (group {})",
+                model_queue, chosen.url, chosen.group
+            );
 
-            // Endpoint selection for multi-instance setups: chat owns the
-            // FIRST Ollama endpoint, so batches fill the list from the END;
-            // AI-worker endpoints are taken in slot order.
+            // The chosen endpoint's group is one physical resource: evict
+            // whatever another service left resident there first.
             let batch_flags = {
                 let mut flags = remote_flags.clone();
-                let ollama_endpoints =
-                    crate::common::config::parse_endpoint_list(&flags.ollama_base_url);
-                if ollama_endpoints.len() > 1 {
-                    let count = ollama_endpoints.len();
-                    flags.ollama_base_url =
-                        ollama_endpoints[count - 1 - (slot as usize % count)].clone();
-                } else if let Some(endpoint) = ollama_endpoints.first() {
-                    flags.ollama_base_url = endpoint.clone();
+                flags.active_group = chosen.group.clone();
+                if model_queue == "ollama" {
+                    flags.ollama_base_url = chosen.url.clone();
                 }
                 flags
             };
-            let ocr_endpoints =
-                crate::common::config::parse_endpoint_list(&batch_flags.ai_worker_urls);
-            let batch_ocr_client = if ocr_endpoints.is_empty() {
-                None
+            unload_group_endpoints(
+                &embedding_client,
+                &backend.internal_token,
+                &batch_flags,
+                &chosen.group,
+            )
+            .await;
+            let batch_ocr_client = if model_queue == "yomitoku" {
+                BackendClient::new(chosen.url.clone(), config.internal_api_token.clone()).ok()
             } else {
-                let endpoint = ocr_endpoints[slot as usize % ocr_endpoints.len()].clone();
-                BackendClient::new(endpoint, config.internal_api_token.clone()).ok()
+                None
             };
             let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
+            if model_queue == "yomitoku" {
+                // Warm the OCR model while we hold the resource.
+                let _ = batch_ocr_client
+                    .post_json_value("api/ai/load", &json!({}), Duration::from_secs(600))
+                    .await;
+            }
 
-            // Keep leases and the slot alive while the batch runs.
+            // Keep leases and the group slot alive while the batch runs.
             let heartbeat_ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
             let heartbeat_backend = backend.clone();
             let heartbeat_worker = worker_id.clone();
-            let heartbeat_queue = model_queue.to_string();
+            let heartbeat_group = chosen.group.clone();
             let heartbeat = tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(120)).await;
@@ -5967,7 +5954,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .heartbeat_tasks(&heartbeat_ids, &heartbeat_worker, TASK_LEASE_SECONDS)
                         .await;
                     let _ = heartbeat_backend
-                        .acquire_queue_slot(&heartbeat_queue, &heartbeat_worker, TASK_LEASE_SECONDS)
+                        .acquire_group_slot(&heartbeat_group, &heartbeat_worker, TASK_LEASE_SECONDS)
                         .await;
                 }
             });
@@ -5987,14 +5974,28 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .await
                 }
                 "whisper" => {
-                    process_whisper_batch(&config, &backend, &embedding_client, &batch, &batch_flags)
-                        .await
+                    process_whisper_batch(
+                        &backend,
+                        &embedding_client,
+                        &chosen.url,
+                        &batch,
+                        &batch_flags,
+                    )
+                    .await;
+                    // Evict the whisper model before handing the resource on.
+                    unload_group_endpoints(
+                        &embedding_client,
+                        &backend.internal_token,
+                        &batch_flags,
+                        &chosen.group,
+                    )
+                    .await;
                 }
                 _ => {}
             }
 
             heartbeat.abort();
-            if let Err(error) = backend.release_queue_slot(model_queue, &worker_id).await {
+            if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
                 eprintln!("RAG index worker failed to release slot: {error}");
             }
         }

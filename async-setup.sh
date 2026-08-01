@@ -601,8 +601,6 @@ PY
   : "${AI_INDEX_MAX_IMAGE_PIXELS:=1572864}"
   : "${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS:=60}"
   : "${AI_INDEX_BATCH_SIZE:=128}"
-  : "${AI_GPU_CONCURRENCY:=0}"
-  : "${AI_QUEUE_GROUPS:=ollama=gpu,yomitoku=gpu,whisper=gpu,face=gpu,clip=gpu}"
   : "${AI_INDEX_DEVICE_POLICY:=auto}"
   : "${OLLAMA_VERSION:=}"
   : "${OLLAMA_HOST:=127.0.0.1:11434}"
@@ -615,7 +613,6 @@ PY
   : "${OLLAMA_VISION_MODEL:=llava:7b}"
   : "${INTERNAL_BACKEND_API_URL:=http://127.0.0.1:3000/api/v1/internal}"
   : "${INTERNAL_AI_WORKER_URL:=http://127.0.0.1:8000}"
-  : "${AI_WORKER_URLS:=$INTERNAL_AI_WORKER_URL}"
   : "${SSSD_DOMAIN:=authentik}"
   : "${SSSD_LDAP_URI:=ldap://127.0.0.1:389}"
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
@@ -1010,8 +1007,6 @@ AI_INDEX_MAX_UNITS_PER_FILE=${AI_INDEX_MAX_UNITS_PER_FILE@Q}
 AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
 AI_INDEX_BATCH_SIZE=${AI_INDEX_BATCH_SIZE@Q}
-AI_GPU_CONCURRENCY=${AI_GPU_CONCURRENCY@Q}
-AI_QUEUE_GROUPS=${AI_QUEUE_GROUPS@Q}
 AI_INDEX_DEVICE_POLICY=${AI_INDEX_DEVICE_POLICY@Q}
 AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
 OLLAMA_VERSION=${OLLAMA_VERSION@Q}
@@ -1023,7 +1018,6 @@ OLLAMA_CHAT_MODEL=${OLLAMA_CHAT_MODEL@Q}
 OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL@Q}
 INTERNAL_BACKEND_API_URL=${INTERNAL_BACKEND_API_URL@Q}
 INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
-AI_WORKER_URLS=${AI_WORKER_URLS@Q}
 SSSD_DOMAIN=${SSSD_DOMAIN@Q}
 SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}
 SSSD_WAIT_TIMEOUT_SECONDS=${SSSD_WAIT_TIMEOUT_SECONDS@Q}
@@ -2240,8 +2234,6 @@ AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
 AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
 AI_INDEX_BATCH_SIZE=${AI_INDEX_BATCH_SIZE@Q}
-AI_GPU_CONCURRENCY=${AI_GPU_CONCURRENCY@Q}
-AI_QUEUE_GROUPS=${AI_QUEUE_GROUPS@Q}
 AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
 WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
 WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
@@ -2288,7 +2280,6 @@ QDRANT_URL=${QDRANT_URL@Q}
 QDRANT_API_KEY=${QDRANT_API_KEY@Q}
 RAG_COLLECTION_NAME=${RAG_COLLECTION_NAME@Q}
 INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
-AI_WORKER_URLS=${AI_WORKER_URLS@Q}
 EOF
   chmod 0600 /etc/rag-system/backend.env
 }
@@ -3437,12 +3428,14 @@ write_systemd_services() {
     ai_exec="/var/lib/rag-system/dev/ai-worker-venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/var/lib/rag-system/dev/backend-target/release/rag_index_worker"
+    whisper_service_exec="/var/lib/rag-system/dev/backend-target/release/whisper_service"
   else
     backend_exec="/opt/rag-system/apps/backend-rs/target/release/fs"
     ai_workdir="/opt/rag-system/apps/ai-worker"
     ai_exec="/opt/rag-system/apps/ai-worker/.venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
     rag_index_workdir="/opt/rag-system/apps/backend-rs"
     rag_index_exec="/opt/rag-system/apps/backend-rs/target/release/rag_index_worker"
+    whisper_service_exec="/opt/rag-system/apps/backend-rs/target/release/whisper_service"
   fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     llama_embedding_exec="/var/lib/rag-system/dev/backend-target/release/llama-native-launcher"
@@ -3506,9 +3499,14 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
-  cat >/etc/systemd/system/rag-ai-worker.service <<EOF
+  rm -f /etc/systemd/system/rag-ai-worker.service
+  local ai_service ai_port
+  for ai_service in yomitoku:8601 face:8602 clip:8603; do
+    ai_port="${ai_service#*:}"
+    ai_service="${ai_service%%:*}"
+    cat >"/etc/systemd/system/rag-${ai_service}.service" <<EOF
 [Unit]
-Description=RAG System AI API
+Description=RAG System AI service (${ai_service})
 After=${rag_ai_after}
 Wants=${rag_ai_wants}
 
@@ -3516,7 +3514,29 @@ Wants=${rag_ai_wants}
 Type=simple
 WorkingDirectory=${ai_workdir}
 EnvironmentFile=/etc/rag-system/ai-worker.env
+Environment=AI_WORKER_MODE=${ai_service}
+Environment=AI_WORKER_SERVICE_PORT=${ai_port}
 ExecStart=${ai_exec}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  done
+
+  cat >/etc/systemd/system/rag-whisper.service <<EOF
+[Unit]
+Description=RAG System AI service (whisper)
+After=rag-backend.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${rag_index_workdir}
+EnvironmentFile=/etc/rag-system/backend.env
+Environment=WHISPER_SERVICE_PORT=8604
+ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5
 
@@ -3561,8 +3581,8 @@ EOF
     systemctl restart rag-index-worker
   fi
   if [[ "$INSTALL_AI_WORKER" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
-    systemctl enable rag-ai-worker
-    systemctl restart rag-ai-worker
+    systemctl enable rag-yomitoku rag-face rag-clip rag-whisper
+    systemctl restart rag-yomitoku rag-face rag-clip rag-whisper
   fi
   if [[ "$INSTALL_FRONTEND" == "true" && "${DEV_MODE:-false}" == "true" ]]; then
     systemctl enable rag-frontend-dev >/dev/null
@@ -3659,7 +3679,7 @@ run_install_workers() {
 remove_dev_source_mount_if_present() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
+    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   fi
 }
@@ -3671,7 +3691,7 @@ mount_dev_source() {
   [[ -d "$source_dir/apps" ]] || die "DEV_SOURCE_DIR does not look like this repo: $source_dir"
 
   log "Mounting host source into LXD: $source_dir -> /opt/rag-system"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   if ! lxc config device add "$LXD_CONTAINER_NAME" dev-source disk "source=$source_dir" path=/opt/rag-system shift=true >/dev/null 2>&1; then
     log "idmapped source mount failed; retrying without shift=true"
@@ -3720,7 +3740,7 @@ mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/
 
   docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
   systemctl daemon-reload
-  systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null
+  systemctl enable rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null
   caddy validate --config /etc/caddy/Caddyfile
   systemctl reload caddy || systemctl restart caddy
 CONTAINER
@@ -3859,8 +3879,8 @@ set -Eeuo pipefail
 systemctl unmask rag-llama-embedding.service >/dev/null 2>&1 || true
 systemctl daemon-reload
 systemctl enable rag-llama-embedding.service >/dev/null 2>&1 || true
-systemctl enable rag-backend rag-index-worker rag-ai-worker rag-frontend-dev >/dev/null 2>&1 || true
-systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-ai-worker.service rag-frontend-dev.service
+systemctl enable rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
+systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-yomitoku.service rag-face.service rag-clip.service rag-whisper.service rag-frontend-dev.service
 CONTAINER
 }
 
@@ -3885,7 +3905,7 @@ $data_summary
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-ai-worker
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-frontend-dev
 
 EOF
@@ -3909,7 +3929,7 @@ Initial Authentik admin:
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-ai-worker
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
   lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml ps
 
 EOF

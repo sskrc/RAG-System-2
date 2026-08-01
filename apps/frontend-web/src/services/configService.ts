@@ -140,8 +140,18 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
       return 'Index batch size must be a whole number of at least 1';
     }
 
-    if (!Number.isInteger(config.ai_gpu_concurrency) || config.ai_gpu_concurrency < 0) {
-      return 'GPU queue concurrency must be a whole number of 0 or greater (0 = auto)';
+    try {
+      const endpoints = JSON.parse(config.ai_endpoints || '[]');
+      if (!Array.isArray(endpoints) || endpoints.length === 0) {
+        return 'At least one AI endpoint is required';
+      }
+      for (const entry of endpoints) {
+        if (!entry?.service || !String(entry?.url || '').trim() || !String(entry?.group || '').trim()) {
+          return 'Every AI endpoint needs a service, URL and group';
+        }
+      }
+    } catch {
+      return 'AI endpoints must be valid JSON';
     }
   }
 

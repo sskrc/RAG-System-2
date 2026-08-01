@@ -21,7 +21,6 @@ const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
-const DEFAULT_OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434";
 const DEFAULT_EMBEDDING_NATIVE_MODEL: &str = "ggml-org/bge-m3-Q8_0-GGUF:Q8_0";
 const DEFAULT_EMBEDDING_NATIVE_THREADS: usize = 4;
 const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
@@ -230,17 +229,9 @@ fn resolve_ollama_config(config: Option<&Config>) -> OllamaBenchmarkConfig {
     } else {
         chat_model
     };
-    let base_url = config
-        .and_then(|cfg| cfg.ollama_base_url.as_deref())
-        .unwrap_or("")
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-    let base_url = if base_url.is_empty() {
-        DEFAULT_OLLAMA_BASE_URL.to_string()
-    } else {
-        base_url
-    };
+    let base_url =
+        crate::common::config::chat_ollama_endpoint(config.and_then(|cfg| cfg.ai_endpoints.as_deref()))
+            .url;
     OllamaBenchmarkConfig {
         enabled: !base_url.trim().is_empty() && !chat_model.trim().is_empty(),
         base_url: base_url.clone(),
@@ -336,8 +327,16 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
     };
     OcrBenchmarkConfig {
         enabled,
-        base_url: env_optional_string("INTERNAL_AI_WORKER_URL")
-            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string()),
+        base_url: {
+            let config = crate::common::config::Config::load_from_env().ok();
+            crate::common::config::resolve_ai_endpoints(
+                config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
+            )
+            .into_iter()
+            .find(|endpoint| endpoint.service == "yomitoku")
+            .map(|endpoint| endpoint.url)
+            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string())
+        },
         detail,
         sample_path: sample_path("benchmarks/OCR.jpg"),
     }
@@ -361,8 +360,16 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
     };
     FaceBenchmarkConfig {
         enabled,
-        base_url: env_optional_string("INTERNAL_AI_WORKER_URL")
-            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string()),
+        base_url: {
+            let config = crate::common::config::Config::load_from_env().ok();
+            crate::common::config::resolve_ai_endpoints(
+                config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
+            )
+            .into_iter()
+            .find(|endpoint| endpoint.service == "face")
+            .map(|endpoint| endpoint.url)
+            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string())
+        },
         detail,
         sample_path: sample_path("benchmarks/Face.jpg"),
     }

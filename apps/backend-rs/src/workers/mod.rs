@@ -10,3 +10,4 @@ pub mod rag_index_worker;
 pub mod rebuild_worker;
 pub mod task_queue;
 pub mod thumbnail_worker;
+pub mod whisper_service;

@@ -2,13 +2,10 @@ use super::*;
 
 pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
     let config = state.config_store.load().ok().flatten();
-    let base_url = config
-        .as_ref()
-        .and_then(|cfg| cfg.ollama_base_url.clone())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| normalized_env_value("OLLAMA_BASE_URL"))
-        .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
+    let base_url = crate::common::config::chat_ollama_endpoint(
+        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    )
+    .url;
     let chat_model = config
         .as_ref()
         .and_then(|cfg| cfg.ollama_chat_model.clone())
@@ -24,16 +21,8 @@ pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
         .or_else(|| normalized_env_value("OLLAMA_VISION_MODEL"))
         .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
     let num_ctx = ollama_chat_num_ctx();
-    // Multiple endpoints may be configured (comma separated). Chat always
-    // uses the FIRST one; batch index workers spread over the list from the
-    // END by slot ordinal, so on multi-instance setups chat and indexing
-    // naturally land on different Ollama processes.
-    let base_url = crate::common::config::parse_endpoint_list(&base_url)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| DEFAULT_OLLAMA_BASE_URL.to_string());
     OllamaConfig {
-        base_url,
+        base_url: base_url.trim_end_matches('/').to_string(),
         chat_model,
         vision_model,
         num_ctx,
