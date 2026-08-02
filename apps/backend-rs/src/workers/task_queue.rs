@@ -138,11 +138,7 @@ impl TaskQueue {
         self.store.reset_worker(worker)
     }
 
-    pub fn child_results(
-        &self,
-        parent_id: &str,
-    ) -> Result<Vec<(String, String)>, rusqlite::Error> {
+    pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {
         self.store.child_results(parent_id)
     }
 }
-

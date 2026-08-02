@@ -1422,12 +1422,8 @@ async fn build_image_units(
     let (caption_text, caption_warnings, ocr) = if let Some(pre) = precomputed {
         (pre.caption_text, pre.caption_warnings, pre.ocr)
     } else {
-        let Ok(payload) = fetch_image_payload(
-            backend,
-            file_uuid,
-            remote_flags.ai_index_max_image_pixels,
-        )
-        .await
+        let Ok(payload) =
+            fetch_image_payload(backend, file_uuid, remote_flags.ai_index_max_image_pixels).await
         else {
             return units;
         };
@@ -2351,7 +2347,12 @@ impl BackendClient {
         .map(|_| ())
     }
 
-    async fn fail_task(&self, task_id: &str, error_message: &str, requeue: bool) -> Result<(), String> {
+    async fn fail_task(
+        &self,
+        task_id: &str,
+        error_message: &str,
+        requeue: bool,
+    ) -> Result<(), String> {
         self.post_json(
             "tasks/fail",
             &json!({"id": task_id, "error": error_message, "requeue": requeue}),
@@ -3515,8 +3516,7 @@ async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> R
         {
             flags.ai_endpoints = endpoints.to_string();
         }
-        let chat_endpoint =
-            crate::common::config::chat_ollama_endpoint(Some(&flags.ai_endpoints));
+        let chat_endpoint = crate::common::config::chat_ollama_endpoint(Some(&flags.ai_endpoints));
         flags.ollama_base_url = chat_endpoint.url;
         flags.active_group = chat_endpoint.group;
         if let Some(model) = value
@@ -3964,7 +3964,11 @@ async fn unload_group_endpoints(
 /// for the single in-flight item. When pausing (and again when resuming,
 /// because the chat model is then resident), every endpoint in the group is
 /// evicted so models never overlap on the resource.
-async fn pause_for_interactive_gpu(backend: &BackendClient, http: &reqwest::Client, flags: &RemoteFlags) {
+async fn pause_for_interactive_gpu(
+    backend: &BackendClient,
+    http: &reqwest::Client,
+    flags: &RemoteFlags,
+) {
     let group = flags.active_group.as_str();
     if !backend.gpu_priority_active(group).await {
         return;
@@ -3973,12 +3977,18 @@ async fn pause_for_interactive_gpu(backend: &BackendClient, http: &reqwest::Clie
     unload_group_endpoints(http, &backend.internal_token, flags, group).await;
     // Mark this holder as yielded so the chat UI knows the resource is free
     // even though the batch slot is still held for the resume.
-    let _ = backend.set_gpu_yield(group, worker_identity(), true, 120).await;
+    let _ = backend
+        .set_gpu_yield(group, worker_identity(), true, 120)
+        .await;
     loop {
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let _ = backend.set_gpu_yield(group, worker_identity(), true, 120).await;
+        let _ = backend
+            .set_gpu_yield(group, worker_identity(), true, 120)
+            .await;
         if !backend.gpu_priority_active(group).await {
-            let _ = backend.set_gpu_yield(group, worker_identity(), false, 0).await;
+            let _ = backend
+                .set_gpu_yield(group, worker_identity(), false, 0)
+                .await;
             unload_group_endpoints(http, &backend.internal_token, flags, group).await;
             println!("Index batch resuming: priority released on {group}");
             return;
@@ -4016,13 +4026,16 @@ async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> Vec<S
             .await
             .ok()
             .and_then(|payload| {
-                payload.get("models").and_then(Value::as_array).map(|models| {
-                    models
-                        .iter()
-                        .filter_map(|model| model.get("name").and_then(Value::as_str))
-                        .map(str::to_string)
-                        .collect()
-                })
+                payload
+                    .get("models")
+                    .and_then(Value::as_array)
+                    .map(|models| {
+                        models
+                            .iter()
+                            .filter_map(|model| model.get("name").and_then(Value::as_str))
+                            .map(str::to_string)
+                            .collect()
+                    })
             })
             .unwrap_or_default(),
         Err(_) => Vec::new(),
@@ -4216,10 +4229,8 @@ async fn coordinate_or_finalize(
                 let media_kind = if is_image {
                     None
                 } else {
-                    let media_metadata = backend
-                        .get_media_metadata(file_uuid)
-                        .await
-                        .unwrap_or(None);
+                    let media_metadata =
+                        backend.get_media_metadata(file_uuid).await.unwrap_or(None);
                     media_kind_for_filename(&resolved.filename, media_metadata.as_ref())
                 };
                 let kind: Option<&str> = if is_image {

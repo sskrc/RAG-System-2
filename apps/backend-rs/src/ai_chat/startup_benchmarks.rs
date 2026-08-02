@@ -229,9 +229,10 @@ fn resolve_ollama_config(config: Option<&Config>) -> OllamaBenchmarkConfig {
     } else {
         chat_model
     };
-    let base_url =
-        crate::common::config::chat_ollama_endpoint(config.and_then(|cfg| cfg.ai_endpoints.as_deref()))
-            .url;
+    let base_url = crate::common::config::chat_ollama_endpoint(
+        config.and_then(|cfg| cfg.ai_endpoints.as_deref()),
+    )
+    .url;
     OllamaBenchmarkConfig {
         enabled: !base_url.trim().is_empty() && !chat_model.trim().is_empty(),
         base_url: base_url.clone(),

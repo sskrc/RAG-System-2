@@ -722,6 +722,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const stoppedTextRef = useRef(t('chat.stopped'));
     const stickToBottomRef = useRef(true);
 
+    const focusComposer = useCallback(() => {
+        const textarea = textareaRef.current;
+        if (!textarea) return;
+        try {
+            textarea.focus({ preventScroll: true });
+        } catch {
+            textarea.focus();
+        }
+    }, []);
+
     const isMobile = useIsMobile();
     const chatMessagePadding = isMobile ? '12px' : '24px';
     const chatMessageGap = isMobile ? '10px' : '16px';
@@ -792,10 +802,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     useEffect(() => {
         if (!autoFocus) return;
         const timer = window.setTimeout(() => {
-            textareaRef.current?.focus();
+            focusComposer();
         }, 0);
         return () => window.clearTimeout(timer);
-    }, [autoFocus]);
+    }, [autoFocus, focusComposer]);
 
     useEffect(() => {
         attachmentsRef.current = attachments;
@@ -1763,7 +1773,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         window.requestAnimationFrame(() => {
             const textarea = textareaRef.current;
             if (!textarea) return;
-            textarea.focus();
+            focusComposer();
             const end = textarea.value.length;
             textarea.setSelectionRange(end, end);
         });
@@ -2516,7 +2526,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         lineHeight: 1.6,
                     }}
                 >
-                    <GrowiMarkdownPreview content={content} variant="dark" />
+                    <GrowiMarkdownPreview content={content} variant="dark" normalizeMathDelimiters />
                 </div>
             );
         };
@@ -3107,7 +3117,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 }
             }}
             onDrop={handleDrop}
-            style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '100%', margin: '0', width: '100%' }}
+            style={{
+                height: '100%',
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                maxWidth: '100%',
+                margin: '0',
+                width: '100%',
+                overflow: 'hidden',
+            }}
         >
             <header style={{ padding: '0 8px', display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'space-between' }}>
                 {onMenuClick && (
@@ -3182,7 +3202,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             </header>
             {renderCapabilityGuide()}
 
-            <div className="glass" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+            <div className="glass" style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
                 {dragActive && (
                     <div
                         style={{
@@ -3210,7 +3230,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
 
-                <div ref={scrollRef} onScroll={handleMessagesScroll} style={{ flex: 1, overflowY: 'auto', padding: chatMessagePadding, display: 'flex', flexDirection: 'column', gap: isMobile ? '16px' : '20px' }}>
+                <div
+                    ref={scrollRef}
+                    onScroll={handleMessagesScroll}
+                    style={{
+                        flex: 1,
+                        minHeight: 0,
+                        overflowY: 'auto',
+                        padding: chatMessagePadding,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: isMobile ? '16px' : '20px',
+                        overscrollBehaviorY: 'contain',
+                        WebkitOverflowScrolling: 'touch',
+                    }}
+                >
                     {messages.map((msg, i) => (
                         <motion.div
                             key={i}
@@ -3279,7 +3313,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     )}
                                     {msg.role === 'assistant' && !messageHasTimelineThinking(msg) && renderThinkingStream(msg, i)}
                                     {msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0 && renderToolTrace(msg.toolTrace, i)}
-                                    <GrowiMarkdownPreview content={msg.content} variant="dark" />
+                                    <GrowiMarkdownPreview content={msg.content} variant="dark" normalizeMathDelimiters />
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
                                         <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontStyle: 'italic' }}>
@@ -3299,7 +3333,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     ))}
                 </div>
 
-                <div style={{ padding: chatMessagePadding, borderTop: '1px solid var(--border-color)' }}>
+                <div style={{ padding: chatMessagePadding, borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
                     <AnimatePresence>
                         {(attachments.length > 0 || attachmentNotice) && (
                             <motion.div

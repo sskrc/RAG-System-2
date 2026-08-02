@@ -46,7 +46,7 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 
 | ワーカー | 役割 |
 | --- | --- |
-| thumbnail_worker | WebP サムネイル生成 (image クレート、フォールバックで ImageMagick) |
+| thumbnail_worker | WebP サムネイル生成 (image クレート、JXR は JxrDecApp、フォールバックで ImageMagick) |
 | ffmpeg_worker | メディア変換ジョブ (同時実行 2) |
 | image_upscale_worker | Real-ESRGAN によるアップスケール (x4plus / anime / animevideo) |
 | media_metadata_event_worker | ffprobe (音声/動画) と exiftool (画像/RAW) によるメタデータ・EXIF 抽出 |
@@ -63,7 +63,7 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 - **whisper.cpp** (`whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
 - **llama.cpp** (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
-ffmpeg / ffprobe / exiftool / ImageMagick / pdftotext / soffice / yt-dlp はシステムコマンドとして呼び出します。
+ffmpeg / ffprobe / exiftool / ImageMagick / JxrDecApp / pdftotext / soffice / yt-dlp はシステムコマンドとして呼び出します。
 
 ## リクエストの流れ
 

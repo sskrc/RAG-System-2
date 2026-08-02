@@ -58,7 +58,10 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
         group: DEFAULT_AI_ENDPOINT_GROUP.to_string(),
     };
     vec![
-        entry("ollama", env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434")),
+        entry(
+            "ollama",
+            env_url("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+        ),
         entry(
             "whisper",
             env_url("WHISPER_SERVICE_URL", "http://127.0.0.1:8604"),

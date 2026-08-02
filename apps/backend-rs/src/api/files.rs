@@ -1316,6 +1316,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             crate::common::media_types::is_imagemagick_thumbnail_extension(&ext_string);
         let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
         let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
+        let is_jxr = ext_string == "jxr";
         let needs_first_frame = matches!(
             ext_string.as_str(),
             "apng"
@@ -1426,6 +1427,18 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 Err(error) => {
                     eprintln!(
                         "Thumbnail: failed to decode HEIC primary image {}: {}",
+                        read_path_buf.display(),
+                        error
+                    );
+                    return None;
+                }
+            }
+        } else if is_jxr {
+            match crate::common::thumbnail::decode_jxr_primary_png(&read_path_buf, Some(512)) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!(
+                        "Thumbnail: failed to decode JXR primary image {}: {}",
                         read_path_buf.display(),
                         error
                     );

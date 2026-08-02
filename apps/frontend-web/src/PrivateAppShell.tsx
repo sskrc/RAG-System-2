@@ -91,26 +91,38 @@ const AppContent = () => {
   useEffect(() => {
     let frame = 0;
 
-    const updateViewportHeight = () => {
+    const updateViewportMetrics = () => {
       if (frame) window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
-        const height = window.visualViewport?.height || window.innerHeight;
+        const viewport = window.visualViewport;
+        const height = viewport?.height || window.innerHeight;
+        const width = viewport?.width || window.innerWidth;
+        const top = viewport?.offsetTop || 0;
+        const left = viewport?.offsetLeft || 0;
         document.documentElement.style.setProperty('--app-viewport-height', `${height}px`);
+        document.documentElement.style.setProperty('--app-viewport-width', `${width}px`);
+        document.documentElement.style.setProperty('--app-viewport-top', `${top}px`);
+        document.documentElement.style.setProperty('--app-viewport-left', `${left}px`);
         frame = 0;
       });
     };
 
-    updateViewportHeight();
-    window.addEventListener('resize', updateViewportHeight);
-    window.addEventListener('orientationchange', updateViewportHeight);
-    window.visualViewport?.addEventListener('resize', updateViewportHeight);
+    updateViewportMetrics();
+    window.addEventListener('resize', updateViewportMetrics);
+    window.addEventListener('orientationchange', updateViewportMetrics);
+    window.visualViewport?.addEventListener('resize', updateViewportMetrics);
+    window.visualViewport?.addEventListener('scroll', updateViewportMetrics);
 
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener('resize', updateViewportHeight);
-      window.removeEventListener('orientationchange', updateViewportHeight);
-      window.visualViewport?.removeEventListener('resize', updateViewportHeight);
+      window.removeEventListener('resize', updateViewportMetrics);
+      window.removeEventListener('orientationchange', updateViewportMetrics);
+      window.visualViewport?.removeEventListener('resize', updateViewportMetrics);
+      window.visualViewport?.removeEventListener('scroll', updateViewportMetrics);
       document.documentElement.style.removeProperty('--app-viewport-height');
+      document.documentElement.style.removeProperty('--app-viewport-width');
+      document.documentElement.style.removeProperty('--app-viewport-top');
+      document.documentElement.style.removeProperty('--app-viewport-left');
     };
   }, []);
 
@@ -222,7 +234,7 @@ const AppContent = () => {
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
-      <main className="flex-1 p-6 flex flex-col overflow-hidden app-main" style={{ minWidth: 0 }}>
+      <main className="flex-1 p-6 flex flex-col overflow-hidden app-main" style={{ minWidth: 0, minHeight: 0 }}>
         <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
           {renderContent()}
         </Suspense>

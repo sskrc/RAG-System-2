@@ -69,6 +69,35 @@ fn run_imagemagick_with_input(args: &[String], input: &[u8]) -> Option<Vec<u8>> 
     None
 }
 
+fn run_jxr_decoder(
+    source: &str,
+    output: &str,
+    alpha_decode: u8,
+    format_code: u8,
+) -> Result<(), String> {
+    let alpha_decode = alpha_decode.to_string();
+    let format_code = format_code.to_string();
+    let output = Command::new("JxrDecApp")
+        .args([
+            "-i",
+            source,
+            "-o",
+            output,
+            "-a",
+            alpha_decode.as_str(),
+            "-c",
+            format_code.as_str(),
+        ])
+        .output()
+        .map_err(|error| format!("JxrDecApp failed to start: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!("JxrDecApp failed: {}", stderr.trim()))
+    }
+}
+
 pub(crate) fn heic_thumbnailer_args(
     source: &str,
     output: &str,
@@ -145,6 +174,57 @@ pub fn decode_heic_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec
     let result = std::fs::read(&temp_path)
         .map_err(|error| format!("HEIC temporary PNG could not be read: {error}"));
     let _ = std::fs::remove_file(temp_path);
+    result
+}
+
+pub fn decode_jxr_primary_png(path: &Path, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
+    let source = path
+        .to_str()
+        .ok_or_else(|| "JXR source path is not valid UTF-8".to_string())?;
+    let temp_rgb_path =
+        std::env::temp_dir().join(format!("rag-jxr-primary-rgb-{}.tif", uuid::Uuid::new_v4()));
+    let temp_alpha_path = std::env::temp_dir().join(format!(
+        "rag-jxr-primary-alpha-{}.tif",
+        uuid::Uuid::new_v4()
+    ));
+    let result = (|| -> Result<Vec<u8>, String> {
+        let temp_rgb_path_str = temp_rgb_path
+            .to_str()
+            .ok_or_else(|| "JXR temporary path is not valid UTF-8".to_string())?;
+        run_jxr_decoder(source, temp_rgb_path_str, 2, 9)?;
+
+        let mut image = image::open(&temp_rgb_path)
+            .map_err(|error| format!("JXR temporary TIFF could not be read: {error}"))?;
+
+        if let Some(temp_alpha_path_str) = temp_alpha_path.to_str() {
+            if run_jxr_decoder(source, temp_alpha_path_str, 1, 2).is_ok() {
+                if let Ok(alpha_image) = image::open(&temp_alpha_path) {
+                    let alpha = alpha_image.to_luma8();
+                    let color = image.to_rgba8();
+                    if color.width() == alpha.width() && color.height() == alpha.height() {
+                        let mut rgba = color;
+                        for (pixel, alpha_pixel) in rgba.pixels_mut().zip(alpha.pixels()) {
+                            pixel[3] = alpha_pixel[0];
+                        }
+                        image = DynamicImage::ImageRgba8(rgba);
+                    }
+                }
+            }
+        }
+
+        let image = max_edge
+            .filter(|edge| *edge > 0)
+            .map(|edge| image.thumbnail(edge, edge))
+            .unwrap_or(image);
+
+        let mut png_buf = Cursor::new(Vec::new());
+        image
+            .write_to(&mut png_buf, ImageFormat::Png)
+            .map_err(|error| format!("JXR PNG output could not be written: {error}"))?;
+        Ok(png_buf.into_inner())
+    })();
+    let _ = std::fs::remove_file(temp_rgb_path);
+    let _ = std::fs::remove_file(temp_alpha_path);
     result
 }
 

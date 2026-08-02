@@ -1555,7 +1555,7 @@ install_base_packages() {
     ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
     nodejs npm \
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
-    ffmpeg yt-dlp exiftool imagemagick heif-thumbnailer libheif-plugin-libde265 poppler-utils libreoffice unoconv \
+    ffmpeg yt-dlp exiftool imagemagick heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
 }

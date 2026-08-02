@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../models/inode.dart';
 
@@ -56,12 +57,45 @@ class ApiClient {
           'Cookie': sessionCookie!,
       };
 
+  /// 認証付きの URL を端末のダウンロード相当フォルダへ保存する。
+  Future<File> downloadToDirectory({
+    required Uri url,
+    required String suggestedFilename,
+    ProgressCallback? onReceiveProgress,
+  }) async {
+    final directory = await _downloadDirectory();
+    await directory.create(recursive: true);
+
+    final targetPath = await _uniqueDownloadPath(
+      directory,
+      _sanitizeFilename(suggestedFilename),
+    );
+
+    try {
+      await _dio.downloadUri(
+        url,
+        targetPath,
+        onReceiveProgress: onReceiveProgress,
+        options: Options(
+          // ギャラリーの画像/動画はサイズが大きいことがあるので、
+          // 通常の API 呼び出しより長めに待つ。
+          receiveTimeout: const Duration(minutes: 30),
+        ),
+      );
+      return File(targetPath);
+    } on DioException catch (e) {
+      _convert(e);
+    }
+  }
+
   Never _convert(DioException e) {
     final status = e.response?.statusCode;
     var message = e.message ?? '通信エラー';
     final data = e.response?.data;
     if (data is String && data.isNotEmpty) message = data;
-    if (data is Map && data['error'] != null) message = data['error'].toString();
+    if (data is Map && data['error'] != null) {
+      message = data['error'].toString();
+    }
     throw ApiException(status, message);
   }
 
@@ -83,7 +117,8 @@ class ApiClient {
           ? data
           : (data is Map ? (data['children'] as List? ?? const []) : const []);
       return [
-        for (final e in list) Inode.fromJson(Map<String, dynamic>.from(e as Map))
+        for (final e in list)
+          Inode.fromJson(Map<String, dynamic>.from(e as Map))
       ];
     } on DioException catch (e) {
       _convert(e);
@@ -174,6 +209,34 @@ class ApiClient {
     }
   }
 
+  Future<Directory> _downloadDirectory() async {
+    final downloads = await getDownloadsDirectory();
+    if (downloads != null) return downloads;
+    return getApplicationDocumentsDirectory();
+  }
+
+  String _sanitizeFilename(String input) {
+    final sanitized =
+        input.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_').trim();
+    return sanitized.isEmpty ? 'download' : sanitized;
+  }
+
+  Future<String> _uniqueDownloadPath(
+      Directory directory, String filename) async {
+    final dot = filename.lastIndexOf('.');
+    final hasExtension = dot > 0 && dot < filename.length - 1;
+    final stem = hasExtension ? filename.substring(0, dot) : filename;
+    final extension = hasExtension ? filename.substring(dot) : '';
+
+    var candidate = '${directory.path}/$filename';
+    var counter = 1;
+    while (await File(candidate).exists()) {
+      candidate = '${directory.path}/$stem ($counter)$extension';
+      counter++;
+    }
+    return candidate;
+  }
+
   Future<Inode> uploadFinish({
     required String uploadId,
     required String filename,
@@ -199,5 +262,4 @@ class ApiClient {
       _convert(e);
     }
   }
-
 }

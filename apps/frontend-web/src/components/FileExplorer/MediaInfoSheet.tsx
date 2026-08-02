@@ -21,6 +21,7 @@ import {
     X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
 
@@ -607,6 +608,9 @@ const FaceActionOverlay: React.FC<{
     personThumbnailUrl,
 }) => {
     const { t } = useTranslation();
+    const viewport = useViewportMetrics();
+    const fallbackViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
+    const fallbackViewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
     const [mode, setMode] = useState<FaceActionMode>('menu');
     const [nameDraft, setNameDraft] = useState('');
     const [people, setPeople] = useState<PreviewPhotoPerson[]>([]);
@@ -685,12 +689,33 @@ const FaceActionOverlay: React.FC<{
     });
 
     if (mode === 'menu') {
-        const showBelow = anchor.top < 300;
-        const menuWidth = Math.min(312, window.innerWidth - 24);
+        const viewportMargin = 12;
+        const viewportWidth = Math.max(viewport.width || fallbackViewportWidth, 320);
+        const viewportHeight = Math.max(viewport.height || fallbackViewportHeight, 240);
+        const visibleButtons = [
+            isUnnamed && onSetName,
+            canJump,
+            onMarkNotFace,
+            !isUnnamed && onMoveToPerson && onUnassign,
+        ].filter(Boolean).length;
+        const menuEstimatedHeight = 64 + (visibleButtons * 48);
+        const menuHeight = Math.max(0, Math.min(menuEstimatedHeight, viewportHeight - (viewportMargin * 2)));
+        const showBelow = (viewportHeight - (anchor.top + anchor.height) - viewportMargin) >= Math.min(menuEstimatedHeight, 220)
+            || (viewportHeight - (anchor.top + anchor.height) - viewportMargin) >= (anchor.top - viewportMargin);
+        const menuWidth = Math.max(0, Math.min(312, viewportWidth - (viewportMargin * 2)));
         const left = Math.min(
-            window.innerWidth - menuWidth - 12,
-            Math.max(12, anchor.left + anchor.width / 2 - menuWidth / 2),
+            viewportWidth - menuWidth - viewportMargin,
+            Math.max(viewportMargin, anchor.left + anchor.width / 2 - menuWidth / 2),
         );
+        const top = showBelow
+            ? Math.min(
+                viewportHeight - menuHeight - viewportMargin,
+                anchor.top + anchor.height + 8,
+            )
+            : Math.max(
+                viewportMargin,
+                anchor.top - menuHeight - 8,
+            );
         return createPortal(
             <>
                 <div
@@ -709,14 +734,16 @@ const FaceActionOverlay: React.FC<{
                         position: 'fixed',
                         zIndex: 12041,
                         left,
-                        top: showBelow ? anchor.top + anchor.height + 8 : undefined,
-                        bottom: showBelow ? undefined : window.innerHeight - anchor.top + 8,
+                        top,
                         width: menuWidth,
+                        maxHeight: menuHeight,
+                        boxSizing: 'border-box',
                         padding: '8px',
                         borderRadius: '14px',
                         border: '1px solid rgba(255,255,255,0.14)',
                         background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
                         boxShadow: '0 22px 48px rgba(0,0,0,0.42)',
+                        overflowY: 'auto',
                     }}
                     onPointerDown={(event) => event.stopPropagation()}
                 >
@@ -857,12 +884,17 @@ const FaceActionOverlay: React.FC<{
     return createPortal(
         <div style={{
             position: 'fixed',
-            inset: 0,
+            top: viewport.offsetTop,
+            left: viewport.offsetLeft,
+            width: viewport.width || fallbackViewportWidth,
+            height: viewport.height || fallbackViewportHeight,
             zIndex: 12050,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '18px',
+            padding: `${viewport.width < 768 ? 12 : 18}px`,
+            boxSizing: 'border-box',
+            overflow: 'hidden',
         }}>
             <motion.div
                 className="modal-backdrop"
@@ -891,7 +923,10 @@ const FaceActionOverlay: React.FC<{
                     position: 'relative',
                     zIndex: 1,
                     width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)',
-                    maxHeight: 'min(720px, calc(100vh - 36px))',
+                    maxHeight: viewport.height > 0
+                        ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px`
+                        : 'min(720px, calc(var(--app-viewport-height) - 36px))',
+                    boxSizing: 'border-box',
                     display: 'flex',
                     flexDirection: 'column',
                     borderRadius: '18px',

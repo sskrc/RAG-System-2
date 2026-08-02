@@ -4273,8 +4273,8 @@ async fn generate_photo_preview_file(
             }
         } else if media_type == "image" {
             let quality = settings.webp_quality;
+            let max_edge = (settings.max_edge > 0).then_some(settings.max_edge);
             if matches!(ext.as_str(), "heic" | "heif") {
-                let max_edge = (settings.max_edge > 0).then_some(settings.max_edge);
                 crate::common::thumbnail::decode_heic_primary_png(&read_path, max_edge)
                     .and_then(|png| {
                         image::load_from_memory(&png)
@@ -4283,6 +4283,19 @@ async fn generate_photo_preview_file(
                     .and_then(|image| {
                         crate::common::thumbnail::encode_webp_lossy(&image, quality)
                             .ok_or_else(|| "Failed to encode HEIC preview as WebP".to_string())
+                    })
+                    .and_then(|webp| {
+                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
+                    })
+            } else if ext == "jxr" {
+                crate::common::thumbnail::decode_jxr_primary_png(&read_path, max_edge)
+                    .and_then(|png| {
+                        image::load_from_memory(&png)
+                            .map_err(|error| format!("Decoded JXR PNG is invalid: {error}"))
+                    })
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode JXR preview as WebP".to_string())
                     })
                     .and_then(|webp| {
                         std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
@@ -4429,6 +4442,10 @@ async fn generate_face_thumbnail_data(
         } else if matches!(ext.as_str(), "heic" | "heif") {
             let png_data =
                 crate::common::thumbnail::decode_heic_primary_png(&read_path, None).ok()?;
+            image::load_from_memory(&png_data).ok()?
+        } else if ext == "jxr" {
+            let png_data =
+                crate::common::thumbnail::decode_jxr_primary_png(&read_path, None).ok()?;
             image::load_from_memory(&png_data).ok()?
         } else if needs_imagemagick {
             let input = if matches!(

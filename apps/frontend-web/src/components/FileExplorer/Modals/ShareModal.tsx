@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Share2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ShareSection from '../Sidebar/ShareSection';
+import { useViewportMetrics } from '../../../hooks/useViewportMetrics';
 import type { Inode } from '../../../types';
 
 interface ShareModalProps {
@@ -14,20 +15,31 @@ interface ShareModalProps {
 
 const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
     const { t } = useTranslation();
+    const viewport = useViewportMetrics();
 
     if (!isOpen || !file) return null;
+
+    const overlayPadding = viewport.width < 768 ? 12 : 16;
+    const maxContentHeight = viewport.height > 0
+        ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
+        : 'calc(var(--app-viewport-height) - 32px)';
 
     return createPortal(
         <AnimatePresence>
             {isOpen && (
                 <div style={{
                     position: 'fixed',
-                    inset: 0,
+                    top: viewport.offsetTop,
+                    left: viewport.offsetLeft,
+                    width: viewport.width,
+                    height: viewport.height,
                     zIndex: 9999,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '20px'
+                    padding: `${overlayPadding}px`,
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
                 }}>
                     <motion.div
                         className="modal-backdrop"
@@ -53,6 +65,8 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
                             zIndex: 1,
                             width: '450px',
                             maxWidth: '100%',
+                            maxHeight: maxContentHeight,
+                            boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
                             border: '1px solid rgba(255,255,255,0.1)',
@@ -60,7 +74,8 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '20px'
+                            gap: '20px',
+                            overflow: 'hidden',
                         }}
                     >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -91,16 +106,29 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
                             </button>
                         </div>
 
-                        <div style={{ marginBottom: '8px' }}>
-                            <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                                {t('explorer.sharingLinkFor') || 'Sharing link for:'}
-                            </p>
-                            <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
-                                {file.name}
-                            </p>
-                        </div>
+                        <div
+                            style={{
+                                flex: 1,
+                                minHeight: 0,
+                                overflowY: 'auto',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '16px',
+                                paddingRight: 2,
+                                WebkitOverflowScrolling: 'touch',
+                            }}
+                        >
+                            <div style={{ marginBottom: '8px' }}>
+                                <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                                    {t('explorer.sharingLinkFor') || 'Sharing link for:'}
+                                </p>
+                                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                                    {file.name}
+                                </p>
+                            </div>
 
-                        <ShareSection file={file} initialShowCreateForm={true} isModal={true} />
+                            <ShareSection file={file} initialShowCreateForm={true} isModal={true} />
+                        </div>
 
                     </motion.div>
                 </div>

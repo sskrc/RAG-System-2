@@ -288,9 +288,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
     let base_url = crate::common::config::chat_ollama_endpoint(
-        config
-            .as_ref()
-            .and_then(|cfg| cfg.ai_endpoints.as_deref()),
+        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
     )
     .url;
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, Edit2, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { useViewportMetrics } from '../../../hooks/useViewportMetrics';
 
 interface RenameModalProps {
     isOpen: boolean;
@@ -18,11 +19,17 @@ type RenameErrorState = {
 
 const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, initialName }) => {
     const { t } = useTranslation();
+    const viewport = useViewportMetrics();
     const [name, setName] = useState(initialName);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorState, setErrorState] = useState<RenameErrorState | null>(null);
 
     if (!isOpen) return null;
+
+    const overlayPadding = viewport.width < 768 ? 12 : 16;
+    const maxContentHeight = viewport.height > 0
+        ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
+        : 'calc(var(--app-viewport-height) - 32px)';
 
     const trimmedName = name.trim();
     const canSubmit = Boolean(trimmedName) && trimmedName !== initialName && !isSubmitting;
@@ -60,12 +67,17 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
             {isOpen && (
                 <div style={{
                     position: 'fixed',
-                    inset: 0,
+                    top: viewport.offsetTop,
+                    left: viewport.offsetLeft,
+                    width: viewport.width,
+                    height: viewport.height,
                     zIndex: 9999,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '20px'
+                    padding: `${overlayPadding}px`,
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
                 }}>
                     <motion.div
                         className="modal-backdrop"
@@ -93,6 +105,9 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             zIndex: 1,
                             width: '400px',
                             maxWidth: '100%',
+                            maxHeight: maxContentHeight,
+                            overflowY: 'auto',
+                            boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
                             border: '1px solid rgba(255,255,255,0.1)',

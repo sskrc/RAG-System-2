@@ -18,7 +18,9 @@ pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     // Read at most `cap` bytes; a larger file is silently truncated for reading.
-    file.take(cap).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(cap)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     Ok(text_from_bytes(&bytes, max_chars))
 }
 
@@ -559,9 +561,7 @@ pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String
     // still requires network-level egress filtering around the yt-dlp process.
     if let Some(explicit_port) = parsed.port() {
         if !matches!(explicit_port, 80 | 443) {
-            return Err(
-                "yt-dlp URL には標準ポート(80/443)以外を指定できません".to_string(),
-            );
+            return Err("yt-dlp URL には標準ポート(80/443)以外を指定できません".to_string());
         }
     }
 

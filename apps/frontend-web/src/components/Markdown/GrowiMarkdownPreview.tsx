@@ -25,6 +25,12 @@ interface GrowiMarkdownPreviewProps {
     content: string;
     variant?: MarkdownVariant;
     className?: string;
+    /**
+     * Rewrite LaTeX-style \(..\) / \[..\] delimiters to remark-math's $..$ /
+     * $$..$$ before parsing. LLM output uses the LaTeX style heavily, so the
+     * AI chat opts in; file previews keep the source untouched.
+     */
+    normalizeMathDelimiters?: boolean;
 }
 
 interface MermaidDiagramProps {
@@ -87,6 +93,33 @@ const sanitizeSchema: RehypeSanitizeOptions = {
         ...defaultSchema.protocols,
         href: Array.from(new Set([...(defaultSchema.protocols?.href || []), 'tel'])),
     },
+};
+
+// Code regions that math-delimiter rewriting must leave untouched. Unclosed
+// fences (mid-stream chunks) match to the end of the string so their contents
+// are never rewritten.
+const CODE_SEGMENT_PATTERN = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`/g;
+
+const convertMathDelimiters = (text: string): string => text
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_match, expression: string) => `\n$$\n${expression.trim()}\n$$\n`)
+    .replace(/\\\(([^\n]+?)\\\)/g, (_match, expression: string) => `$${expression.trim()}$`);
+
+const normalizeLlmMathDelimiters = (content: string): string => {
+    if (!content.includes('\\(') && !content.includes('\\[')) {
+        return content;
+    }
+
+    CODE_SEGMENT_PATTERN.lastIndex = 0;
+    let result = '';
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = CODE_SEGMENT_PATTERN.exec(content)) !== null) {
+        result += convertMathDelimiters(content.slice(cursor, match.index));
+        result += match[0];
+        cursor = match.index + match[0].length;
+    }
+    result += convertMathDelimiters(content.slice(cursor));
+    return result;
 };
 
 // GROWI fence info supports ```lang:filename.ext
@@ -533,7 +566,12 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant = 'dark', className }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant = 'dark', className, normalizeMathDelimiters = false }) => {
+    const processedContent = useMemo(
+        () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
+        [content, normalizeMathDelimiters],
+    );
+
     return (
         <div className={`markdown-content growi-markdown growi-markdown-${variant}${className ? ` ${className}` : ''}`}>
             <ReactMarkdown
@@ -593,7 +631,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                     },
                 }}
             >
-                {content}
+                {processedContent}
             </ReactMarkdown>
         </div>
     );

@@ -1,11 +1,11 @@
 use crate::api::files::generate_thumbnail_data;
 use crate::common::config::Config;
+use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
 use crate::config_store::ConfigStore;
 use crate::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
 use crate::storage::Storage;
-use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::task_queue::{Task, TaskQueue};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
@@ -29,7 +29,7 @@ const PHOTO_ANALYSIS_TIMEOUT_SECS: u64 = 300;
 const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
     "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "hdr", "heic", "heif",
     "icns", "j2c", "j2k", "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm",
-    "pnm", "ppm", "psd", "psb", "raf", "rw2", "tga", "xcf", "xbm", "xpm",
+    "pnm", "ppm", "psd", "psb", "raf", "rw2", "tga", "xcf", "xbm", "xpm", "jxr",
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -854,7 +854,9 @@ async fn unload_group_neighbors(
                         .map(|models| {
                             models
                                 .iter()
-                                .filter_map(|model| model.get("name").and_then(serde_json::Value::as_str))
+                                .filter_map(|model| {
+                                    model.get("name").and_then(serde_json::Value::as_str)
+                                })
                                 .map(str::to_string)
                                 .collect()
                         })
@@ -978,11 +980,12 @@ pub async fn start_photo_index_worker(
                         let _ = task_queue.complete(&task.id);
                         continue;
                     }
-                    eprintln!(
-                        "Photo index worker failed for task {}: {}",
-                        task.id, error
-                    );
-                    let _ = task_queue.fail(&task.id, &error, false);
+                    eprintln!("Photo index worker failed for task {}: {}", task.id, error);
+                    // Transient failures (e.g. "database is locked" while the
+                    // photo scan holds a write lock) must not park the task on
+                    // the first hit: requeue with backoff until the queue's
+                    // attempt limit parks it for inspection.
+                    let _ = task_queue.fail(&task.id, &error, true);
                 }
                 PhotoCoordinationOutcome::SpawnedChildren => {}
             }
@@ -1034,8 +1037,12 @@ pub async fn start_photo_index_worker(
             let chosen = loop {
                 let mut chosen = None;
                 for endpoint in &service_endpoints {
-                    match task_queue.acquire_slot(&endpoint.group, &worker_id, 1, TASK_LEASE_SECONDS)
-                    {
+                    match task_queue.acquire_slot(
+                        &endpoint.group,
+                        &worker_id,
+                        1,
+                        TASK_LEASE_SECONDS,
+                    ) {
                         Ok(Some(_)) => {
                             chosen = Some(endpoint.clone());
                             break;
@@ -1094,8 +1101,7 @@ pub async fn start_photo_index_worker(
                 };
                 match outcome {
                     Ok(result) => {
-                        if let Err(error) =
-                            task_queue.complete_child(&task.id, &result.to_string())
+                        if let Err(error) = task_queue.complete_child(&task.id, &result.to_string())
                         {
                             eprintln!(
                                 "Photo index worker failed to report {} result: {}",
@@ -1136,6 +1142,7 @@ mod tests {
     fn thumbnail_required_extension_matches_expected_formats() {
         assert!(thumbnail_required_extension("heic"));
         assert!(thumbnail_required_extension(".tga"));
+        assert!(thumbnail_required_extension("jxr"));
         assert!(!thumbnail_required_extension("jpg"));
     }
 

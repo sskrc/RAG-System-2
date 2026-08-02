@@ -302,9 +302,7 @@ pub async fn proxy_image_upscale_job(
 
     let uid = extract_uid(&headers);
     match state.image_upscale_manager.get_job(&job_id) {
-        Some(job) if image_upscale_job_accessible(&state, &job, uid) => {
-            Json(job).into_response()
-        }
+        Some(job) if image_upscale_job_accessible(&state, &job, uid) => Json(job).into_response(),
         _ => (StatusCode::NOT_FOUND, "Job not found").into_response(),
     }
 }

@@ -159,9 +159,7 @@ fn queue_rag_index_for_renamed_inode(state: Arc<ApiState>, ino: u64) {
 /// SPA deployment. Credentials are never allowed cross-origin.
 fn build_cors_layer() -> tower_http::cors::CorsLayer {
     use tower_http::cors::{Any, CorsLayer};
-    let base = CorsLayer::new()
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let base = CorsLayer::new().allow_methods(Any).allow_headers(Any);
     let origins: Vec<axum::http::HeaderValue> = std::env::var("FS_CORS_ALLOWED_ORIGINS")
         .unwrap_or_default()
         .split(',')

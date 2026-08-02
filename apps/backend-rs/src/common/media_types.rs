@@ -4,9 +4,9 @@ use std::path::Path;
 
 pub const PHOTO_IMAGE_EXTENSIONS: &[&str] = &[
     "apng", "arw", "avif", "bmp", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "gif", "hdr",
-    "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2", "jpc", "jpeg", "jpg", "jxl", "ktx",
-    "ktx2", "nef", "orf", "pam", "pbm", "pgm", "png", "pnm", "ppm", "psb", "psd", "raf", "rw2",
-    "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
+    "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2", "jpc", "jpeg", "jpg", "jxr", "jxl",
+    "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm", "png", "pnm", "ppm", "psb", "psd", "raf",
+    "rw2", "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
 ];
 
 pub const PHOTO_VIDEO_EXTENSIONS: &[&str] = &[
@@ -32,9 +32,9 @@ pub const CONVERSION_VIDEO_INPUT_EXTENSIONS: &[&str] = &[
 pub const CONVERSION_IMAGE_INPUT_EXTENSIONS: &[&str] = &[
     "apng", "avif", "bmp", "cin", "cr2", "cr3", "cur", "dds", "dib", "dng", "dpx", "eps", "exr",
     "farbfeld", "ff", "gif", "hdr", "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2",
-    "jpc", "jpeg", "jpg", "jxl", "ktx", "ktx2", "mng", "nef", "pam", "pbm", "pcx", "pfm", "pgm",
-    "pic", "pict", "png", "pnm", "ppm", "psb", "psd", "qoi", "ras", "rgb", "rgba", "sgi", "sr",
-    "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
+    "jpc", "jpeg", "jpg", "jxr", "jxl", "ktx", "ktx2", "mng", "nef", "pam", "pbm", "pcx", "pfm",
+    "pgm", "pic", "pict", "png", "pnm", "ppm", "psb", "psd", "qoi", "ras", "rgb", "rgba", "sgi",
+    "sr", "svg", "tga", "tif", "tiff", "webp", "xbm", "xcf", "xpm",
 ];
 
 pub const CONVERSION_AUDIO_TARGET_FORMATS: &[&str] = &["mp3", "wav", "flac"];

@@ -90,7 +90,11 @@ fn validate_credentials(username: &str, password: &str) -> Result<(), String> {
     }
     // `smbpasswd -s` reads the password twice from stdin, newline-terminated;
     // control characters would desync that protocol.
-    if password.is_empty() || password.chars().any(|c| c == '\n' || c == '\r' || c == '\0') {
+    if password.is_empty()
+        || password
+            .chars()
+            .any(|c| c == '\n' || c == '\r' || c == '\0')
+    {
         return Err("unsupported password characters".to_string());
     }
     Ok(())

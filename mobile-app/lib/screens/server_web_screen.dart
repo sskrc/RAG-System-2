@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
 
 import '../state/app_state.dart';
+import '../services/api_client.dart';
 
 /// サーバーの Web UI (写真ビュー) を埋め込む「ギャラリー」タブ。
 /// 表示前にアプリが保持するセッション Cookie を WebView に注入する。
@@ -49,6 +52,43 @@ class _ServerWebScreenState extends State<ServerWebScreen>
     return url;
   }
 
+  void _showMessage(String message) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _handleDownloadStartRequest(DownloadStartRequest request) async {
+    final app = context.read<AppState>();
+    final api = app.api;
+    final serverUrl = app.serverUrl;
+    if (api == null || serverUrl == null || serverUrl.isEmpty) {
+      _showMessage('ダウンロードするにはサーバーに接続してください');
+      return;
+    }
+
+    final filename = (request.suggestedFilename?.trim().isNotEmpty ?? false)
+        ? request.suggestedFilename!.trim()
+        : 'download';
+
+    try {
+      final file = await api.downloadToDirectory(
+        url: request.url.uriValue,
+        suggestedFilename: filename,
+      );
+      if (!mounted) return;
+      _showMessage('ダウンロードしました: ${file.path.split('/').last}');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      _showMessage('ダウンロードに失敗しました: ${e.message}');
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('ダウンロードに失敗しました: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -81,8 +121,12 @@ class _ServerWebScreenState extends State<ServerWebScreen>
                 initialUrlRequest: URLRequest(url: WebUri('$url/photos')),
                 initialSettings: InAppWebViewSettings(
                   thirdPartyCookiesEnabled: true,
+                  useOnDownloadStart: true,
                 ),
                 onWebViewCreated: (controller) => _controller = controller,
+                onDownloadStartRequest: (_, request) {
+                  unawaited(_handleDownloadStartRequest(request));
+                },
               ),
             );
           },

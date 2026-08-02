@@ -4,6 +4,7 @@ import axios from 'axios';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 
 interface EnableSmbModalProps {
     isOpen: boolean;
@@ -14,6 +15,7 @@ interface EnableSmbModalProps {
 
 const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, username, onEnabled }) => {
     const { t } = useTranslation();
+    const viewport = useViewportMetrics();
     const [password, setPassword] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -27,6 +29,11 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
     }, [isOpen]);
 
     if (!isOpen) return null;
+
+    const overlayPadding = viewport.width < 768 ? 12 : 16;
+    const maxContentHeight = viewport.height > 0
+        ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
+        : 'calc(var(--app-viewport-height) - 32px)';
 
     const handleSubmit = async (e?: React.FormEvent) => {
         e?.preventDefault();
@@ -53,12 +60,17 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             {isOpen && (
                 <div style={{
                     position: 'fixed',
-                    inset: 0,
+                    top: viewport.offsetTop,
+                    left: viewport.offsetLeft,
+                    width: viewport.width,
+                    height: viewport.height,
                     zIndex: 9999,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '20px'
+                    padding: `${overlayPadding}px`,
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
                 }}>
                     <motion.div
                         className="modal-backdrop"
@@ -84,11 +96,14 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                             zIndex: 1,
                             width: '420px',
                             maxWidth: '100%',
+                            maxHeight: maxContentHeight,
+                            boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
                             border: '1px solid rgba(255,255,255,0.1)',
                             background: 'rgba(20, 20, 30, 0.8)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                            overflowY: 'auto',
                         }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>

@@ -22,6 +22,9 @@
   --space-xl: 32px;
   --space-2xl: 48px;
   --app-viewport-height: 100vh;
+  --app-viewport-width: 100vw;
+  --app-viewport-top: 0px;
+  --app-viewport-left: 0px;
 }
 
 @supports (height: 100dvh) {
@@ -161,6 +164,7 @@
 html {
   height: var(--app-viewport-height);
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -170,12 +174,18 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   height: var(--app-viewport-height);
+  overscroll-behavior: none;
 }
 
 #root {
+  position: fixed;
+  top: var(--app-viewport-top);
+  left: var(--app-viewport-left);
+  width: var(--app-viewport-width);
   height: var(--app-viewport-height);
   display: flex;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .glass {

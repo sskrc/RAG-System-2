@@ -783,7 +783,12 @@ const CHAT_GPU_PRIORITY_REFRESH_SECONDS: u64 = 10;
 
 fn chat_gpu_priority_enabled() -> bool {
     std::env::var("AI_CHAT_GPU_PRIORITY")
-        .map(|value| !matches!(value.trim().to_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .map(|value| {
+            !matches!(
+                value.trim().to_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+        })
         .unwrap_or(true)
 }
 
@@ -824,11 +829,11 @@ impl ChatGpuPriorityGuard {
         }
         let group = chat_gpu_group(&state);
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
-        if let Err(error) = state.task_queue.set_group_priority(
-            &group,
-            &holder,
-            CHAT_GPU_PRIORITY_LEASE_SECONDS,
-        ) {
+        if let Err(error) =
+            state
+                .task_queue
+                .set_group_priority(&group, &holder, CHAT_GPU_PRIORITY_LEASE_SECONDS)
+        {
             eprintln!("AI chat failed to raise GPU priority: {error}");
             return None;
         }
@@ -883,11 +888,11 @@ pub async fn chat_activity(State(state): State<Arc<ApiState>>) -> StatusCode {
         return StatusCode::OK;
     }
     let group = chat_gpu_group(&state);
-    if let Err(error) = state.task_queue.set_group_priority(
-        &group,
-        "ai-chat-typing",
-        chat_typing_standby_seconds(),
-    ) {
+    if let Err(error) =
+        state
+            .task_queue
+            .set_group_priority(&group, "ai-chat-typing", chat_typing_standby_seconds())
+    {
         eprintln!("AI chat typing standby failed: {error}");
     }
     StatusCode::OK
@@ -961,15 +966,18 @@ fn spawn_model_status_poller(
                     .await
                     .ok()
                     .and_then(|payload| {
-                        payload.get("models").and_then(Value::as_array).map(|models| {
-                            models.iter().any(|model| {
-                                model
-                                    .get("name")
-                                    .and_then(Value::as_str)
-                                    .map(|name| ollama_model_matches(name, &target_model))
-                                    .unwrap_or(false)
+                        payload
+                            .get("models")
+                            .and_then(Value::as_array)
+                            .map(|models| {
+                                models.iter().any(|model| {
+                                    model
+                                        .get("name")
+                                        .and_then(Value::as_str)
+                                        .map(|name| ollama_model_matches(name, &target_model))
+                                        .unwrap_or(false)
+                                })
                             })
-                        })
                     })
                     .unwrap_or(false),
                 Err(_) => false,

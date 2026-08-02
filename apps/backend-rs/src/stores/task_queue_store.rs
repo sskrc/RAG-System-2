@@ -71,14 +71,8 @@ impl TaskQueueStore {
             "ALTER TABLE queue_slots ADD COLUMN slot_index INTEGER NOT NULL DEFAULT 0",
             [],
         );
-        let _ = conn.execute(
-            "ALTER TABLE task_queue ADD COLUMN claimed_at INTEGER",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE task_queue ADD COLUMN parent_id TEXT",
-            [],
-        );
+        let _ = conn.execute("ALTER TABLE task_queue ADD COLUMN claimed_at INTEGER", []);
+        let _ = conn.execute("ALTER TABLE task_queue ADD COLUMN parent_id TEXT", []);
         let _ = conn.execute(
             "ALTER TABLE task_queue ADD COLUMN pending_children INTEGER NOT NULL DEFAULT 0",
             [],
@@ -113,9 +107,8 @@ impl TaskQueueStore {
     }
 
     pub fn enqueue(&self, queue: &str, task: &Task) -> Result<(), rusqlite::Error> {
-        let payload = serde_json::to_string(task).map_err(|error| {
-            rusqlite::Error::ToSqlConversionFailure(Box::new(error))
-        })?;
+        let payload = serde_json::to_string(task)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let now = now_epoch();
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -128,9 +121,11 @@ impl TaskQueueStore {
                 task_type = excluded.task_type,
                 payload = excluded.payload,
                 status = 'pending',
+                attempts = 0,
                 claimed_by = NULL,
                 lease_expires_at = NULL,
                 available_at = 0,
+                last_error = NULL,
                 updated_at = excluded.updated_at
             "#,
             params![task.id, queue, task.task_type, payload, now],
@@ -322,9 +317,8 @@ impl TaskQueueStore {
     /// Results reported by a parent task's children, as (kind, result JSON).
     pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        let mut statement = conn.prepare(
-            "SELECT kind, result FROM task_results WHERE parent_id = ?1 ORDER BY kind",
-        )?;
+        let mut statement = conn
+            .prepare("SELECT kind, result FROM task_results WHERE parent_id = ?1 ORDER BY kind")?;
         let rows = statement.query_map(params![parent_id], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
@@ -554,7 +548,11 @@ impl TaskQueueStore {
         conn.execute(
             "INSERT INTO queue_slots (group_name, holder, expires_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(group_name, holder) DO UPDATE SET expires_at = excluded.expires_at",
-            params![format!("priority:{group}"), holder, now + lease_seconds as i64],
+            params![
+                format!("priority:{group}"),
+                holder,
+                now + lease_seconds as i64
+            ],
         )?;
         Ok(())
     }
@@ -675,8 +673,7 @@ impl TaskQueueStore {
                 ))
             })?;
             for row in rows {
-                let (id, queue, task_type, payload, claimed_by, attempts, lease, claimed_at) =
-                    row?;
+                let (id, queue, task_type, payload, claimed_by, attempts, lease, claimed_at) = row?;
                 running.push(json!({
                     "id": id,
                     "queue": queue,
@@ -817,10 +814,7 @@ impl TaskQueueStore {
              WHERE claimed_by = ?1 AND status = 'running'",
             params![worker, now],
         )?;
-        conn.execute(
-            "DELETE FROM queue_slots WHERE holder = ?1",
-            params![worker],
-        )?;
+        conn.execute("DELETE FROM queue_slots WHERE holder = ?1", params![worker])?;
         Ok(())
     }
 
@@ -888,7 +882,10 @@ mod tests {
             .enqueue("tasks:rag_delete", &make_task("del", "rag_delete"))
             .unwrap();
 
-        let queues = vec!["tasks:rag_delete".to_string(), "tasks:rag_index".to_string()];
+        let queues = vec![
+            "tasks:rag_delete".to_string(),
+            "tasks:rag_index".to_string(),
+        ];
         let first = store.claim(&queues, "w1", 60).unwrap().unwrap();
         assert_eq!(first.id, "del");
     }
@@ -945,19 +942,34 @@ mod tests {
     #[test]
     fn slots_enforce_group_limit_across_holders() {
         let store = TaskQueueStore::new_in_memory().unwrap();
-        assert_eq!(store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(), Some(0));
+        assert_eq!(
+            store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(),
+            Some(0)
+        );
         // Renewal by the same holder always succeeds and keeps its ordinal.
-        assert_eq!(store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(), Some(0));
+        assert_eq!(
+            store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(),
+            Some(0)
+        );
         // A second holder is refused while the limit is 1...
         assert_eq!(store.acquire_slot("gpu", "worker-b", 1, 60).unwrap(), None);
         // ...but gets the next free ordinal when the limit allows it.
-        assert_eq!(store.acquire_slot("gpu", "worker-b", 2, 60).unwrap(), Some(1));
+        assert_eq!(
+            store.acquire_slot("gpu", "worker-b", 2, 60).unwrap(),
+            Some(1)
+        );
         store.release_slot("gpu", "worker-a").unwrap();
         // Freed ordinal 0 is reused by the next holder.
-        assert_eq!(store.acquire_slot("gpu", "worker-c", 2, 60).unwrap(), Some(0));
+        assert_eq!(
+            store.acquire_slot("gpu", "worker-c", 2, 60).unwrap(),
+            Some(0)
+        );
         store.release_slot("gpu", "worker-b").unwrap();
         store.release_slot("gpu", "worker-c").unwrap();
-        assert_eq!(store.acquire_slot("gpu", "worker-d", 1, 60).unwrap(), Some(0));
+        assert_eq!(
+            store.acquire_slot("gpu", "worker-d", 1, 60).unwrap(),
+            Some(0)
+        );
     }
 
     #[test]
@@ -995,7 +1007,9 @@ mod tests {
 
         let yomitoku_queues = vec!["tasks:yomitoku".to_string()];
         let child = store.claim(&yomitoku_queues, "w1", 60).unwrap().unwrap();
-        store.complete_child(&child.id, "{\"text\":\"ocr\"}").unwrap();
+        store
+            .complete_child(&child.id, "{\"text\":\"ocr\"}")
+            .unwrap();
 
         // All children done: parent is claimable again with its results.
         let reactivated = store.claim(&queues, "w2", 60).unwrap().unwrap();
@@ -1044,20 +1058,32 @@ mod tests {
     fn priority_claim_blocks_new_slots_but_not_renewals() {
         let store = TaskQueueStore::new_in_memory().unwrap();
         // Batch worker already holds the gpu slot.
-        assert!(store.acquire_slot("gpu", "batch-worker", 1, 60).unwrap().is_some());
+        assert!(store
+            .acquire_slot("gpu", "batch-worker", 1, 60)
+            .unwrap()
+            .is_some());
 
         // Chat raises priority: the batch worker may renew (in-flight work
         // finishes) but nobody new may take a slot.
         store.set_group_priority("gpu", "chat-1", 30).unwrap();
-        assert!(store.acquire_slot("gpu", "batch-worker", 1, 60).unwrap().is_some());
+        assert!(store
+            .acquire_slot("gpu", "batch-worker", 1, 60)
+            .unwrap()
+            .is_some());
         store.release_slot("gpu", "batch-worker").unwrap();
-        assert!(store.acquire_slot("gpu", "batch-worker", 1, 60).unwrap().is_none());
+        assert!(store
+            .acquire_slot("gpu", "batch-worker", 1, 60)
+            .unwrap()
+            .is_none());
         assert!(store.group_priority_active("gpu").unwrap());
 
         // Clearing with no linger frees the group immediately.
         store.clear_group_priority("gpu", "chat-1", 0).unwrap();
         assert!(!store.group_priority_active("gpu").unwrap());
-        assert!(store.acquire_slot("gpu", "batch-worker", 1, 60).unwrap().is_some());
+        assert!(store
+            .acquire_slot("gpu", "batch-worker", 1, 60)
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -1078,9 +1104,15 @@ mod tests {
     #[test]
     fn expired_slots_are_collected() {
         let store = TaskQueueStore::new_in_memory().unwrap();
-        assert!(store.acquire_slot("gpu", "worker-a", 1, 0).unwrap().is_some());
+        assert!(store
+            .acquire_slot("gpu", "worker-a", 1, 0)
+            .unwrap()
+            .is_some());
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        assert!(store.acquire_slot("gpu", "worker-b", 1, 60).unwrap().is_some());
+        assert!(store
+            .acquire_slot("gpu", "worker-b", 1, 60)
+            .unwrap()
+            .is_some());
     }
 
     #[test]

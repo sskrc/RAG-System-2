@@ -894,10 +894,8 @@ impl PhotoMediaFilters {
             boolean_text_list_from_keys(args, &["camera", "cameras", "camera_model"]);
         let (places, inferred_place_match_all) =
             boolean_text_list_from_keys(args, &["place", "places", "location"]);
-        let (people, inferred_people_match_all) = boolean_text_list_from_keys(
-            args,
-            &["person", "people", "person_name", "person_names"],
-        );
+        let (people, inferred_people_match_all) =
+            boolean_text_list_from_keys(args, &["person", "people", "person_name", "person_names"]);
         Self {
             query_terms,
             query_match_all: explicit_match_mode(args, &["query_match"])
@@ -2044,10 +2042,7 @@ mod tests {
         }));
         assert_eq!(filters.places, vec!["千葉県", "神奈川県"]);
         assert!(!filters.place_match_all);
-        assert_eq!(
-            filters.cameras,
-            vec!["nubia Z80 Ultra", "iPhone 16 Pro"]
-        );
+        assert_eq!(filters.cameras, vec!["nubia Z80 Ultra", "iPhone 16 Pro"]);
         assert!(!filters.camera_match_all);
         assert_eq!(filters.people, vec!["佐藤", "鈴木"]);
         assert!(filters.people_match_all);

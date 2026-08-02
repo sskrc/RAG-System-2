@@ -12,8 +12,8 @@ struct PasswordAttempts {
     window_start: std::time::Instant,
 }
 
-fn password_attempt_store() -> &'static std::sync::Mutex<std::collections::HashMap<String, PasswordAttempts>>
-{
+fn password_attempt_store(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, PasswordAttempts>> {
     static STORE: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, PasswordAttempts>>,
     > = std::sync::OnceLock::new();

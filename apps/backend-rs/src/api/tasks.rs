@@ -11,7 +11,6 @@ use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::StreamExt;
 
-
 const DEFAULT_CLAIM_LEASE_SECONDS: u64 = 600;
 const MAX_LEASE_SECONDS: u64 = 4 * 3600;
 
@@ -188,7 +187,10 @@ pub async fn spawn_children(
         .into_iter()
         .map(|child| (child.queue, child.task))
         .collect();
-    match state.task_queue.spawn_children(&request.parent_id, &children) {
+    match state
+        .task_queue
+        .spawn_children(&request.parent_id, &children)
+    {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -302,7 +304,10 @@ pub async fn release_queue_slot(
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<SlotRequest>,
 ) -> impl IntoResponse {
-    match state.task_queue.release_slot(&request.group, &request.holder) {
+    match state
+        .task_queue
+        .release_slot(&request.group, &request.holder)
+    {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
@@ -310,7 +315,10 @@ pub async fn release_queue_slot(
 
 /// Ensure the dashboard always sees the full queue roster (models first),
 /// including queues that currently have no tasks.
-fn enrich_queue_status(_state: &super::ApiState, mut status: serde_json::Value) -> serde_json::Value {
+fn enrich_queue_status(
+    _state: &super::ApiState,
+    mut status: serde_json::Value,
+) -> serde_json::Value {
     const KNOWN_QUEUES: &[&str] = &[
         "ollama",
         "yomitoku",
