@@ -819,34 +819,6 @@ pub async fn save_document(
         .mark_saved(&file_uuid, content.clone())
         .await;
 
-    if state.ai_processing_enabled {
-        let index_state = state.clone();
-        let index_uuid = file_uuid.clone();
-        let index_filename = updated_inode.name.clone();
-        let index_ino = updated_inode.id;
-        tokio::spawn(async move {
-            let full_path = crate::util::get_full_path(index_state.metadata.as_ref(), index_ino)
-                .unwrap_or_else(|_| index_filename.clone());
-            let task = crate::task_queue::Task {
-                id: uuid::Uuid::new_v4().to_string(),
-                task_type: "rag_index".to_string(),
-                payload: serde_json::json!({
-                    "uuid": index_uuid,
-                    "filename": index_filename,
-                    "path": full_path
-                }),
-            };
-            if let Err(err) = index_state.task_queue.enqueue(&task).await {
-                crate::api::util::log_api_error(
-                    index_ino,
-                    None,
-                    Some(&full_path),
-                    &format!("AI_index: Failed to enqueue rag_index task: {}", err),
-                );
-            }
-        });
-    }
-
     let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::FileModified {
@@ -855,13 +827,6 @@ pub async fn save_document(
         });
 
     Json(serde_json::json!({ "content": content })).into_response()
-}
-
-pub async fn sync_after_file_event(state: Arc<ApiState>, file_uuid: String) {
-    let _ = state
-        .editor_collab
-        .sync_from_disk(&state, &file_uuid, "external")
-        .await;
 }
 
 pub async fn handle_file_modified_event(state: Arc<ApiState>, ino: u64) {

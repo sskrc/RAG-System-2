@@ -590,15 +590,11 @@ fn main() {
     // Conversion Manager
     let conversion_manager = Arc::new(fs::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
-        Some(task_queue.clone()),
-        config.ai_processing_enabled.unwrap_or(false),
         event_tx.clone(),
         2,
     ));
     let image_upscale_manager = Arc::new(fs::image_upscale_worker::ImageUpscaleManager::new(
         metadata_store.clone(),
-        task_queue.clone(),
-        config.ai_processing_enabled.unwrap_or(false),
         event_tx.clone(),
     ));
 
@@ -644,6 +640,10 @@ fn main() {
     let api_thumbnail_metadata = metadata_store.clone();
     let api_thumbnail_storage = storage.clone();
     let api_thumbnail_rx = event_tx.subscribe();
+    let api_rag_event_metadata = metadata_store.clone();
+    let api_rag_event_task_queue = task_queue.clone();
+    let api_rag_event_rx = event_tx.subscribe();
+    let api_rag_event_ai_enabled = config.ai_processing_enabled.unwrap_or(false);
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -689,6 +689,12 @@ fn main() {
                 api_thumbnail_storage,
                 api_thumbnail_rx,
             ));
+            tokio::spawn(fs::rag_event_worker::start_rag_event_worker(
+                api_rag_event_metadata,
+                api_rag_event_task_queue,
+                api_rag_event_rx,
+                api_rag_event_ai_enabled,
+            ));
             fs::api::photos::spawn_place_geocode_backfill(
                 api_geocode_store,
                 api_geocode_config_store,
@@ -723,8 +729,6 @@ fn main() {
         oidc_admin_uids,
         dedup_stats_store,
         dedup_secure_verify,
-        Some(task_queue),
-        config.ai_processing_enabled.unwrap_or(false),
         event_tx,
     );
 

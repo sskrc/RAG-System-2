@@ -342,45 +342,11 @@ pub async fn put_file(
             };
 
             let _ = state
-                .editor_collab
-                .sync_from_disk(&state, &uuid, "save")
-                .await;
-
-            let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::FileModified {
                     ino: updated.id,
                     parent_ino: updated.parent_id,
                 });
-
-            if state.ai_processing_enabled {
-                let index_state = state.clone();
-                let index_uuid = uuid.clone();
-                let index_filename = updated.name.clone();
-                let index_ino = updated.id;
-                tokio::spawn(async move {
-                    let full_path =
-                        crate::util::get_full_path(index_state.metadata.as_ref(), index_ino)
-                            .unwrap_or_else(|_| index_filename.clone());
-                    let task = crate::task_queue::Task {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        task_type: "rag_index".to_string(),
-                        payload: serde_json::json!({
-                            "uuid": index_uuid,
-                            "filename": index_filename,
-                            "path": full_path
-                        }),
-                    };
-                    if let Err(e) = index_state.task_queue.enqueue(&task).await {
-                        crate::api::util::log_api_error(
-                            index_ino,
-                            None,
-                            Some(&full_path),
-                            &format!("AI_index: Failed to enqueue rag_index task: {}", e),
-                        );
-                    }
-                });
-            }
 
             println!("WOPI: PutFile success for {}", updated.name);
 

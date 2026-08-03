@@ -1187,46 +1187,14 @@ pub async fn update_file_content(
         }
     };
 
-    let _ = state
-        .editor_collab
-        .sync_from_disk(&state, &uuid, "save")
-        .await;
-
-    // Broadcast Event
+    // Broadcast Event (the collab watcher pulls the new content into any
+    // open editor session)
     let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::FileModified {
             ino: updated_inode.id,
             parent_ino: updated_inode.parent_id,
         });
-
-    if state.ai_processing_enabled {
-        let index_state = state.clone();
-        let index_uuid = uuid.clone();
-        let index_filename = updated_inode.name.clone();
-        let index_ino = updated_inode.id;
-        tokio::spawn(async move {
-            let full_path = crate::util::get_full_path(index_state.metadata.as_ref(), index_ino)
-                .unwrap_or_else(|_| index_filename.clone());
-            let task = crate::task_queue::Task {
-                id: uuid::Uuid::new_v4().to_string(),
-                task_type: "rag_index".to_string(),
-                payload: serde_json::json!({
-                    "uuid": index_uuid,
-                    "filename": index_filename,
-                    "path": full_path
-                }),
-            };
-            if let Err(e) = index_state.task_queue.enqueue(&task).await {
-                crate::api::util::log_api_error(
-                    index_ino,
-                    None,
-                    Some(&full_path),
-                    &format!("AI_index: Failed to enqueue rag_index task: {}", e),
-                );
-            }
-        });
-    }
 
     (StatusCode::OK, "File updated successfully").into_response()
 }
@@ -2326,14 +2294,18 @@ pub async fn delete_file(
         }
     }
 
-    // 4. Broadcast Event
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileDeleted {
-            ino,
-            parent_ino: inode.parent_id,
-            name: inode.name.clone(),
-        });
+    // 4. Broadcast Event (file targets already emitted their FileDeleted —
+    // with uuid — inside delete_recursive)
+    if inode.kind == crate::common::inode::FileKind::Directory {
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::FileDeleted {
+                ino,
+                parent_ino: inode.parent_id,
+                name: inode.name.clone(),
+                file_uuid: None,
+            });
+    }
 
     // Log Audit
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
@@ -2370,40 +2342,7 @@ pub fn delete_recursive<'a>(
                     delete_recursive(state, child_ino).await?;
                 }
             }
-            crate::common::inode::FileKind::File => {
-                if let Some(uuid) = &inode.file_uuid {
-                    // Notify task queue about deletion
-                    let task = crate::task_queue::Task {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        task_type: "rag_delete".to_string(),
-                        payload: serde_json::json!({
-                            "uuid": uuid
-                        }),
-                    };
-                    if let Err(e) = state.task_queue.enqueue(&task).await {
-                        crate::api::util::log_api_error(
-                            ino,
-                            Some(&uuid),
-                            None,
-                            &format!(
-                                "AI_index: Failed to queue deletion task for {}: {}",
-                                uuid, e
-                            ),
-                        );
-                    } else {
-                        crate::util::log_event(
-                            state.metadata.as_ref(),
-                            "AI_index",
-                            "DELETE",
-                            "INFO",
-                            ino,
-                            Some(&uuid),
-                            None,
-                            &format!("Queued RAG deletion task for {}", uuid),
-                        );
-                    }
-                }
-            }
+            crate::common::inode::FileKind::File => {}
             _ => {}
         }
 
@@ -2412,6 +2351,20 @@ pub fn delete_recursive<'a>(
             .metadata
             .remove_inode_data(ino)
             .map_err(|e| e.to_string())?;
+
+        // Per-file FileDeleted (with uuid) is the single source of truth for
+        // deletions: the RAG event worker turns it into a rag_delete task.
+        // Emitting here also covers every nested file of a directory delete.
+        if inode.kind == crate::common::inode::FileKind::File {
+            let _ = state
+                .event_tx
+                .send(crate::common::event::FsEvent::FileDeleted {
+                    ino,
+                    parent_ino: inode.parent_id,
+                    name: inode.name.clone(),
+                    file_uuid: inode.file_uuid.clone(),
+                });
+        }
         Ok(())
     })
 }

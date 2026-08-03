@@ -562,7 +562,7 @@ impl VirtualFS {
                 if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
                     if inode_arc.inline_pattern.is_some() {
                         // Metadata only, no dedupe needed
-                    } else if let Some(my_uuid) = inode_arc.file_uuid.clone() {
+                    } else if inode_arc.file_uuid.is_some() {
                         // Skip background tasks for benchmark files to avoid overhead and clutter
                         if inode_arc.name.starts_with(".noscan_benchmark") {
                             return;
@@ -576,54 +576,6 @@ impl VirtualFS {
                                 None,
                                 &format!("Failed to queue dedup task for {}: {}", ino, e),
                             );
-                        }
-
-                        // AUTO RAG INDEX
-                        if self.ai_processing_enabled {
-                            if let Some(tq) = &self.task_queue {
-                                let full_path = crate::util::get_full_path(
-                                    self.metadata.as_ref(),
-                                    inode_arc.id,
-                                )
-                                .unwrap_or_else(|_| inode_arc.name.clone());
-                                let filename = inode_arc.name.clone();
-                                let log_filename = filename.clone();
-                                let task_uuid = my_uuid.clone();
-                                let task_path = full_path.clone();
-                                let task = crate::task_queue::Task {
-                                    id: uuid::Uuid::new_v4().to_string(),
-                                    task_type: "rag_index".to_string(),
-                                    payload: serde_json::json!({
-                                        "uuid": task_uuid,
-                                        "filename": filename,
-                                        "path": task_path
-                                    }),
-                                };
-                                let tq = tq.clone();
-                                let metadata = self.metadata.clone();
-                                std::thread::spawn(move || {
-                                    if let Err(e) = tq.enqueue_sync(&task) {
-                                        eprintln!(
-                                            "AI_INDEX_QUEUE: failed to auto-queue RAG index task for ino {}: {}",
-                                            ino, e
-                                        );
-                                    } else {
-                                        crate::util::log_event(
-                                            metadata.as_ref(),
-                                            "AI_INDEX_QUEUE",
-                                            "INFO",
-                                            "INFO",
-                                            ino,
-                                            Some(&my_uuid),
-                                            Some(&full_path),
-                                            &format!(
-                                                "Auto-queued RAG index task for {} ({})",
-                                                log_filename, my_uuid
-                                            ),
-                                        );
-                                    }
-                                });
-                            }
                         }
                     }
                     let _ = self
@@ -818,13 +770,14 @@ impl VirtualFS {
 
         let _ = self.metadata.remove_inode_data(ino);
 
-        // Broadcast Event
+        // Broadcast Event (uuid lets the RAG event worker queue rag_delete)
         let _ = self
             .event_tx
             .send(crate::common::event::FsEvent::FileDeleted {
                 ino,
                 parent_ino: parent,
                 name: name_str,
+                file_uuid: inode.file_uuid.clone(),
             });
 
         reply.ok();

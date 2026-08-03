@@ -58,7 +58,10 @@ interface QueueSlot {
     expires_in_seconds: number;
 }
 
-const MODEL_QUEUES = ['ollama', 'yomitoku', 'whisper', 'face', 'clip'];
+// Queues that belong to internal pipelines rather than model services; any
+// other queue (including one for a newly added AI service) is treated as a
+// model queue without editing this list.
+const INTERNAL_QUEUES = ['rag_index', 'photo_index', 'rag_delete'];
 
 interface QueueStatus {
     queues: QueueSummary[];
@@ -239,6 +242,22 @@ interface StartupBenchmarksStatus {
     items?: StartupBenchmarkItem[];
 }
 
+// One entry per backend service from /api/fs/system/services. The set is
+// registry-driven on the backend, so the dashboard renders whatever arrives
+// and newly added services are monitored without frontend changes.
+interface ServiceHealthItem {
+    id: string;
+    service: string;
+    kind: 'core' | 'infra' | 'ai' | string;
+    group?: string;
+    url?: string;
+    status: string;
+    available: boolean;
+    latency_ms?: number;
+    error?: string;
+    version?: string;
+}
+
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { t } = useTranslation();
     const { config } = useConfig();
@@ -257,6 +276,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [copiedToken, setCopiedToken] = useState<string | null>(null);
     const [shareToDelete, setShareToDelete] = useState<string | null>(null);
     const [publishToDelete, setPublishToDelete] = useState<string | null>(null);
+    const [monitoredServices, setMonitoredServices] = useState<ServiceHealthItem[] | null>(null);
     const [serviceStatus, setServiceStatus] = useState({
         rust: false,
         rustError: undefined as string | undefined,
@@ -467,6 +487,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     ollamaError: err instanceof Error ? err.message : String(err),
                 }));
                 setStatus(null);
+            }
+
+            // All backend services (registry-driven; the backend probes every
+            // configured service, so additions show up here automatically)
+            try {
+                const resp = await axios.get('/api/fs/system/services', { timeout: 6000 });
+                const services = Array.isArray(resp.data?.services) ? resp.data.services : [];
+                setMonitoredServices(services);
+            } catch (err) {
+                console.error('Service health fetch failed:', err);
+                setMonitoredServices(null);
             }
 
             // Check System Stats (RAM/CPU)
@@ -688,13 +719,68 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     ? t('dashboard.benchmarks.error')
                     : startupBenchmarkOverallStatus || t('dashboard.benchmarks.pending');
     const startupBenchmarkCompleted = startupBenchmarkItems.filter((item) => (item.status || '').trim().toLowerCase() === 'operational').length;
+
+    const serviceStateFromHealth = (item: ServiceHealthItem): ServiceState => {
+        const s = (item.status || '').trim().toLowerCase();
+        if (s === 'operational' || item.available === true) return 'operational';
+        if (s === 'disabled') return 'not_configured';
+        if (s === 'down' || s === 'error' || s.startsWith('http_')) return 'down';
+        return 'warning';
+    };
+    const servicePortFromUrl = (url?: string): string | undefined => {
+        if (!url) return undefined;
+        try {
+            const parsed = new URL(url);
+            return parsed.port || undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const serviceHealthLabel = (item: ServiceHealthItem): string => {
+        switch (item.service) {
+            case 'office':
+                return t('dashboard.stats.officeService');
+            case 'ollama':
+                return t('dashboard.services.ollama');
+            case 'qdrant':
+                return t('dashboard.services.vectorDbQdrant');
+            default:
+                // Unknown/new services fall back to their registry name so
+                // they render without a translation entry.
+                return t(`dashboard.services.${item.service}`, { defaultValue: item.service });
+        }
+    };
+    // Registry-driven topology: render every service the backend monitors.
+    // Falls back to the legacy hardcoded set only while the services
+    // endpoint has not answered (e.g. an older backend).
+    const dynamicServiceChildren: ServiceTopologyNode[] | null = monitoredServices
+        ? monitoredServices
+            .filter((item) => item.kind !== 'core')
+            .map((item) => ({
+                key: item.id,
+                name: serviceHealthLabel(item),
+                state: serviceStateFromHealth(item),
+                port: servicePortFromUrl(item.url),
+                detail: item.error || item.url,
+                chips: [
+                    formatVersionTag(item.version),
+                    typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
+                    item.kind === 'ai' ? item.group : undefined,
+                ].filter(Boolean) as string[],
+                important: item.kind === 'ai',
+                error: item.error,
+                dependency: true,
+            }))
+        : null;
+    const coreServiceHealth = monitoredServices?.find((item) => item.kind === 'core');
     const serviceTopologyRoot: ServiceTopologyNode = {
         key: 'core-api',
         name: t('dashboard.services.coreApiRust'),
         state: serviceStatus.rust ? 'operational' : 'down',
         port: '3000',
         detail: serviceStatus.rustError || undefined,
-        children: [
+        chips: [formatVersionTag(coreServiceHealth?.version)].filter(Boolean) as string[],
+        children: dynamicServiceChildren ?? [
             {
                 key: 'office',
                 name: t('dashboard.stats.officeService'),
@@ -1219,7 +1305,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const activeSlot = mySlots.find((slot) => !slot.yielded);
                                         const pausedSlot = mySlots.find((slot) => slot.yielded);
                                         const otherHoldsGpu = (queueStatus?.slots || []).some((slot) => !workers.has(slot.holder));
-                                        const isModelQueue = MODEL_QUEUES.includes(key);
+                                        const isModelQueue = !INTERNAL_QUEUES.includes(key);
                                         let state: QueueRunState;
                                         if (running.length > 0) {
                                             if (activeSlot || !isModelQueue) state = 'running';

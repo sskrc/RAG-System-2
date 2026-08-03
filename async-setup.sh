@@ -2506,11 +2506,27 @@ install_ai_worker() {
   fi
   log "Installing native AI Worker Python environment"
   cd /opt/rag-system/apps/ai-worker
+  # Rebuild the venv from scratch when the requirements change: pip treats an
+  # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
+  # unpinned requirement, so an in-place install would keep a stale build
+  # instead of pulling the +cu126 variant from the selected index.
+  local req_hash marker
+  req_hash="$(sha256sum \
+    /opt/rag-system/apps/ai-worker/requirements.txt \
+    /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+    | sha256sum | awk '{print $1}')"
+  marker=/opt/rag-system/apps/ai-worker/.venv-requirements.sha256
+  if [[ -x .venv/bin/python && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
+    log "AI Worker venv is up to date; skipping reinstall"
+    return
+  fi
+  rm -rf .venv
   python3 -m venv .venv
   .venv/bin/python -m pip install --upgrade pip wheel setuptools
   .venv/bin/python /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python .venv/bin/python \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
+  printf '%s\n' "$req_hash" >"$marker"
 }
 
 realesrgan_models_present() (
@@ -3713,6 +3729,9 @@ req_hash="$(sha256sum \
 venv=/var/lib/rag-system/dev/ai-worker-venv
 marker=/var/lib/rag-system/dev/ai-worker-requirements.sha256
 if [[ ! -x "$venv/bin/python" || "$req_hash" != "$(cat "$marker" 2>/dev/null || true)" ]]; then
+  # Recreate from scratch: an in-place reinstall keeps stale wheels that
+  # already satisfy unpinned requirements (e.g. PyPI torchvision vs +cu126).
+  rm -rf "$venv"
   python3 -m venv "$venv"
   "$venv/bin/python" -m pip install --upgrade pip wheel setuptools
   "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \

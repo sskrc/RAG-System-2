@@ -133,6 +133,21 @@ export default defineConfig(({ mode }) => {
           target: backendUrl,
           changeOrigin: true,
         },
+        // Google Drive OAuth (start + callback). The backend derives the
+        // redirect_uri from X-Forwarded-Host/Proto, so forward the original
+        // host; cookies must pass through for the admin check on /start.
+        '/api/google-drive': {
+          target: backendUrl,
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('proxyReq', (proxyReq, req) => {
+              if (req.headers.host) {
+                proxyReq.setHeader('X-Forwarded-Host', req.headers.host);
+              }
+              proxyReq.setHeader('X-Forwarded-Proto', getForwardedProto(req));
+            });
+          },
+        },
         '/dav': {
           target: backendUrl,
           changeOrigin: true,

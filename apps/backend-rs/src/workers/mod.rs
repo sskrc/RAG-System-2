@@ -6,6 +6,7 @@ pub mod photo_event_worker;
 pub mod photo_index_worker;
 pub mod photo_preview_worker;
 pub mod photo_similarity_worker;
+pub mod rag_event_worker;
 pub mod rag_index_worker;
 pub mod rebuild_worker;
 pub mod task_queue;

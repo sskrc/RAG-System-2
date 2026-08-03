@@ -5,7 +5,6 @@ use crate::common::image_upscale::{
 };
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::MetadataStore;
-use crate::task_queue::TaskQueue;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
 use serde::Serialize;
@@ -153,8 +152,6 @@ pub struct ImageUpscaleManager {
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     semaphore: Arc<Semaphore>,
     metadata: Arc<dyn MetadataStore>,
-    task_queue: Arc<TaskQueue>,
-    ai_processing_enabled: bool,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     config: ImageUpscaleRuntimeConfig,
 }
@@ -398,68 +395,6 @@ fn image_upscale_capabilities() -> ImageUpscaleCapabilities {
     }
 }
 
-async fn queue_rag_index_task(
-    metadata: Arc<dyn MetadataStore>,
-    task_queue: Arc<TaskQueue>,
-    ai_processing_enabled: bool,
-    inode: Arc<Inode>,
-    filename: String,
-) {
-    if !ai_processing_enabled {
-        return;
-    }
-
-    let Some(file_uuid) = inode.file_uuid.as_ref() else {
-        return;
-    };
-
-    let full_path = crate::util::get_full_path(metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| filename.clone());
-    let task = crate::task_queue::Task {
-        id: Uuid::new_v4().to_string(),
-        task_type: "rag_index".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid,
-            "filename": filename,
-            "path": full_path
-        }),
-    };
-
-    if let Err(e) = task_queue.enqueue(&task).await {
-        crate::api::util::log_api_error(
-            inode.id,
-            Some(file_uuid),
-            None,
-            &format!("Image upscale: failed to auto-queue RAG index task: {}", e),
-        );
-        crate::util::log_event(
-            metadata.as_ref(),
-            "AI_index",
-            "ERROR",
-            "ERROR",
-            inode.id,
-            Some(file_uuid),
-            None,
-            &format!(
-                "Failed to auto-queue RAG index task for {}: {}",
-                filename, e
-            ),
-        );
-        return;
-    }
-
-    crate::util::log_event(
-        metadata.as_ref(),
-        "AI_index",
-        "START",
-        "INFO",
-        inode.id,
-        Some(file_uuid),
-        Some(&full_path),
-        &format!("Auto-queued RAG index task for upscaled file {}", filename),
-    );
-}
-
 fn propagate_visibility(
     metadata: &Arc<dyn MetadataStore>,
     event_tx: &tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
@@ -488,8 +423,6 @@ fn propagate_visibility(
 impl ImageUpscaleManager {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
-        task_queue: Arc<TaskQueue>,
-        ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     ) -> Self {
         let config = build_runtime_config();
@@ -498,8 +431,6 @@ impl ImageUpscaleManager {
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             semaphore: Arc::new(Semaphore::new(config.max_concurrent_jobs)),
             metadata,
-            task_queue,
-            ai_processing_enabled,
             event_tx,
             config,
         }
@@ -664,8 +595,6 @@ impl ImageUpscaleManager {
         let active_tasks = self.active_tasks.clone();
         let semaphore = self.semaphore.clone();
         let metadata = self.metadata.clone();
-        let task_queue = self.task_queue.clone();
-        let ai_processing_enabled = self.ai_processing_enabled;
         let event_tx = self.event_tx.clone();
         let config = self.config.clone();
         let job_id_for_task = job_id.clone();
@@ -683,8 +612,6 @@ impl ImageUpscaleManager {
                 job_id_for_task.clone(),
                 task_params,
                 metadata,
-                task_queue,
-                ai_processing_enabled,
                 event_tx,
                 config,
             )
@@ -717,8 +644,6 @@ impl ImageUpscaleManager {
         job_id: String,
         params: ImageUpscaleStartJobParams,
         metadata: Arc<dyn MetadataStore>,
-        task_queue: Arc<TaskQueue>,
-        ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         config: ImageUpscaleRuntimeConfig,
     ) {
@@ -1187,14 +1112,6 @@ impl ImageUpscaleManager {
                 ),
             );
 
-            queue_rag_index_task(
-                metadata.clone(),
-                task_queue.clone(),
-                ai_processing_enabled,
-                new_inode.clone(),
-                params.output_filename.clone(),
-            )
-            .await;
         } else {
             crate::util::log_event(
                 metadata.as_ref(),

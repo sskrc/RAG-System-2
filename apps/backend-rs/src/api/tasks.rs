@@ -319,16 +319,14 @@ fn enrich_queue_status(
     _state: &super::ApiState,
     mut status: serde_json::Value,
 ) -> serde_json::Value {
-    const KNOWN_QUEUES: &[&str] = &[
-        "ollama",
-        "yomitoku",
-        "whisper",
-        "face",
-        "clip",
-        "rag_index",
-        "photo_index",
-        "rag_delete",
-    ];
+    // Model queues come from the canonical service registry so a new AI
+    // service automatically appears in the roster; the internal pipeline
+    // queues are appended after them.
+    let known_queues: Vec<&str> = crate::common::config::AI_ENDPOINT_SERVICES
+        .iter()
+        .copied()
+        .chain(["rag_index", "photo_index", "rag_delete"])
+        .collect();
     let existing: Vec<serde_json::Value> = status
         .get("queues")
         .and_then(serde_json::Value::as_array)
@@ -343,7 +341,7 @@ fn enrich_queue_status(
             .to_string()
     };
     let mut ordered: Vec<serde_json::Value> = Vec::new();
-    for known in KNOWN_QUEUES {
+    for known in &known_queues {
         let entry = existing
             .iter()
             .find(|entry| queue_key(entry) == *known)
@@ -362,7 +360,7 @@ fn enrich_queue_status(
         ordered.push(entry);
     }
     for entry in existing {
-        if !KNOWN_QUEUES.contains(&queue_key(&entry).as_str()) {
+        if !known_queues.contains(&queue_key(&entry).as_str()) {
             ordered.push(entry);
         }
     }

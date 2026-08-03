@@ -27,5 +27,5 @@ pub use vfs::{def, VirtualFS};
 pub use workers::{
     dedup_worker, ffmpeg_worker, image_upscale_worker, media_metadata_event_worker,
     photo_event_worker, photo_index_worker, photo_preview_worker, photo_similarity_worker,
-    rebuild_worker, task_queue, thumbnail_worker, whisper_service,
+    rag_event_worker, rebuild_worker, task_queue, thumbnail_worker, whisper_service,
 };

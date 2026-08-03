@@ -28,6 +28,7 @@ pub mod media;
 pub mod media_meta;
 pub mod pages;
 pub mod photos;
+pub mod service_health;
 pub mod shares;
 pub mod smb;
 pub mod system;
@@ -91,65 +92,6 @@ impl ApiState {
             // (WebDAV), matching the FUSE/SMB layer's admin resolution.
             || crate::common::admin_groups::resolver().is_admin(uid)
     }
-}
-
-fn queue_rag_index_for_renamed_inode(state: Arc<ApiState>, ino: u64) {
-    if !state.ai_processing_enabled {
-        return;
-    }
-
-    let Some(inode_arc) = state.metadata.get_inode(ino).ok().flatten() else {
-        return;
-    };
-    let inode = inode_arc.as_ref();
-    if inode.kind != crate::common::inode::FileKind::File || inode.inline_pattern.is_some() {
-        return;
-    }
-
-    let Some(file_uuid) = inode.file_uuid.clone() else {
-        return;
-    };
-    if inode.name.starts_with(".noscan_benchmark") {
-        return;
-    }
-
-    let full_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| inode.name.clone());
-    let filename = inode.name.clone();
-    let task = crate::task_queue::Task {
-        id: uuid::Uuid::new_v4().to_string(),
-        task_type: "rag_index".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid.clone(),
-            "filename": filename.clone(),
-            "path": full_path.clone(),
-        }),
-    };
-    let task_queue = state.task_queue.clone();
-    let metadata = state.metadata.clone();
-
-    std::thread::spawn(move || {
-        if let Err(e) = task_queue.enqueue_sync(&task) {
-            eprintln!(
-                "AI_INDEX_QUEUE: failed to auto-queue RAG index task for ino {}: {}",
-                ino, e
-            );
-        } else {
-            crate::util::log_event(
-                metadata.as_ref(),
-                "AI_INDEX_QUEUE",
-                "INFO",
-                "INFO",
-                ino,
-                Some(&file_uuid),
-                Some(&full_path),
-                &format!(
-                    "Auto-queued RAG index task for renamed file {} ({})",
-                    filename, file_uuid
-                ),
-            );
-        }
-    });
 }
 
 /// Build the CORS layer from an explicit allowlist instead of reflecting any
@@ -261,6 +203,10 @@ pub async fn start_api_server(
     // 照合する (イベント駆動の取りこぼし回復。photo root の登録は存在しない)
     tokio::spawn(photos::run_photo_index_scan(state.clone()));
 
+    // Editor-collab external sync: any FileModified (SMB write, WOPI save,
+    // AI edit, upload overwrite, ...) is pulled into a live collab session.
+    // sync_disk_content() no-ops on echoes of the session's own saves.
+    // (Renamed → rag_index re-enqueue moved into rag_event_worker.)
     {
         let watcher_state = state.clone();
         tokio::spawn(async move {
@@ -269,16 +215,6 @@ pub async fn start_api_server(
                 match rx.recv().await {
                     Ok(crate::common::event::FsEvent::FileModified { ino, .. }) => {
                         editor_collab::handle_file_modified_event(watcher_state.clone(), ino).await;
-                    }
-                    Ok(crate::common::event::FsEvent::Renamed {
-                        ino,
-                        old_name,
-                        new_name,
-                        ..
-                    }) => {
-                        if old_name != new_name {
-                            queue_rag_index_for_renamed_inode(watcher_state.clone(), ino);
-                        }
                     }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -637,6 +573,10 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/system/office-status",
             get(system::get_office_status),
+        )
+        .route(
+            "/api/v1/internal/system/services",
+            get(service_health::get_service_health),
         )
         .route(
             "/api/v1/internal/system/speed-test",

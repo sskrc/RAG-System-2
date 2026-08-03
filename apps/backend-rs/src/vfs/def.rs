@@ -37,8 +37,6 @@ pub struct VirtualFS {
     pub dedup_sender: std::sync::mpsc::Sender<u64>,
     pub dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
     pub dedup_secure_verify: bool,
-    pub task_queue: Option<Arc<crate::task_queue::TaskQueue>>,
-    pub ai_processing_enabled: bool,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 }
 
@@ -49,8 +47,6 @@ impl VirtualFS {
         admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
         dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
         dedup_secure_verify: bool,
-        task_queue: Option<Arc<crate::task_queue::TaskQueue>>,
-        ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     ) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -71,8 +67,6 @@ impl VirtualFS {
             dedup_sender: tx,
             dedup_stats,
             dedup_secure_verify,
-            task_queue,
-            ai_processing_enabled,
             event_tx,
         }
     }

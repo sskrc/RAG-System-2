@@ -8,7 +8,6 @@ use tokio::process::Command;
 
 use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
-use crate::task_queue::TaskQueue;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum JobStatus {
@@ -46,16 +45,12 @@ pub struct ConversionManager {
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     semaphore: Arc<tokio::sync::Semaphore>,
     metadata: Arc<dyn MetadataStore>,
-    task_queue: Option<Arc<TaskQueue>>,
-    ai_processing_enabled: bool,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 }
 
 impl ConversionManager {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
-        task_queue: Option<Arc<TaskQueue>>,
-        ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         max_concurrent_jobs: usize,
     ) -> Self {
@@ -64,8 +59,6 @@ impl ConversionManager {
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrent_jobs)),
             metadata,
-            task_queue,
-            ai_processing_enabled,
             event_tx,
         };
 
@@ -172,8 +165,6 @@ impl ConversionManager {
         let semaphore_clone = self.semaphore.clone();
         let job_id_clone = job_id.clone();
         let metadata = self.metadata.clone();
-        let task_queue = self.task_queue.clone();
-        let ai_processing_enabled = self.ai_processing_enabled;
         let event_tx = self.event_tx.clone();
 
         let handle = tokio::spawn(async move {
@@ -216,8 +207,6 @@ impl ConversionManager {
                         parent_ino,
                         owner_uid,
                         &metadata,
-                        &task_queue,
-                        ai_processing_enabled,
                         event_tx,
                     )
                     .await;
@@ -329,8 +318,6 @@ impl ConversionManager {
         parent_ino: u64,
         owner_uid: u32,
         metadata: &Arc<dyn MetadataStore>,
-        task_queue: &Option<Arc<TaskQueue>>,
-        ai_processing_enabled: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     ) {
         if !Path::new(temp_path).exists() {
@@ -459,8 +446,6 @@ impl ConversionManager {
         };
         let new_ino_id = new_inode.id;
         let new_uuid = new_inode.file_uuid.clone();
-        let full_path = crate::util::get_full_path(metadata.as_ref(), new_ino_id)
-            .unwrap_or_else(|_| final_filename.clone());
 
         if new_uuid.is_none() {
             crate::util::log_structured_error(
@@ -484,82 +469,8 @@ impl ConversionManager {
         // Clean up temp file
         let _ = tokio::fs::remove_file(temp_path).await;
 
-        // Enqueue RAG index task for auto-indexing
-        if ai_processing_enabled {
-            if let Some(tq) = task_queue {
-                let is_indexable = std::path::Path::new(&final_filename)
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .map(|ext| {
-                        matches!(
-                            ext.to_lowercase().as_str(),
-                            "jpg"
-                                | "jpeg"
-                                | "jfif"
-                                | "png"
-                                | "webp"
-                                | "bmp"
-                                | "gif"
-                                | "tif"
-                                | "tiff"
-                                | "mp4"
-                                | "webm"
-                                | "mkv"
-                                | "avi"
-                                | "mov"
-                                | "mp3"
-                                | "wav"
-                                | "ogg"
-                                | "flac"
-                                | "m4a"
-                        )
-                    })
-                    .unwrap_or(false);
-                if is_indexable {
-                    if let Some(file_uuid) = new_uuid.as_ref() {
-                        let task = crate::task_queue::Task {
-                            id: uuid::Uuid::new_v4().to_string(),
-                            task_type: "rag_index".to_string(),
-                            payload: serde_json::json!({
-                                "uuid": file_uuid,
-                                "filename": final_filename.clone(),
-                                "path": full_path.clone()
-                            }),
-                        };
-                        match tq.enqueue(&task).await {
-                            Ok(_) => crate::util::log_event(
-                                metadata.as_ref(),
-                                "AI_index",
-                                "START",
-                                "INFO",
-                                new_ino_id,
-                                Some(file_uuid),
-                                Some(&full_path),
-                                &format!(
-                                    "Auto-queued RAG index task for converted file {}",
-                                    final_filename
-                                ),
-                            ),
-                            Err(e) => crate::util::log_event(
-                                metadata.as_ref(),
-                                "AI_index",
-                                "ERROR",
-                                "ERROR",
-                                new_ino_id,
-                                Some(file_uuid),
-                                Some(&full_path),
-                                &format!(
-                                    "Failed to auto-queue RAG index task for {}: {}",
-                                    final_filename, e
-                                ),
-                            ),
-                        }
-                    }
-                }
-            }
-        }
-
-        // Broadcast Event
+        // Broadcast Event (the RAG event worker picks FileCreated up and
+        // queues the rag_index task)
         let _ = event_tx.send(crate::common::event::FsEvent::FileCreated {
             ino: new_ino_id,
             parent_ino,

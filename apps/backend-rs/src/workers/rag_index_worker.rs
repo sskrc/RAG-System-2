@@ -1031,6 +1031,25 @@ fn chunk_text(
     let func_pattern = func_pattern;
 
     for line in text.lines() {
+        // 改行を含まない巨大な1行 (minified JSON / 整形なし文字起こし等) は
+        // 行単位の分割では1チャンクに丸ごと残り、埋め込みサーバーの
+        // バッチ上限を超えるため、文字数ウィンドウで強制分割する。
+        if line.chars().count() >= chunk_size {
+            if !current.is_empty() {
+                chunks.push(current.join("\n"));
+                current = Vec::new();
+                current_length = 0;
+            }
+            let chars: Vec<char> = line.chars().collect();
+            let mut start = 0;
+            while start < chars.len() {
+                let end = (start + chunk_size).min(chars.len());
+                chunks.push(chars[start..end].iter().collect());
+                start = end;
+            }
+            continue;
+        }
+
         if is_code
             && func_pattern
                 .as_ref()
@@ -1953,9 +1972,9 @@ fn build_media_transcript_units_from_text(
     } else {
         "動画文字起こし"
     };
-    let mut metadata = Map::new();
-    metadata.insert("input_kind".to_string(), Value::String("media".to_string()));
-    metadata.insert(
+    let mut base_metadata = Map::new();
+    base_metadata.insert("input_kind".to_string(), Value::String("media".to_string()));
+    base_metadata.insert(
         "media_kind".to_string(),
         Value::String(media_kind.to_string()),
     );
@@ -1970,31 +1989,47 @@ fn build_media_transcript_units_from_text(
             "height",
         ] {
             if let Some(value) = media_metadata.get(key) {
-                metadata.insert(key.to_string(), value.clone());
+                base_metadata.insert(key.to_string(), value.clone());
             }
         }
     }
-    vec![IndexUnit {
-        unit_type: "media_transcript".to_string(),
-        modality: media_kind.to_string(),
-        source_text: clean_text.clone(),
-        display_text: format!("## {transcript_label}\n{clean_text}"),
-        summary: normalize_whitespace(&clean_text)
-            .chars()
-            .take(500)
-            .collect::<String>(),
-        search_text: [
-            Some(format!("filename: {filename}")),
-            Some(format!("media_kind: {media_kind}")),
-            Some(clean_text),
-        ]
+    // 長尺の文字起こしを1ユニットのまま埋め込むと bge-m3 のバッチ上限
+    // (8192トークン) を超えて llama-server が 500 を返すので、テキスト
+    // ファイルと同様にチャンク分割してユニット化する。
+    let chunks = chunk_text(&clean_text, Some(filename), 1800, 3);
+    let chunk_count = chunks.len();
+    chunks
         .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join("\n"),
-        search_role: "transcript".to_string(),
-        metadata,
-    }]
+        .enumerate()
+        .map(|(index, chunk)| {
+            let mut metadata = base_metadata.clone();
+            metadata.insert("chunk_index".to_string(), Value::from(index));
+            metadata.insert("chunk_count".to_string(), Value::from(chunk_count));
+            let display_label = if chunk_count > 1 {
+                format!("## {transcript_label} ({}/{})", index + 1, chunk_count)
+            } else {
+                format!("## {transcript_label}")
+            };
+            IndexUnit {
+                unit_type: "media_transcript".to_string(),
+                modality: media_kind.to_string(),
+                source_text: chunk.clone(),
+                display_text: format!("{display_label}\n{chunk}"),
+                summary: normalize_whitespace(&chunk)
+                    .chars()
+                    .take(500)
+                    .collect::<String>(),
+                search_text: [
+                    format!("filename: {filename}"),
+                    format!("media_kind: {media_kind}"),
+                    chunk,
+                ]
+                .join("\n"),
+                search_role: "transcript".to_string(),
+                metadata,
+            }
+        })
+        .collect()
 }
 
 async fn persist_media_transcription(
@@ -5305,29 +5340,34 @@ async fn process_ingestion(
     };
 
     if units.is_empty() {
+        // Empty files (e.g. a freshly created blank .txt) legitimately
+        // produce no units: retrying cannot change that, and the next
+        // FileModified re-enqueues once content exists. Drop any stale
+        // vectors so a file that was emptied stops matching its old text.
+        let _ = qdrant.delete_by_uuid(&file_uuid).await;
         log_index_event(
             backend,
-            "ERROR",
+            "SKIPPED",
             Some(&file_uuid),
             Some(&filename),
             Some(&path),
             Some(task_id),
             Some(stage),
-            1,
-            Some("no indexable units were produced"),
+            0,
+            Some("no indexable content (empty file); skipping index"),
         )
         .await;
         backend
             .push_summary_event(
                 &file_uuid,
                 json!({
-                    "status": "error",
+                    "status": "completed",
                     "stage": stage,
-                    "message": "No indexable units were produced",
+                    "message": "No indexable content (empty file)",
                 }),
             )
             .await;
-        return false;
+        return true;
     }
 
     let mut unit_types = std::collections::BTreeMap::<String, usize>::new();
@@ -6046,7 +6086,50 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::video_frame_timestamps;
+    use super::{build_media_transcript_units_from_text, chunk_text, video_frame_timestamps};
+
+    #[test]
+    fn chunk_text_splits_oversized_single_line() {
+        let text = "あ".repeat(5000);
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() >= 3);
+        assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 1800));
+        assert_eq!(chunks.join(""), text);
+    }
+
+    #[test]
+    fn chunk_text_keeps_short_text_as_one_chunk() {
+        let chunks = chunk_text("こんにちは\n世界", None, 1800, 3);
+        assert_eq!(chunks, vec!["こんにちは\n世界".to_string()]);
+    }
+
+    #[test]
+    fn long_transcript_becomes_multiple_units() {
+        let line = "こんにちは、これは文字起こしのテスト行です。";
+        let text = std::iter::repeat(line)
+            .take(400)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let units = build_media_transcript_units_from_text(
+            "video.webm",
+            Some("/video.webm"),
+            &text,
+            "video",
+            None,
+        );
+        assert!(units.len() > 1);
+        assert!(units
+            .iter()
+            .all(|unit| unit.unit_type == "media_transcript"));
+        // 各ユニットが埋め込みバッチ上限に収まるサイズであること
+        assert!(units
+            .iter()
+            .all(|unit| unit.search_text.chars().count() < 2200));
+        assert_eq!(
+            units[0].metadata.get("chunk_count").and_then(|v| v.as_u64()),
+            Some(units.len() as u64)
+        );
+    }
 
     #[test]
     fn short_video_starts_at_the_beginning() {

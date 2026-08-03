@@ -674,7 +674,7 @@ pub(crate) async fn finalize_uploaded_file(
     filename: &str,
     action: &str,
     detail: String,
-    is_binary: bool,
+    _is_binary: bool,
 ) {
     propagate_visibility(state, parent_id, inode);
 
@@ -697,12 +697,6 @@ pub(crate) async fn finalize_uploaded_file(
         detail: Some(detail),
     });
 
-    let index_state = state.clone();
-    let index_inode = inode.clone();
-    let index_filename = filename.to_string();
-    tokio::spawn(async move {
-        maybe_queue_rag_index_task(&index_state, &index_inode, &index_filename, is_binary).await;
-    });
 }
 
 fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
@@ -724,59 +718,6 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
                 ino: a_ino,
                 parent_ino: a_parent_ino,
             });
-    }
-}
-
-async fn maybe_queue_rag_index_task(
-    state: &Arc<super::ApiState>,
-    inode: &Arc<Inode>,
-    filename: &str,
-    _is_binary: bool,
-) {
-    if !state.ai_processing_enabled {
-        return;
-    }
-
-    let Some(file_uuid) = inode.file_uuid.as_ref() else {
-        return;
-    };
-
-    let full_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
-        .unwrap_or_else(|_| filename.to_string());
-    let task = crate::task_queue::Task {
-        id: uuid::Uuid::new_v4().to_string(),
-        task_type: "rag_index".to_string(),
-        payload: serde_json::json!({
-            "uuid": file_uuid,
-            "filename": filename,
-            "path": full_path
-        }),
-    };
-
-    if let Err(e) = state.task_queue.enqueue(&task).await {
-        crate::api::util::log_api_error(
-            inode.id,
-            Some(file_uuid),
-            None,
-            &format!(
-                "AI_index: Failed to auto-queue RAG index task for {}: {}",
-                filename, e
-            ),
-        );
-    } else {
-        crate::util::log_event(
-            state.metadata.as_ref(),
-            "AI_index",
-            "START",
-            "INFO",
-            inode.id,
-            Some(file_uuid),
-            Some(filename),
-            &format!(
-                "Auto-queued RAG index task for {} ({})",
-                filename, file_uuid
-            ),
-        );
     }
 }
 

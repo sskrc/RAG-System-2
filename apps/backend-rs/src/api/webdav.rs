@@ -1342,19 +1342,12 @@ async fn handle_put(
                         .into_response()
                 }
             };
-            if let Some(file_uuid) = updated.file_uuid.as_deref() {
-                let _ = state
-                    .editor_collab
-                    .sync_from_disk(&state, file_uuid, "webdav_put")
-                    .await;
-            }
             let _ = state
                 .event_tx
                 .send(crate::common::event::FsEvent::FileModified {
                     ino: updated.id,
                     parent_ino: updated.parent_id,
                 });
-            queue_rag_index_task(&state, &updated);
             empty_response(StatusCode::NO_CONTENT)
         }
         Err(err) if err.status != StatusCode::NOT_FOUND => err.response(),
@@ -1585,15 +1578,9 @@ async fn handle_delete(
                     name: inode.name.clone(),
                 });
         }
-        _ => {
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::FileDeleted {
-                    ino: inode.id,
-                    parent_ino: inode.parent_id,
-                    name: inode.name.clone(),
-                });
-        }
+        // File targets: delete_recursive already emitted FileDeleted (with
+        // uuid) for every deleted file.
+        _ => {}
     }
 
     let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
@@ -2163,40 +2150,6 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
                 parent_ino: a_parent_ino,
             });
     }
-}
-
-fn queue_rag_index_task(state: &Arc<super::ApiState>, inode: &Arc<Inode>) {
-    if !state.ai_processing_enabled {
-        return;
-    }
-    let Some(file_uuid) = inode.file_uuid.clone() else {
-        return;
-    };
-
-    let index_state = state.clone();
-    let filename = inode.name.clone();
-    let ino = inode.id;
-    tokio::spawn(async move {
-        let full_path = crate::util::get_full_path(index_state.metadata.as_ref(), ino)
-            .unwrap_or_else(|_| filename.clone());
-        let task = crate::task_queue::Task {
-            id: uuid::Uuid::new_v4().to_string(),
-            task_type: "rag_index".to_string(),
-            payload: serde_json::json!({
-                "uuid": file_uuid,
-                "filename": filename,
-                "path": full_path
-            }),
-        };
-        if let Err(e) = index_state.task_queue.enqueue(&task).await {
-            crate::api::util::log_api_error(
-                ino,
-                None,
-                Some(&full_path),
-                &format!("AI_index: Failed to enqueue WebDAV rag_index task: {}", e),
-            );
-        }
-    });
 }
 
 #[cfg(test)]

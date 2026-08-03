@@ -25,10 +25,6 @@ pub(super) async fn apply_text_edit(
     // 直後の連続編集が read の再実行なしで通るように、新内容のハッシュを記録する
     record_file_read(uid, &normalized_target, &sha256_text(&content));
     let _ = state
-        .editor_collab
-        .sync_from_disk(state, uuid, "save")
-        .await;
-    let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::FileModified {
             ino: updated.id,
@@ -194,13 +190,18 @@ pub(super) async fn execute_delete_file(
         parent.ctime = std::time::SystemTime::now();
         let _ = state.metadata.save_inode(Arc::new(parent));
     }
-    let _ = state
-        .event_tx
-        .send(crate::common::event::FsEvent::FileDeleted {
-            ino: inode.id,
-            parent_ino: inode.parent_id,
-            name: inode.name.clone(),
-        });
+    // File targets already emitted FileDeleted (with uuid) inside
+    // delete_recursive; only announce directory deletions here.
+    if inode.kind == FileKind::Directory {
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::FileDeleted {
+                ino: inode.id,
+                parent_ino: inode.parent_id,
+                name: inode.name.clone(),
+                file_uuid: None,
+            });
+    }
     Ok(json!({
         "status": "executed",
         "action": "delete_file",

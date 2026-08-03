@@ -12,6 +12,11 @@ pub enum FsEvent {
         ino: u64,
         parent_ino: u64,
         name: String,
+        /// CAS uuid of the deleted file. The inode is already gone when
+        /// subscribers run, so cleanup keyed on the uuid (Qdrant vectors via
+        /// rag_delete) must receive it in the event itself.
+        #[serde(default)]
+        file_uuid: Option<String>,
     },
     FileModified {
         ino: u64,
