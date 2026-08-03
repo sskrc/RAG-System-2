@@ -39,6 +39,10 @@ const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
 const DEFAULT_WHISPER_CPP_THREADS: usize = 4;
 const DEFAULT_WHISPER_CPP_MAX_LEN: usize = 0;
+/// whisper-server defaults to greedy sampling (beam_size = -1), which
+/// collapses long Japanese audio into a repeated hallucinated phrase.
+/// Match whisper-cli's default beam search instead.
+const DEFAULT_WHISPER_CPP_BEAM_SIZE: usize = 5;
 const INDEX_QUEUE_NAME: &str = "tasks:rag_index";
 const DELETE_QUEUE_NAME: &str = "tasks:rag_delete";
 const DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS: u64 = 1_572_864;
@@ -343,6 +347,7 @@ pub(crate) struct WhisperRuntime {
     model: Option<String>,
     threads: usize,
     max_len: usize,
+    beam_size: usize,
     no_gpu: bool,
     backend_state_dir: Option<PathBuf>,
 }
@@ -2911,6 +2916,7 @@ impl WhisperRuntime {
             model,
             threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
             max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
+            beam_size: env_usize("WHISPER_CPP_BEAM_SIZE", DEFAULT_WHISPER_CPP_BEAM_SIZE),
             no_gpu: env_bool("WHISPER_CPP_NO_GPU", false),
             backend_state_dir: backend_runtime::state_dir_from_env(
                 "WHISPER_CPP_BACKEND_STATE_DIR",
@@ -2946,6 +2952,8 @@ impl WhisperRuntime {
                 "auto",
                 "-ml",
                 &self.max_len.to_string(),
+                "-bs",
+                &self.beam_size.to_string(),
                 "-t",
                 &self.threads.to_string(),
             ]);
@@ -3035,7 +3043,9 @@ impl WhisperRuntime {
         let form = reqwest::multipart::Form::new()
             .part("file", part)
             .text("response_format", "verbose_json")
-            .text("temperature", "0.0");
+            .text("temperature", "0.0")
+            .text("beam_size", self.beam_size.to_string())
+            .text("best_of", self.beam_size.to_string());
         let response = session
             .client
             .post(format!("{}/inference", session.base_url))
@@ -3134,6 +3144,8 @@ impl WhisperRuntime {
             json_prefix.to_string_lossy().to_string(),
             "-ml".to_string(),
             self.max_len.to_string(),
+            "-bs".to_string(),
+            self.beam_size.to_string(),
             "-t".to_string(),
             self.threads.to_string(),
         ];
@@ -3382,28 +3394,27 @@ fn extract_transcription_chunks(payload: &Value) -> Vec<TranscriptionChunk> {
                 }
             }
         }
+        // HF-style "timestamp" arrays and top-level "start"/"end" (e.g.
+        // whisper-server verbose_json segments) are in seconds, not
+        // milliseconds — parse_offset_value would divide them by 1000.
         if start.is_none() || end.is_none() {
             if let Some(timestamp) = entry_obj.get("timestamp").and_then(Value::as_array) {
                 if timestamp.len() >= 2 {
                     if start.is_none() {
-                        start = timestamp.first().and_then(parse_offset_value);
+                        start = timestamp.first().and_then(parse_timestamp_value);
                     }
                     if end.is_none() {
-                        end = timestamp.get(1).and_then(parse_offset_value);
+                        end = timestamp.get(1).and_then(parse_timestamp_value);
                     }
                 }
             }
         }
         if start.is_none() || end.is_none() {
             if start.is_none() {
-                start = entry_obj.get("start").and_then(|value| {
-                    parse_offset_value(value).or_else(|| parse_timestamp_value(value))
-                });
+                start = entry_obj.get("start").and_then(parse_timestamp_value);
             }
             if end.is_none() {
-                end = entry_obj.get("end").and_then(|value| {
-                    parse_offset_value(value).or_else(|| parse_timestamp_value(value))
-                });
+                end = entry_obj.get("end").and_then(parse_timestamp_value);
             }
         }
         let Some(mut start) = start else {
@@ -3418,6 +3429,24 @@ fn extract_transcription_chunks(payload: &Value) -> Vec<TranscriptionChunk> {
         chunks.push(TranscriptionChunk { text, start, end });
     }
     chunks
+}
+
+/// True when a decode collapsed into a repetition loop (e.g. whisper-server
+/// hallucinating the same phrase for every window of a song): many chunks
+/// but almost no distinct texts. Choruses legitimately repeat lines, so the
+/// threshold is deliberately low.
+pub(crate) fn transcription_looks_degenerate(result: &TranscriptionResult) -> bool {
+    let texts: Vec<&str> = result
+        .chunks
+        .iter()
+        .map(|chunk| chunk.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    if texts.len() < 8 {
+        return false;
+    }
+    let unique: std::collections::HashSet<&str> = texts.iter().copied().collect();
+    (unique.len() as f64) < (texts.len() as f64) * 0.3
 }
 
 fn is_cjk_language(language: &str) -> bool {

@@ -94,6 +94,17 @@ const asFiniteNumber = (value: unknown): number | null => {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+// Same grouping as the People chips in MediaInfoSheet: videos carry one face
+// record per sampled frame, so face actions must target every record that
+// resolves to the same person/cluster, not just the representative one.
+const faceIdentityKey = (face: PreviewPhotoFace): string => (
+    face.person_id != null
+        ? `person:${face.person_id}`
+        : face.effective_cluster_id != null
+            ? `cluster:${face.effective_cluster_id}`
+            : `face:${face.id}`
+);
+
 type ZoomPoint = {
     x: number;
     y: number;
@@ -2978,23 +2989,38 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         await refreshAfterFaceAction();
     }, [refreshAfterFaceAction, requestPhotoApi, t]);
 
+    const listIdentitySiblingFaces = useCallback((face: PreviewPhotoFace): PreviewPhotoFace[] => {
+        const targetKey = faceIdentityKey(face);
+        const siblings = (finalPhotoDetail?.faces ?? []).filter((candidate) => (
+            candidate.manual_status !== 'not_a_face'
+            && candidate.manual_status !== 'ignored'
+            && faceIdentityKey(candidate) === targetKey
+        ));
+        return siblings.some((candidate) => candidate.id === face.id)
+            ? siblings
+            : [face, ...siblings];
+    }, [finalPhotoDetail?.faces]);
+
     const handleFaceMarkNotFace = useCallback(async (face: PreviewPhotoFace) => {
-        await requestPhotoApi(`/faces/${face.id}/not-a-face`, {
-            method: 'POST',
-            body: JSON.stringify({ note: 'full_preview_not_a_face' }),
-        });
+        for (const target of listIdentitySiblingFaces(face)) {
+            await requestPhotoApi(`/faces/${target.id}/not-a-face`, {
+                method: 'POST',
+                body: JSON.stringify({ note: 'full_preview_not_a_face' }),
+            });
+        }
         await refreshAfterFaceAction();
-    }, [refreshAfterFaceAction, requestPhotoApi]);
+    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi]);
 
     const handleFaceMoveToPerson = useCallback(async (
         face: PreviewPhotoFace,
         person: PreviewPhotoPerson,
     ) => {
+        const [firstFace, ...restFaces] = listIdentitySiblingFaces(face);
         let targetClusterId: number | null = (
             person.primary_cluster_id ?? person.cluster_ids[0] ?? null
         );
         if (targetClusterId == null) {
-            const moved = await requestPhotoApi(`/faces/${face.id}/move`, {
+            const moved = await requestPhotoApi(`/faces/${firstFace.id}/move`, {
                 method: 'POST',
                 body: JSON.stringify({
                     target_cluster_id: null,
@@ -3013,7 +3039,16 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 body: JSON.stringify({ person_id: person.id, relation: 'confirmed' }),
             });
         } else {
-            await requestPhotoApi(`/faces/${face.id}/move`, {
+            await requestPhotoApi(`/faces/${firstFace.id}/move`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    target_cluster_id: targetClusterId,
+                    note: 'full_preview_reassigned',
+                }),
+            });
+        }
+        for (const target of restFaces) {
+            await requestPhotoApi(`/faces/${target.id}/move`, {
                 method: 'POST',
                 body: JSON.stringify({
                     target_cluster_id: targetClusterId,
@@ -3022,18 +3057,31 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             });
         }
         await refreshAfterFaceAction();
-    }, [refreshAfterFaceAction, requestPhotoApi, t]);
+    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi, t]);
 
     const handleFaceUnassign = useCallback(async (face: PreviewPhotoFace) => {
-        await requestPhotoApi(`/faces/${face.id}/move`, {
+        const [firstFace, ...restFaces] = listIdentitySiblingFaces(face);
+        const moved = await requestPhotoApi(`/faces/${firstFace.id}/move`, {
             method: 'POST',
             body: JSON.stringify({
                 target_cluster_id: null,
                 note: 'full_preview_unassigned',
             }),
-        });
+        }) as PreviewPhotoFace;
+        // Keep the sibling frame records together in the newly created cluster
+        // instead of scattering them into one singleton cluster each.
+        const newClusterId = moved.effective_cluster_id ?? null;
+        for (const target of restFaces) {
+            await requestPhotoApi(`/faces/${target.id}/move`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    target_cluster_id: newClusterId,
+                    note: 'full_preview_unassigned',
+                }),
+            });
+        }
         await refreshAfterFaceAction();
-    }, [refreshAfterFaceAction, requestPhotoApi]);
+    }, [listIdentitySiblingFaces, refreshAfterFaceAction, requestPhotoApi]);
 
     const getInlinePreviewSection = useCallback((container: HTMLDivElement) => (
         container.scrollTop >= container.clientHeight * 0.5 ? 'info' : 'media'

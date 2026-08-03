@@ -67,14 +67,6 @@ const buildTranscriptUrl = (fileUuid: string, shareToken?: string) => {
     return `/api/fs/ai/transcript/${encodedUuid}`;
 };
 
-const buildSummaryUrl = (fileUuid: string, shareToken?: string) => {
-    const encodedUuid = encodeURIComponent(fileUuid);
-    if (shareToken) {
-        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/summary?uuid=${encodedUuid}&mode=full`;
-    }
-    return `/api/fs/ai/summary/${encodedUuid}?mode=full`;
-};
-
 const normalizeChunk = (chunk: unknown): TranscriptChunk | null => {
     if (!chunk || typeof chunk !== 'object') return null;
     const record = chunk as Record<string, unknown>;
@@ -121,37 +113,24 @@ const isTranscriptUnit = (unit: AiIndexUnit | null | undefined) => {
     return unitType === 'media_transcript' || unitType === 'transcript';
 };
 
+// The transcript API serves the timestamped chunks straight from the RDB
+// (media_transcriptions) exactly once; the AI index summary no longer
+// carries them, so there is no fallback URL.
 const loadTranscriptReport = async (fileUuid: string, shareToken?: string) => {
-    const urls = [
-        buildTranscriptUrl(fileUuid, shareToken),
-        buildSummaryUrl(fileUuid, shareToken),
-    ];
-    let lastStatus: number | null = null;
-
-    for (const url of urls) {
-        try {
-            const response = await fetch(url, {
-                credentials: 'include',
-            });
-            if (!response.ok) {
-                lastStatus = response.status;
-                continue;
-            }
-
-            const report = (await response.json()) as AiIndexReport;
-            const transcriptUnits = (report?.units || []).filter(isTranscriptUnit);
-            if (transcriptUnits.length === 0) {
-                lastStatus = response.status;
-                continue;
-            }
-
-            return transcriptUnits;
-        } catch {
-            lastStatus = lastStatus ?? 502;
-        }
+    const response = await fetch(buildTranscriptUrl(fileUuid, shareToken), {
+        credentials: 'include',
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
     }
 
-    throw new Error(`HTTP ${lastStatus ?? 502}`);
+    const report = (await response.json()) as AiIndexReport;
+    const transcriptUnits = (report?.units || []).filter(isTranscriptUnit);
+    if (transcriptUnits.length === 0) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+
+    return transcriptUnits;
 };
 
 const sentenceEndPattern = /[。！？!?]$/;

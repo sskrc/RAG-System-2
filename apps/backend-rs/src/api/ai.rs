@@ -513,18 +513,6 @@ fn field_string(payload: &Map<String, Value>, key: &str) -> String {
     value_to_text(payload.get(key))
 }
 
-fn extract_transcription_metadata(raw: Option<&Value>) -> Option<Map<String, Value>> {
-    raw?.as_object().cloned()
-}
-
-fn resolve_transcription_metadata(
-    state: &Arc<ApiState>,
-    file_uuid: &str,
-) -> Option<Map<String, Value>> {
-    let payload = load_transcription_payload(state, file_uuid)?;
-    extract_transcription_metadata(Some(&payload))
-}
-
 fn transcription_field_value(transcription: &Map<String, Value>, keys: &[&str]) -> Option<Value> {
     for key in keys {
         if let Some(value) = transcription.get(*key) {
@@ -534,13 +522,14 @@ fn transcription_field_value(transcription: &Map<String, Value>, keys: &[&str]) 
     None
 }
 
+/// Expand the RDB transcription payload (media_transcriptions) into
+/// transcription_* fields, including timestamped chunks. Used ONLY by the
+/// transcript API: the AI index detail must stay bound to Qdrant payloads,
+/// which never carry timestamps.
 fn inject_transcription_custom_fields(
     custom_fields: &mut Map<String, Value>,
-    transcription: Option<&Map<String, Value>>,
+    transcription: &Map<String, Value>,
 ) {
-    let Some(transcription) = transcription else {
-        return;
-    };
 
     if let Some(value) =
         transcription_field_value(transcription, &["provider", "transcription_provider"])
@@ -887,12 +876,13 @@ fn build_summary_unit(
     unit_type: &str,
     search_role: &str,
     modality: &str,
-    transcription: Option<&Map<String, Value>>,
 ) -> Value {
     let point_id = value_to_text(Some(&point.id));
     let mut payload_keys = payload.keys().cloned().collect::<Vec<_>>();
     payload_keys.sort();
 
+    // The AI index detail reflects the Qdrant payload as-is; RDB-side
+    // transcription data (timestamped chunks) must not leak in here.
     let mut custom_fields = Map::new();
     for key in &payload_keys {
         if !QDRANT_CORE_PAYLOAD_FIELDS.contains(&key.as_str()) {
@@ -902,7 +892,6 @@ fn build_summary_unit(
             );
         }
     }
-    inject_transcription_custom_fields(&mut custom_fields, transcription);
 
     let filename_value = filename
         .map(|value| Value::String(value.to_string()))
@@ -950,62 +939,12 @@ fn build_summary_unit(
     })
 }
 
-fn build_transcript_unit(
-    point: &QdrantPoint,
-    payload: &Map<String, Value>,
-    filename: Option<&str>,
-    path: Option<&str>,
-    unit_type: &str,
-    search_role: &str,
-    modality: &str,
-    transcription: Option<&Map<String, Value>>,
-) -> Value {
-    let point_id = value_to_text(Some(&point.id));
-    let mut payload_keys = payload.keys().cloned().collect::<Vec<_>>();
-    payload_keys.sort();
-
-    let mut custom_fields = Map::new();
-    for key in &payload_keys {
-        if !QDRANT_CORE_PAYLOAD_FIELDS.contains(&key.as_str()) {
-            custom_fields.insert(
-                key.clone(),
-                payload.get(key).cloned().unwrap_or(Value::Null),
-            );
-        }
-    }
-    inject_transcription_custom_fields(&mut custom_fields, transcription);
-
-    let filename_value = filename
-        .map(|value| Value::String(value.to_string()))
-        .or_else(|| payload.get("filename").cloned())
-        .unwrap_or(Value::Null);
-    let path_value = path
-        .map(|value| Value::String(value.to_string()))
-        .or_else(|| payload.get("path").cloned())
-        .unwrap_or(Value::Null);
-
-    json!({
-        "point_id": point_id,
-        "unit_index": payload.get("unit_index").cloned().unwrap_or(Value::Null),
-        "unit_type": unit_type,
-        "unit_type_label": localized_unit_type_label(unit_type),
-        "modality": modality,
-        "search_role": search_role,
-        "search_role_label": localized_search_role_label(payload),
-        "filename": filename_value,
-        "path": path_value,
-        "source_text": field_string(payload, "source_text"),
-        "custom_fields": custom_fields,
-    })
-}
-
 async fn build_index_report(
     state: &Arc<ApiState>,
     file_uuid: &str,
     units_limit: Option<usize>,
 ) -> Value {
     let (mut filename, mut path) = resolve_current_projection(state, file_uuid);
-    let transcription_metadata = resolve_transcription_metadata(state, file_uuid);
     let mut points = if units_limit.is_none() {
         scroll_index_points(state, file_uuid, None, None, None).await
     } else {
@@ -1119,7 +1058,6 @@ async fn build_index_report(
             &unit_type,
             &search_role,
             &modality,
-            transcription_metadata.as_ref(),
         ));
     }
 
@@ -1168,127 +1106,74 @@ async fn build_index_report(
     })
 }
 
+/// Transcript API: reads ONLY the RDB media_transcriptions payload.
+/// Timestamped chunks live exclusively in the RDB; Qdrant holds the plain
+/// transcript text for search. The response carries the chunk list exactly
+/// once, wrapped in a single unit for frontend compatibility.
 async fn build_transcript_report(state: &Arc<ApiState>, file_uuid: &str) -> Value {
-    let (mut filename, mut path) = resolve_current_projection(state, file_uuid);
-    let transcription_metadata = resolve_transcription_metadata(state, file_uuid);
-    let mut points = scroll_index_points(
-        state,
-        file_uuid,
-        None,
-        Some("unit_index"),
-        Some("media_transcript"),
-    )
-    .await;
+    let (filename, path) = resolve_current_projection(state, file_uuid);
 
-    if points.is_empty() {
-        return json!({
+    fn empty_report(file_uuid: &str, filename: &Option<String>, path: &Option<String>) -> Value {
+        json!({
             "file_uuid": file_uuid,
             "filename": filename,
             "path": path,
-            "collection": qdrant_collection_name(),
             "schema_version": 5,
+            "source": "media_transcriptions",
             "point_count": 0,
             "counts": {
                 "unit_types": {},
                 "search_roles": {},
                 "modalities": {},
             },
-            "index_shape": {
-                "storage": "dense_vector + payload",
-            },
             "units": [],
-        });
+        })
     }
 
-    points.sort_by_key(|point| {
-        let payload = point.payload.as_ref();
-        safe_int(payload.and_then(|payload| payload.get("unit_index")), 0)
+    let Some(transcription) = load_transcription_payload(state, file_uuid)
+        .and_then(|payload| payload.as_object().cloned())
+    else {
+        return empty_report(file_uuid, &filename, &path);
+    };
+
+    let text = transcription_field_value(&transcription, &["text", "transcription_text"])
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default();
+    let has_chunks = transcription_field_value(&transcription, &["chunks", "transcription_chunks"])
+        .and_then(|value| value.as_array().map(|items| !items.is_empty()))
+        .unwrap_or(false);
+    if text.trim().is_empty() && !has_chunks {
+        return empty_report(file_uuid, &filename, &path);
+    }
+
+    let mut custom_fields = Map::new();
+    inject_transcription_custom_fields(&mut custom_fields, &transcription);
+
+    let unit = json!({
+        "unit_index": 0,
+        "unit_type": "media_transcript",
+        "unit_type_label": localized_unit_type_label("media_transcript"),
+        "modality": "media",
+        "search_role": "transcript",
+        "filename": filename,
+        "path": path,
+        "source_text": text,
+        "custom_fields": custom_fields,
     });
-
-    let mut unit_type_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut search_role_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut modality_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut units = Vec::new();
-
-    for point in &points {
-        let payload = point.payload.clone().unwrap_or_default();
-        if filename.is_none() {
-            let point_filename = field_string(&payload, "filename");
-            if !point_filename.is_empty() {
-                filename = Some(point_filename);
-            }
-        }
-        if path.is_none() {
-            let point_path = {
-                let indexed_path = field_string(&payload, "indexed_path");
-                if indexed_path.is_empty() {
-                    field_string(&payload, "path")
-                } else {
-                    indexed_path
-                }
-            };
-            if !point_path.is_empty() {
-                path = Some(point_path);
-            }
-        }
-
-        let unit_type = {
-            let value = field_string(&payload, "unit_type");
-            if value.is_empty() {
-                "media_transcript".to_string()
-            } else {
-                value
-            }
-        };
-        let search_role = {
-            let value = field_string(&payload, "search_role");
-            if !value.is_empty() {
-                value
-            } else {
-                "transcript".to_string()
-            }
-        };
-        let modality = {
-            let value = field_string(&payload, "modality");
-            if value.is_empty() {
-                "unknown".to_string()
-            } else {
-                value
-            }
-        };
-
-        increment_counter(&mut unit_type_counts, &unit_type);
-        increment_counter(&mut search_role_counts, &search_role);
-        increment_counter(&mut modality_counts, &modality);
-
-        units.push(build_transcript_unit(
-            point,
-            &payload,
-            filename.as_deref(),
-            path.as_deref(),
-            &unit_type,
-            &search_role,
-            &modality,
-            transcription_metadata.as_ref(),
-        ));
-    }
 
     json!({
         "file_uuid": file_uuid,
         "filename": filename,
         "path": path,
-        "collection": qdrant_collection_name(),
         "schema_version": 5,
-        "point_count": points.len(),
+        "source": "media_transcriptions",
+        "point_count": 1,
         "counts": {
-            "unit_types": unit_type_counts,
-            "search_roles": search_role_counts,
-            "modalities": modality_counts,
+            "unit_types": {"media_transcript": 1},
+            "search_roles": {"transcript": 1},
+            "modalities": {"media": 1},
         },
-        "index_shape": {
-            "storage": "dense_vector + payload",
-        },
-        "units": units,
+        "units": [unit],
     })
 }
 

@@ -18,7 +18,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::rag_index_worker::{WhisperRuntime, WhisperServerSession};
+use super::rag_index_worker::{
+    transcription_looks_degenerate, WhisperRuntime, WhisperServerSession,
+};
 
 struct ServiceState {
     runtime: WhisperRuntime,
@@ -167,6 +169,32 @@ async fn transcribe(
         None => Err("whisper-server failed to start".to_string()),
     };
     let outcome = match outcome {
+        // whisper-server's decoder state degrades across requests: the same
+        // audio that decodes fine on a fresh server collapses into one
+        // hallucinated phrase per window after a few files. Treat a
+        // degenerate result like a failure — kill the server so the next
+        // file starts clean, and redo this file via the CLI.
+        Ok(result) if transcription_looks_degenerate(&result) => {
+            eprintln!(
+                "whisper service: server output looks like a repetition loop; restarting server and using CLI fallback"
+            );
+            if let Some(active) = session.take() {
+                active.shutdown().await;
+            }
+            match state
+                .runtime
+                .transcribe_media_file(&media_path, "upload", "media")
+                .await
+            {
+                Ok(cli_result) => Ok(cli_result),
+                Err(error) => {
+                    eprintln!(
+                        "whisper service: CLI fallback failed ({error}); keeping server output"
+                    );
+                    Ok(result)
+                }
+            }
+        }
         Ok(result) => Ok(result),
         Err(server_error) => {
             eprintln!("whisper service: server path failed ({server_error}); using CLI fallback");

@@ -11,6 +11,8 @@ import { getStatusString } from '../../services/ConversionService';
 import { getJobStatus as getImageUpscaleJobStatus } from '../../services/ImageUpscaleService';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
+import { Thumbnail } from '../FileExplorer/Components/Thumbnail';
+import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../../utils/chatHistoryStorage';
 
@@ -669,6 +671,37 @@ const mergePresentedFiles = (existing: PresentedFileItem[] = [], incoming: Prese
     return merged;
 };
 
+// Minimal Inode for the Thumbnail component; real metadata is resolved when the preview opens.
+const presentedFileToInode = (file: PresentedFileItem): Inode => ({
+    id: 0,
+    parent_id: 0,
+    name: file.filename || file.path || 'File',
+    kind: file.is_dir ? 'Directory' : 'File',
+    size: file.size ?? 0,
+    mtime: '',
+    file_uuid: file.uuid?.trim() || null,
+    content_hash: null,
+    acl: { entries: {}, inherit: false, inherit_owner: false },
+    owner_uid: 0,
+    owner_gid: 0,
+    mode: 0,
+});
+
+const resolvePresentedFileInode = async (token: string): Promise<Inode | undefined> => {
+    try {
+        const resp = await axios.get(`/api/fs/metadata/uuid/${encodeURIComponent(token)}`);
+        return resp.data as Inode;
+    } catch {
+        if (!/^\d+$/.test(token)) return undefined;
+        try {
+            const resp = await axios.get(`/api/fs/metadata/${token}`);
+            return resp.data as Inode;
+        } catch {
+            return undefined;
+        }
+    }
+};
+
 const messageHasTimelineThinking = (message: Message) => (
     (message.toolTrace || []).some((trace) => trace.type === 'thinking' && Boolean((trace.content || '').trim()))
 );
@@ -687,7 +720,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
-    const [previewTarget, setPreviewTarget] = useState<{ uuid: string; filename: string } | null>(null);
+    const [previewTarget, setPreviewTarget] = useState<{ uuid: string; filename: string; inode?: Inode } | null>(null);
     const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
     const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
     const [dragActive, setDragActive] = useState(false);
@@ -719,6 +752,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const historySaveRequestSeqRef = useRef(0);
     const historyRestoreRequestSeqRef = useRef(0);
     const editAbortPendingRef = useRef(false);
+    const previewRequestSeqRef = useRef(0);
+    const previewHistoryActiveRef = useRef(false);
     const stoppedTextRef = useRef(t('chat.stopped'));
     const stickToBottomRef = useRef(true);
 
@@ -1964,12 +1999,48 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         : t('chat.subtitle');
 
     const openPresentedFilePreview = (file: PresentedFileItem) => {
-        if (!file.uuid?.trim() || file.is_dir) return;
-        setPreviewTarget({
-            uuid: file.uuid,
-            filename: file.filename || file.path || 'File',
-        });
+        const uuid = file.uuid?.trim();
+        if (!uuid || file.is_dir) return;
+        const filename = file.filename || file.path || 'File';
+        const requestSeq = ++previewRequestSeqRef.current;
+        void (async () => {
+            // Resolve the full inode so the overlay takes the same path as the
+            // regular explorer preview (storage_mode, size, mime, preview URLs).
+            const inode = await resolvePresentedFileInode(uuid);
+            if (previewRequestSeqRef.current !== requestSeq) return;
+            setPreviewTarget({ uuid, filename, inode });
+        })();
     };
+
+    const closePreview = useCallback(() => {
+        if (previewHistoryActiveRef.current) {
+            // Consume the history entry we pushed; the popstate handler closes the preview.
+            window.history.back();
+        } else {
+            setPreviewTarget(null);
+        }
+    }, []);
+
+    const previewOpen = Boolean(previewTarget);
+    useEffect(() => {
+        if (!previewOpen) return;
+        window.history.pushState({ ...(window.history.state ?? {}), aiChatPreview: true }, '', window.location.href);
+        previewHistoryActiveRef.current = true;
+        const handlePopState = () => {
+            previewHistoryActiveRef.current = false;
+            setPreviewTarget(null);
+        };
+        window.addEventListener('popstate', handlePopState);
+        return () => {
+            window.removeEventListener('popstate', handlePopState);
+            if (previewHistoryActiveRef.current) {
+                // Preview closed without a popstate (cleared programmatically or
+                // component unmounted): drop the stray history entry.
+                previewHistoryActiveRef.current = false;
+                window.history.back();
+            }
+        };
+    }, [previewOpen]);
 
     const openPresentedFileInExplorer = (file: PresentedFileItem) => {
         if (!file.uuid?.trim()) return;
@@ -2258,11 +2329,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         textAlign: 'left',
                                         cursor: canPreview ? 'pointer' : 'default',
                                         display: 'flex',
-                                        gap: '8px',
+                                        gap: '10px',
                                         alignItems: 'flex-start',
                                     }}
                                 >
-                                    <FileText size={14} style={{ flexShrink: 0, marginTop: '2px', color: 'var(--text-muted)' }} />
+                                    <span
+                                        style={{
+                                            width: '44px',
+                                            height: '44px',
+                                            flexShrink: 0,
+                                            borderRadius: '6px',
+                                            overflow: 'hidden',
+                                            background: 'rgba(255,255,255,0.04)',
+                                            border: '1px solid var(--border-color)',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                        }}
+                                    >
+                                        <Thumbnail file={presentedFileToInode(file)} size={44} />
+                                    </span>
                                     <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                                         <span style={{ fontSize: '13px', fontWeight: 700, overflowWrap: 'anywhere' }}>
                                             {file.filename || file.path}
@@ -3422,9 +3508,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             </div>
             {previewTarget && (
                 <FullPreviewOverlay
+                    file={previewTarget.inode}
                     fileUuid={previewTarget.uuid}
                     filename={previewTarget.filename}
-                    onClose={() => setPreviewTarget(null)}
+                    onClose={closePreview}
                 />
             )}
         </div>

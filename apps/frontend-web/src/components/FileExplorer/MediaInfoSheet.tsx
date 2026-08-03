@@ -1367,7 +1367,21 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
     const peopleFaces = useMemo(() => {
         const unknownPerson = t('preview.mediaInfo.unknownPerson', 'Unknown');
-        return faces.map((face) => ({
+        // Videos carry one face record per sampled frame, so collapse records
+        // that resolve to the same person/cluster into a single chip.
+        const byIdentity = new Map<string, PreviewPhotoFace>();
+        for (const face of faces) {
+            const identity = face.person_id != null
+                ? `person:${face.person_id}`
+                : face.effective_cluster_id != null
+                    ? `cluster:${face.effective_cluster_id}`
+                    : `face:${face.id}`;
+            const current = byIdentity.get(identity);
+            if (!current || (face.confidence ?? 0) > (current.confidence ?? 0)) {
+                byIdentity.set(identity, face);
+            }
+        }
+        return Array.from(byIdentity.values()).map((face) => ({
             face,
             name: face.person_is_unnamed ? '' : (asText(face.person_name) || ''),
             accessibleName: face.person_is_unnamed
