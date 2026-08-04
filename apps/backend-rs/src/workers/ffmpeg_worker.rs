@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
+use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
 
@@ -98,6 +99,7 @@ impl ConversionManager {
     pub fn start_job(
         &self,
         source: String,
+        source_media_type: &'static str,
         format: String,
         options: Option<HashMap<String, String>>,
         output_filename: String,
@@ -179,6 +181,7 @@ impl ConversionManager {
                 jobs_clone.clone(),
                 job_id_clone.clone(),
                 source,
+                source_media_type,
                 temp_output_str.clone(),
                 format,
                 options,
@@ -537,10 +540,135 @@ impl ConversionManager {
         }
     }
 
+    fn build_ffmpeg_command(
+        source: &str,
+        target: &str,
+        format: &str,
+        options: Option<&HashMap<String, String>>,
+        hw: Option<FfmpegHwAccel>,
+    ) -> Command {
+        let mut cmd = Command::new("ffmpeg");
+        cmd.arg("-y");
+
+        let hw_mp4_encode = target.ends_with(".mp4");
+        match hw {
+            Some(FfmpegHwAccel::Cuda) => {
+                // NVDEC decode; frames return to system memory so any encoder
+                // (h264_nvenc included — it uploads internally) can consume them.
+                cmd.args(&["-hwaccel", "cuda"]);
+            }
+            Some(FfmpegHwAccel::Vaapi) => {
+                cmd.args(&["-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128"]);
+                if hw_mp4_encode {
+                    // h264_vaapi consumes VAAPI surfaces; keep frames on the GPU.
+                    // For software targets (webm/gif/...) frames must come back
+                    // to system memory, so no output format is forced there.
+                    cmd.args(&["-hwaccel_output_format", "vaapi"]);
+                }
+            }
+            None => {}
+        }
+
+        cmd.arg("-i").arg(source);
+        cmd.arg("-progress").arg("pipe:1");
+
+        let mut vcodec_set = false;
+        if let Some(opts) = options {
+            if let Some(q) = opts.get("quality") {
+                let qp = match q.as_str() {
+                    "high" => Some("18"),
+                    "medium" => Some("23"),
+                    "low" => Some("28"),
+                    _ => None,
+                };
+                if let Some(qp) = qp {
+                    match hw {
+                        Some(FfmpegHwAccel::Cuda) if hw_mp4_encode => {
+                            cmd.args(&["-c:v", "h264_nvenc", "-cq", qp]);
+                            vcodec_set = true;
+                        }
+                        Some(FfmpegHwAccel::Vaapi) if hw_mp4_encode => {
+                            cmd.args(&["-c:v", "h264_vaapi", "-qp", qp]);
+                            vcodec_set = true;
+                        }
+                        _ => {
+                            cmd.args(&["-crf", qp]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Ensure some defaults if no encoder specified
+        if hw_mp4_encode && !vcodec_set {
+            match hw {
+                Some(FfmpegHwAccel::Cuda) => {
+                    cmd.args(&["-c:v", "h264_nvenc"]);
+                }
+                Some(FfmpegHwAccel::Vaapi) => {
+                    cmd.args(&["-c:v", "h264_vaapi"]);
+                }
+                None => {}
+            }
+        }
+
+        if requires_single_frame_image_output(format) {
+            cmd.args(&["-frames:v", "1"]);
+        }
+
+        cmd.arg(target);
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+        cmd
+    }
+
+    async fn execute_ffmpeg(
+        jobs: &Arc<Mutex<HashMap<String, ConversionJob>>>,
+        job_id: &str,
+        mut cmd: Command,
+        duration: f64,
+    ) -> std::io::Result<(std::process::ExitStatus, String)> {
+        let mut child = cmd.spawn()?;
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take();
+        let stderr_task = tokio::spawn(async move {
+            let mut text = String::new();
+            if let Some(mut stderr) = stderr {
+                let _ = stderr.read_to_string(&mut text).await;
+            }
+            text
+        });
+        let mut reader = BufReader::new(stdout).lines();
+
+        while let Ok(Some(line)) = reader.next_line().await {
+            let line = line.trim().to_string();
+            if line.starts_with("out_time_us=") {
+                if let Ok(us) = line["out_time_us=".len()..].parse::<u64>() {
+                    let current_seconds = us as f64 / 1_000_000.0;
+                    if duration > 0.0 {
+                        let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
+                        let mut jobs_guard = jobs.lock().unwrap();
+                        if let Some(job) = jobs_guard.get_mut(job_id) {
+                            job.progress = progress;
+                        }
+                    }
+                }
+            }
+            if line == "progress=end" {
+                break;
+            }
+        }
+
+        let stderr_text = stderr_task.await.unwrap_or_default();
+        let status = child.wait().await?;
+        Ok((status, stderr_text))
+    }
+
     async fn run_ffmpeg(
         jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
         job_id: String,
         source: String,
+        source_media_type: &'static str,
         target: String,
         format: String,
         options: Option<HashMap<String, String>>,
@@ -555,153 +683,90 @@ impl ConversionManager {
             }
         }
 
-        let mut cmd = Command::new("ffmpeg");
-        cmd.arg("-y");
+        // Hardware acceleration for video inputs only: forcing hwaccel onto
+        // image decoders (mjpeg/png/...) or cover-art streams in audio files
+        // makes ffmpeg abort with "No device available for decoder". The probe
+        // verifies the driver stack actually works, and a failed hardware
+        // attempt still falls back to the software pipeline once.
+        let mut hw = if source_media_type == "video" {
+            crate::common::hwaccel::ffmpeg_hwaccel()
+        } else {
+            None
+        };
 
-        // Basic Hardware Acceleration Detection (VAAPI)
-        let has_vaapi = std::path::Path::new("/dev/dri/renderD128").exists();
-        if has_vaapi {
-            cmd.args(&[
-                "-hwaccel",
-                "vaapi",
-                "-hwaccel_device",
-                "/dev/dri/renderD128",
-                "-hwaccel_output_format",
-                "vaapi",
-            ]);
-        }
-
-        cmd.arg("-i").arg(&source);
-        cmd.arg("-progress").arg("pipe:1");
-
-        let mut vcodec_set = false;
-        if let Some(opts) = options {
-            if let Some(q) = opts.get("quality") {
-                match q.as_str() {
-                    "high" => {
-                        if has_vaapi && target.ends_with(".mp4") {
-                            cmd.args(&["-c:v", "h264_vaapi", "-qp", "18"]);
-                            vcodec_set = true;
-                        } else {
-                            cmd.args(&["-crf", "18"]);
-                        }
+        loop {
+            let cmd = Self::build_ffmpeg_command(&source, &target, &format, options.as_ref(), hw);
+            let (err_msg, exit_code) = match Self::execute_ffmpeg(&jobs, &job_id, cmd, duration)
+                .await
+            {
+                Ok((status, _)) if status.success() => {
+                    let mut jobs_guard = jobs.lock().unwrap();
+                    if let Some(job) = jobs_guard.get_mut(&job_id) {
+                        job.status = JobStatus::Completed;
+                        job.progress = 100.0;
                     }
-                    "medium" => {
-                        if has_vaapi && target.ends_with(".mp4") {
-                            cmd.args(&["-c:v", "h264_vaapi", "-qp", "23"]);
-                            vcodec_set = true;
-                        } else {
-                            cmd.args(&["-crf", "23"]);
-                        }
-                    }
-                    "low" => {
-                        if has_vaapi && target.ends_with(".mp4") {
-                            cmd.args(&["-c:v", "h264_vaapi", "-qp", "28"]);
-                            vcodec_set = true;
-                        } else {
-                            cmd.args(&["-crf", "28"]);
-                        }
-                    }
-                    _ => {}
+                    return;
                 }
-            }
-        }
-
-        // Ensure some defaults if no encoder specified
-        if has_vaapi && target.ends_with(".mp4") && !vcodec_set {
-            cmd.args(&["-c:v", "h264_vaapi"]);
-        }
-
-        if requires_single_frame_image_output(&format) {
-            cmd.args(&["-frames:v", "1"]);
-        }
-
-        cmd.arg(&target);
-        cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::piped());
-
-        match cmd.spawn() {
-            Ok(mut child) => {
-                let stdout = child.stdout.take().unwrap();
-                let stderr = child.stderr.take();
-                let stderr_task = tokio::spawn(async move {
-                    let mut text = String::new();
-                    if let Some(mut stderr) = stderr {
-                        let _ = stderr.read_to_string(&mut text).await;
-                    }
-                    text
-                });
-                let mut reader = BufReader::new(stdout).lines();
-
-                while let Ok(Some(line)) = reader.next_line().await {
-                    let line = line.trim().to_string();
-                    if line.starts_with("out_time_us=") {
-                        if let Ok(us) = line["out_time_us=".len()..].parse::<u64>() {
-                            let current_seconds = us as f64 / 1_000_000.0;
-                            if duration > 0.0 {
-                                let progress =
-                                    (current_seconds / duration * 100.0).min(99.0) as f32;
-                                let mut jobs_guard = jobs.lock().unwrap();
-                                if let Some(job) = jobs_guard.get_mut(&job_id) {
-                                    job.progress = progress;
-                                }
-                            }
-                        }
-                    }
-                    if line == "progress=end" {
-                        break;
-                    }
+                Ok((status, stderr_text)) => {
+                    let detail = stderr_text
+                        .lines()
+                        .rev()
+                        .find(|line| !line.trim().is_empty())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    let err_msg = if detail.is_empty() {
+                        format!("FFMPEG exited with {}", status)
+                    } else {
+                        format!("FFMPEG exited with {}: {}", status, detail)
+                    };
+                    (err_msg, status.code().unwrap_or(1))
                 }
+                Err(e) => (e.to_string(), 1),
+            };
 
-                let stderr_text = stderr_task.await.unwrap_or_default();
-                match child.wait().await {
-                    Ok(status) => {
-                        let mut jobs_guard = jobs.lock().unwrap();
-                        if let Some(job) = jobs_guard.get_mut(&job_id) {
-                            if status.success() {
-                                job.status = JobStatus::Completed;
-                                job.progress = 100.0;
-                            } else {
-                                let detail = stderr_text
-                                    .lines()
-                                    .rev()
-                                    .find(|line| !line.trim().is_empty())
-                                    .unwrap_or("")
-                                    .trim();
-                                let err_msg = if detail.is_empty() {
-                                    format!("FFMPEG exited with {}", status)
-                                } else {
-                                    format!("FFMPEG exited with {}: {}", status, detail)
-                                };
-                                job.status = JobStatus::Failed(err_msg.clone());
-                                // Log failure
-                                let _ = metadata.log_audit(crate::common::audit::AuditEntry {
-                                    id: None,
-                                    timestamp: std::time::SystemTime::now(),
-                                    uid: 1000, // Should probably pass UID to run_ffmpeg, but for now 1000
-                                    gid: 1000,
-                                    action: "ERROR".to_string(),
-                                    path: source.clone(),
-                                    status: status.code().unwrap_or(1),
-                                    detail: Some(format!("service=FFMPEG; {}", err_msg)),
-                                });
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        let mut jobs_guard = jobs.lock().unwrap();
-                        if let Some(job) = jobs_guard.get_mut(&job_id) {
-                            job.status = JobStatus::Failed(e.to_string());
-                        }
-                    }
-                }
-            }
-            Err(e) => {
+            if let Some(accel) = hw {
+                hw = None;
+                crate::util::log_event(
+                    metadata.as_ref(),
+                    "FFMPEG",
+                    "RETRY",
+                    "WARN",
+                    0,
+                    None,
+                    Some(&source),
+                    &format!(
+                        "{} attempt failed for job {}, retrying with software pipeline: {}",
+                        accel.name(),
+                        job_id,
+                        err_msg
+                    ),
+                );
                 let mut jobs_guard = jobs.lock().unwrap();
                 if let Some(job) = jobs_guard.get_mut(&job_id) {
-                    job.status = JobStatus::Failed(e.to_string());
+                    job.progress = 0.0;
+                }
+                continue;
+            }
+
+            {
+                let mut jobs_guard = jobs.lock().unwrap();
+                if let Some(job) = jobs_guard.get_mut(&job_id) {
+                    job.status = JobStatus::Failed(err_msg.clone());
                 }
             }
+            // Log failure
+            let _ = metadata.log_audit(crate::common::audit::AuditEntry {
+                id: None,
+                timestamp: std::time::SystemTime::now(),
+                uid: 1000, // Should probably pass UID to run_ffmpeg, but for now 1000
+                gid: 1000,
+                action: "ERROR".to_string(),
+                path: source.clone(),
+                status: exit_code,
+                detail: Some(format!("service=FFMPEG; {}", err_msg)),
+            });
+            return;
         }
     }
 }

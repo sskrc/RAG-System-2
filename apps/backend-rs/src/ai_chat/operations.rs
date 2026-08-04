@@ -281,6 +281,7 @@ pub(super) async fn execute_ffmpeg_operation(
         );
         let job_id = state.conversion_manager.start_job(
             source_path.to_string_lossy().into_owned(),
+            source_media_type,
             target_format.to_string(),
             ffmpeg_options.clone(),
             output_filename.clone(),

@@ -141,6 +141,8 @@
         "aiIndexEmbeddingText": "Embedding input",
         "aiIndexPayloadKeys": "Payload keys",
         "aiIndexCustomMetadata": "Custom metadata",
+        "aiIndexPrimaryContent": "Primary content",
+        "aiIndexDetailTexts": "Text fields",
         "aiIndexStoredPayload": "Stored Qdrant payload",
         "aiIndexEmptyPayload": "This point has no payload.",
         "aiIndexOpenFull": "Open full index",

@@ -713,7 +713,15 @@ impl PhotoStore {
                 a.owner_uid,
                 a.title,
                 a.description,
-                a.cover_asset_id,
+                COALESCE(
+                    a.cover_asset_id,
+                    (
+                        SELECT i2.asset_id FROM photo_album_items i2
+                        WHERE i2.album_id = a.id
+                        ORDER BY i2.position ASC, i2.asset_id ASC
+                        LIMIT 1
+                    )
+                ) AS cover_asset_id,
                 COUNT(i.asset_id) AS item_count,
                 a.created_at,
                 a.updated_at
@@ -2903,7 +2911,15 @@ fn load_album(
             a.owner_uid,
             a.title,
             a.description,
-            a.cover_asset_id,
+            COALESCE(
+                a.cover_asset_id,
+                (
+                    SELECT i2.asset_id FROM photo_album_items i2
+                    WHERE i2.album_id = a.id
+                    ORDER BY i2.position ASC, i2.asset_id ASC
+                    LIMIT 1
+                )
+            ) AS cover_asset_id,
             COUNT(i.asset_id) AS item_count,
             a.created_at,
             a.updated_at
@@ -3798,7 +3814,37 @@ fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusqlite::Resul
         }
     }
 
+    // 双方向登録で残った冗長グループ(メンバー集合が他グループの
+    // 部分集合または同一)を削除対象にする。同一集合は古い方を残す
+    let mut member_sets: Vec<(i64, HashSet<i64>)> = groups
+        .iter()
+        .map(|(group_id, items)| {
+            (
+                *group_id,
+                items.iter().map(|item| item.asset_id).collect(),
+            )
+        })
+        .collect();
+    member_sets.sort_by(|left, right| {
+        right.1.len().cmp(&left.1.len()).then(left.0.cmp(&right.0))
+    });
     let mut invalid_group_ids = Vec::new();
+    let mut kept_indices: Vec<usize> = Vec::new();
+    for idx in 0..member_sets.len() {
+        let (group_id, members) = &member_sets[idx];
+        if kept_indices
+            .iter()
+            .any(|&kept| members.is_subset(&member_sets[kept].1))
+        {
+            invalid_group_ids.push(*group_id);
+        } else {
+            kept_indices.push(idx);
+        }
+    }
+    for group_id in &invalid_group_ids {
+        groups.remove(group_id);
+    }
+
     let mut score_updates = Vec::new();
     for (group_id, items) in groups {
         let Some(anchor) = items.iter().find(|item| item.rank == Some(0)).or_else(|| {
@@ -4425,7 +4471,56 @@ fn refresh_similarity_for_asset(
     }
 
     candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
-    let best_score = candidates
+    let top_candidates: Vec<(i64, f32)> = candidates.into_iter().take(20).collect();
+    let mut member_ids: HashSet<i64> = top_candidates.iter().map(|(id, _)| *id).collect();
+    member_ids.insert(asset_id);
+
+    // 1↔2 の双方向登録で同一ペアが2グループ表示されるのを防ぐ:
+    // 既存 pending グループが新メンバー集合を包含していれば作成をスキップし、
+    // 逆に既存側が部分集合なら新グループで置き換える
+    let mut existing_groups: HashMap<i64, HashSet<i64>> = HashMap::new();
+    {
+        let placeholders = vec!["?"; member_ids.len()].join(", ");
+        let sql = format!(
+            r#"
+            SELECT g.id, i.asset_id
+            FROM photo_similarity_groups g
+            JOIN photo_similarity_items i ON i.group_id = g.id
+            WHERE g.status = 'pending'
+              AND g.reason = 'near_duplicate'
+              AND g.id IN (
+                  SELECT DISTINCT group_id
+                  FROM photo_similarity_items
+                  WHERE asset_id IN ({placeholders})
+              )
+            "#
+        );
+        let member_params: Vec<i64> = member_ids.iter().copied().collect();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(member_params.iter()), |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        for row in rows {
+            let (group_id, member_id) = row?;
+            existing_groups.entry(group_id).or_default().insert(member_id);
+        }
+    }
+    if let Some((existing_id, _)) = existing_groups
+        .iter()
+        .find(|(_, members)| member_ids.is_subset(members))
+    {
+        return Ok(Some(*existing_id));
+    }
+    for (group_id, members) in &existing_groups {
+        if members.is_subset(&member_ids) {
+            conn.execute(
+                "DELETE FROM photo_similarity_groups WHERE id = ?1",
+                params![group_id],
+            )?;
+        }
+    }
+
+    let best_score = top_candidates
         .first()
         .map(|(_, score)| *score as f64)
         .unwrap_or(0.0);
@@ -4464,7 +4559,7 @@ fn refresh_similarity_for_asset(
         "#,
         params![group_id, asset_id, now],
     )?;
-    for (rank, (candidate_id, score)) in candidates.into_iter().take(20).enumerate() {
+    for (rank, (candidate_id, score)) in top_candidates.into_iter().enumerate() {
         conn.execute(
             r#"
             INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
@@ -5192,6 +5287,92 @@ mod tests {
     }
 
     #[test]
+    fn refresh_similarity_does_not_create_mirrored_duplicate_groups() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let first = store
+            .upsert_asset(test_asset_upsert("dup-a", 401, "dup-a.jpg"))
+            .unwrap();
+        let second = store
+            .upsert_asset(test_asset_upsert("dup-b", 402, "dup-b.jpg"))
+            .unwrap();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
+                [],
+            )
+            .unwrap();
+        }
+
+        let first_group = store.refresh_similarity_for_asset_by_id(first.id).unwrap();
+        assert!(first_group.is_some());
+        // 逆方向 (2 に対する類似として 1) は既存グループに包含されるので再利用される
+        let second_group = store.refresh_similarity_for_asset_by_id(second.id).unwrap();
+        assert_eq!(second_group, first_group);
+
+        let conn = store.conn.lock().unwrap();
+        let pending: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, 1);
+    }
+
+    #[test]
+    fn prune_removes_mirrored_duplicate_similarity_groups() {
+        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let first = store
+            .upsert_asset(test_asset_upsert("mirror-a", 501, "mirror-a.jpg"))
+            .unwrap();
+        let second = store
+            .upsert_asset(test_asset_upsert("mirror-b", 502, "mirror-b.jpg"))
+            .unwrap();
+        let now = unix_now();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
+                [],
+            )
+            .unwrap();
+            // 双方向登録で残ってしまった鏡像グループを再現する
+            for (key, representative, other) in [
+                ("mirror-group-a", first.id, second.id),
+                ("mirror-group-b", second.id, first.id),
+            ] {
+                conn.execute(
+                    r#"
+                    INSERT INTO photo_similarity_groups (
+                        group_key, reason, time_window_seconds, representative_asset_id,
+                        score, status, created_at, updated_at
+                    ) VALUES (?1, 'near_duplicate', 3600, ?2, 0.9, 'pending', ?3, ?3)
+                    "#,
+                    params![key, representative, now],
+                )
+                .unwrap();
+                let group_id = conn.last_insert_rowid();
+                for (asset_id, rank) in [(representative, 0), (other, 1)] {
+                    conn.execute(
+                        r#"
+                        INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
+                        VALUES (?1, ?2, 0.9, ?3, ?4)
+                        "#,
+                        params![group_id, asset_id, rank, now],
+                    )
+                    .unwrap();
+                }
+            }
+        }
+
+        let groups = store.list_similarity_groups(None, 10).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].items.len(), 2);
+    }
+
+    #[test]
     fn photo_album_crud_preserves_order_and_isolates_owners() {
         let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
         let first = store
@@ -5252,24 +5433,40 @@ mod tests {
             .unwrap()
             .is_empty());
 
+        // No explicit cover set: defaults to the first item in the album.
+        let defaulted = store.get_album(album.id, 1000).unwrap().unwrap();
+        assert_eq!(defaulted.cover_asset_id, Some(second.id));
+
         let covered = store
-            .set_album_cover(album.id, 1000, Some(second.id))
+            .set_album_cover(album.id, 1000, Some(first.id))
             .unwrap()
             .unwrap();
-        assert_eq!(covered.cover_asset_id, Some(second.id));
+        assert_eq!(covered.cover_asset_id, Some(first.id));
         assert!(store
             .set_album_cover(album.id, 2000, Some(second.id))
             .unwrap()
             .is_none());
 
+        // Clearing the explicit cover falls back to the default again.
+        let cleared = store
+            .set_album_cover(album.id, 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cleared.cover_asset_id, Some(second.id));
+
+        store
+            .set_album_cover(album.id, 1000, Some(second.id))
+            .unwrap()
+            .unwrap();
         assert_eq!(
             store
                 .remove_album_items(album.id, 1000, &[second.id])
                 .unwrap(),
             1
         );
+        // Removing the explicit cover falls back to the remaining first item.
         let after_remove = store.get_album(album.id, 1000).unwrap().unwrap();
-        assert_eq!(after_remove.cover_asset_id, None);
+        assert_eq!(after_remove.cover_asset_id, Some(first.id));
         assert_eq!(after_remove.item_count, 1);
 
         store.delete_asset(first.id).unwrap();

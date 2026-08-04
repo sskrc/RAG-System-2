@@ -142,6 +142,8 @@
         "aiIndexEmbeddingText": "埋め込み入力",
         "aiIndexPayloadKeys": "保存フィールド",
         "aiIndexCustomMetadata": "追加メタデータ",
+        "aiIndexPrimaryContent": "概要",
+        "aiIndexDetailTexts": "テキスト詳細",
         "aiIndexStoredPayload": "保存済みQdrant payload",
         "aiIndexEmptyPayload": "このpointにはpayloadがありません。",
         "aiIndexOpenFull": "全チャンクを表示",

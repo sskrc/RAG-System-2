@@ -14,20 +14,66 @@ use openidconnect::{
 };
 use reqwest::Client;
 use serde::Deserialize;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const ENV_OIDC_ADMIN_ROLES: &str = "FS_OIDC_ADMIN_ROLES";
 
 fn build_oidc_http_client() -> Result<Client, (StatusCode, String)> {
-    Client::builder()
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
         .build()
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to initialize OIDC HTTP client: {}", e),
             )
-        })
+        })?;
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+
+/// Discovery output is static per issuer, so cache it instead of hitting the
+/// IdP (discovery document + JWKS) on every login/callback/logout request.
+/// Keyed by issuer URL so a config change takes effect within the TTL.
+const PROVIDER_METADATA_TTL: Duration = Duration::from_secs(3600);
+
+struct CachedProviderMetadata {
+    issuer: String,
+    fetched_at: Instant,
+    metadata: ProviderMetadataWithLogout,
+}
+
+static PROVIDER_METADATA_CACHE: Mutex<Option<CachedProviderMetadata>> = Mutex::new(None);
+
+async fn discover_provider_metadata(
+    issuer_url: IssuerUrl,
+    http_client: &Client,
+) -> Result<ProviderMetadataWithLogout, String> {
+    if let Some(cached) = PROVIDER_METADATA_CACHE.lock().unwrap().as_ref() {
+        if cached.issuer == issuer_url.as_str()
+            && cached.fetched_at.elapsed() < PROVIDER_METADATA_TTL
+        {
+            return Ok(cached.metadata.clone());
+        }
+    }
+
+    let metadata = ProviderMetadataWithLogout::discover_async(issuer_url.clone(), http_client)
+        .await
+        .map_err(|e| format!("OIDC Discovery failed: {:?}", e))?;
+
+    *PROVIDER_METADATA_CACHE.lock().unwrap() = Some(CachedProviderMetadata {
+        issuer: issuer_url.as_str().to_string(),
+        fetched_at: Instant::now(),
+        metadata: metadata.clone(),
+    });
+
+    Ok(metadata)
 }
 
 // Configuration keys for OIDC (from system_config.db / env fallback)
@@ -175,10 +221,13 @@ async fn build_oidc_logout_redirect(
     );
 
     let oidc_http_client = build_oidc_http_client().ok()?;
-    let provider_metadata =
-        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
-            .await
-            .ok()?;
+    let provider_metadata = match discover_provider_metadata(issuer_url, &oidc_http_client).await {
+        Ok(metadata) => metadata,
+        Err(err) => {
+            eprintln!("{}", err);
+            return None;
+        }
+    };
     let end_session_endpoint = provider_metadata
         .additional_metadata()
         .end_session_endpoint
@@ -280,14 +329,12 @@ pub async fn login_handler(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata =
-        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
-            .await
-            .map_err(|e| {
-                let err = format!("OIDC Discovery failed: {:?}", e);
-                eprintln!("{}", err);
-                (StatusCode::INTERNAL_SERVER_ERROR, err)
-            })?;
+    let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
+        .await
+        .map_err(|err| {
+            eprintln!("{}", err);
+            (StatusCode::INTERNAL_SERVER_ERROR, err)
+        })?;
 
     let client = openidconnect::core::CoreClient::from_provider_metadata(
         provider_metadata,
@@ -449,14 +496,12 @@ pub async fn callback_handler(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata =
-        ProviderMetadataWithLogout::discover_async(issuer_url, &oidc_http_client)
-            .await
-            .map_err(|e| {
-                let err = format!("OIDC Discovery failed: {:?}", e);
-                eprintln!("{}", err);
-                (StatusCode::INTERNAL_SERVER_ERROR, err)
-            })?;
+    let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
+        .await
+        .map_err(|err| {
+            eprintln!("{}", err);
+            (StatusCode::INTERNAL_SERVER_ERROR, err)
+        })?;
 
     let client = openidconnect::core::CoreClient::from_provider_metadata(
         provider_metadata,

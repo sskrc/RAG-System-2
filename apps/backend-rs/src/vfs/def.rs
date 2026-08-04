@@ -508,8 +508,6 @@ mod tests {
             Arc::new(std::sync::RwLock::new(Default::default())),
             dedup_stats,
             false,
-            None,
-            false,
             event_tx,
         )
     }
@@ -856,8 +854,6 @@ mod tests {
             metadata_path,
             Arc::new(std::sync::RwLock::new(Default::default())),
             dedup_stats,
-            false,
-            None,
             false,
             event_tx,
         );

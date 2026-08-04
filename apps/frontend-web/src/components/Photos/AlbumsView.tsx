@@ -437,21 +437,13 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      await axios.delete(`${apiBasePath}/albums/${detail.album.id}/items`, {
-        data: { asset_ids: Array.from(selectedIds) },
-      });
+      const { data } = await axios.delete<{ album: PhotoAlbum; changed_count: number }>(
+        `${apiBasePath}/albums/${detail.album.id}/items`,
+        { data: { asset_ids: Array.from(selectedIds) } },
+      );
       setDetail((current) => current ? {
         ...current,
-        album: {
-          ...current.album,
-          item_count: Math.max(0, current.album.item_count - selectedIds.size),
-          cover_asset: current.album.cover_asset && selectedIds.has(current.album.cover_asset.id)
-            ? null
-            : current.album.cover_asset,
-          cover_asset_id: current.album.cover_asset_id && selectedIds.has(current.album.cover_asset_id)
-            ? null
-            : current.album.cover_asset_id,
-        },
+        album: data.album,
         assets: (current.assets ?? []).filter((asset) => !selectedIds.has(asset.id)),
       } : current);
       albumSelection.clearSelection();

@@ -156,6 +156,7 @@ pub async fn convert_media(
 
     let job_id = state.conversion_manager.start_job(
         source_path,
+        source_media_type,
         target_format,
         payload.options,
         output_filename,

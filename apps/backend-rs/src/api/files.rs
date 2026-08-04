@@ -135,6 +135,12 @@ fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
         || value.eq_ignore_ascii_case("off")
     {
         None
+    } else if value.eq_ignore_ascii_case("auto") {
+        // Software decode by default: a thumbnail decodes a single frame, and
+        // the per-process GPU context setup costs more than it saves (measured
+        // 0.25s software vs 0.87s via NVDEC for a 1080p frame). Set the env to
+        // an explicit accelerator name to opt in anyway.
+        None
     } else {
         Some(value.to_string())
     }

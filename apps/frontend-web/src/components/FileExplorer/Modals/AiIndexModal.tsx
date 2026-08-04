@@ -75,6 +75,7 @@ const PRIMARY_CONTENT_KEYS = new Set([
     'source_text',
     'display_text',
     'summary',
+    'search_text',
     'caption_text',
     'ocr_text',
 ]);
@@ -112,13 +113,13 @@ const buildMergedPayload = (unit: AiIndexUnit): Record<string, unknown> => {
 const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit, index }) => {
     const { t } = useTranslation();
     const theme = getUnitTheme(unit.unit_type);
-    const [expanded, setExpanded] = React.useState(index === 0);
+    const [expanded, setExpanded] = React.useState(false);
     const mergedPayload = buildMergedPayload(unit);
     const previewText = truncateValue(getUnitPrimaryText(unit), 520);
-    const contentEntries = Object.entries({
+    const detailTextEntries = Object.entries({
         source_text: mergedPayload.source_text,
         display_text: mergedPayload.display_text,
-        summary: mergedPayload.summary,
+        search_text: mergedPayload.search_text,
         caption_text: mergedPayload.caption_text,
         ocr_text: mergedPayload.ocr_text,
     }).filter(([, value]) => normalizeValue(value) !== '—');
@@ -240,13 +241,13 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                 </div>
             </button>
 
-            {contentEntries.length > 0 && (
+            {expanded && detailTextEntries.length > 0 && (
                 <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        {t('sidebar.aiIndexPrimaryContent') || 'Primary content'}
+                        {t('sidebar.aiIndexDetailTexts') || 'Text fields'}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' }}>
-                        {contentEntries.map(([key, value]) => (
+                        {detailTextEntries.map(([key, value]) => (
                             <div
                                 key={key}
                                 style={longTextFields.has(key) ? { gridColumn: '1 / -1' } : undefined}
@@ -460,20 +461,6 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                                         {`Showing ${units.length} of ${pointCount} points.`}
                                     </div>
                                 )}
-
-                                <div
-                                    style={{
-                                        padding: '12px',
-                                        borderRadius: '12px',
-                                        background: 'rgba(0,0,0,0.18)',
-                                        border: '1px solid rgba(255,255,255,0.06)',
-                                        color: 'var(--text-primary)',
-                                        lineHeight: 1.7,
-                                        whiteSpace: 'pre-wrap',
-                                    }}
-                                >
-                                    {truncateValue(normalizeValue(report.summary || '—'), 1600)}
-                                </div>
 
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                                     {sortCountEntries(unitTypeCounts).map(([key, count]) => (
