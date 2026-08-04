@@ -1,21 +1,32 @@
 {
   "version": 1,
   "repo": "sskrc/RAG-System-2",
-  "release_tag": "native-stack-20260726",
+  "release_tag": "native-stack-20260804",
   "archives": [
     {
       "name": "native-src.tar.gz",
       "size": 19160138,
-      "sha256": "24409c952a6df98ab249cf59f2d327396e07e5b6bb0484539349ca1407e1b942",
+      "sha256": "f94b0b2a9a1839fb168d888b2608ddf029de26aa7295fd9f46a2d9e9379bed18",
       "target": "native",
       "parts": []
     },
     {
       "name": "prebuilt-binaries.tar.gz",
-      "size": 1978635866,
-      "sha256": "798aab7c479b890dbb972ed6c7c7e4fd17d1c9ddddad8acb9f684c0ee32dbbac",
+      "size": 2021010952,
+      "sha256": "2795ba6f2be6b6c76ce92bce95da44d4a697edb82ff99e62462f6d9be1aeb2d3",
       "target": "prebuilt-binaries",
-      "parts": []
+      "parts": [
+        {
+          "name": "prebuilt-binaries.tar.gz.part00",
+          "size": 1992294400,
+          "sha256": "d444a8dae47bbd9e377c4aadf34f6709dbe2a23122ccc4f1db3678aa01653fb5"
+        },
+        {
+          "name": "prebuilt-binaries.tar.gz.part01",
+          "size": 28716552,
+          "sha256": "7abb3ab5e7efee659d3ffcbc454e5ed259f79dd3bad2481a53bed1361a0f9b9e"
+        }
+      ]
     }
   ],
   "models": [

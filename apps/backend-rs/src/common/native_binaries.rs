@@ -28,12 +28,25 @@ const WHISPER_ROCM_GFX1150_DIR: &str = "whisper.cpp-rocm/v1.8.4/rocm-gfx1150";
 const WHISPER_ROCM_GFX1151_DIR: &str = "whisper.cpp-rocm/v1.8.4/rocm-gfx1151";
 const WHISPER_ROCM_GFX120X_DIR: &str = "whisper.cpp-rocm/v1.8.4/rocm-gfx120X";
 const WHISPER_VULKAN_DIR: &str = "whisper.cpp-rocm/v1.8.4/vulkan";
+
+// aarch64 では CPU / Vulkan のみ arm64 バンドルを持つ。CUDA/ROCm/OpenVINO の
+// ディレクトリは x86_64 バイナリのままだが、実行時プローブが spawn 失敗で
+// 弾くため候補に残っていても安全に CPU へフォールバックする。
+#[cfg(target_arch = "aarch64")]
+const WHISPER_CPU_DIR: &str = "whisper.cpp/v1.9.1/cpu-arm64";
+#[cfg(not(target_arch = "aarch64"))]
 const WHISPER_CPU_DIR: &str = "whisper.cpp/v1.9.1/cpu";
 
 const LLAMA_CUDA_DIR: &str = "llama.cpp/b10087/cuda13.2";
-const LLAMA_VULKAN_DIR: &str = "llama.cpp/b10087/vulkan";
-const LLAMA_CPU_DIR: &str = "llama.cpp/b10087/cpu";
 const LLAMA_OPENVINO_DIR: &str = "llama.cpp/b10087/openvino";
+#[cfg(target_arch = "aarch64")]
+const LLAMA_VULKAN_DIR: &str = "llama.cpp/b10087/vulkan-arm64";
+#[cfg(not(target_arch = "aarch64"))]
+const LLAMA_VULKAN_DIR: &str = "llama.cpp/b10087/vulkan";
+#[cfg(target_arch = "aarch64")]
+const LLAMA_CPU_DIR: &str = "llama.cpp/b10087/cpu-arm64";
+#[cfg(not(target_arch = "aarch64"))]
+const LLAMA_CPU_DIR: &str = "llama.cpp/b10087/cpu";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeBinaryKind {
