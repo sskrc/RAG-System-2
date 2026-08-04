@@ -1,30 +1,30 @@
 {
   "version": 1,
   "repo": "sskrc/RAG-System-2",
-  "release_tag": "native-stack-20260804",
+  "release_tag": "native-stack-20260804.1",
   "archives": [
     {
       "name": "native-src.tar.gz",
-      "size": 19160138,
-      "sha256": "f94b0b2a9a1839fb168d888b2608ddf029de26aa7295fd9f46a2d9e9379bed18",
+      "size": 19160148,
+      "sha256": "aef82723ef6d9a544e32c38e9719e44afa800a5ec562b55733395742e8cb5e30",
       "target": "native",
       "parts": []
     },
     {
       "name": "prebuilt-binaries.tar.gz",
-      "size": 2021010952,
-      "sha256": "2795ba6f2be6b6c76ce92bce95da44d4a697edb82ff99e62462f6d9be1aeb2d3",
+      "size": 2023331155,
+      "sha256": "6ffbb2b0cea4bfcfa2a4792b488146cc5af913f1d1e61090a2e19741dbf030dc",
       "target": "prebuilt-binaries",
       "parts": [
         {
           "name": "prebuilt-binaries.tar.gz.part00",
           "size": 1992294400,
-          "sha256": "d444a8dae47bbd9e377c4aadf34f6709dbe2a23122ccc4f1db3678aa01653fb5"
+          "sha256": "91f60297d006ec09350df10cd5feabb64170c95dc710e77bd6e0b7f211025df0"
         },
         {
           "name": "prebuilt-binaries.tar.gz.part01",
-          "size": 28716552,
-          "sha256": "7abb3ab5e7efee659d3ffcbc454e5ed259f79dd3bad2481a53bed1361a0f9b9e"
+          "size": 31036755,
+          "sha256": "a4ecc9cadeda4c461827db5f31a082a204779da72b79683fb0a3919567632f42"
         }
       ]
     }
