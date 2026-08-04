@@ -812,6 +812,7 @@ const SharedView: React.FC = () => {
                         shareSubPath={previewFile.subPath}
                         shareParentUuid={previewFile.parentUuid}
                         isPersistent={true}
+                        hideCloseButton={true}
                     />
                 </React.Suspense>
             </div>

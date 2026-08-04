@@ -5,14 +5,20 @@
 ## 使い方
 
 ```bash
-# 開発モード — 設定ファイルは rag-dev.env (省略時)
+# 開発モード — 設定ファイルは rag-dev.toml (無ければ rag-dev.env)
 ./async-setup.sh --dev
 
-# 本番モード — 設定ファイルは rag-deploy.env (省略時)
+# 本番モード — 設定ファイルは rag-deploy.toml (無ければ rag-deploy.env)
 ./async-setup.sh
 
-# 設定ファイルを明示指定
-./async-setup.sh --dev my-config.env
+# 設定ファイルを明示指定 (.toml / .env どちらでも可)
+./async-setup.sh --dev my-config.toml
+
+# 全設定の一覧と説明を表示
+./async-setup.sh settings
+
+# コメント付き TOML リファレンスを出力 (docs/settings-reference.toml と同内容)
+./async-setup.sh settings --toml
 ```
 
 ## セットアップの流れ
@@ -59,9 +65,18 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 - **Authentik** — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します ([authentik-config/bootstrap.yaml](../authentik-config/bootstrap.yaml) がテンプレート)
 - **SSSD** — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします ([sssd-config/sssd.conf](../sssd-config/sssd.conf))
 
-## 設定ファイル (rag-dev.env / rag-deploy.env)
+## 設定ファイル (rag-dev.toml / rag-deploy.toml)
 
-約 150 のキーがあり、大きく次のカテゴリに分かれます。シークレット類は初回実行時に自動生成され、同じファイルに追記されます。
+設定は TOML で書きます (従来の .env も引き続き使えます)。**書くのは変えたい値だけ**で、書かなければ全てデフォルトで動きます。テンプレートは [rag-deploy.toml.example](../rag-deploy.toml.example)。
+
+- **キー名がそのまま設定名**。セクション (`[deploy]` 等) は整理用で意味を持ちません
+- 未知のキーはエラーになり、近い名前を提案します (タイポ検出)
+- `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)
+- シークレット類は初回実行時に自動生成され、`<設定ファイル名>.secrets.env` に分離保存されます (.env 形式の場合は従来どおり同じファイルに追記)
+
+全設定の定義は [async-setup.sh](../async-setup.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
+
+約 180 のキーがあり、大きく次のカテゴリに分かれます。
 
 | カテゴリ | 主なキー |
 | --- | --- |

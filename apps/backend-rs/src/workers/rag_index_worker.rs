@@ -33,7 +33,7 @@ const DEFAULT_EMBEDDING_NATIVE_CONTEXT: usize = 8192;
 const DEFAULT_EMBEDDING_NATIVE_BATCH: usize = 8192;
 const DEFAULT_EMBEDDING_NATIVE_UBATCH: usize = 8192;
 const DEFAULT_EMBEDDING_NATIVE_GPU_LAYERS: usize = 999;
-const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
+const DEFAULT_YOMITOKU_SERVICE_URL: &str = "http://127.0.0.1:8601";
 const DEFAULT_OLLAMA_CHAT_MODEL: &str = "llama3.2:3b";
 const DEFAULT_OLLAMA_VISION_MODEL: &str = "llava:7b";
 const DEFAULT_WHISPER_CPP_BIN: &str = "whisper-cli";
@@ -2166,7 +2166,7 @@ impl RuntimeConfig {
         Self {
             internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
             internal_api_token: env_optional_string("FS_INTERNAL_API_TOKEN"),
-            ocr_api_url: env_string("INTERNAL_AI_WORKER_URL", DEFAULT_INTERNAL_AI_WORKER_URL),
+            ocr_api_url: env_string("YOMITOKU_SERVICE_URL", DEFAULT_YOMITOKU_SERVICE_URL),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
@@ -2396,6 +2396,17 @@ impl BackendClient {
         self.post_json(
             "tasks/fail",
             &json!({"id": task_id, "error": error_message, "requeue": requeue}),
+            Duration::from_secs(30),
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// attempt を消費せずタスクをキューへ返す (到達不能なサービス待ち用)。
+    async fn release_task(&self, task_id: &str, delay_seconds: u64) -> Result<(), String> {
+        self.post_json(
+            "tasks/release",
+            &json!({"id": task_id, "delay_seconds": delay_seconds}),
             Duration::from_secs(30),
         )
         .await
@@ -4401,6 +4412,50 @@ fn child_payload_fields(task: &Task) -> (String, String, Option<String>) {
     (file_uuid, filename, path)
 }
 
+/// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
+const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
+
+/// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
+/// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
+/// 解決失敗などトランスポートエラーのみ false。
+async fn service_reachable(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    service: &str,
+    base_url: &str,
+) -> bool {
+    let url = if service == "ollama" {
+        format!("{}/api/version", base_url.trim_end_matches('/'))
+    } else {
+        format!("{}/api/ai/status", base_url.trim_end_matches('/'))
+    };
+    let mut request = http.get(url).timeout(Duration::from_secs(5));
+    if let Some(token) = token {
+        request = request.header("X-Internal-Token", token);
+    }
+    request.send().await.is_ok()
+}
+
+/// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
+/// 空結果で完了させず、仕事をそのまま保存して復帰を待つ。
+async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
+    for task in tasks {
+        if let Err(error) = backend
+            .release_task(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS)
+            .await
+        {
+            eprintln!(
+                "RAG index worker failed to release task {}: {error}",
+                task.id
+            );
+        }
+    }
+    eprintln!(
+        "RAG index worker released {} task(s) back to the queue: {reason}",
+        tasks.len()
+    );
+}
+
 /// Caption every claimed ollama task while the vision model is resident,
 /// then unload Ollama entirely (verified).
 async fn process_ollama_batch(
@@ -4428,7 +4483,20 @@ async fn process_ollama_batch(
         unload_all_ollama_models(ollama_client, &remote_flags.ollama_base_url).await;
     }
 
-    for task in tasks {
+    for (index, task) in tasks.iter().enumerate() {
+        // Ollama がバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        if caption_selection.model.is_some()
+            && !service_reachable(
+                ollama_client,
+                &backend.internal_token,
+                "ollama",
+                &remote_flags.ollama_base_url,
+            )
+            .await
+        {
+            release_batch(backend, &tasks[index..], "ollama became unreachable").await;
+            return;
+        }
         let (file_uuid, filename, path) = child_payload_fields(task);
         let is_video = task.payload.get("media").and_then(Value::as_str) == Some("video");
         let result = if let Some(model) = caption_selection.model.as_ref() {
@@ -4541,11 +4609,28 @@ async fn process_yomitoku_batch(
     backend: &BackendClient,
     ocr_client: &BackendClient,
     ollama_client: &reqwest::Client,
+    service_url: &str,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
     let mut ocr_ran = false;
-    for task in tasks {
+    for (index, task) in tasks.iter().enumerate() {
+        // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        if remote_flags.yomitoku_ocr_enabled
+            && !service_reachable(
+                ollama_client,
+                &backend.internal_token,
+                "yomitoku",
+                service_url,
+            )
+            .await
+        {
+            release_batch(backend, &tasks[index..], "yomitoku service became unreachable").await;
+            if ocr_ran {
+                unload_ai_worker_models(ocr_client).await;
+            }
+            return;
+        }
         let (file_uuid, filename, _path) = child_payload_fields(task);
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let result = if remote_flags.yomitoku_ocr_enabled {
@@ -4640,7 +4725,20 @@ async fn process_whisper_batch(
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
-    for task in tasks {
+    for (index, task) in tasks.iter().enumerate() {
+        // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        if remote_flags.whisper_transcription_enabled
+            && !service_reachable(
+                ollama_client,
+                &backend.internal_token,
+                "whisper",
+                service_url,
+            )
+            .await
+        {
+            release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
+            return;
+        }
         let (file_uuid, filename, path) = child_payload_fields(task);
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
         let ext = file_ext_lower(&filename);
@@ -5986,6 +6084,43 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 }
                 continue;
             }
+            // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
+            // キューへ返してサービス復帰を待つ (空結果で完了させると
+            // 再インデックスまで直らないため)。機能フラグで無効化されている
+            // 場合はサービスに触れず disabled 結果で完了できるので素通しする。
+            let needs_service = match model_queue {
+                "yomitoku" => remote_flags.yomitoku_ocr_enabled,
+                "ollama" => remote_flags.image_ai_processing_enabled,
+                "whisper" => remote_flags.whisper_transcription_enabled,
+                _ => true,
+            };
+            let service_endpoints = if !needs_service {
+                service_endpoints
+            } else {
+                let mut reachable = Vec::new();
+                for endpoint in &service_endpoints {
+                    if service_reachable(
+                        &embedding_client,
+                        &backend.internal_token,
+                        model_queue,
+                        &endpoint.url,
+                    )
+                    .await
+                    {
+                        reachable.push(endpoint.clone());
+                    }
+                }
+                reachable
+            };
+            if service_endpoints.is_empty() {
+                release_batch(
+                    &backend,
+                    &batch,
+                    &format!("no reachable {model_queue} endpoint"),
+                )
+                .await;
+                continue;
+            }
             let mut waited = 0u64;
             let chosen = loop {
                 let mut chosen = None;
@@ -6075,6 +6210,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         &backend,
                         batch_ocr_client,
                         &embedding_client,
+                        &chosen.url,
                         &batch,
                         &batch_flags,
                     )

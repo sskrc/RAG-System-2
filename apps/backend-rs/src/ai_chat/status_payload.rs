@@ -2,7 +2,6 @@ use super::*;
 use crate::common::native_binaries;
 use std::time::{Duration, Instant};
 
-const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 
 async fn probe_ollama(state: &ApiState, base_url: &str) -> Value {
@@ -77,7 +76,7 @@ async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
             "status": "disabled",
             "available": false,
             "base_url": "",
-            "error": "INTERNAL_AI_WORKER_URL is empty",
+            "error": "yomitoku endpoint is not configured",
             "latency_ms": null,
             "monitored_by": "Rust",
             "ocr": {
@@ -359,7 +358,8 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         .iter()
         .find(|endpoint| endpoint.service == "yomitoku")
         .map(|endpoint| endpoint.url.clone())
-        .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string());
+        .or_else(|| crate::common::config::default_service_url("yomitoku"))
+        .unwrap_or_default();
     let ai_worker = probe_ai_worker(state, &ai_worker_base_url).await;
     let benchmarks = state
         .startup_benchmarks

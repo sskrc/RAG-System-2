@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# サブコマンド: `settings` は設定リファレンスの表示 (セットアップは実行しない)
+SETTINGS_MODE=false
+SETTINGS_ARGS=()
+if [[ "${1:-}" == "settings" ]]; then
+  SETTINGS_MODE=true
+  shift
+  SETTINGS_ARGS=("$@")
+  set --
+fi
+
 DEV_MODE=false
 if [[ "${1:-}" == "--dev" ]]; then
   DEV_MODE=true
@@ -11,9 +21,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ $# -gt 0 ]]; then
   CONFIG_FILE="$1"
 elif [[ "$DEV_MODE" == "true" ]]; then
-  CONFIG_FILE="rag-dev.env"
+  # TOML 設定が存在すればそれを優先する (.env は従来互換)
+  if [[ -f "rag-dev.toml" ]]; then
+    CONFIG_FILE="rag-dev.toml"
+  else
+    CONFIG_FILE="rag-dev.env"
+  fi
 else
-  CONFIG_FILE="rag-deploy.env"
+  if [[ -f "rag-deploy.toml" ]]; then
+    CONFIG_FILE="rag-deploy.toml"
+  else
+    CONFIG_FILE="rag-deploy.env"
+  fi
 fi
 
 log() {
@@ -80,6 +99,268 @@ rand_b64() {
 
 shell_quote() {
   printf '%q' "$1"
+}
+
+# INSTALL_AI_* フラグから有効/無効な AI サービスユニット名を空白区切りで返す
+ai_units_enabled() {
+  local units=""
+  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && units+=" rag-yomitoku"
+  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && units+=" rag-face"
+  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && units+=" rag-clip"
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && units+=" rag-whisper"
+  printf '%s' "${units# }"
+}
+
+ai_units_disabled() {
+  local units=""
+  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] || units+=" rag-yomitoku"
+  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] || units+=" rag-face"
+  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] || units+=" rag-clip"
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] || units+=" rag-whisper"
+  printf '%s' "${units# }"
+}
+
+# =============================================================================
+# 設定レジストリ (Single Source of Truth)
+#
+# 全設定を1行1設定で定義する: NAME|書き込み先|デフォルト|説明
+#   書き込み先: h=ホストのみ / c=コンテナへ伝搬 (/root/rag-dev.env)
+#               b=backend.env にも書く / a=ai-worker.env にも書く
+#               x=特殊 (専用ロジックで生成される。文書化のための行)
+#   デフォルト: 文字列。$VAR 参照は解決時に展開される。特殊値:
+#     !secret:N = 未設定なら rand_b64 N で自動生成し設定ファイル側へ永続化
+#     !code     = source_config 内の専用ロジックで導出 (行は文書化と伝搬用)
+#
+# 設定一覧を見るには: ./async-setup.sh settings
+# TOML リファレンスを出すには: ./async-setup.sh settings --toml
+# =============================================================================
+settings_table() {
+  cat <<'TABLE'
+DEV_MODE|c|!code|--dev フラグで設定される (直接編集しない)
+CONTAINER_TIMEZONE|c||コンテナのタイムゾーン (未設定=UTC、devブートストラップはAsia/Tokyo)
+LXD_CONTAINER_NAME|h|!code|LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
+APP_PUBLIC_URL|c|http://100.89.33.65:28080|アプリの公開URL (ブラウザがアクセスするURL)
+AUTHENTIK_PUBLIC_URL|c|http://100.89.33.65:29000|Authentik (認証基盤) の公開URL
+FS_INSTANCE_NAME|cb|!code|UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
+LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ
+RECREATE_CONTAINER|h|false|true で既存コンテナを破棄して再作成
+PUBLIC_BIND_ADDRESS|h|100.89.33.65|LXD proxy がホスト側で LISTEN するアドレス
+APP_SERVICE_PORT|c|28080|アプリのホスト公開ポート (Caddy への proxy)
+AUTHENTIK_SERVICE_PORT|c|29000|Authentik のホスト公開ポート
+ENABLE_GPU|h|auto|GPUパススルー (auto/none/1/GPU UUID/JSON指定)
+DEV_SOURCE_DIR|h|$SCRIPT_DIR|devモードでコンテナにマウントするリポジトリのパス
+DEV_FRONTEND_PORT|c|5173|devモードの Vite dev サーバポート
+RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージに保存)
+RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
+INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
+INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
+INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
+INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku (port 8601) を有効化
+INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) を有効化
+INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
+INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND)
+INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
+INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
+AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2|Authentik サーバのコンテナイメージ (image:tag)
+AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ
+AUTHENTIK_POSTGRES_IMAGE|c|docker.io/library/postgres:16-alpine|Authentik 用 PostgreSQL イメージ
+AUTHENTIK_WAIT_TIMEOUT_SECONDS|c|900|Authentik 起動待ちのタイムアウト秒
+QDRANT_IMAGE|c|docker.io/qdrant/qdrant:latest|Qdrant (ベクトルDB) のイメージ
+COLLABORA_IMAGE|c|docker.io/collabora/code:latest|Collabora Online (Office編集) のイメージ
+AUTHENTIK_BOOTSTRAP_USERNAME|c|akadmin|Authentik 初期管理者ユーザー名
+AUTHENTIK_BOOTSTRAP_EMAIL|c|admin@example.com|Authentik 初期管理者メール
+OIDC_APP_NAME|c|RAG System|Authentik に作る OIDC アプリ名
+OIDC_CLIENT_ID|c|rag-system|OIDC クライアントID
+OIDC_ADMIN_GROUP|c|RAG-Admin|管理者権限を与える Authentik グループ
+OIDC_USER_GROUP|c|RAG-User|一般ユーザーの Authentik グループ
+AUTHENTIK_LDAP_PROVIDER_NAME|c|RAG LDAP Provider|LDAP プロバイダ表示名
+AUTHENTIK_LDAP_APP_NAME|c|RAG LDAP|LDAP アプリ表示名
+AUTHENTIK_LDAP_OUTPOST_NAME|c|RAG LDAP Outpost|LDAP outpost 表示名
+AUTHENTIK_LDAP_BASE_DN|cb|DC=rag,DC=local|LDAP ベースDN (sssd/SMB のID解決に使用)
+AUTHENTIK_LDAP_UID_START|c|10000|LDAP が払い出す UID の開始値
+AUTHENTIK_LDAP_GID_START|c|10000|LDAP が払い出す GID の開始値
+AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
+AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
+AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
+FS_API_PORT|cb|3000|バックエンド API のポート (コンテナ内)
+FS_API_BIND_HOST|cb|127.0.0.1|バックエンド API のバインドアドレス
+FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイント
+FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
+FS_BACKENDS|cb|!code|ストレージバックエンド定義 (JSON配列。既定はデータDir配下のobjectストア)
+FS_AUTH_ENABLED|cb|true|認証を有効にするか (false は開発用)
+FS_NO_AUTH_UID|cb|1000|認証無効時に使う UID
+FS_AI_PROCESSING_ENABLED|cb|true|AI処理 (インデックス等) の全体スイッチ
+FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
+FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トランスコード) を有効にするか
+FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
+FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
+FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
+FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
+FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
+FS_PHOTO_EXPLORER_ENABLED|cba|true|写真エクスプローラ機能を有効にするか
+PHOTO_FACE_DETECTION_ENABLED|cba|true|写真の顔検出を有効にするか
+PHOTO_DERIVATIVE_GENERATION_ENABLED|cba|true|写真の派生画像 (プレビュー) 生成を有効にするか
+PHOTO_HEIC_HIGH_QUALITY_ENABLED|cba|true|HEIC の高品質変換を有効にするか
+PHOTO_PREVIEW_MAX_EDGE|cba|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
+PHOTO_PREVIEW_WEBP_QUALITY|cba|80|プレビュー WebP の品質
+PHOTO_PREVIEW_VIDEO_CRF|cba|80|動画プレビューの品質
+PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
+PHOTO_VIDEO_ANALYSIS_ENABLED|cba|true|動画のフレーム解析を有効にするか
+FS_ALLOW_SHARING|cb|true|ユーザー間共有を許可するか
+FS_ALLOW_PUBLISHING|cb|true|外部公開リンクを許可するか
+FS_SMB_ENABLED|cb|false|SMB (Samba) 共有を有効にするか
+FS_SMB_SHARE_NAME|cb|rag|SMB 共有名
+FS_DEFAULT_LANGUAGE|cb|ja|UI の既定言語
+FS_OIDC_ADMIN_ROLES|cb|RAG-Admin|管理者とみなす OIDC ロール (カンマ区切り)
+FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL
+FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:9980|cool.html 取得に使う Collabora 直結URL
+FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabora からの WOPI コールバックURL
+QDRANT_URL|cb|http://127.0.0.1:6333|Qdrant の接続URL
+QDRANT_API_KEY|cb||Qdrant の APIキー (空=認証なし)
+RAG_COLLECTION_NAME|cb|rag_units_v3|Qdrant のコレクション名
+AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
+AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
+AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得する pip インデックス (auto=GPUから自動判定)
+RAG_NATIVE_STACK_ROOT|cb|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
+RAG_NATIVE_SOURCE_ROOT|cb|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
+RAG_NATIVE_BUILD_ROOT|cb|$RAG_NATIVE_STACK_ROOT/build|native ビルド作業ディレクトリ
+RAG_NATIVE_WORK_ROOT|cb|$RAG_NATIVE_STACK_ROOT/work|native 一時作業ディレクトリ
+RAG_NATIVE_BINARY_ROOT|cb|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
+WHISPER_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|whisper-cli の探索ルートまたはバイナリパス
+WHISPER_CPP_MODEL|cb|$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin|Whisper モデルファイル
+WHISPER_CPP_THREADS|cb|4|Whisper のスレッド数
+WHISPER_CPP_MAX_LEN|cb|0|セグメント最大長 (0=無制限)
+WHISPER_CPP_NO_GPU|cb|false|true で Whisper を CPU 強制
+AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
+AI_IMAGE_UPSCALE_BINARY|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス
+AI_IMAGE_UPSCALE_MODEL_DIR|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ
+AI_IMAGE_UPSCALE_TILE_SIZES|cb|128,96,64|アップスケールのタイルサイズ候補
+AI_IMAGE_UPSCALE_DEVICE_POLICY|cb|auto|アップスケールのデバイス選択ポリシー
+AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK|cb|false|GPU不可時に CPU で実行するか
+AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS|cb|86400|アップスケールジョブの保持秒数
+AI_IMAGE_UPSCALE_MAX_WORKERS|cb|1|アップスケールの並列数
+LLAMA_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
+AI_EMBEDDING_NATIVE_BIN|cb||llama-embedding バイナリの明示パス (空=自動探索)
+LLAMA_CPP_LIBRARY_PATH|c||llama.cpp 共有ライブラリの明示パス (空=自動)
+LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバインドアドレス
+LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|6900|埋め込みサーバのポート
+LLAMA_CPP_EMBEDDING_SERVER_URL|cb|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
+AI_EMBEDDING_NATIVE_MODEL|cb|!code|埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
+AI_EMBEDDING_NATIVE_THREADS|cb|4|埋め込みサーバのスレッド数
+AI_EMBEDDING_NATIVE_CONTEXT|cb|8192|埋め込みのコンテキスト長
+AI_EMBEDDING_NATIVE_BATCH|cb|8192|埋め込みのバッチサイズ
+AI_EMBEDDING_NATIVE_UBATCH|cb|8192|埋め込みのマイクロバッチサイズ
+AI_EMBEDDING_NATIVE_GPU_LAYERS|cb|999|GPU に載せるレイヤ数 (999=全部)
+AI_OCR_DEVICE|ca|auto|OCR のデバイス (auto/cuda/cpu)
+AI_CHAT_IMAGE_INPUT_MODE|ca|auto|チャットへの画像入力モード
+AI_VECTOR_SIZE|ca|1024|埋め込みベクトルの次元数
+AI_YTDLP_ALLOW_PRIVATE_URLS|ca|false|yt-dlp でプライベートURLを許可するか
+AI_AGENT_NATIVE_TOOLS|ca|auto|エージェントのネイティブツール使用 (auto/on/off)
+AI_AGENT_STREAM_PROGRESS_TEXT|ca|true|エージェント進捗テキストのストリーム配信
+AI_AGENT_STREAM_TOKEN_CHARS|ca|1|ストリームのトークン粒度 (文字数)
+AI_CHAT_TRACE_ENABLED|cba|true|AIチャットのトレースログを有効にするか
+AI_CHAT_TRACE_LOG_PATH|cba|ai_chat_trace.log|トレースログのパス
+AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか
+AI_CHAT_TRACE_PREVIEW_CHARS|cba|240|トレースのプレビュー文字数
+AI_MCP_ENABLED|cba|true|MCP ツール連携を有効にするか
+AI_MCP_CONFIG_JSON|cba|{}|MCP サーバ定義 (JSON文字列)
+AI_MCP_CONFIG_PATH|cba||MCP サーバ定義ファイルのパス
+AI_MCP_ROOTS_JSON|cba||MCP roots 定義 (JSON)
+AI_MCP_TOOL_CACHE_SECONDS|cba|60|MCP ツール一覧のキャッシュ秒数
+AI_MCP_TIMEOUT_SECONDS|cba|20|MCP 呼び出しのタイムアウト秒
+AI_PHOTO_INDEX_QUEUE|cb|tasks:photo_index|写真インデックスのキュー名
+SEARXNG_MCP_ENABLED|cba|true|SearXNG 検索ツールを有効にするか
+SEARXNG_VERSION|ca|latest|SearXNG のイメージタグ
+SEARXNG_HOST|ca|127.0.0.1|SearXNG のバインドアドレス
+SEARXNG_PORT|ca|8080|SearXNG のポート
+SEARXNG_BASE_URL|ca|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
+SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
+PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
+PHOTO_IMAGE_EMBEDDING_MODEL|ca|openai/clip-vit-base-patch32|CLIP 埋め込みモデル
+PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
+PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
+AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか
+AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
+AI_INDEX_BACKEND_ACTIVITY_CHECK|ca|true|バックエンド活動状況をアイドル判定に含めるか
+AI_INDEX_MAX_UNITS_PER_FILE|ca|2|1ファイルあたりの最大インデックスユニット数
+AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピクセル数
+AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒
+AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
+AI_INDEX_DEVICE_POLICY|cba|auto|インデックスAIのデバイス選択ポリシー
+OLLAMA_VERSION|c||Ollama のバージョン固定 (空=最新)
+OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
+OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
+OLLAMA_NO_CLOUD|ca|1|Ollama のクラウド機能を無効化
+OLLAMA_BASE_URL|cba|http://127.0.0.1:11434|バックエンドから見た Ollama のURL
+OLLAMA_CHAT_MODEL|cba|llama3.2:3b|チャットに使う Ollama モデル
+OLLAMA_VISION_MODEL|cba|llava:7b|画像キャプション用ビジョンモデル
+INTERNAL_BACKEND_API_URL|ca|http://127.0.0.1:3000/api/v1/internal|AIワーカーから見たバックエンド内部API
+YOMITOKU_SERVICE_URL|cb|http://127.0.0.1:8601|OCRサービスのURL (リモートノード可)
+FACE_SERVICE_URL|cb|http://127.0.0.1:8602|顔認識サービスのURL (リモートノード可)
+CLIP_SERVICE_URL|cb|http://127.0.0.1:8603|CLIPサービスのURL (リモートノード可)
+WHISPER_SERVICE_URL|cb|http://127.0.0.1:8604|文字起こしサービスのURL (リモートノード可)
+SSSD_DOMAIN|c|authentik|sssd のドメイン名
+SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|sssd が参照する LDAP URI
+SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
+AUTHENTIK_BOOTSTRAP_PASSWORD|c|!secret:24|Authentik 初期管理者パスワード (自動生成)
+AUTHENTIK_BOOTSTRAP_TOKEN|c|!secret:36|Authentik ブートストラップAPIトークン (自動生成)
+AUTHENTIK_SECRET_KEY|c|!secret:60|Authentik のアプリ秘密鍵 (自動生成)
+AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動生成)
+OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
+AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
+FS_INTERNAL_API_TOKEN|cba|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)
+FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
+SEARXNG_SECRET|ca|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
+
+# --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
+FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
+MALLOC_ARENA_MAX|x|2|ai-worker.env 固定値: glibc malloc アリーナ数制限 (メモリ解放のため)
+FS_OIDC_ISSUER_URL|x|!code|backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成
+FS_OIDC_CLIENT_ID|x|!code|backend.env 導出値: OIDC_CLIENT_ID の別名
+FS_OIDC_CLIENT_SECRET|x|!code|backend.env 導出値: OIDC_CLIENT_SECRET の別名
+FS_OIDC_REDIRECT_URL|x|!code|backend.env 導出値: APP_PUBLIC_URL/api/auth/callback
+AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR|x|/run/rag-system/native-backends/llama|backend.env 固定値: llama バックエンド状態ディレクトリ
+GGML_BACKEND_STATE_DIR|x|/run/rag-system/native-backends/llama|backend.env 固定値: ggml バックエンド状態ディレクトリ
+WHISPER_CPP_BACKEND_STATE_DIR|x|/run/rag-system/native-backends/whisper|backend.env 固定値: whisper バックエンド状態ディレクトリ
+TABLE
+}
+
+# 表のデフォルトを未設定の変数へ適用する (: "${VAR:=default}" と同じ意味論)
+apply_setting_defaults() {
+  local name dests default desc
+  while IFS='|' read -r name dests default desc; do
+    [[ -z "$name" || "$name" == '#'* || "$dests" == *x* ]] && continue
+    case "$default" in
+      '!code') continue ;;
+      '!secret:'*)
+        if [[ -z "${!name:-}" ]]; then
+          printf -v "$name" '%s' "$(rand_b64 "${default#*:}")"
+        fi
+        ;;
+      *)
+        if [[ -z "${!name:-}" ]]; then
+          eval "printf -v $name '%s' \"$default\""
+        fi
+        ;;
+    esac
+  done < <(settings_table)
+}
+
+# 指定の書き込み先 (h/c/b/a) を持つ設定名を表の順で出力する
+settings_for_dest() {
+  local key="$1" name dests rest
+  while IFS='|' read -r name dests rest; do
+    [[ -z "$name" || "$name" == '#'* || "$dests" == *x* ]] && continue
+    [[ "$dests" == *"$key"* ]] && printf '%s\n' "$name"
+  done < <(settings_table)
+}
+
+# 自動生成される秘密 (!secret) の設定名一覧
+settings_secret_names() {
+  local name dests default rest
+  while IFS='|' read -r name dests default rest; do
+    [[ "$default" == '!secret:'* ]] && printf '%s\n' "$name"
+  done < <(settings_table)
 }
 
 gpu_attach_plan_from_setting() {
@@ -368,6 +649,12 @@ ensure_config() {
         upsert_env "$CONFIG_FILE" RAG_DATA_DIR "$DEV_RAG_DATA_DIR"
       fi
       log "Created dev config $CONFIG_FILE"
+    elif [[ "$CONFIG_FILE" == *.toml && -f "$SCRIPT_DIR/rag-deploy.toml.example" ]]; then
+      cp "$SCRIPT_DIR/rag-deploy.toml.example" "$CONFIG_FILE"
+      chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+      log "Created $CONFIG_FILE from rag-deploy.toml.example"
+      log "Edit $CONFIG_FILE if needed, then re-run ./async-setup.sh"
+      exit 0
     elif [[ -f "$SCRIPT_DIR/rag-deploy.env.example" ]]; then
       cp "$SCRIPT_DIR/rag-deploy.env.example" "$CONFIG_FILE"
       chmod 600 "$CONFIG_FILE" 2>/dev/null || true
@@ -392,89 +679,129 @@ ensure_native_stack_assets() {
   "$SCRIPT_DIR/scripts/native-stack-dist.sh" ensure
 }
 
-source_config() {
-  # shellcheck disable=SC1090
-  source "$CONFIG_FILE"
+# CONFIG_FILE を読み込む。.env は source、.toml は tomllib で解釈する。
+# TOML のセクションは整理用で、キー名がそのまま設定名 (settings_table 参照)。
+# [env] セクションだけは特別で、表に無い環境変数を自由に伝搬させる逃げ道。
+load_config_file() {
+  if [[ "$CONFIG_FILE" == *.toml ]]; then
+    command -v python3 >/dev/null 2>&1 || die "TOML 設定には python3 が必要です"
+    local parsed table_file
+    table_file="$(mktemp)"
+    settings_table >"$table_file"
+    parsed="$(python3 - "$CONFIG_FILE" "$table_file" <<'PY'
+import difflib
+import shlex
+import sys
+import tomllib
 
+REMOVED = {
+    'AUTHENTIK_TAG': 'AUTHENTIK_IMAGE にタグ込みで指定してください (例: ghcr.io/goauthentik/server:2026.5.6)',
+}
+known = set()
+generated = set()
+for line in open(sys.argv[2]):
+    line = line.strip()
+    if not line or line.startswith('#'):
+        continue
+    name, dests, _rest = line.split('|', 2)
+    if 'x' in dests:
+        generated.add(name)
+    else:
+        known.add(name)
+
+with open(sys.argv[1], 'rb') as f:
+    data = tomllib.load(f)
+
+def flatten(mapping, prefix=()):
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            yield from flatten(value, prefix + (key,))
+        else:
+            yield prefix, key, value
+
+exports = []
+extra = []
+errors = []
+for prefix, key, value in flatten(data):
+    if isinstance(value, bool):
+        value = 'true' if value else 'false'
+    elif isinstance(value, (int, float)):
+        value = str(value)
+    elif not isinstance(value, str):
+        errors.append(f"{key}: 配列/複合値は使えません (文字列で指定してください)")
+        continue
+    if prefix and prefix[0] == 'env':
+        extra.append(key)
+        exports.append(f"{key}={shlex.quote(value)}")
+        continue
+    if key in REMOVED:
+        errors.append(f"{key}: 廃止されました -- {REMOVED[key]}")
+        continue
+    if key in generated:
+        errors.append(f"{key}: 自動生成される値なので設定できません")
+        continue
+    if key not in known:
+        hint = difflib.get_close_matches(key, known, n=1)
+        suffix = f" (もしかして: {hint[0]} ?)" if hint else ""
+        errors.append(f"{key}: 未知の設定です{suffix} -- 一覧は ./async-setup.sh settings")
+        continue
+    exports.append(f"{key}={shlex.quote(value)}")
+
+if errors:
+    for error in errors:
+        print(f"CONFIG ERROR {error}", file=sys.stderr)
+    raise SystemExit(1)
+
+exports.append("RAG_EXTRA_ENV_VARS=" + shlex.quote(' '.join(extra)))
+print('\n'.join(exports))
+PY
+    )" || { rm -f "$table_file"; die "TOML 設定の読み込みに失敗しました: $CONFIG_FILE"; }
+    rm -f "$table_file"
+    eval "$parsed"
+    # 自動生成された秘密は TOML 本体ではなくサイドカー (.secrets.env) に永続化される
+    local sidecar="${CONFIG_FILE%.toml}.secrets.env"
+    if [[ -f "$sidecar" ]]; then
+      # shellcheck disable=SC1090
+      source "$sidecar"
+    fi
+  else
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+  fi
+  : "${RAG_EXTRA_ENV_VARS:=}"
+}
+
+source_config() {
+  load_config_file
+
+  # --- 設定レジストリ表で !code の特殊デフォルト ---
   if [[ "$DEV_MODE" == "true" ]]; then
     : "${LXD_CONTAINER_NAME:=rag-system-dev}"
-    : "${APP_PUBLIC_URL:=http://100.89.33.65:28080}"
-    : "${AUTHENTIK_PUBLIC_URL:=http://100.89.33.65:29000}"
     : "${FS_INSTANCE_NAME:=RAG System Dev}"
   else
     : "${LXD_CONTAINER_NAME:=rag-system}"
-    : "${APP_PUBLIC_URL:=http://100.89.33.65:28080}"
-    : "${AUTHENTIK_PUBLIC_URL:=http://100.89.33.65:29000}"
     : "${FS_INSTANCE_NAME:=RAG System}"
   fi
-  : "${LXD_IMAGE:=ubuntu:26.04}"
-  : "${RECREATE_CONTAINER:=false}"
-  : "${PUBLIC_BIND_ADDRESS:=100.89.33.65}"
-  validate_public_url APP_PUBLIC_URL "$APP_PUBLIC_URL"
-  validate_public_url AUTHENTIK_PUBLIC_URL "$AUTHENTIK_PUBLIC_URL"
-  : "${APP_SERVICE_PORT:=28080}"
-  : "${AUTHENTIK_SERVICE_PORT:=29000}"
-  validate_port APP_SERVICE_PORT "$APP_SERVICE_PORT"
-  validate_port AUTHENTIK_SERVICE_PORT "$AUTHENTIK_SERVICE_PORT"
-  [[ "$APP_SERVICE_PORT" != "$AUTHENTIK_SERVICE_PORT" ]] || die "APP_SERVICE_PORT and AUTHENTIK_SERVICE_PORT must be different"
-  : "${ENABLE_GPU:=auto}"
-  : "${DEV_SOURCE_DIR:=$SCRIPT_DIR}"
-  : "${DEV_FRONTEND_PORT:=5173}"
-  : "${RAG_DATA_DIR:=}"
-  : "${RAG_CONTAINER_DATA_DIR:=/srv/rag-data}"
-  if [[ -n "$RAG_DATA_DIR" && "$RAG_DATA_DIR" != /* ]]; then
-    die "RAG_DATA_DIR must be an absolute host path when set: $RAG_DATA_DIR"
+
+  # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
+  apply_setting_defaults
+
+  # 旧 .env 互換: AUTHENTIK_TAG は廃止 (AUTHENTIK_IMAGE にタグ込みで統一)。
+  # タグ無し AUTHENTIK_IMAGE + AUTHENTIK_TAG の組み合わせだけ合成する。
+  if [[ -n "${AUTHENTIK_TAG:-}" && "${AUTHENTIK_IMAGE##*/}" != *:* ]]; then
+    AUTHENTIK_IMAGE="$AUTHENTIK_IMAGE:$AUTHENTIK_TAG"
   fi
-  [[ "$RAG_CONTAINER_DATA_DIR" == /* ]] || die "RAG_CONTAINER_DATA_DIR must be an absolute container path: $RAG_CONTAINER_DATA_DIR"
-  [[ "$RAG_CONTAINER_DATA_DIR" != *\"* && "$RAG_CONTAINER_DATA_DIR" != *\\* ]] || die "RAG_CONTAINER_DATA_DIR must not contain quotes or backslashes: $RAG_CONTAINER_DATA_DIR"
+
+  # --- 表では表現できない導出値 ---
   RAG_DATA_DIR_HOST_MOUNT=false
   if [[ -n "$RAG_DATA_DIR" ]]; then
     RAG_DATA_DIR_HOST_MOUNT=true
   fi
-
-  : "${INSTALL_BACKEND:=true}"
-  : "${INSTALL_FRONTEND:=true}"
-  : "${INSTALL_AI_WORKER:=true}"
-  : "${INSTALL_OLLAMA:=true}"
-  : "${INSTALL_NVIDIA_CUDA_TOOLKIT:=false}"
-
-  : "${AUTHENTIK_IMAGE:=ghcr.io/goauthentik/server}"
-  : "${AUTHENTIK_TAG:=2026.5.2}"
-  : "${AUTHENTIK_OUTPOST_IMAGE:=ghcr.io/goauthentik/ldap:2026.5.2}"
-  : "${AUTHENTIK_POSTGRES_IMAGE:=docker.io/library/postgres:16-alpine}"
-  : "${AUTHENTIK_WAIT_TIMEOUT_SECONDS:=900}"
-  : "${QDRANT_IMAGE:=docker.io/qdrant/qdrant:latest}"
-  : "${COLLABORA_IMAGE:=docker.io/collabora/code:latest}"
-
-  : "${AUTHENTIK_BOOTSTRAP_USERNAME:=akadmin}"
-  : "${AUTHENTIK_BOOTSTRAP_EMAIL:=admin@example.com}"
-  AUTHENTIK_BOOTSTRAP_PASSWORD="${AUTHENTIK_BOOTSTRAP_PASSWORD:-$(rand_b64 24)}"
-  AUTHENTIK_BOOTSTRAP_TOKEN="${AUTHENTIK_BOOTSTRAP_TOKEN:-$(rand_b64 36)}"
-  AUTHENTIK_SECRET_KEY="${AUTHENTIK_SECRET_KEY:-$(rand_b64 60)}"
-  AUTHENTIK_PG_PASS="${AUTHENTIK_PG_PASS:-$(rand_b64 36)}"
-  OIDC_CLIENT_SECRET="${OIDC_CLIENT_SECRET:-$(rand_b64 36)}"
-  AUTHENTIK_LDAP_BIND_PASSWORD="${AUTHENTIK_LDAP_BIND_PASSWORD:-$(rand_b64 24)}"
-  FS_INTERNAL_API_TOKEN="${FS_INTERNAL_API_TOKEN:-$(rand_b64 36)}"
-  FS_WOPI_TOKEN_SECRET="${FS_WOPI_TOKEN_SECRET:-$(rand_b64 36)}"
-
-  : "${OIDC_APP_NAME:=RAG System}"
-  : "${OIDC_CLIENT_ID:=rag-system}"
-  : "${OIDC_ADMIN_GROUP:=RAG-Admin}"
-  : "${OIDC_USER_GROUP:=RAG-User}"
-  : "${AUTHENTIK_LDAP_PROVIDER_NAME:=RAG LDAP Provider}"
-  : "${AUTHENTIK_LDAP_APP_NAME:=RAG LDAP}"
-  : "${AUTHENTIK_LDAP_OUTPOST_NAME:=RAG LDAP Outpost}"
-  : "${AUTHENTIK_LDAP_BASE_DN:=DC=rag,DC=local}"
-  : "${AUTHENTIK_LDAP_UID_START:=10000}"
-  : "${AUTHENTIK_LDAP_GID_START:=10000}"
-  : "${AUTHENTIK_LDAP_BIND_USERNAME:=ldap-bind}"
-  : "${AUTHENTIK_LDAP_SEARCH_MODE:=direct}"
-  : "${AUTHENTIK_LDAP_BIND_MODE:=direct}"
-
-  : "${FS_API_PORT:=3000}"
-  : "${FS_API_BIND_HOST:=127.0.0.1}"
-  : "${FS_MOUNT_POINT:=/mnt/rag}"
-  : "${FS_SYSTEM_CONFIG_DB:=$RAG_CONTAINER_DATA_DIR/system/system_config.db}"
+  # whisper サービスはバックエンドと同じ cargo ワークスペースのバイナリを使う
+  if [[ "$INSTALL_AI_WHISPER" == "true" && "$INSTALL_BACKEND" != "true" ]]; then
+    log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
+    INSTALL_AI_WHISPER=false
+  fi
   if [[ -z "${FS_BACKENDS:-}" ]]; then
     FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"db_connection\":\"$RAG_CONTAINER_DATA_DIR/metadata/metadata.db\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
   fi
@@ -496,170 +823,64 @@ PY
     )" || die "FS_BACKENDS must be valid JSON"
     FS_BACKENDS="$normalized_backends"
   fi
-  : "${FS_AUTH_ENABLED:=true}"
-  : "${FS_NO_AUTH_UID:=1000}"
-  : "${FS_AI_PROCESSING_ENABLED:=true}"
-  : "${FS_IMAGE_AI_PROCESSING_ENABLED:=true}"
-  : "${FS_YOMITOKU_OCR_ENABLED:=true}"
-  : "${FS_WHISPER_TRANSCRIPTION_ENABLED:=true}"
-  : "${FS_THUMBNAIL_WORKERS:=}"
-  : "${FS_THUMBNAIL_FFMPEG_HWACCEL:=auto}"
-  : "${FS_PHOTO_EXPLORER_ENABLED:=true}"
-  : "${PHOTO_FACE_DETECTION_ENABLED:=true}"
-  : "${PHOTO_DERIVATIVE_GENERATION_ENABLED:=true}"
-  : "${PHOTO_HEIC_HIGH_QUALITY_ENABLED:=true}"
-  # Legacy fallback settings for special image formats such as SVG/PSD.
-  : "${PHOTO_PREVIEW_MAX_EDGE:=1280}"
-  : "${PHOTO_PREVIEW_WEBP_QUALITY:=80}"
-  : "${PHOTO_PREVIEW_VIDEO_CRF:=80}"
-  : "${PHOTO_SIMILARITY_DETECTION_ENABLED:=true}"
-  : "${PHOTO_VIDEO_ANALYSIS_ENABLED:=true}"
-  : "${FS_ALLOW_SHARING:=true}"
-  : "${FS_ALLOW_PUBLISHING:=true}"
-  : "${FS_SMB_ENABLED:=false}"
-  : "${FS_SMB_SHARE_NAME:=rag}"
-  : "${FS_DEFAULT_LANGUAGE:=ja}"
-  : "${FS_OIDC_ADMIN_ROLES:=RAG-Admin}"
-  : "${FS_COLLABORA_INTERNAL_URL:=http://127.0.0.1:${APP_SERVICE_PORT}}"
-  # Direct upstream the backend uses to fetch cool.html (scheme is probed
-  # automatically, so http/https mismatches self-heal).
-  : "${FS_COLLABORA_UPSTREAM_URL:=http://127.0.0.1:9980}"
-  # Fixed internal URL Collabora uses for WOPI callbacks; host.docker.internal
-  # resolves to the container host via extra_hosts in the support compose.
-  : "${FS_WOPI_CALLBACK_URL:=http://host.docker.internal:${APP_SERVICE_PORT}}"
-  : "${QDRANT_URL:=http://127.0.0.1:6333}"
-  : "${QDRANT_API_KEY:=}"
-  : "${RAG_COLLECTION_NAME:=rag_units_v3}"
-
-  : "${AI_WORKER_HOST:=127.0.0.1}"
-  : "${AI_WORKER_PORT:=8000}"
-  : "${AI_WORKER_TORCH_INDEX_URL:=auto}"
-  : "${RAG_NATIVE_STACK_ROOT:=/opt/rag-system/native-stack}"
-  : "${RAG_NATIVE_SOURCE_ROOT:=$RAG_NATIVE_STACK_ROOT/native}"
-  : "${RAG_NATIVE_BUILD_ROOT:=$RAG_NATIVE_STACK_ROOT/build}"
-  : "${RAG_NATIVE_WORK_ROOT:=$RAG_NATIVE_STACK_ROOT/work}"
-  : "${RAG_NATIVE_BINARY_ROOT:=$RAG_NATIVE_STACK_ROOT/prebuilt-binaries}"
-  : "${WHISPER_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
-  : "${WHISPER_CPP_MODEL:=$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin}"
-  : "${WHISPER_CPP_THREADS:=4}"
-  : "${WHISPER_CPP_MAX_LEN:=0}"
-  : "${WHISPER_CPP_NO_GPU:=false}"
-  : "${AI_IMAGE_UPSCALE_MODEL_ID:=caidas/swin2SR-lightweight-x2-64}"
-  : "${AI_IMAGE_UPSCALE_BINARY:=$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan}"
-  : "${AI_IMAGE_UPSCALE_MODEL_DIR:=$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models}"
-  : "${AI_IMAGE_UPSCALE_TILE_SIZES:=128,96,64}"
-  : "${AI_IMAGE_UPSCALE_DEVICE_POLICY:=auto}"
-  : "${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK:=false}"
-  : "${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS:=86400}"
-  : "${AI_IMAGE_UPSCALE_MAX_WORKERS:=1}"
-  : "${LLAMA_CPP_BIN:=$RAG_NATIVE_BINARY_ROOT}"
-  : "${AI_EMBEDDING_NATIVE_BIN:=}"
-  : "${LLAMA_CPP_LIBRARY_PATH:=}"
-  : "${LLAMA_CPP_EMBEDDING_SERVER_HOST:=127.0.0.1}"
-  : "${LLAMA_CPP_EMBEDDING_SERVER_PORT:=6900}"
-  : "${LLAMA_CPP_EMBEDDING_SERVER_URL:=http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}}"
   if [[ -f "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf" ]]; then
     : "${AI_EMBEDDING_NATIVE_MODEL:=$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf}"
   else
     : "${AI_EMBEDDING_NATIVE_MODEL:=ggml-org/bge-m3-Q8_0-GGUF:Q8_0}"
   fi
-  : "${AI_EMBEDDING_NATIVE_THREADS:=4}"
-  : "${AI_EMBEDDING_NATIVE_CONTEXT:=8192}"
-  : "${AI_EMBEDDING_NATIVE_BATCH:=8192}"
-  : "${AI_EMBEDDING_NATIVE_UBATCH:=8192}"
-  : "${AI_EMBEDDING_NATIVE_GPU_LAYERS:=999}"
-  : "${AI_OCR_DEVICE:=auto}"
-  : "${AI_CHAT_IMAGE_INPUT_MODE:=auto}"
-  : "${AI_VECTOR_SIZE:=1024}"
-  : "${AI_YTDLP_ALLOW_PRIVATE_URLS:=false}"
-  : "${AI_AGENT_NATIVE_TOOLS:=auto}"
-  : "${AI_AGENT_STREAM_PROGRESS_TEXT:=true}"
-  : "${AI_AGENT_STREAM_TOKEN_CHARS:=1}"
-  : "${AI_CHAT_TRACE_ENABLED:=true}"
-  : "${AI_CHAT_TRACE_LOG_PATH:=ai_chat_trace.log}"
-  : "${AI_CHAT_TRACE_INCLUDE_TEXT:=false}"
-  : "${AI_CHAT_TRACE_PREVIEW_CHARS:=240}"
-  : "${AI_MCP_ENABLED:=true}"
-  : "${AI_MCP_CONFIG_JSON:=}"
-  : "${AI_MCP_CONFIG_PATH:=}"
-  : "${AI_MCP_ROOTS_JSON:=}"
-  : "${AI_MCP_TOOL_CACHE_SECONDS:=60}"
-  : "${AI_MCP_TIMEOUT_SECONDS:=20}"
-  : "${AI_PHOTO_INDEX_QUEUE:=tasks:photo_index}"
-  : "${SEARXNG_MCP_ENABLED:=true}"
-  : "${SEARXNG_VERSION:=latest}"
-  : "${SEARXNG_HOST:=127.0.0.1}"
-  : "${SEARXNG_PORT:=8080}"
-  : "${PHOTO_AI_DEVICE_POLICY:=auto}"
-  : "${PHOTO_IMAGE_EMBEDDING_MODEL:=openai/clip-vit-base-patch32}"
-  : "${PHOTO_FACE_DET_SIZE:=640}"
-  : "${PHOTO_VIDEO_MAX_FRAMES:=3}"
-  : "${AI_INDEX_REQUIRE_IDLE:=true}"
-  : "${AI_INDEX_IDLE_GRACE_SECONDS:=30}"
-  : "${AI_INDEX_BACKEND_ACTIVITY_CHECK:=true}"
-  : "${AI_INDEX_MAX_UNITS_PER_FILE:=2}"
-  : "${AI_INDEX_MAX_IMAGE_PIXELS:=1572864}"
-  : "${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS:=60}"
-  : "${AI_INDEX_BATCH_SIZE:=128}"
-  : "${AI_INDEX_DEVICE_POLICY:=auto}"
-  : "${OLLAMA_VERSION:=}"
-  : "${OLLAMA_HOST:=127.0.0.1:11434}"
-  if [[ -z "${OLLAMA_MODELS:-}" ]]; then
-    OLLAMA_MODELS="$RAG_CONTAINER_DATA_DIR/cache/ollama/models"
+  # 未設定なら空で伝搬し、コンテナ側で APP_PUBLIC_URL から導出される
+  : "${FS_COOKIE_SECURE:=}"
+
+  # --- 検証 ---
+  validate_public_url APP_PUBLIC_URL "$APP_PUBLIC_URL"
+  validate_public_url AUTHENTIK_PUBLIC_URL "$AUTHENTIK_PUBLIC_URL"
+  validate_port APP_SERVICE_PORT "$APP_SERVICE_PORT"
+  validate_port AUTHENTIK_SERVICE_PORT "$AUTHENTIK_SERVICE_PORT"
+  [[ "$APP_SERVICE_PORT" != "$AUTHENTIK_SERVICE_PORT" ]] || die "APP_SERVICE_PORT and AUTHENTIK_SERVICE_PORT must be different"
+  if [[ -n "$RAG_DATA_DIR" && "$RAG_DATA_DIR" != /* ]]; then
+    die "RAG_DATA_DIR must be an absolute host path when set: $RAG_DATA_DIR"
   fi
-  : "${OLLAMA_NO_CLOUD:=1}"
-  : "${OLLAMA_BASE_URL:=http://127.0.0.1:11434}"
-  : "${OLLAMA_CHAT_MODEL:=llama3.2:3b}"
-  : "${OLLAMA_VISION_MODEL:=llava:7b}"
-  : "${INTERNAL_BACKEND_API_URL:=http://127.0.0.1:3000/api/v1/internal}"
-  : "${INTERNAL_AI_WORKER_URL:=http://127.0.0.1:8000}"
-  : "${SSSD_DOMAIN:=authentik}"
-  : "${SSSD_LDAP_URI:=ldap://127.0.0.1:389}"
-  : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
+  [[ "$RAG_CONTAINER_DATA_DIR" == /* ]] || die "RAG_CONTAINER_DATA_DIR must be an absolute container path: $RAG_CONTAINER_DATA_DIR"
+  [[ "$RAG_CONTAINER_DATA_DIR" != *\"* && "$RAG_CONTAINER_DATA_DIR" != *\\* ]] || die "RAG_CONTAINER_DATA_DIR must not contain quotes or backslashes: $RAG_CONTAINER_DATA_DIR"
   [[ "$AUTHENTIK_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "AUTHENTIK_WAIT_TIMEOUT_SECONDS must be numeric seconds: $AUTHENTIK_WAIT_TIMEOUT_SECONDS"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
   [[ "$SEARXNG_PORT" =~ ^[0-9]+$ ]] || die "SEARXNG_PORT must be numeric TCP port: $SEARXNG_PORT"
   (( SEARXNG_PORT >= 1 && SEARXNG_PORT <= 65535 )) || die "SEARXNG_PORT must be between 1 and 65535: $SEARXNG_PORT"
   [[ "$AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be numeric seconds: $AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS"
   (( AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS >= 1 )) || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be at least 1 second"
-  SEARXNG_SECRET="${SEARXNG_SECRET:-$(rand_b64 36)}"
-  SEARXNG_BASE_URL="${SEARXNG_BASE_URL:-http://127.0.0.1:${SEARXNG_PORT}/}"
-  SEARXNG_URL="${SEARXNG_URL:-http://127.0.0.1:${SEARXNG_PORT}}"
-  AI_MCP_CONFIG_JSON="${AI_MCP_CONFIG_JSON:-{}}"
 }
 
 persist_generated_secrets() {
-  local key value quoted tmp
-  local keys=(
-    AUTHENTIK_BOOTSTRAP_PASSWORD
-    AUTHENTIK_BOOTSTRAP_TOKEN
-    AUTHENTIK_SECRET_KEY
-    AUTHENTIK_PG_PASS
-    OIDC_CLIENT_SECRET
-    AUTHENTIK_LDAP_BIND_PASSWORD
-    FS_INTERNAL_API_TOKEN
-    FS_WOPI_TOKEN_SECRET
-    SEARXNG_SECRET
-  )
+  # 自動生成された秘密の永続先: .env はファイル本体、.toml はサイドカー
+  # (TOML へ追記すると最後のセクションに紛れ込むため本体には書かない)
+  local target="$CONFIG_FILE"
+  if [[ "$CONFIG_FILE" == *.toml ]]; then
+    target="${CONFIG_FILE%.toml}.secrets.env"
+    if [[ ! -f "$target" ]]; then
+      printf '# GENERATED by async-setup.sh -- %s 用の自動生成シークレット\n' "$CONFIG_FILE" >"$target"
+      chmod 600 "$target"
+    fi
+  fi
 
-  for key in "${keys[@]}"; do
+  local key value quoted tmp
+  while read -r key; do
     value="${!key}"
     quoted="$(shell_quote "$value")"
-    if grep -Eq "^${key}=" "$CONFIG_FILE"; then
-      if grep -Eq "^${key}=[[:space:]]*$" "$CONFIG_FILE"; then
+    if grep -Eq "^${key}=" "$target"; then
+      if grep -Eq "^${key}=[[:space:]]*$" "$target"; then
         tmp="$(mktemp)"
         awk -v key="$key" -v value="$quoted" '
           $0 ~ "^" key "=" && !done { print key "=" value; done=1; next }
           { print }
-        ' "$CONFIG_FILE" >"$tmp"
-        mv "$tmp" "$CONFIG_FILE"
+        ' "$target" >"$tmp"
+        mv "$tmp" "$target"
       fi
     else
-      printf '\n%s=%s\n' "$key" "$quoted" >>"$CONFIG_FILE"
+      printf '\n%s=%s\n' "$key" "$quoted" >>"$target"
     fi
-  done
+  done < <(settings_secret_names)
 
-  chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+  chmod 600 "$target" 2>/dev/null || true
 }
 
 expected_ubuntu_version() {
@@ -860,168 +1081,19 @@ push_payload_support_files() {
   envfile="$tmpdir/rag-dev.env"
   install_script="$tmpdir/rag-container-install.sh"
 
-  cat >"$envfile" <<EOF
-APP_PUBLIC_URL=${APP_PUBLIC_URL@Q}
-AUTHENTIK_PUBLIC_URL=${AUTHENTIK_PUBLIC_URL@Q}
-APP_SERVICE_PORT=${APP_SERVICE_PORT@Q}
-AUTHENTIK_SERVICE_PORT=${AUTHENTIK_SERVICE_PORT@Q}
-DEV_MODE=${DEV_MODE@Q}
-DEV_FRONTEND_PORT=${DEV_FRONTEND_PORT@Q}
-RAG_CONTAINER_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
-CONTAINER_TIMEZONE=${CONTAINER_TIMEZONE@Q}
-INSTALL_BACKEND=${INSTALL_BACKEND@Q}
-INSTALL_FRONTEND=${INSTALL_FRONTEND@Q}
-INSTALL_AI_WORKER=${INSTALL_AI_WORKER@Q}
-INSTALL_OLLAMA=${INSTALL_OLLAMA@Q}
-INSTALL_NVIDIA_CUDA_TOOLKIT=${INSTALL_NVIDIA_CUDA_TOOLKIT@Q}
-AUTHENTIK_IMAGE=${AUTHENTIK_IMAGE@Q}
-AUTHENTIK_TAG=${AUTHENTIK_TAG@Q}
-AUTHENTIK_OUTPOST_IMAGE=${AUTHENTIK_OUTPOST_IMAGE@Q}
-AUTHENTIK_POSTGRES_IMAGE=${AUTHENTIK_POSTGRES_IMAGE@Q}
-QDRANT_IMAGE=${QDRANT_IMAGE@Q}
-COLLABORA_IMAGE=${COLLABORA_IMAGE@Q}
-AUTHENTIK_BOOTSTRAP_USERNAME=${AUTHENTIK_BOOTSTRAP_USERNAME@Q}
-AUTHENTIK_BOOTSTRAP_EMAIL=${AUTHENTIK_BOOTSTRAP_EMAIL@Q}
-AUTHENTIK_BOOTSTRAP_PASSWORD=${AUTHENTIK_BOOTSTRAP_PASSWORD@Q}
-AUTHENTIK_BOOTSTRAP_TOKEN=${AUTHENTIK_BOOTSTRAP_TOKEN@Q}
-AUTHENTIK_SECRET_KEY=${AUTHENTIK_SECRET_KEY@Q}
-AUTHENTIK_PG_PASS=${AUTHENTIK_PG_PASS@Q}
-AUTHENTIK_WAIT_TIMEOUT_SECONDS=${AUTHENTIK_WAIT_TIMEOUT_SECONDS@Q}
-OIDC_APP_NAME=${OIDC_APP_NAME@Q}
-OIDC_CLIENT_ID=${OIDC_CLIENT_ID@Q}
-OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET@Q}
-OIDC_ADMIN_GROUP=${OIDC_ADMIN_GROUP@Q}
-OIDC_USER_GROUP=${OIDC_USER_GROUP@Q}
-AUTHENTIK_LDAP_PROVIDER_NAME=${AUTHENTIK_LDAP_PROVIDER_NAME@Q}
-AUTHENTIK_LDAP_APP_NAME=${AUTHENTIK_LDAP_APP_NAME@Q}
-AUTHENTIK_LDAP_OUTPOST_NAME=${AUTHENTIK_LDAP_OUTPOST_NAME@Q}
-AUTHENTIK_LDAP_BASE_DN=${AUTHENTIK_LDAP_BASE_DN@Q}
-AUTHENTIK_LDAP_UID_START=${AUTHENTIK_LDAP_UID_START@Q}
-AUTHENTIK_LDAP_GID_START=${AUTHENTIK_LDAP_GID_START@Q}
-AUTHENTIK_LDAP_BIND_USERNAME=${AUTHENTIK_LDAP_BIND_USERNAME@Q}
-AUTHENTIK_LDAP_BIND_PASSWORD=${AUTHENTIK_LDAP_BIND_PASSWORD@Q}
-AUTHENTIK_LDAP_SEARCH_MODE=${AUTHENTIK_LDAP_SEARCH_MODE@Q}
-AUTHENTIK_LDAP_BIND_MODE=${AUTHENTIK_LDAP_BIND_MODE@Q}
-FS_INSTANCE_NAME=${FS_INSTANCE_NAME@Q}
-FS_API_PORT=${FS_API_PORT@Q}
-FS_API_BIND_HOST=${FS_API_BIND_HOST@Q}
-FS_MOUNT_POINT=${FS_MOUNT_POINT@Q}
-FS_SYSTEM_CONFIG_DB=${FS_SYSTEM_CONFIG_DB@Q}
-FS_BACKENDS=${FS_BACKENDS@Q}
-FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
-FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
-FS_AI_PROCESSING_ENABLED=${FS_AI_PROCESSING_ENABLED@Q}
-FS_IMAGE_AI_PROCESSING_ENABLED=${FS_IMAGE_AI_PROCESSING_ENABLED@Q}
-FS_YOMITOKU_OCR_ENABLED=${FS_YOMITOKU_OCR_ENABLED@Q}
-FS_WHISPER_TRANSCRIPTION_ENABLED=${FS_WHISPER_TRANSCRIPTION_ENABLED@Q}
-FS_THUMBNAIL_WORKERS=${FS_THUMBNAIL_WORKERS@Q}
-FS_THUMBNAIL_FFMPEG_HWACCEL=${FS_THUMBNAIL_FFMPEG_HWACCEL@Q}
-FS_PHOTO_EXPLORER_ENABLED=${FS_PHOTO_EXPLORER_ENABLED@Q}
-PHOTO_FACE_DETECTION_ENABLED=${PHOTO_FACE_DETECTION_ENABLED@Q}
-PHOTO_DERIVATIVE_GENERATION_ENABLED=${PHOTO_DERIVATIVE_GENERATION_ENABLED@Q}
-PHOTO_HEIC_HIGH_QUALITY_ENABLED=${PHOTO_HEIC_HIGH_QUALITY_ENABLED@Q}
-PHOTO_PREVIEW_MAX_EDGE=${PHOTO_PREVIEW_MAX_EDGE@Q}
-PHOTO_PREVIEW_WEBP_QUALITY=${PHOTO_PREVIEW_WEBP_QUALITY@Q}
-PHOTO_PREVIEW_VIDEO_CRF=${PHOTO_PREVIEW_VIDEO_CRF@Q}
-PHOTO_SIMILARITY_DETECTION_ENABLED=${PHOTO_SIMILARITY_DETECTION_ENABLED@Q}
-PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
-FS_ALLOW_SHARING=${FS_ALLOW_SHARING@Q}
-FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
-FS_SMB_ENABLED=${FS_SMB_ENABLED@Q}
-FS_SMB_SHARE_NAME=${FS_SMB_SHARE_NAME@Q}
-FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
-FS_OIDC_ADMIN_ROLES=${FS_OIDC_ADMIN_ROLES@Q}
-FS_COLLABORA_INTERNAL_URL=${FS_COLLABORA_INTERNAL_URL@Q}
-FS_COLLABORA_UPSTREAM_URL=${FS_COLLABORA_UPSTREAM_URL@Q}
-FS_WOPI_CALLBACK_URL=${FS_WOPI_CALLBACK_URL@Q}
-FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
-FS_WOPI_TOKEN_SECRET=${FS_WOPI_TOKEN_SECRET@Q}
-QDRANT_URL=${QDRANT_URL@Q}
-QDRANT_API_KEY=${QDRANT_API_KEY@Q}
-RAG_COLLECTION_NAME=${RAG_COLLECTION_NAME@Q}
-AI_WORKER_HOST=${AI_WORKER_HOST@Q}
-AI_WORKER_PORT=${AI_WORKER_PORT@Q}
-AI_WORKER_TORCH_INDEX_URL=${AI_WORKER_TORCH_INDEX_URL@Q}
-RAG_NATIVE_STACK_ROOT=${RAG_NATIVE_STACK_ROOT@Q}
-RAG_NATIVE_SOURCE_ROOT=${RAG_NATIVE_SOURCE_ROOT@Q}
-RAG_NATIVE_BUILD_ROOT=${RAG_NATIVE_BUILD_ROOT@Q}
-RAG_NATIVE_WORK_ROOT=${RAG_NATIVE_WORK_ROOT@Q}
-RAG_NATIVE_BINARY_ROOT=${RAG_NATIVE_BINARY_ROOT@Q}
-WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
-WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
-WHISPER_CPP_THREADS=${WHISPER_CPP_THREADS@Q}
-WHISPER_CPP_MAX_LEN=${WHISPER_CPP_MAX_LEN@Q}
-WHISPER_CPP_NO_GPU=${WHISPER_CPP_NO_GPU@Q}
-AI_IMAGE_UPSCALE_MODEL_ID=${AI_IMAGE_UPSCALE_MODEL_ID@Q}
-AI_IMAGE_UPSCALE_BINARY=${AI_IMAGE_UPSCALE_BINARY@Q}
-AI_IMAGE_UPSCALE_MODEL_DIR=${AI_IMAGE_UPSCALE_MODEL_DIR@Q}
-AI_IMAGE_UPSCALE_TILE_SIZES=${AI_IMAGE_UPSCALE_TILE_SIZES@Q}
-AI_IMAGE_UPSCALE_DEVICE_POLICY=${AI_IMAGE_UPSCALE_DEVICE_POLICY@Q}
-AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK=${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK@Q}
-AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS=${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS@Q}
-AI_IMAGE_UPSCALE_MAX_WORKERS=${AI_IMAGE_UPSCALE_MAX_WORKERS@Q}
-LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
-AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
-LLAMA_CPP_LIBRARY_PATH=${LLAMA_CPP_LIBRARY_PATH@Q}
-LLAMA_CPP_EMBEDDING_SERVER_HOST=${LLAMA_CPP_EMBEDDING_SERVER_HOST@Q}
-LLAMA_CPP_EMBEDDING_SERVER_PORT=${LLAMA_CPP_EMBEDDING_SERVER_PORT@Q}
-LLAMA_CPP_EMBEDDING_SERVER_URL=${LLAMA_CPP_EMBEDDING_SERVER_URL@Q}
-AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
-AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
-AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
-AI_EMBEDDING_NATIVE_BATCH=${AI_EMBEDDING_NATIVE_BATCH@Q}
-AI_EMBEDDING_NATIVE_UBATCH=${AI_EMBEDDING_NATIVE_UBATCH@Q}
-AI_EMBEDDING_NATIVE_GPU_LAYERS=${AI_EMBEDDING_NATIVE_GPU_LAYERS@Q}
-AI_OCR_DEVICE=${AI_OCR_DEVICE@Q}
-AI_CHAT_IMAGE_INPUT_MODE=${AI_CHAT_IMAGE_INPUT_MODE@Q}
-AI_VECTOR_SIZE=${AI_VECTOR_SIZE@Q}
-AI_YTDLP_ALLOW_PRIVATE_URLS=${AI_YTDLP_ALLOW_PRIVATE_URLS@Q}
-AI_AGENT_NATIVE_TOOLS=${AI_AGENT_NATIVE_TOOLS@Q}
-AI_AGENT_STREAM_PROGRESS_TEXT=${AI_AGENT_STREAM_PROGRESS_TEXT@Q}
-AI_AGENT_STREAM_TOKEN_CHARS=${AI_AGENT_STREAM_TOKEN_CHARS@Q}
-AI_CHAT_TRACE_ENABLED=${AI_CHAT_TRACE_ENABLED@Q}
-AI_CHAT_TRACE_LOG_PATH=${AI_CHAT_TRACE_LOG_PATH@Q}
-AI_CHAT_TRACE_INCLUDE_TEXT=${AI_CHAT_TRACE_INCLUDE_TEXT@Q}
-AI_CHAT_TRACE_PREVIEW_CHARS=${AI_CHAT_TRACE_PREVIEW_CHARS@Q}
-AI_MCP_ENABLED=${AI_MCP_ENABLED@Q}
-AI_MCP_CONFIG_JSON=${AI_MCP_CONFIG_JSON@Q}
-AI_MCP_CONFIG_PATH=${AI_MCP_CONFIG_PATH@Q}
-AI_MCP_ROOTS_JSON=${AI_MCP_ROOTS_JSON@Q}
-AI_MCP_TOOL_CACHE_SECONDS=${AI_MCP_TOOL_CACHE_SECONDS@Q}
-AI_MCP_TIMEOUT_SECONDS=${AI_MCP_TIMEOUT_SECONDS@Q}
-SEARXNG_MCP_ENABLED=${SEARXNG_MCP_ENABLED@Q}
-SEARXNG_VERSION=${SEARXNG_VERSION@Q}
-SEARXNG_HOST=${SEARXNG_HOST@Q}
-SEARXNG_PORT=${SEARXNG_PORT@Q}
-SEARXNG_BASE_URL=${SEARXNG_BASE_URL@Q}
-SEARXNG_URL=${SEARXNG_URL@Q}
-SEARXNG_SECRET=${SEARXNG_SECRET@Q}
-PHOTO_AI_DEVICE_POLICY=${PHOTO_AI_DEVICE_POLICY@Q}
-PHOTO_IMAGE_EMBEDDING_MODEL=${PHOTO_IMAGE_EMBEDDING_MODEL@Q}
-PHOTO_FACE_DET_SIZE=${PHOTO_FACE_DET_SIZE@Q}
-PHOTO_VIDEO_MAX_FRAMES=${PHOTO_VIDEO_MAX_FRAMES@Q}
-AI_INDEX_REQUIRE_IDLE=${AI_INDEX_REQUIRE_IDLE@Q}
-AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
-AI_INDEX_BACKEND_ACTIVITY_CHECK=${AI_INDEX_BACKEND_ACTIVITY_CHECK@Q}
-AI_INDEX_MAX_UNITS_PER_FILE=${AI_INDEX_MAX_UNITS_PER_FILE@Q}
-AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
-AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
-AI_INDEX_BATCH_SIZE=${AI_INDEX_BATCH_SIZE@Q}
-AI_INDEX_DEVICE_POLICY=${AI_INDEX_DEVICE_POLICY@Q}
-AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
-OLLAMA_VERSION=${OLLAMA_VERSION@Q}
-OLLAMA_HOST=${OLLAMA_HOST@Q}
-OLLAMA_MODELS=${OLLAMA_MODELS@Q}
-OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD@Q}
-OLLAMA_BASE_URL=${OLLAMA_BASE_URL@Q}
-OLLAMA_CHAT_MODEL=${OLLAMA_CHAT_MODEL@Q}
-OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL@Q}
-INTERNAL_BACKEND_API_URL=${INTERNAL_BACKEND_API_URL@Q}
-INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
-SSSD_DOMAIN=${SSSD_DOMAIN@Q}
-SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}
-SSSD_WAIT_TIMEOUT_SECONDS=${SSSD_WAIT_TIMEOUT_SECONDS@Q}
-EOF
+  {
+    printf '# GENERATED by async-setup.sh -- 手編集禁止 (設定は %s で行う)\n' "$CONFIG_FILE"
+    local setting_name
+    for setting_name in $(settings_for_dest c); do
+      printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
+    done
+    for setting_name in $RAG_EXTRA_ENV_VARS; do
+      printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
+    done
+    # コンテナ側の write_backend_env / write_ai_env が使う書き込みリスト
+    printf 'RAG_BACKEND_ENV_VARS=%q\n' "$(settings_for_dest b | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+    printf 'RAG_AI_ENV_VARS=%q\n' "$(settings_for_dest a | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
+  } >"$envfile"
 
   write_container_install_script "$install_script"
 
@@ -1769,7 +1841,7 @@ services:
       - "${authentik_db_volume}"
 
   authentik-server:
-    image: ${AUTHENTIK_IMAGE}:${AUTHENTIK_TAG}
+    image: ${AUTHENTIK_IMAGE}
     command: server
     restart: unless-stopped
     depends_on:
@@ -1794,7 +1866,7 @@ services:
       - "${authentik_templates_volume}"
 
   authentik-worker:
-    image: ${AUTHENTIK_IMAGE}:${AUTHENTIK_TAG}
+    image: ${AUTHENTIK_IMAGE}
     command: worker
     user: root
     restart: unless-stopped
@@ -2180,173 +2252,36 @@ write_backend_env() {
   # round-trip with "Missing CSRF cookie". Derive the default from the public
   # URL scheme; respect an explicit override if the operator set one.
   : "${FS_COOKIE_SECURE:=$(case "$APP_PUBLIC_URL" in https://*) echo true ;; *) echo false ;; esac)}"
-  cat >/etc/rag-system/backend.env <<EOF
-FS_COOKIE_SECURE=${FS_COOKIE_SECURE@Q}
-RAG_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
-FS_INSTANCE_NAME=${FS_INSTANCE_NAME@Q}
-FS_API_PORT=${FS_API_PORT@Q}
-FS_API_BIND_HOST=${FS_API_BIND_HOST@Q}
-FS_MOUNT_POINT=${FS_MOUNT_POINT@Q}
-FS_SYSTEM_CONFIG_DB=${FS_SYSTEM_CONFIG_DB@Q}
-FS_BACKENDS=${FS_BACKENDS@Q}
-FS_AUTH_ENABLED=${FS_AUTH_ENABLED@Q}
-FS_NO_AUTH_UID=${FS_NO_AUTH_UID@Q}
-FS_AI_PROCESSING_ENABLED=${FS_AI_PROCESSING_ENABLED@Q}
-FS_IMAGE_AI_PROCESSING_ENABLED=${FS_IMAGE_AI_PROCESSING_ENABLED@Q}
-FS_YOMITOKU_OCR_ENABLED=${FS_YOMITOKU_OCR_ENABLED@Q}
-FS_WHISPER_TRANSCRIPTION_ENABLED=${FS_WHISPER_TRANSCRIPTION_ENABLED@Q}
-FS_THUMBNAIL_WORKERS=${FS_THUMBNAIL_WORKERS@Q}
-FS_THUMBNAIL_FFMPEG_HWACCEL=${FS_THUMBNAIL_FFMPEG_HWACCEL@Q}
-FS_PHOTO_EXPLORER_ENABLED=${FS_PHOTO_EXPLORER_ENABLED@Q}
-PHOTO_FACE_DETECTION_ENABLED=${PHOTO_FACE_DETECTION_ENABLED@Q}
-PHOTO_DERIVATIVE_GENERATION_ENABLED=${PHOTO_DERIVATIVE_GENERATION_ENABLED@Q}
-PHOTO_HEIC_HIGH_QUALITY_ENABLED=${PHOTO_HEIC_HIGH_QUALITY_ENABLED@Q}
-PHOTO_PREVIEW_MAX_EDGE=${PHOTO_PREVIEW_MAX_EDGE@Q}
-PHOTO_PREVIEW_WEBP_QUALITY=${PHOTO_PREVIEW_WEBP_QUALITY@Q}
-PHOTO_PREVIEW_VIDEO_CRF=${PHOTO_PREVIEW_VIDEO_CRF@Q}
-PHOTO_SIMILARITY_DETECTION_ENABLED=${PHOTO_SIMILARITY_DETECTION_ENABLED@Q}
-PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
-FS_ALLOW_SHARING=${FS_ALLOW_SHARING@Q}
-FS_ALLOW_PUBLISHING=${FS_ALLOW_PUBLISHING@Q}
-FS_SMB_ENABLED=${FS_SMB_ENABLED@Q}
-FS_SMB_SHARE_NAME=${FS_SMB_SHARE_NAME@Q}
-FS_DEFAULT_LANGUAGE=${FS_DEFAULT_LANGUAGE@Q}
-RAG_NATIVE_STACK_ROOT=${RAG_NATIVE_STACK_ROOT@Q}
-RAG_NATIVE_SOURCE_ROOT=${RAG_NATIVE_SOURCE_ROOT@Q}
-RAG_NATIVE_BUILD_ROOT=${RAG_NATIVE_BUILD_ROOT@Q}
-RAG_NATIVE_WORK_ROOT=${RAG_NATIVE_WORK_ROOT@Q}
-RAG_NATIVE_BINARY_ROOT=${RAG_NATIVE_BINARY_ROOT@Q}
-LLAMA_CPP_BIN=${LLAMA_CPP_BIN@Q}
-AI_EMBEDDING_NATIVE_BIN=${AI_EMBEDDING_NATIVE_BIN@Q}
-LLAMA_CPP_EMBEDDING_SERVER_HOST=${LLAMA_CPP_EMBEDDING_SERVER_HOST@Q}
-LLAMA_CPP_EMBEDDING_SERVER_PORT=${LLAMA_CPP_EMBEDDING_SERVER_PORT@Q}
-LLAMA_CPP_EMBEDDING_SERVER_URL=${LLAMA_CPP_EMBEDDING_SERVER_URL@Q}
-AI_EMBEDDING_NATIVE_MODEL=${AI_EMBEDDING_NATIVE_MODEL@Q}
-AI_EMBEDDING_NATIVE_THREADS=${AI_EMBEDDING_NATIVE_THREADS@Q}
-AI_EMBEDDING_NATIVE_CONTEXT=${AI_EMBEDDING_NATIVE_CONTEXT@Q}
-AI_EMBEDDING_NATIVE_BATCH=${AI_EMBEDDING_NATIVE_BATCH@Q}
-AI_EMBEDDING_NATIVE_UBATCH=${AI_EMBEDDING_NATIVE_UBATCH@Q}
-AI_EMBEDDING_NATIVE_GPU_LAYERS=${AI_EMBEDDING_NATIVE_GPU_LAYERS@Q}
+  {
+    printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
+    printf 'RAG_DATA_DIR=%s\n' "${RAG_CONTAINER_DATA_DIR@Q}"
+    for setting_name in ${RAG_BACKEND_ENV_VARS:?}; do
+      printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
+    done
+    cat <<EOF
 AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR=/run/rag-system/native-backends/llama
 GGML_BACKEND_STATE_DIR=/run/rag-system/native-backends/llama
-AI_INDEX_DEVICE_POLICY=${AI_INDEX_DEVICE_POLICY@Q}
-AI_INDEX_REQUIRE_IDLE=${AI_INDEX_REQUIRE_IDLE@Q}
-AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
-AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
-AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
-AI_INDEX_BATCH_SIZE=${AI_INDEX_BATCH_SIZE@Q}
-AI_PHOTO_INDEX_QUEUE=${AI_PHOTO_INDEX_QUEUE@Q}
-WHISPER_CPP_BIN=${WHISPER_CPP_BIN@Q}
-WHISPER_CPP_MODEL=${WHISPER_CPP_MODEL@Q}
-WHISPER_CPP_THREADS=${WHISPER_CPP_THREADS@Q}
-WHISPER_CPP_MAX_LEN=${WHISPER_CPP_MAX_LEN@Q}
-WHISPER_CPP_NO_GPU=${WHISPER_CPP_NO_GPU@Q}
 WHISPER_CPP_BACKEND_STATE_DIR=/run/rag-system/native-backends/whisper
-AI_IMAGE_UPSCALE_MODEL_ID=${AI_IMAGE_UPSCALE_MODEL_ID@Q}
-AI_IMAGE_UPSCALE_BINARY=${AI_IMAGE_UPSCALE_BINARY@Q}
-AI_IMAGE_UPSCALE_MODEL_DIR=${AI_IMAGE_UPSCALE_MODEL_DIR@Q}
-AI_IMAGE_UPSCALE_TILE_SIZES=${AI_IMAGE_UPSCALE_TILE_SIZES@Q}
-AI_IMAGE_UPSCALE_DEVICE_POLICY=${AI_IMAGE_UPSCALE_DEVICE_POLICY@Q}
-AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK=${AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK@Q}
-AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS=${AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS@Q}
-AI_IMAGE_UPSCALE_MAX_WORKERS=${AI_IMAGE_UPSCALE_MAX_WORKERS@Q}
-OLLAMA_BASE_URL=${OLLAMA_BASE_URL@Q}
-OLLAMA_CHAT_MODEL=${OLLAMA_CHAT_MODEL@Q}
-OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL@Q}
-AI_MCP_ENABLED=${AI_MCP_ENABLED@Q}
-AI_MCP_CONFIG_JSON=${AI_MCP_CONFIG_JSON@Q}
-AI_MCP_CONFIG_PATH=${AI_MCP_CONFIG_PATH@Q}
-AI_MCP_ROOTS_JSON=${AI_MCP_ROOTS_JSON@Q}
-AI_MCP_TOOL_CACHE_SECONDS=${AI_MCP_TOOL_CACHE_SECONDS@Q}
-AI_MCP_TIMEOUT_SECONDS=${AI_MCP_TIMEOUT_SECONDS@Q}
-AI_CHAT_TRACE_ENABLED=${AI_CHAT_TRACE_ENABLED@Q}
-AI_CHAT_TRACE_LOG_PATH=${AI_CHAT_TRACE_LOG_PATH@Q}
-AI_CHAT_TRACE_INCLUDE_TEXT=${AI_CHAT_TRACE_INCLUDE_TEXT@Q}
-AI_CHAT_TRACE_PREVIEW_CHARS=${AI_CHAT_TRACE_PREVIEW_CHARS@Q}
-SEARXNG_MCP_ENABLED=${SEARXNG_MCP_ENABLED@Q}
-SEARXNG_URL=${SEARXNG_URL@Q}
 FS_OIDC_ISSUER_URL=${AUTHENTIK_PUBLIC_URL%/}/application/o/rag-system/
 FS_OIDC_CLIENT_ID=${OIDC_CLIENT_ID@Q}
 FS_OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET@Q}
 FS_OIDC_REDIRECT_URL=${APP_PUBLIC_URL%/}/api/auth/callback
-FS_OIDC_ADMIN_ROLES=${FS_OIDC_ADMIN_ROLES@Q}
-FS_COLLABORA_INTERNAL_URL=${FS_COLLABORA_INTERNAL_URL@Q}
-FS_COLLABORA_UPSTREAM_URL=${FS_COLLABORA_UPSTREAM_URL@Q}
-FS_WOPI_CALLBACK_URL=${FS_WOPI_CALLBACK_URL@Q}
-AUTHENTIK_LDAP_BASE_DN=${AUTHENTIK_LDAP_BASE_DN@Q}
-SSSD_LDAP_URI=${SSSD_LDAP_URI@Q}
-FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
-FS_WOPI_TOKEN_SECRET=${FS_WOPI_TOKEN_SECRET@Q}
-QDRANT_URL=${QDRANT_URL@Q}
-QDRANT_API_KEY=${QDRANT_API_KEY@Q}
-RAG_COLLECTION_NAME=${RAG_COLLECTION_NAME@Q}
-INTERNAL_AI_WORKER_URL=${INTERNAL_AI_WORKER_URL@Q}
 EOF
+  } >/etc/rag-system/backend.env
   chmod 0600 /etc/rag-system/backend.env
 }
 
 write_ai_env() {
   log "Writing AI Worker environment"
-  cat >/etc/rag-system/ai-worker.env <<EOF
-# Limit glibc malloc arenas so freed model memory can actually be trimmed
-# back to the OS instead of lingering as per-thread arena fragmentation.
-MALLOC_ARENA_MAX='2'
-RAG_DATA_DIR=${RAG_CONTAINER_DATA_DIR@Q}
-INTERNAL_BACKEND_API_URL=${INTERNAL_BACKEND_API_URL@Q}
-FS_INTERNAL_API_TOKEN=${FS_INTERNAL_API_TOKEN@Q}
-FS_PHOTO_EXPLORER_ENABLED=${FS_PHOTO_EXPLORER_ENABLED@Q}
-AI_WORKER_HOST=${AI_WORKER_HOST@Q}
-AI_WORKER_PORT=${AI_WORKER_PORT@Q}
-AI_OCR_DEVICE=${AI_OCR_DEVICE@Q}
-AI_CHAT_IMAGE_INPUT_MODE=${AI_CHAT_IMAGE_INPUT_MODE@Q}
-AI_VECTOR_SIZE=${AI_VECTOR_SIZE@Q}
-AI_YTDLP_ALLOW_PRIVATE_URLS=${AI_YTDLP_ALLOW_PRIVATE_URLS@Q}
-AI_AGENT_NATIVE_TOOLS=${AI_AGENT_NATIVE_TOOLS@Q}
-AI_AGENT_STREAM_PROGRESS_TEXT=${AI_AGENT_STREAM_PROGRESS_TEXT@Q}
-AI_AGENT_STREAM_TOKEN_CHARS=${AI_AGENT_STREAM_TOKEN_CHARS@Q}
-AI_CHAT_TRACE_ENABLED=${AI_CHAT_TRACE_ENABLED@Q}
-AI_CHAT_TRACE_LOG_PATH=${AI_CHAT_TRACE_LOG_PATH@Q}
-AI_CHAT_TRACE_INCLUDE_TEXT=${AI_CHAT_TRACE_INCLUDE_TEXT@Q}
-AI_CHAT_TRACE_PREVIEW_CHARS=${AI_CHAT_TRACE_PREVIEW_CHARS@Q}
-AI_MCP_ENABLED=${AI_MCP_ENABLED@Q}
-AI_MCP_CONFIG_JSON=${AI_MCP_CONFIG_JSON@Q}
-AI_MCP_CONFIG_PATH=${AI_MCP_CONFIG_PATH@Q}
-AI_MCP_ROOTS_JSON=${AI_MCP_ROOTS_JSON@Q}
-AI_MCP_TOOL_CACHE_SECONDS=${AI_MCP_TOOL_CACHE_SECONDS@Q}
-AI_MCP_TIMEOUT_SECONDS=${AI_MCP_TIMEOUT_SECONDS@Q}
-SEARXNG_MCP_ENABLED=${SEARXNG_MCP_ENABLED@Q}
-SEARXNG_VERSION=${SEARXNG_VERSION@Q}
-SEARXNG_HOST=${SEARXNG_HOST@Q}
-SEARXNG_PORT=${SEARXNG_PORT@Q}
-SEARXNG_BASE_URL=${SEARXNG_BASE_URL@Q}
-SEARXNG_URL=${SEARXNG_URL@Q}
-SEARXNG_SECRET=${SEARXNG_SECRET@Q}
-PHOTO_AI_DEVICE_POLICY=${PHOTO_AI_DEVICE_POLICY@Q}
-PHOTO_FACE_DETECTION_ENABLED=${PHOTO_FACE_DETECTION_ENABLED@Q}
-PHOTO_DERIVATIVE_GENERATION_ENABLED=${PHOTO_DERIVATIVE_GENERATION_ENABLED@Q}
-PHOTO_HEIC_HIGH_QUALITY_ENABLED=${PHOTO_HEIC_HIGH_QUALITY_ENABLED@Q}
-PHOTO_PREVIEW_MAX_EDGE=${PHOTO_PREVIEW_MAX_EDGE@Q}
-PHOTO_PREVIEW_WEBP_QUALITY=${PHOTO_PREVIEW_WEBP_QUALITY@Q}
-PHOTO_PREVIEW_VIDEO_CRF=${PHOTO_PREVIEW_VIDEO_CRF@Q}
-PHOTO_SIMILARITY_DETECTION_ENABLED=${PHOTO_SIMILARITY_DETECTION_ENABLED@Q}
-PHOTO_VIDEO_ANALYSIS_ENABLED=${PHOTO_VIDEO_ANALYSIS_ENABLED@Q}
-PHOTO_IMAGE_EMBEDDING_MODEL=${PHOTO_IMAGE_EMBEDDING_MODEL@Q}
-PHOTO_FACE_DET_SIZE=${PHOTO_FACE_DET_SIZE@Q}
-PHOTO_VIDEO_MAX_FRAMES=${PHOTO_VIDEO_MAX_FRAMES@Q}
-AI_INDEX_REQUIRE_IDLE=${AI_INDEX_REQUIRE_IDLE@Q}
-AI_INDEX_IDLE_GRACE_SECONDS=${AI_INDEX_IDLE_GRACE_SECONDS@Q}
-AI_INDEX_BACKEND_ACTIVITY_CHECK=${AI_INDEX_BACKEND_ACTIVITY_CHECK@Q}
-AI_INDEX_MAX_UNITS_PER_FILE=${AI_INDEX_MAX_UNITS_PER_FILE@Q}
-AI_INDEX_MAX_IMAGE_PIXELS=${AI_INDEX_MAX_IMAGE_PIXELS@Q}
-AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS=${AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS@Q}
-AI_INDEX_DEVICE_POLICY=${AI_INDEX_DEVICE_POLICY@Q}
-OLLAMA_HOST=${OLLAMA_HOST@Q}
-OLLAMA_MODELS=${OLLAMA_MODELS@Q}
-OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD@Q}
-OLLAMA_BASE_URL=${OLLAMA_BASE_URL@Q}
-OLLAMA_CHAT_MODEL=${OLLAMA_CHAT_MODEL@Q}
-OLLAMA_VISION_MODEL=${OLLAMA_VISION_MODEL@Q}
-EOF
+  {
+    printf '# GENERATED by rag-container-install.sh -- 手編集禁止 (次回セットアップで上書きされる)\n'
+    # glibc malloc アリーナを制限し、解放済みモデルメモリを OS へ返せるようにする
+    printf 'MALLOC_ARENA_MAX=%s\n' "'2'"
+    printf 'RAG_DATA_DIR=%s\n' "${RAG_CONTAINER_DATA_DIR@Q}"
+    for setting_name in ${RAG_AI_ENV_VARS:?}; do
+      printf '%s=%s\n' "$setting_name" "${!setting_name@Q}"
+    done
+  } >/etc/rag-system/ai-worker.env
   chmod 0600 /etc/rag-system/ai-worker.env
 }
 
@@ -2500,7 +2435,11 @@ build_frontend() {
 }
 
 install_ai_worker() {
-  [[ "$INSTALL_AI_WORKER" == "true" ]] || return 0
+  # venv が必要なのは Python 系サービスのみ (whisper は Rust バイナリ)
+  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" ]]; then
+    log "Skipping AI Worker venv (no Python AI service enabled)"
+    return 0
+  fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     log "Skipping production AI Worker venv in dev mode"
     return
@@ -3597,9 +3536,22 @@ EOF
     systemctl enable rag-index-worker
     systemctl restart rag-index-worker
   fi
-  if [[ "$INSTALL_AI_WORKER" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
-    systemctl enable rag-yomitoku rag-face rag-clip rag-whisper
-    systemctl restart rag-yomitoku rag-face rag-clip rag-whisper
+  if [[ "${DEV_MODE:-false}" != "true" ]]; then
+    local ai_entry ai_unit ai_enabled
+    for ai_entry in \
+      "rag-yomitoku:$INSTALL_AI_YOMITOKU" \
+      "rag-face:$INSTALL_AI_FACE" \
+      "rag-clip:$INSTALL_AI_CLIP" \
+      "rag-whisper:$INSTALL_AI_WHISPER"; do
+      ai_unit="${ai_entry%%:*}"
+      ai_enabled="${ai_entry#*:}"
+      if [[ "$ai_enabled" == "true" ]]; then
+        systemctl enable "$ai_unit"
+        systemctl restart "$ai_unit"
+      else
+        systemctl disable --now "$ai_unit" >/dev/null 2>&1 || true
+      fi
+    done
   fi
   if [[ "$INSTALL_FRONTEND" == "true" && "${DEV_MODE:-false}" == "true" ]]; then
     systemctl enable rag-frontend-dev >/dev/null
@@ -3719,7 +3671,10 @@ mount_dev_source() {
 configure_dev_runtime() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Configuring dev runtime from mounted source"
-  lxc exec "$LXD_CONTAINER_NAME" -- bash -s <<'CONTAINER'
+  lxc exec "$LXD_CONTAINER_NAME" \
+    --env RAG_AI_UNITS_ENABLED="$(ai_units_enabled)" \
+    --env RAG_AI_UNITS_DISABLED="$(ai_units_disabled)" \
+    -- bash -s <<'CONTAINER'
 set -Eeuo pipefail
 
 mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backend-target
@@ -3760,7 +3715,11 @@ mkdir -p /opt/rag-system/apps/frontend-web/node_modules /var/lib/rag-system/dev/
 
   docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
   systemctl daemon-reload
-  systemctl enable rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null
+  # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
+  systemctl enable rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null
+  if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
+    systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
+  fi
   caddy validate --config /etc/caddy/Caddyfile
   systemctl reload caddy || systemctl restart caddy
 CONTAINER
@@ -3893,14 +3852,21 @@ run_dev_parallel_phase() {
 start_dev_services() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Starting dev services"
-  lxc exec "$LXD_CONTAINER_NAME" -- bash -s <<'CONTAINER'
+  lxc exec "$LXD_CONTAINER_NAME" \
+    --env RAG_AI_UNITS_ENABLED="$(ai_units_enabled)" \
+    --env RAG_AI_UNITS_DISABLED="$(ai_units_disabled)" \
+    -- bash -s <<'CONTAINER'
 set -Eeuo pipefail
 
 systemctl unmask rag-llama-embedding.service >/dev/null 2>&1 || true
 systemctl daemon-reload
 systemctl enable rag-llama-embedding.service >/dev/null 2>&1 || true
-systemctl enable rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
-systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-yomitoku.service rag-face.service rag-clip.service rag-whisper.service rag-frontend-dev.service
+# shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
+systemctl enable rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
+if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
+  systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
+fi
+systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-frontend-dev.service ${RAG_AI_UNITS_ENABLED:-}
 CONTAINER
 }
 
@@ -3982,6 +3948,63 @@ main() {
   log "Setup flow completed in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"
 }
 
+
+# ============================================================== settings ====
+# 設定リファレンス。レジストリ表 (settings_table) から自動生成するので
+# 実装と一覧が乖離しない。
+#   ./async-setup.sh settings          一覧表示
+#   ./async-setup.sh settings --toml   コメント付き TOML リファレンスを出力
+cmd_settings() {
+  local mode="${1:-list}"
+  local name dests default desc dest_label
+
+  case "$mode" in
+    --toml)
+      cat <<'HEADER'
+# =============================================================================
+# RAG System 設定リファレンス (./async-setup.sh settings --toml で自動生成)
+#
+# - キー名がそのまま設定名。TOML のセクションは整理用で意味を持たない
+#   (どのセクションに書いてもよい。セクション無しでもよい)。
+# - [env] セクションだけは特別で、この表に無い環境変数を自由に定義して
+#   コンテナ / backend.env / ai-worker.env へ伝搬できる。
+# - "自動生成" の秘密は初回セットアップで <設定名>.secrets.env に保存される。
+# =============================================================================
+
+HEADER
+      while IFS='|' read -r name dests default desc; do
+        [[ -z "$name" || "$name" == '#'* ]] && continue
+        case "$default" in
+          '!secret:'*) default='(自動生成)' ;;
+          '!code')     default='(自動導出)' ;;
+        esac
+        if [[ "$dests" == *x* ]]; then
+          printf '## %s (生成ファイル内の導出値 -- 設定不可)\n#%s = "%s"\n\n' "$desc" "$name" "$default"
+        else
+          printf '## %s\n#%s = "%s"\n\n' "$desc" "$name" "$default"
+        fi
+      done < <(settings_table)
+      ;;
+    list|*)
+      printf '設定一覧 (書き込み先: h=ホストのみ c=コンテナ b=backend.env a=ai-worker.env x=自動導出)\n'
+      printf 'TOML リファレンス出力: ./async-setup.sh settings --toml\n\n'
+      while IFS='|' read -r name dests default desc; do
+        [[ -z "$name" || "$name" == '#'* ]] && continue
+        case "$default" in
+          '!secret:'*) default='(自動生成)' ;;
+          '!code')     default='(自動導出)' ;;
+          '')          default='(空)' ;;
+        esac
+        printf '%s [%s] 既定: %s\n    %s\n' "$name" "$dests" "$default" "$desc"
+      done < <(settings_table)
+      ;;
+  esac
+}
+
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if [[ "$SETTINGS_MODE" == "true" ]]; then
+    cmd_settings "${SETTINGS_ARGS[@]:-}"
+    exit 0
+  fi
   main "$@"
 fi

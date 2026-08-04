@@ -79,6 +79,15 @@ pub fn default_ai_endpoints_json() -> String {
     serde_json::to_string(&default_ai_endpoints()).unwrap_or_else(|_| "[]".to_string())
 }
 
+/// Default URL for one service from the default endpoint table (honors the
+/// per-service env overrides like YOMITOKU_SERVICE_URL).
+pub fn default_service_url(service: &str) -> Option<String> {
+    default_ai_endpoints()
+        .into_iter()
+        .find(|endpoint| endpoint.service == service)
+        .map(|endpoint| endpoint.url)
+}
+
 /// Endpoint table from an optional stored JSON spec, falling back to the
 /// defaults when unset/empty/unparsable.
 pub fn resolve_ai_endpoints(spec: Option<&str>) -> Vec<AiEndpoint> {

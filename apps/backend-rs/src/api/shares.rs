@@ -1789,19 +1789,16 @@ fn ensure_photo_feature_enabled(state: &ApiState) -> Result<(), (StatusCode, Str
     }
 }
 
-fn ensure_photo_share_context(
+// Scope resolution shared by photo-mode endpoints and per-asset detail endpoints.
+// Accepts any share kind: album shares scope to album assets, directory shares to
+// the subtree, and single-file shares to the file itself (its full path).
+fn ensure_photo_share_asset_context(
     state: &Arc<ApiState>,
     token: &str,
     headers: &axum::http::HeaderMap,
 ) -> Result<(Share, SharePhotoScope), (StatusCode, String)> {
     ensure_photo_feature_enabled(state)?;
     let share = load_public_share_record(state, token, Some(headers))?;
-    if !share.allow_photo_mode {
-        return Err((
-            StatusCode::FORBIDDEN,
-            "Photo mode is not allowed".to_string(),
-        ));
-    }
     if let Some(album_id) = share.photo_album_id {
         state
             .photo_store
@@ -1826,13 +1823,22 @@ fn ensure_photo_share_context(
     }
 
     let (_, root_inode) = load_public_share(state, token, Some(headers))?;
-    if root_inode.kind != crate::common::inode::FileKind::Directory {
+    let root = share_photo_scope_for_inode(state, &root_inode);
+    Ok((share, root))
+}
+
+fn ensure_photo_share_context(
+    state: &Arc<ApiState>,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+) -> Result<(Share, SharePhotoScope), (StatusCode, String)> {
+    let (share, root) = ensure_photo_share_asset_context(state, token, headers)?;
+    if !share.allow_photo_mode {
         return Err((
-            StatusCode::BAD_REQUEST,
-            "Photo mode requires a directory share".to_string(),
+            StatusCode::FORBIDDEN,
+            "Photo mode is not allowed".to_string(),
         ));
     }
-    let root = share_photo_scope_for_inode(state, &root_inode);
     Ok((share, root))
 }
 
@@ -2445,7 +2451,7 @@ pub async fn get_public_photo_asset(
     Path((token, asset_id)): Path<(String, i64)>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
     let asset = state
         .photo_store
         .get_asset(asset_id)
@@ -2469,7 +2475,7 @@ pub async fn get_public_photo_asset_by_file_uuid(
     Path((token, file_uuid)): Path<(String, String)>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
     let asset = state
         .photo_store
         .list_assets_by_file_uuid(&file_uuid)
@@ -2492,7 +2498,7 @@ pub async fn preview_public_photo_asset(
     Path((token, asset_id)): Path<(String, i64)>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
     let asset = state
         .photo_store
         .get_asset(asset_id)
@@ -2514,7 +2520,7 @@ pub async fn high_quality_public_photo_asset(
     Path((token, asset_id)): Path<(String, i64)>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
     let asset = state
         .photo_store
         .get_asset(asset_id)
@@ -2536,7 +2542,7 @@ pub async fn get_public_photo_face_thumbnail(
     Path((token, face_id)): Path<(String, i64)>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
     let Some(resolved_face_id) =
         resolve_public_photo_face_thumbnail_id(&state, &root, face_id, share.created_by)?
     else {

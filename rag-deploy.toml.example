@@ -1,0 +1,64 @@
+# =============================================================================
+# RAG System デプロイ設定 (TOML)
+#
+# - ここに書くのは「変えたい値」だけ。書かなければ全てデフォルトで動く。
+# - キー名がそのまま設定名。セクション ([deploy] 等) は整理用で意味を持たない。
+# - 全設定の一覧と説明:  ./async-setup.sh settings
+#   コメント付きリファレンス: ./async-setup.sh settings --toml
+#   (docs/settings-reference.toml にも同じものをコミットしてある)
+# - パスワード等の秘密は自動生成され <このファイル名>.secrets.env に保存される。
+#   手で決めたい場合だけここに書く。
+# - 従来の .env 形式 (rag-deploy.env) も引き続き使える。
+# =============================================================================
+
+[deploy]
+## LXD proxy がホスト側で LISTEN するアドレス
+#PUBLIC_BIND_ADDRESS = "100.89.33.65"
+## コンテナのタイムゾーン
+#CONTAINER_TIMEZONE = "Asia/Tokyo"
+## ホスト側データディレクトリ (空 = LXD ストレージに保存)
+#RAG_DATA_DIR = "/data/rag-system"
+## GPU パススルー (auto / none / GPU UUID / JSON)
+#ENABLE_GPU = "auto"
+
+[urls]
+## ブラウザからアクセスする URL (必ず環境に合わせて変更する)
+#APP_PUBLIC_URL = "http://100.89.33.65:28080"
+#AUTHENTIK_PUBLIC_URL = "http://100.89.33.65:29000"
+#APP_SERVICE_PORT = "28080"
+#AUTHENTIK_SERVICE_PORT = "29000"
+
+[install]
+## 何をインストールするか。AI サービスは個別プロセスなので個別に切替できる
+#INSTALL_BACKEND = true
+#INSTALL_FRONTEND = true
+#INSTALL_OLLAMA = true
+## INSTALL_AI_WORKER は AI サービス個別スイッチの一括既定値
+#INSTALL_AI_WORKER = true
+#INSTALL_AI_YOMITOKU = true    # OCR (rag-yomitoku, 8601)
+#INSTALL_AI_FACE = true        # 顔認識 (rag-face, 8602)
+#INSTALL_AI_CLIP = true        # CLIP 埋め込み (rag-clip, 8603)
+#INSTALL_AI_WHISPER = true     # 文字起こし (rag-whisper, 8604)
+
+[ai]
+## AI サービスをリモートノードで動かす場合は URL を差し替える
+#YOMITOKU_SERVICE_URL = "http://192.168.5.4:8601"
+#FACE_SERVICE_URL = "http://192.168.5.4:8602"
+#CLIP_SERVICE_URL = "http://192.168.5.4:8603"
+#WHISPER_SERVICE_URL = "http://192.168.5.4:8604"
+## チャット/ビジョンモデル
+#OLLAMA_CHAT_MODEL = "llama3.2:3b"
+#OLLAMA_VISION_MODEL = "llava:7b"
+
+[features]
+#FS_SMB_ENABLED = false
+#FS_ALLOW_SHARING = true
+#FS_ALLOW_PUBLISHING = true
+#FS_DEFAULT_LANGUAGE = "ja"
+
+# -----------------------------------------------------------------------------
+# [env] だけは特別: 設定表に無い環境変数を自由に定義して
+# コンテナ / backend.env / ai-worker.env へそのまま伝搬できる (逃げ道)。
+# -----------------------------------------------------------------------------
+#[env]
+#RAG_NATIVE_BACKEND = "vulkan"

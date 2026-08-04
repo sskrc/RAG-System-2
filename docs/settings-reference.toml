@@ -1,0 +1,562 @@
+# =============================================================================
+# RAG System 設定リファレンス (./async-setup.sh settings --toml で自動生成)
+#
+# - キー名がそのまま設定名。TOML のセクションは整理用で意味を持たない
+#   (どのセクションに書いてもよい。セクション無しでもよい)。
+# - [env] セクションだけは特別で、この表に無い環境変数を自由に定義して
+#   コンテナ / backend.env / ai-worker.env へ伝搬できる。
+# - "自動生成" の秘密は初回セットアップで <設定名>.secrets.env に保存される。
+# =============================================================================
+
+## --dev フラグで設定される (直接編集しない)
+#DEV_MODE = "(自動導出)"
+
+## コンテナのタイムゾーン (未設定=UTC、devブートストラップはAsia/Tokyo)
+#CONTAINER_TIMEZONE = ""
+
+## LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
+#LXD_CONTAINER_NAME = "(自動導出)"
+
+## アプリの公開URL (ブラウザがアクセスするURL)
+#APP_PUBLIC_URL = "http://100.89.33.65:28080"
+
+## Authentik (認証基盤) の公開URL
+#AUTHENTIK_PUBLIC_URL = "http://100.89.33.65:29000"
+
+## UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
+#FS_INSTANCE_NAME = "(自動導出)"
+
+## LXDコンテナのベースイメージ
+#LXD_IMAGE = "ubuntu:26.04"
+
+## true で既存コンテナを破棄して再作成
+#RECREATE_CONTAINER = "false"
+
+## LXD proxy がホスト側で LISTEN するアドレス
+#PUBLIC_BIND_ADDRESS = "100.89.33.65"
+
+## アプリのホスト公開ポート (Caddy への proxy)
+#APP_SERVICE_PORT = "28080"
+
+## Authentik のホスト公開ポート
+#AUTHENTIK_SERVICE_PORT = "29000"
+
+## GPUパススルー (auto/none/1/GPU UUID/JSON指定)
+#ENABLE_GPU = "auto"
+
+## devモードでコンテナにマウントするリポジトリのパス
+#DEV_SOURCE_DIR = "$SCRIPT_DIR"
+
+## devモードの Vite dev サーバポート
+#DEV_FRONTEND_PORT = "5173"
+
+## ホスト側データディレクトリ (空=LXDストレージに保存)
+#RAG_DATA_DIR = ""
+
+## コンテナ内のデータディレクトリ
+#RAG_CONTAINER_DATA_DIR = "/srv/rag-data"
+
+## バックエンド (Rust) をビルド・起動するか
+#INSTALL_BACKEND = "true"
+
+## フロントエンドをビルドするか
+#INSTALL_FRONTEND = "true"
+
+## AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
+#INSTALL_AI_WORKER = "true"
+
+## OCRサービス rag-yomitoku (port 8601) を有効化
+#INSTALL_AI_YOMITOKU = "$INSTALL_AI_WORKER"
+
+## 顔認識サービス rag-face (port 8602) を有効化
+#INSTALL_AI_FACE = "$INSTALL_AI_WORKER"
+
+## CLIP埋め込みサービス rag-clip (port 8603) を有効化
+#INSTALL_AI_CLIP = "$INSTALL_AI_WORKER"
+
+## 文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND)
+#INSTALL_AI_WHISPER = "$INSTALL_AI_WORKER"
+
+## Ollama (チャット/キャプションLLM) をインストールするか
+#INSTALL_OLLAMA = "true"
+
+## CUDA Toolkit をコンテナに導入するか
+#INSTALL_NVIDIA_CUDA_TOOLKIT = "false"
+
+## Authentik サーバのコンテナイメージ (image:tag)
+#AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.2"
+
+## Authentik LDAP outpost のイメージ
+#AUTHENTIK_OUTPOST_IMAGE = "ghcr.io/goauthentik/ldap:2026.5.2"
+
+## Authentik 用 PostgreSQL イメージ
+#AUTHENTIK_POSTGRES_IMAGE = "docker.io/library/postgres:16-alpine"
+
+## Authentik 起動待ちのタイムアウト秒
+#AUTHENTIK_WAIT_TIMEOUT_SECONDS = "900"
+
+## Qdrant (ベクトルDB) のイメージ
+#QDRANT_IMAGE = "docker.io/qdrant/qdrant:latest"
+
+## Collabora Online (Office編集) のイメージ
+#COLLABORA_IMAGE = "docker.io/collabora/code:latest"
+
+## Authentik 初期管理者ユーザー名
+#AUTHENTIK_BOOTSTRAP_USERNAME = "akadmin"
+
+## Authentik 初期管理者メール
+#AUTHENTIK_BOOTSTRAP_EMAIL = "admin@example.com"
+
+## Authentik に作る OIDC アプリ名
+#OIDC_APP_NAME = "RAG System"
+
+## OIDC クライアントID
+#OIDC_CLIENT_ID = "rag-system"
+
+## 管理者権限を与える Authentik グループ
+#OIDC_ADMIN_GROUP = "RAG-Admin"
+
+## 一般ユーザーの Authentik グループ
+#OIDC_USER_GROUP = "RAG-User"
+
+## LDAP プロバイダ表示名
+#AUTHENTIK_LDAP_PROVIDER_NAME = "RAG LDAP Provider"
+
+## LDAP アプリ表示名
+#AUTHENTIK_LDAP_APP_NAME = "RAG LDAP"
+
+## LDAP outpost 表示名
+#AUTHENTIK_LDAP_OUTPOST_NAME = "RAG LDAP Outpost"
+
+## LDAP ベースDN (sssd/SMB のID解決に使用)
+#AUTHENTIK_LDAP_BASE_DN = "DC=rag,DC=local"
+
+## LDAP が払い出す UID の開始値
+#AUTHENTIK_LDAP_UID_START = "10000"
+
+## LDAP が払い出す GID の開始値
+#AUTHENTIK_LDAP_GID_START = "10000"
+
+## sssd が使う LDAP バインドユーザー
+#AUTHENTIK_LDAP_BIND_USERNAME = "ldap-bind"
+
+## LDAP 検索モード
+#AUTHENTIK_LDAP_SEARCH_MODE = "direct"
+
+## LDAP バインドモード
+#AUTHENTIK_LDAP_BIND_MODE = "direct"
+
+## バックエンド API のポート (コンテナ内)
+#FS_API_PORT = "3000"
+
+## バックエンド API のバインドアドレス
+#FS_API_BIND_HOST = "127.0.0.1"
+
+## FUSE ファイルシステムのマウントポイント
+#FS_MOUNT_POINT = "/mnt/rag"
+
+## システム設定 SQLite のパス
+#FS_SYSTEM_CONFIG_DB = "$RAG_CONTAINER_DATA_DIR/system/system_config.db"
+
+## ストレージバックエンド定義 (JSON配列。既定はデータDir配下のobjectストア)
+#FS_BACKENDS = "(自動導出)"
+
+## 認証を有効にするか (false は開発用)
+#FS_AUTH_ENABLED = "true"
+
+## 認証無効時に使う UID
+#FS_NO_AUTH_UID = "1000"
+
+## AI処理 (インデックス等) の全体スイッチ
+#FS_AI_PROCESSING_ENABLED = "true"
+
+## 画像のAI処理を有効にするか
+#FS_IMAGE_AI_PROCESSING_ENABLED = "true"
+
+## メディア変換 (動画/音声トランスコード) を有効にするか
+#FS_MEDIA_CONVERSION_ENABLED = "true"
+
+## 画像アップスケール機能を有効にするか
+#FS_IMAGE_UPSCALE_ENABLED = "true"
+
+## Yomitoku OCR を有効にするか
+#FS_YOMITOKU_OCR_ENABLED = "true"
+
+## Whisper 文字起こしを有効にするか
+#FS_WHISPER_TRANSCRIPTION_ENABLED = "true"
+
+## サムネイル生成の並列数 (空=自動)
+#FS_THUMBNAIL_WORKERS = ""
+
+## ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
+#FS_THUMBNAIL_FFMPEG_HWACCEL = "auto"
+
+## 写真エクスプローラ機能を有効にするか
+#FS_PHOTO_EXPLORER_ENABLED = "true"
+
+## 写真の顔検出を有効にするか
+#PHOTO_FACE_DETECTION_ENABLED = "true"
+
+## 写真の派生画像 (プレビュー) 生成を有効にするか
+#PHOTO_DERIVATIVE_GENERATION_ENABLED = "true"
+
+## HEIC の高品質変換を有効にするか
+#PHOTO_HEIC_HIGH_QUALITY_ENABLED = "true"
+
+## プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
+#PHOTO_PREVIEW_MAX_EDGE = "1280"
+
+## プレビュー WebP の品質
+#PHOTO_PREVIEW_WEBP_QUALITY = "80"
+
+## 動画プレビューの品質
+#PHOTO_PREVIEW_VIDEO_CRF = "80"
+
+## 類似写真検出を有効にするか
+#PHOTO_SIMILARITY_DETECTION_ENABLED = "true"
+
+## 動画のフレーム解析を有効にするか
+#PHOTO_VIDEO_ANALYSIS_ENABLED = "true"
+
+## ユーザー間共有を許可するか
+#FS_ALLOW_SHARING = "true"
+
+## 外部公開リンクを許可するか
+#FS_ALLOW_PUBLISHING = "true"
+
+## SMB (Samba) 共有を有効にするか
+#FS_SMB_ENABLED = "false"
+
+## SMB 共有名
+#FS_SMB_SHARE_NAME = "rag"
+
+## UI の既定言語
+#FS_DEFAULT_LANGUAGE = "ja"
+
+## 管理者とみなす OIDC ロール (カンマ区切り)
+#FS_OIDC_ADMIN_ROLES = "RAG-Admin"
+
+## バックエンドから見た Collabora の入口URL
+#FS_COLLABORA_INTERNAL_URL = "http://127.0.0.1:${APP_SERVICE_PORT}"
+
+## cool.html 取得に使う Collabora 直結URL
+#FS_COLLABORA_UPSTREAM_URL = "http://127.0.0.1:9980"
+
+## Collabora からの WOPI コールバックURL
+#FS_WOPI_CALLBACK_URL = "http://host.docker.internal:${APP_SERVICE_PORT}"
+
+## Qdrant の接続URL
+#QDRANT_URL = "http://127.0.0.1:6333"
+
+## Qdrant の APIキー (空=認証なし)
+#QDRANT_API_KEY = ""
+
+## Qdrant のコレクション名
+#RAG_COLLECTION_NAME = "rag_units_v3"
+
+## AIサービス (yomitoku/face/clip) のバインドアドレス
+#AI_WORKER_HOST = "127.0.0.1"
+
+## AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
+#AI_WORKER_PORT = "8000"
+
+## torch を取得する pip インデックス (auto=GPUから自動判定)
+#AI_WORKER_TORCH_INDEX_URL = "auto"
+
+## native-stack (プレビルドバイナリ+モデル) のルート
+#RAG_NATIVE_STACK_ROOT = "/opt/rag-system/native-stack"
+
+## native ソースツリーの場所
+#RAG_NATIVE_SOURCE_ROOT = "$RAG_NATIVE_STACK_ROOT/native"
+
+## native ビルド作業ディレクトリ
+#RAG_NATIVE_BUILD_ROOT = "$RAG_NATIVE_STACK_ROOT/build"
+
+## native 一時作業ディレクトリ
+#RAG_NATIVE_WORK_ROOT = "$RAG_NATIVE_STACK_ROOT/work"
+
+## プレビルドバイナリのルート
+#RAG_NATIVE_BINARY_ROOT = "$RAG_NATIVE_STACK_ROOT/prebuilt-binaries"
+
+## whisper-cli の探索ルートまたはバイナリパス
+#WHISPER_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
+
+## Whisper モデルファイル
+#WHISPER_CPP_MODEL = "$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin"
+
+## Whisper のスレッド数
+#WHISPER_CPP_THREADS = "4"
+
+## セグメント最大長 (0=無制限)
+#WHISPER_CPP_MAX_LEN = "0"
+
+## true で Whisper を CPU 強制
+#WHISPER_CPP_NO_GPU = "false"
+
+## UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
+#AI_IMAGE_UPSCALE_MODEL_ID = "caidas/swin2SR-lightweight-x2-64"
+
+## realesrgan バイナリのパス
+#AI_IMAGE_UPSCALE_BINARY = "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan"
+
+## realesrgan モデルディレクトリ
+#AI_IMAGE_UPSCALE_MODEL_DIR = "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models"
+
+## アップスケールのタイルサイズ候補
+#AI_IMAGE_UPSCALE_TILE_SIZES = "128,96,64"
+
+## アップスケールのデバイス選択ポリシー
+#AI_IMAGE_UPSCALE_DEVICE_POLICY = "auto"
+
+## GPU不可時に CPU で実行するか
+#AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK = "false"
+
+## アップスケールジョブの保持秒数
+#AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS = "86400"
+
+## アップスケールの並列数
+#AI_IMAGE_UPSCALE_MAX_WORKERS = "1"
+
+## llama.cpp バイナリの探索ルート
+#LLAMA_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
+
+## llama-embedding バイナリの明示パス (空=自動探索)
+#AI_EMBEDDING_NATIVE_BIN = ""
+
+## llama.cpp 共有ライブラリの明示パス (空=自動)
+#LLAMA_CPP_LIBRARY_PATH = ""
+
+## 埋め込みサーバのバインドアドレス
+#LLAMA_CPP_EMBEDDING_SERVER_HOST = "127.0.0.1"
+
+## 埋め込みサーバのポート
+#LLAMA_CPP_EMBEDDING_SERVER_PORT = "6900"
+
+## バックエンドから見た埋め込みサーバURL
+#LLAMA_CPP_EMBEDDING_SERVER_URL = "http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}"
+
+## 埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
+#AI_EMBEDDING_NATIVE_MODEL = "(自動導出)"
+
+## 埋め込みサーバのスレッド数
+#AI_EMBEDDING_NATIVE_THREADS = "4"
+
+## 埋め込みのコンテキスト長
+#AI_EMBEDDING_NATIVE_CONTEXT = "8192"
+
+## 埋め込みのバッチサイズ
+#AI_EMBEDDING_NATIVE_BATCH = "8192"
+
+## 埋め込みのマイクロバッチサイズ
+#AI_EMBEDDING_NATIVE_UBATCH = "8192"
+
+## GPU に載せるレイヤ数 (999=全部)
+#AI_EMBEDDING_NATIVE_GPU_LAYERS = "999"
+
+## OCR のデバイス (auto/cuda/cpu)
+#AI_OCR_DEVICE = "auto"
+
+## チャットへの画像入力モード
+#AI_CHAT_IMAGE_INPUT_MODE = "auto"
+
+## 埋め込みベクトルの次元数
+#AI_VECTOR_SIZE = "1024"
+
+## yt-dlp でプライベートURLを許可するか
+#AI_YTDLP_ALLOW_PRIVATE_URLS = "false"
+
+## エージェントのネイティブツール使用 (auto/on/off)
+#AI_AGENT_NATIVE_TOOLS = "auto"
+
+## エージェント進捗テキストのストリーム配信
+#AI_AGENT_STREAM_PROGRESS_TEXT = "true"
+
+## ストリームのトークン粒度 (文字数)
+#AI_AGENT_STREAM_TOKEN_CHARS = "1"
+
+## AIチャットのトレースログを有効にするか
+#AI_CHAT_TRACE_ENABLED = "true"
+
+## トレースログのパス
+#AI_CHAT_TRACE_LOG_PATH = "ai_chat_trace.log"
+
+## トレースに本文を含めるか
+#AI_CHAT_TRACE_INCLUDE_TEXT = "false"
+
+## トレースのプレビュー文字数
+#AI_CHAT_TRACE_PREVIEW_CHARS = "240"
+
+## MCP ツール連携を有効にするか
+#AI_MCP_ENABLED = "true"
+
+## MCP サーバ定義 (JSON文字列)
+#AI_MCP_CONFIG_JSON = "{}"
+
+## MCP サーバ定義ファイルのパス
+#AI_MCP_CONFIG_PATH = ""
+
+## MCP roots 定義 (JSON)
+#AI_MCP_ROOTS_JSON = ""
+
+## MCP ツール一覧のキャッシュ秒数
+#AI_MCP_TOOL_CACHE_SECONDS = "60"
+
+## MCP 呼び出しのタイムアウト秒
+#AI_MCP_TIMEOUT_SECONDS = "20"
+
+## 写真インデックスのキュー名
+#AI_PHOTO_INDEX_QUEUE = "tasks:photo_index"
+
+## SearXNG 検索ツールを有効にするか
+#SEARXNG_MCP_ENABLED = "true"
+
+## SearXNG のイメージタグ
+#SEARXNG_VERSION = "latest"
+
+## SearXNG のバインドアドレス
+#SEARXNG_HOST = "127.0.0.1"
+
+## SearXNG のポート
+#SEARXNG_PORT = "8080"
+
+## SearXNG が自認する公開URL
+#SEARXNG_BASE_URL = "http://127.0.0.1:${SEARXNG_PORT}/"
+
+## バックエンドから見た SearXNG のURL
+#SEARXNG_URL = "http://127.0.0.1:${SEARXNG_PORT}"
+
+## 写真AI (face/clip) のデバイス選択ポリシー
+#PHOTO_AI_DEVICE_POLICY = "auto"
+
+## CLIP 埋め込みモデル
+#PHOTO_IMAGE_EMBEDDING_MODEL = "openai/clip-vit-base-patch32"
+
+## 顔検出の入力解像度
+#PHOTO_FACE_DET_SIZE = "640"
+
+## 動画から解析する最大フレーム数
+#PHOTO_VIDEO_MAX_FRAMES = "3"
+
+## インデックスをアイドル時のみ実行するか
+#AI_INDEX_REQUIRE_IDLE = "true"
+
+## アイドル判定の猶予秒
+#AI_INDEX_IDLE_GRACE_SECONDS = "30"
+
+## バックエンド活動状況をアイドル判定に含めるか
+#AI_INDEX_BACKEND_ACTIVITY_CHECK = "true"
+
+## 1ファイルあたりの最大インデックスユニット数
+#AI_INDEX_MAX_UNITS_PER_FILE = "2"
+
+## インデックス対象画像の最大ピクセル数
+#AI_INDEX_MAX_IMAGE_PIXELS = "1572864"
+
+## 動画インデックスのフレーム間隔秒
+#AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS = "60"
+
+## インデックスバッチのサイズ
+#AI_INDEX_BATCH_SIZE = "128"
+
+## インデックスAIのデバイス選択ポリシー
+#AI_INDEX_DEVICE_POLICY = "auto"
+
+## Ollama のバージョン固定 (空=最新)
+#OLLAMA_VERSION = ""
+
+## Ollama サーバのバインド (host:port)
+#OLLAMA_HOST = "127.0.0.1:11434"
+
+## Ollama モデルの保存先
+#OLLAMA_MODELS = "$RAG_CONTAINER_DATA_DIR/cache/ollama/models"
+
+## Ollama のクラウド機能を無効化
+#OLLAMA_NO_CLOUD = "1"
+
+## バックエンドから見た Ollama のURL
+#OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+
+## チャットに使う Ollama モデル
+#OLLAMA_CHAT_MODEL = "llama3.2:3b"
+
+## 画像キャプション用ビジョンモデル
+#OLLAMA_VISION_MODEL = "llava:7b"
+
+## AIワーカーから見たバックエンド内部API
+#INTERNAL_BACKEND_API_URL = "http://127.0.0.1:3000/api/v1/internal"
+
+## OCRサービスのURL (リモートノード可)
+#YOMITOKU_SERVICE_URL = "http://127.0.0.1:8601"
+
+## 顔認識サービスのURL (リモートノード可)
+#FACE_SERVICE_URL = "http://127.0.0.1:8602"
+
+## CLIPサービスのURL (リモートノード可)
+#CLIP_SERVICE_URL = "http://127.0.0.1:8603"
+
+## 文字起こしサービスのURL (リモートノード可)
+#WHISPER_SERVICE_URL = "http://127.0.0.1:8604"
+
+## sssd のドメイン名
+#SSSD_DOMAIN = "authentik"
+
+## sssd が参照する LDAP URI
+#SSSD_LDAP_URI = "ldap://127.0.0.1:389"
+
+## sssd 起動待ちのタイムアウト秒
+#SSSD_WAIT_TIMEOUT_SECONDS = "900"
+
+## Authentik 初期管理者パスワード (自動生成)
+#AUTHENTIK_BOOTSTRAP_PASSWORD = "(自動生成)"
+
+## Authentik ブートストラップAPIトークン (自動生成)
+#AUTHENTIK_BOOTSTRAP_TOKEN = "(自動生成)"
+
+## Authentik のアプリ秘密鍵 (自動生成)
+#AUTHENTIK_SECRET_KEY = "(自動生成)"
+
+## Authentik 用 PostgreSQL パスワード (自動生成)
+#AUTHENTIK_PG_PASS = "(自動生成)"
+
+## OIDC クライアントシークレット (自動生成)
+#OIDC_CLIENT_SECRET = "(自動生成)"
+
+## LDAP バインドパスワード (自動生成)
+#AUTHENTIK_LDAP_BIND_PASSWORD = "(自動生成)"
+
+## 内部API共有トークン (X-Internal-Token、自動生成)
+#FS_INTERNAL_API_TOKEN = "(自動生成)"
+
+## WOPI トークン署名鍵 (自動生成)
+#FS_WOPI_TOKEN_SECRET = "(自動生成)"
+
+## SearXNG のアプリ秘密鍵 (自動生成)
+#SEARXNG_SECRET = "(自動生成)"
+
+## 認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
+#FS_COOKIE_SECURE = "(自動導出)"
+
+## ai-worker.env 固定値: glibc malloc アリーナ数制限 (メモリ解放のため) (生成ファイル内の導出値 -- 設定不可)
+#MALLOC_ARENA_MAX = "2"
+
+## backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成 (生成ファイル内の導出値 -- 設定不可)
+#FS_OIDC_ISSUER_URL = "(自動導出)"
+
+## backend.env 導出値: OIDC_CLIENT_ID の別名 (生成ファイル内の導出値 -- 設定不可)
+#FS_OIDC_CLIENT_ID = "(自動導出)"
+
+## backend.env 導出値: OIDC_CLIENT_SECRET の別名 (生成ファイル内の導出値 -- 設定不可)
+#FS_OIDC_CLIENT_SECRET = "(自動導出)"
+
+## backend.env 導出値: APP_PUBLIC_URL/api/auth/callback (生成ファイル内の導出値 -- 設定不可)
+#FS_OIDC_REDIRECT_URL = "(自動導出)"
+
+## backend.env 固定値: llama バックエンド状態ディレクトリ (生成ファイル内の導出値 -- 設定不可)
+#AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR = "/run/rag-system/native-backends/llama"
+
+## backend.env 固定値: ggml バックエンド状態ディレクトリ (生成ファイル内の導出値 -- 設定不可)
+#GGML_BACKEND_STATE_DIR = "/run/rag-system/native-backends/llama"
+
+## backend.env 固定値: whisper バックエンド状態ディレクトリ (生成ファイル内の導出値 -- 設定不可)
+#WHISPER_CPP_BACKEND_STATE_DIR = "/run/rag-system/native-backends/whisper"
+

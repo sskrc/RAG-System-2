@@ -17,7 +17,6 @@ use tokio::process::Command;
 use tokio::time::sleep;
 use uuid::Uuid;
 
-const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS: u64 = 900;
 const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
 const DEFAULT_CHAT_MODEL: &str = "llama3.2:3b";
@@ -336,7 +335,8 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
             .into_iter()
             .find(|endpoint| endpoint.service == "yomitoku")
             .map(|endpoint| endpoint.url)
-            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string())
+            .or_else(|| crate::common::config::default_service_url("yomitoku"))
+            .unwrap_or_default()
         },
         detail,
         sample_path: sample_path("benchmarks/OCR.jpg"),
@@ -369,7 +369,8 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
             .into_iter()
             .find(|endpoint| endpoint.service == "face")
             .map(|endpoint| endpoint.url)
-            .unwrap_or_else(|| DEFAULT_INTERNAL_AI_WORKER_URL.to_string())
+            .or_else(|| crate::common::config::default_service_url("face"))
+            .unwrap_or_default()
         },
         detail,
         sample_path: sample_path("benchmarks/Face.jpg"),

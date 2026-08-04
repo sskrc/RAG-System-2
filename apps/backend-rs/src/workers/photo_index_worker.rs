@@ -19,8 +19,6 @@ use tokio::time::{sleep, Duration};
 
 const PHOTO_INDEX_QUEUE_NAME_ENV: &str = "AI_PHOTO_INDEX_QUEUE";
 const DEFAULT_PHOTO_INDEX_QUEUE_NAME: &str = "tasks:photo_index";
-const INTERNAL_AI_WORKER_URL_ENV: &str = "INTERNAL_AI_WORKER_URL";
-const DEFAULT_INTERNAL_AI_WORKER_URL: &str = "http://127.0.0.1:8000";
 const INTERNAL_API_TOKEN_ENV: &str = "FS_INTERNAL_API_TOKEN";
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
@@ -885,6 +883,42 @@ async fn unload_group_neighbors(
     }
 }
 
+/// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
+const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
+
+/// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わず、
+/// トランスポートエラー (接続拒否/タイムアウト等) のみ false。
+async fn photo_service_reachable(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    base_url: &str,
+) -> bool {
+    let url = format!("{}/api/ai/status", base_url.trim_end_matches('/'));
+    let mut request = http.get(url).timeout(Duration::from_secs(5));
+    if let Some(token) = token {
+        request = request.header("X-Internal-Token", token);
+    }
+    request.send().await.is_ok()
+}
+
+/// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
+/// 失敗扱いにせず、仕事をそのまま保存して復帰を待つ。
+fn release_photo_tasks(task_queue: &TaskQueue, tasks: &[Task], reason: &str) {
+    for task in tasks {
+        if let Err(error) = task_queue.release(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS) {
+            eprintln!(
+                "Photo index worker failed to release task {}: {}",
+                task.id, error
+            );
+        }
+    }
+    eprintln!(
+        "Photo index worker released {} task(s) back to the queue: {}",
+        tasks.len(),
+        reason
+    );
+}
+
 pub async fn start_photo_index_worker(
     task_queue: Arc<TaskQueue>,
     config_store: Arc<ConfigStore>,
@@ -893,8 +927,10 @@ pub async fn start_photo_index_worker(
     conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
+    // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた
+    // エンドポイント (face/clip) のクライアントを使う。
     let ai_client = match PhotoIndexAiClient::new(
-        env_string(INTERNAL_AI_WORKER_URL_ENV, DEFAULT_INTERNAL_AI_WORKER_URL),
+        crate::common::config::default_service_url("face").unwrap_or_default(),
         internal_api_token(),
     ) {
         Ok(client) => client,
@@ -1026,13 +1062,39 @@ pub async fn start_photo_index_worker(
                 if list.is_empty() {
                     vec![AiEndpoint {
                         service: model_queue.to_string(),
-                        url: env_string(INTERNAL_AI_WORKER_URL_ENV, DEFAULT_INTERNAL_AI_WORKER_URL),
+                        url: crate::common::config::default_service_url(model_queue)
+                            .unwrap_or_default(),
                         group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
                     }]
                 } else {
                     list
                 }
             };
+            // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
+            // キューへ返してサービス復帰を待つ。
+            let service_endpoints = {
+                let mut reachable = Vec::new();
+                for endpoint in &service_endpoints {
+                    if photo_service_reachable(
+                        &ai_client.client,
+                        &ai_client.internal_token,
+                        &endpoint.url,
+                    )
+                    .await
+                    {
+                        reachable.push(endpoint.clone());
+                    }
+                }
+                reachable
+            };
+            if service_endpoints.is_empty() {
+                release_photo_tasks(
+                    &task_queue,
+                    &batch,
+                    &format!("no reachable {model_queue} endpoint"),
+                );
+                continue;
+            }
             let mut waited = 0u64;
             let chosen = loop {
                 let mut chosen = None;
@@ -1110,6 +1172,21 @@ pub async fn start_photo_index_worker(
                         }
                     }
                     Err(error) => {
+                        // 接続断はリトライを消費せずキューへ返して復帰を待つ。
+                        if !photo_service_reachable(
+                            &task_ai_client.client,
+                            &task_ai_client.internal_token,
+                            &chosen.url,
+                        )
+                        .await
+                        {
+                            release_photo_tasks(
+                                &task_queue,
+                                &batch[index..],
+                                &format!("{model_queue} service became unreachable"),
+                            );
+                            break;
+                        }
                         eprintln!(
                             "Photo {} analysis failed for {}: {}",
                             model_queue, context.filename, error

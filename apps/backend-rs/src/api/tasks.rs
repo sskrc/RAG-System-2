@@ -92,6 +92,27 @@ pub async fn fail_task(
 }
 
 #[derive(Deserialize)]
+pub struct ReleaseRequest {
+    pub id: String,
+    /// Seconds before the task becomes claimable again.
+    #[serde(default)]
+    pub delay_seconds: u64,
+}
+
+/// Return a claimed task to the queue without counting an attempt. Used when
+/// the assigned AI service is unreachable: the work is preserved as-is until
+/// the service comes back instead of burning retries or completing empty.
+pub async fn release_task(
+    State(state): State<Arc<super::ApiState>>,
+    Json(request): Json<ReleaseRequest>,
+) -> impl IntoResponse {
+    match state.task_queue.release(&request.id, request.delay_seconds) {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
 pub struct HeartbeatRequest {
     pub ids: Vec<String>,
     pub worker_id: String,

@@ -1055,6 +1055,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         return () => window.removeEventListener('resize', updateContainerSize);
     }, []);
 
+    // `imageLoaded` is a dependency so a state reset (e.g. deferOriginalLoad
+    // flipping once photo detail arrives) recovers when displaySrc stays the
+    // same string: the <img> never re-fires `load`, so this re-check is the
+    // only path that marks the already-complete image as loaded again.
     useEffect(() => {
         const img = imageRef.current;
         if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
@@ -1063,7 +1067,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         naturalSizeRef.current = applyRotationToSize(nextNaturalSize, rotationDegrees);
         setNaturalSize(nextNaturalSize);
         setImageLoaded(true);
-    }, [displaySrc, rotationDegrees]);
+    }, [displaySrc, imageLoaded, rotationDegrees]);
 
     useEffect(() => {
         if (loadOriginalRequested) {
@@ -1992,6 +1996,7 @@ interface FullPreviewOverlayProps {
     hasNext?: boolean;
     hasPrev?: boolean;
     isPersistent?: boolean;
+    hideCloseButton?: boolean;
 }
 
 type TextEditorChangeMeta = {
@@ -2014,7 +2019,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         richMetadata,
         shareToken, shareSubPath, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
-        isPersistent = false
+        isPersistent = false,
+        hideCloseButton = false
     } = props;
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
@@ -2393,13 +2399,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, [onNext, shouldWarnOnUnsaved, t]);
 
     const handleClose = useCallback(() => {
+        if (hideCloseButton) return;
         if (shouldWarnOnUnsaved) {
             setIsCloseModalOpen(true);
             return;
         }
         setIsDirty(false);
         onClose();
-    }, [onClose, shouldWarnOnUnsaved]);
+    }, [hideCloseButton, onClose, shouldWarnOnUnsaved]);
 
     const variants = {
         enter: (direction: number) => ({
@@ -3284,9 +3291,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         </a>
                                     )
                                 )}
-                                <button type="button" onClick={handleClose} aria-label={t('common.close') || 'Close'} title={t('common.close') || 'Close'} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0 }}>
-                                    <X size={24} />
-                                </button>
+                                {!hideCloseButton && (
+                                    <button type="button" onClick={handleClose} aria-label={t('common.close') || 'Close'} title={t('common.close') || 'Close'} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', flexShrink: 0 }}>
+                                        <X size={24} />
+                                    </button>
+                                )}
                             </div>
                         </div>
                         <div style={{ flex: 1, overflow: 'hidden', padding: '0', position: 'relative' }}>

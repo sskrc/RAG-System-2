@@ -509,6 +509,7 @@ pub async fn start_api_server(
             post(tasks::complete_task),
         )
         .route("/api/v1/internal/tasks/fail", post(tasks::fail_task))
+        .route("/api/v1/internal/tasks/release", post(tasks::release_task))
         .route(
             "/api/v1/internal/tasks/heartbeat",
             post(tasks::heartbeat_tasks),
