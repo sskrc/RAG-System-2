@@ -19,19 +19,9 @@ const WEB_DAV_XATTR_PREFIX: &str = "user.webdav.prop.";
 /// no separators, no `.`/`..`, no NUL, and not an absolute path (which
 /// `Path::join` would treat as a full replacement of the base).
 fn validate_component_name(name: &str) -> BackendResult<()> {
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains('\0')
-    {
-        return Err(format!("Invalid name '{}': not a safe path component", name).into());
-    }
-    if Path::new(name).components().count() != 1 {
-        return Err(format!("Invalid name '{}': not a single path component", name).into());
-    }
-    Ok(())
+    // Shared rule with the API layer (common::names); kept here as the last
+    // line of defence for callers that bypass the HTTP handlers.
+    crate::common::names::validate_component_name(name).map_err(Into::into)
 }
 
 pub struct LocalFSBackend {

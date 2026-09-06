@@ -1177,11 +1177,40 @@ async fn build_transcript_report(state: &Arc<ApiState>, file_uuid: &str) -> Valu
     })
 }
 
+/// Index reports contain the RAG chunk text, OCR output and transcripts of the
+/// file, so they must be gated by the same visibility rule as the file itself.
+pub(crate) fn ensure_file_visible(
+    headers: &HeaderMap,
+    state: &ApiState,
+    file_uuid: &str,
+) -> Result<(), axum::response::Response> {
+    let uid = extract_uid(headers);
+    match state.metadata.get_inode_by_uuid(file_uuid) {
+        Ok(Some(inode)) if super::util::check_visible(state, &inode, uid) => Ok(()),
+        Ok(Some(_)) | Ok(None) => Err((StatusCode::NOT_FOUND, "File not found").into_response()),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    }
+}
+
 pub async fn proxy_summary(
+    headers: HeaderMap,
     Path(file_uuid): Path<String>,
     Query(query): Query<SummaryQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
+    if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
+        return response;
+    }
+    summary_response(&state, &file_uuid, query).await
+}
+
+/// Summary report without any access check. Callers must have authorised the
+/// file themselves (session visibility, or a validated public share token).
+pub(crate) async fn summary_response(
+    state: &Arc<ApiState>,
+    file_uuid: &str,
+    query: SummaryQuery,
+) -> axum::response::Response {
     let mode = query.mode.unwrap_or_else(|| "full".to_string());
     let normalized_mode = mode.trim().to_lowercase();
     let units_limit = match normalized_mode.as_str() {
@@ -1196,13 +1225,25 @@ pub async fn proxy_summary(
         }
     };
 
-    let report = build_index_report(&state, &file_uuid, units_limit).await;
+    let report = build_index_report(state, file_uuid, units_limit).await;
     Json(report).into_response()
 }
 
 pub async fn proxy_transcript(
+    headers: HeaderMap,
     Path(file_uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    Json(build_transcript_report(&state, &file_uuid).await).into_response()
+    if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
+        return response;
+    }
+    transcript_response(&state, &file_uuid).await
+}
+
+/// Transcript report without any access check; see `summary_response`.
+pub(crate) async fn transcript_response(
+    state: &Arc<ApiState>,
+    file_uuid: &str,
+) -> axum::response::Response {
+    Json(build_transcript_report(state, file_uuid).await).into_response()
 }

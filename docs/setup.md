@@ -57,7 +57,7 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 | rag-index-worker.service | RAG インデックスワーカー |
 | rag-ai-worker.service | Python AI ワーカー (venv + FastAPI) |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
-| caddy | リバースプロキシ。内部 API への外部アクセスを遮断 |
+| caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当 |
 | ollama.service | (任意、`INSTALL_OLLAMA=true`) チャット・ビジョンモデル |
 
 ## 認証の自動設定
@@ -87,6 +87,54 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 | 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
 | Ollama (任意) | `OLLAMA_VERSION` `OLLAMA_CHAT_MODEL` `OLLAMA_VISION_MODEL` など |
+
+## AI 専用ノード (AI サービスの分離ホスティング)
+
+GPU を持つ別マシンに **選んだ AI サービスだけ** (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper) を置き、メインノードから使えます。同じ [async-setup.sh](../async-setup.sh) を `RAG_NODE_ROLE = "ai"` で走らせるだけで、LXD コンテナ作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは通常どおり動きます。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません。
+
+外に開くのは **AI ゲートウェイの 1 ポート** (`AI_GATEWAY_PORT`, 既定 28090) だけです。コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。サービス側の検証は残るので二重防御になります。
+
+### AI ノード側
+
+```toml
+# rag-deploy.toml (AI ノード)
+RAG_NODE_ROLE = "ai"
+PUBLIC_BIND_ADDRESS = "100.64.0.20"     # メインノードから届くアドレス (Tailscale/LAN)
+AI_GATEWAY_PORT = "28090"
+INSTALL_OLLAMA = true                    # 置きたいものだけ true
+INSTALL_AI_YOMITOKU = true
+INSTALL_AI_FACE = false
+INSTALL_AI_CLIP = false
+INSTALL_AI_WHISPER = true                # whisper_service だけ単体で cargo ビルドされる
+FS_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値>"
+```
+
+- `FS_INTERNAL_API_TOKEN` は **必須**です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
+- セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
+- 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
+- AI ノードにはバックエンドが無いため、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を逆引きしません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` 等を与えます。CLIP モデルはメインノードと同じものにしてください (埋め込み次元が変わると類似検索が壊れます)
+
+### メインノード側
+
+管理画面 → AI 設定 → **AIサービス エンドポイント** に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>`、グループはメイン GPU と**別名** (例 `remote1`) にします。同じグループ名にすると排他され、別名なら並列に動きます。
+
+| service | URL 例 | 用途 |
+| --- | --- | --- |
+| ollama | `http://100.64.0.20:28090/ollama` | キャプション (2 行目以降に置くとバッチ専用、チャットは常に先頭行) |
+| yomitoku | `http://100.64.0.20:28090/yomitoku` | OCR |
+| face / clip | `http://100.64.0.20:28090/face` | 写真解析 |
+| whisper | `http://100.64.0.20:28090/whisper` | 文字起こし |
+
+env で与える場合は `AI_ENDPOINTS` に JSON 配列を書きます。接続確認:
+
+```bash
+curl -fsS http://100.64.0.20:28090/healthz
+curl -fsS -H "X-Internal-Token: $FS_INTERNAL_API_TOKEN" http://100.64.0.20:28090/ollama/api/version
+```
+
+AI ノードが落ちている間、そのサービスのタスクは attempt を消費せずキューに残り、復帰後に自動再開します (ダッシュボードのキューモニターに表示)。
+
+`AI_GATEWAY_ENABLED = true` はフルノードでも使えます。その場合は通常のアプリ/Authentik ポートに加えてゲートウェイポートが開き、別のメインノードから AI サービスを共用できます。
 
 ## GPU 対応
 

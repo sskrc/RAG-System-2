@@ -12,34 +12,84 @@ use tokio_stream::StreamExt;
 
 const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
+/// Whether `uid` may learn about `event` on the general FS event stream.
+/// Directory-scoped events (create/delete/rename) are visible when the user
+/// can see the containing directory; per-inode events (modify/ACL) when the
+/// user can see the inode or its parent. Summary and photo events have their
+/// own access-checked streams and are never forwarded here.
+fn fs_event_visible(state: &ApiState, uid: u32, event: &crate::common::event::FsEvent) -> bool {
+    use crate::common::event::FsEvent;
+    let visible = |ino: u64| {
+        state
+            .metadata
+            .get_inode(ino)
+            .ok()
+            .flatten()
+            .is_some_and(|inode| crate::api::util::check_visible(state, &inode, uid))
+    };
+    match event {
+        FsEvent::FileCreated { parent_ino, .. }
+        | FsEvent::FileDeleted { parent_ino, .. }
+        | FsEvent::DirectoryCreated { parent_ino, .. }
+        | FsEvent::DirectoryDeleted { parent_ino, .. } => visible(*parent_ino),
+        FsEvent::FileModified { ino, parent_ino } | FsEvent::AclUpdated { ino, parent_ino } => {
+            visible(*ino) || visible(*parent_ino)
+        }
+        FsEvent::Renamed {
+            old_parent_ino,
+            new_parent_ino,
+            ..
+        } => visible(*old_parent_ino) || visible(*new_parent_ino),
+        FsEvent::SummaryUpdate { .. } | FsEvent::PhotoUpdate { .. } => false,
+    }
+}
+
 pub async fn stream_events(
+    headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let uid = crate::api::util::extract_uid(&headers);
     let rx = state.event_tx.subscribe();
-    let stream = BroadcastStream::new(rx)
-        .filter_map(|res| res.ok())
-        .map(|event| Ok::<Event, Infallible>(Event::default().json_data(event).unwrap()));
+    let stream = BroadcastStream::new(rx).filter_map(move |res| {
+        let event = res.ok()?;
+        if !fs_event_visible(&state, uid, &event) {
+            return None;
+        }
+        Event::default()
+            .json_data(event)
+            .ok()
+            .map(Ok::<Event, Infallible>)
+    });
 
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
 }
 
 pub async fn stream_summary_events(
+    headers: HeaderMap,
     axum::extract::Path(uuid): axum::extract::Path<String>,
     State(state): State<Arc<ApiState>>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+) -> axum::response::Response {
+    // Same visibility rule as GET /ai/summary/:uuid: the stream carries the
+    // summary text itself, so an invisible file must look like it does not exist.
+    if let Err(response) = crate::api::ai::ensure_file_visible(&headers, &state, &uuid) {
+        return response;
+    }
     let rx = state.event_tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(move |res| {
         if let Ok(crate::common::event::FsEvent::SummaryUpdate { file_uuid, event }) = res {
             if file_uuid == uuid {
-                return Some(Ok::<Event, Infallible>(
-                    Event::default().json_data(event).unwrap(),
-                ));
+                return Event::default()
+                    .json_data(event)
+                    .ok()
+                    .map(Ok::<Event, Infallible>);
             }
         }
         None
     });
 
-    Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
+    Sse::new(stream)
+        .keep_alive(axum::response::sse::KeepAlive::default())
+        .into_response()
 }
 
 #[derive(serde::Deserialize)]
@@ -47,18 +97,25 @@ pub struct SummaryPushRequest {
     pub event: crate::common::event::SummaryEvent,
 }
 
+/// Worker-only: the RAG index worker streams summary progress through here.
+/// Without the internal token any logged-in user could inject fake summaries
+/// into other viewers' screens.
 pub async fn push_summary_event(
+    headers: HeaderMap,
     axum::extract::Path(uuid): axum::extract::Path<String>,
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<SummaryPushRequest>,
 ) -> impl IntoResponse {
+    if let Err(response) = crate::api::util::ensure_internal_request(&headers, &state) {
+        return response;
+    }
     let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::SummaryUpdate {
             file_uuid: uuid,
             event: payload.event,
         });
-    axum::http::StatusCode::OK
+    axum::http::StatusCode::OK.into_response()
 }
 
 pub async fn get_speed_test(headers: HeaderMap) -> impl IntoResponse {
@@ -523,13 +580,50 @@ fn should_skip_response_header(name: &header::HeaderName) -> bool {
         || name == &header::X_FRAME_OPTIONS
 }
 
+/// Per-uid cache of the disk-usage tree. The walk touches every inode the user
+/// can see, so it is both slow and pure CPU; recomputing it on every dashboard
+/// refresh would stall the runtime for large trees.
+fn disk_usage_cache(
+) -> &'static std::sync::Mutex<std::collections::HashMap<u32, (std::time::Instant, serde_json::Value)>>
+{
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<u32, (std::time::Instant, serde_json::Value)>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+const DISK_USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub async fn get_disk_usage(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     let uid = crate::api::util::extract_uid(&headers);
-    let root_node = calculate_usage_recursive(&state, 1, uid);
-    Json(root_node)
+    if let Ok(cache) = disk_usage_cache().lock() {
+        if let Some((computed_at, value)) = cache.get(&uid) {
+            if computed_at.elapsed() < DISK_USAGE_CACHE_TTL {
+                return Json(value.clone()).into_response();
+            }
+        }
+    }
+
+    // The recursive walk is synchronous metadata access; keep it off the
+    // async workers.
+    let walk_state = state.clone();
+    let root_node = match tokio::task::spawn_blocking(move || {
+        calculate_usage_recursive(&walk_state, 1, uid)
+    })
+    .await
+    {
+        Ok(node) => node,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    if let Ok(mut cache) = disk_usage_cache().lock() {
+        cache.retain(|_, (computed_at, _)| computed_at.elapsed() < DISK_USAGE_CACHE_TTL);
+        cache.insert(uid, (std::time::Instant::now(), root_node.clone()));
+    }
+    Json(root_node).into_response()
 }
 
 fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32) -> serde_json::Value {

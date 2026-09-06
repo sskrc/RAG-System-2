@@ -41,7 +41,17 @@
 #INSTALL_AI_WHISPER = true     # 文字起こし (rag-whisper, 8604)
 
 [ai]
-## AI サービスをリモートノードで動かす場合は URL を差し替える
+## --- AI サービスを別ノードに分離する (docs/setup.md「AI 専用ノード」参照) ---
+## AI ノード側: 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。
+## バックエンド/フロント/認証基盤/Docker は入らず、開くのは AI ゲートウェイの 1 ポートだけ。
+## FS_INTERNAL_API_TOKEN はメインノードの *.secrets.env と同じ値を必ず設定する。
+#RAG_NODE_ROLE = "ai"
+#AI_GATEWAY_PORT = "28090"
+#FS_INTERNAL_API_TOKEN = "<メインノードと同じ値>"
+## メインノード側: 管理画面「AIサービス エンドポイント」に
+##   http://<AIノード>:28090/<service>  (service = ollama / yomitoku / face / clip / whisper)
+## をメイン GPU と別グループ名 (例 remote1) で登録する。env で与えるなら AI_ENDPOINTS (JSON)。
+## 旧来どおりサービス個別ポートを直接指す場合 (ゲートウェイ無し):
 #YOMITOKU_SERVICE_URL = "http://192.168.5.4:8601"
 #FACE_SERVICE_URL = "http://192.168.5.4:8602"
 #CLIP_SERVICE_URL = "http://192.168.5.4:8603"

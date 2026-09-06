@@ -11,7 +11,6 @@ use axum_extra::extract::cookie::{Key, PrivateCookieJar};
 use base64::Engine;
 use rand::RngCore;
 use std::sync::{atomic::AtomicU64, Arc, RwLock};
-use std::time::Duration;
 use tokio::net::TcpListener;
 
 pub mod ai;
@@ -94,6 +93,47 @@ impl ApiState {
     }
 }
 
+/// Key used to encrypt the session cookie jar. Read from `FS_COOKIE_KEY`
+/// (base64 or raw, at least 64 bytes once decoded) so sessions survive a
+/// backend restart and multiple instances can share one key. Without it the
+/// key is generated per process, which logs everyone out on every restart.
+fn load_cookie_key() -> Key {
+    let configured = std::env::var("FS_COOKIE_KEY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let Some(encoded) = configured else {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "level": "WARN",
+                "source": "API",
+                "message": "FS_COOKIE_KEY is not set; generating a per-process cookie key. All sessions will be invalidated on restart.",
+            })
+        );
+        return Key::generate();
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.as_bytes())
+        .unwrap_or_else(|_| encoded.into_bytes());
+    match Key::try_from(bytes.as_slice()) {
+        Ok(key) => key,
+        Err(error) => {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "ERROR",
+                    "source": "API",
+                    "message": format!(
+                        "FS_COOKIE_KEY is invalid ({error}); it must decode to at least 64 bytes. Falling back to a per-process key."
+                    ),
+                })
+            );
+            Key::generate()
+        }
+    }
+}
+
 /// Build the CORS layer from an explicit allowlist instead of reflecting any
 /// origin. `FS_CORS_ALLOWED_ORIGINS` is a comma-separated list of origins
 /// (e.g. `https://app.example.com`). When unset, no cross-origin requests are
@@ -141,21 +181,32 @@ pub async fn start_api_server(
     image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let cookie_key = Key::generate();
+    let cookie_key = load_cookie_key();
     let internal_token = std::env::var("FS_INTERNAL_API_TOKEN")
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
-    let ai_client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .pool_idle_timeout(Duration::from_secs(60))
-        .tcp_keepalive(Duration::from_secs(30))
-        .build()?;
+    // Carries X-Internal-Token by default so every AI call (Ollama included)
+    // passes a remote node's AI gateway unchanged.
+    let ai_client =
+        crate::common::http::ai_client_builder(internal_token.as_deref()).build()?;
+    // Dedicated signing key for WOPI access tokens. Never falls back to the
+    // internal API token: a leaked WOPI token must not double as a worker
+    // credential (or vice versa). Without the variable a per-process key is
+    // generated, so open Collabora sessions break on restart — hence the ERROR.
     let wopi_token_secret = std::env::var("FS_WOPI_TOKEN_SECRET")
         .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| internal_token.clone())
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
         .unwrap_or_else(|| {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "ERROR",
+                    "source": "API",
+                    "message": "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart).",
+                })
+            );
             let mut bytes = [0u8; 32];
             rand::thread_rng().fill_bytes(&mut bytes);
             base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -223,6 +274,9 @@ pub async fn start_api_server(
             }
         });
     }
+
+    // Abandoned chunked-upload sessions would otherwise accumulate forever.
+    tokio::spawn(upload::run_upload_temp_cleanup());
 
     let auth_state = auth::AuthState {
         api_state: state.clone(),
@@ -708,6 +762,12 @@ pub async fn start_api_server(
             "/api/v1/public/wopi/src/:identifier",
             get(wopi::get_wopi_src),
         )
+        // Public: WOPI access token for a share the caller may view (checks the
+        // share's password cookie, which Collabora itself can never present).
+        .route(
+            "/api/v1/public/shares/:token/wopi-token",
+            get(wopi::issue_share_wopi_token),
+        )
         // Shares (Public) - These bypass auth_middleware completely
         .merge(crate::google_oauth::callback_router())
         .merge(config::public_router().with_state(state.clone()))
@@ -884,10 +944,70 @@ fn uid_from_ldap_entry(attrs: &std::collections::HashMap<String, Vec<String>>) -
         .and_then(|value| value.parse::<u32>().ok())
 }
 
+struct WebdavAuthCacheEntry {
+    uid: u32,
+    expires_at: std::time::Instant,
+}
+
+/// Successful WebDAV Basic-auth results, keyed by a salted fingerprint of the
+/// credentials (see `smb::credential_fingerprint`; never the password itself).
+/// WebDAV clients send the same credentials on every PROPFIND/GET, and binding
+/// to Authentik's LDAP outpost for each of them makes Authentik the bottleneck.
+fn webdav_auth_cache() -> &'static std::sync::Mutex<
+    std::collections::HashMap<[u8; 32], WebdavAuthCacheEntry>,
+> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<[u8; 32], WebdavAuthCacheEntry>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// How long a verified WebDAV credential stays valid without re-binding.
+/// `FS_WEBDAV_AUTH_CACHE_SECONDS=0` disables the cache. A password change in
+/// Authentik is therefore honoured within this window at the latest.
+fn webdav_auth_cache_ttl() -> std::time::Duration {
+    static TTL: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
+    *TTL.get_or_init(|| {
+        let seconds = std::env::var("FS_WEBDAV_AUTH_CACHE_SECONDS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(60);
+        std::time::Duration::from_secs(seconds)
+    })
+}
+
 pub(crate) fn authenticate_webdav_with_authentik(username: &str, password: &str) -> Option<u32> {
     if username.trim().is_empty() || password.is_empty() {
         return None;
     }
+    let ttl = webdav_auth_cache_ttl();
+    if ttl.is_zero() {
+        return authenticate_webdav_uncached(username, password);
+    }
+    let fingerprint = smb::credential_fingerprint(username, password);
+    let now = std::time::Instant::now();
+    if let Ok(cache) = webdav_auth_cache().lock() {
+        if let Some(entry) = cache.get(&fingerprint) {
+            if entry.expires_at > now {
+                return Some(entry.uid);
+            }
+        }
+    }
+    let uid = authenticate_webdav_uncached(username, password)?;
+    if let Ok(mut cache) = webdav_auth_cache().lock() {
+        cache.retain(|_, entry| entry.expires_at > now);
+        cache.insert(
+            fingerprint,
+            WebdavAuthCacheEntry {
+                uid,
+                expires_at: now + ttl,
+            },
+        );
+    }
+    Some(uid)
+}
+
+fn authenticate_webdav_uncached(username: &str, password: &str) -> Option<u32> {
     let (ldap_uri, base_dn) = authentik_ldap_config()?;
     let user_dn = format!(
         "cn={},ou=users,{}",
@@ -972,26 +1092,18 @@ pub async fn auth_middleware(
     };
 
     // Internal token shortcut (for worker / trusted backend callers)
-    if let Some(expected) = &state.internal_token {
-        if let Some(incoming) = req
+    if util::internal_token_matches(req.headers(), &state) {
+        let user_header_is_valid = req
             .headers()
-            .get("X-Internal-Token")
+            .get("X-User-ID")
             .and_then(|h| h.to_str().ok())
-        {
-            if incoming == expected {
-                let user_header_is_valid = req
-                    .headers()
-                    .get("X-User-ID")
-                    .and_then(|h| h.to_str().ok())
-                    .and_then(|v| v.parse::<u32>().ok())
-                    .is_some();
-                if !user_header_is_valid {
-                    req.headers_mut()
-                        .insert("X-User-ID", axum::http::HeaderValue::from_static("0"));
-                }
-                return Ok(next.run(req).await);
-            }
+            .and_then(|v| v.parse::<u32>().ok())
+            .is_some();
+        if !user_header_is_valid {
+            req.headers_mut()
+                .insert("X-User-ID", axum::http::HeaderValue::from_static("0"));
         }
+        return Ok(next.run(req).await);
     }
 
     if !auth_enabled {
@@ -1044,10 +1156,9 @@ pub async fn auth_middleware(
         }
     }
 
-    if path.starts_with("/api/auth/")
-        || path.starts_with("/api/setup")
-        || path.starts_with("/api/wopi/")
-    {
+    // `/api/auth/*` is the OIDC login flow itself; `/api/wopi/*` is Collabora's
+    // callback and validates its own signed access_token per request.
+    if path.starts_with("/api/auth/") || path.starts_with("/api/wopi/") {
         return Ok(next.run(req).await);
     }
 

@@ -724,6 +724,9 @@ async fn handle_editor_socket(
         .await;
 }
 
+/// Upper bound for a single collab WebSocket message / frame (16 MiB).
+const EDITOR_WS_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
 pub async fn websocket_events(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
@@ -756,12 +759,16 @@ pub async fn websocket_events(
     };
 
     let client_id = client_id.to_string();
-    ws.on_upgrade(move |socket| {
-        handle_editor_socket(
-            socket, state, session, file_uuid, client_id, snapshot, receiver,
-        )
-    })
-    .into_response()
+    // Yrs updates for a text document are small; a hard ceiling keeps one
+    // client from forcing a multi-hundred-MB frame into memory.
+    ws.max_message_size(EDITOR_WS_MAX_MESSAGE_BYTES)
+        .max_frame_size(EDITOR_WS_MAX_MESSAGE_BYTES)
+        .on_upgrade(move |socket| {
+            handle_editor_socket(
+                socket, state, session, file_uuid, client_id, snapshot, receiver,
+            )
+        })
+        .into_response()
 }
 
 pub async fn save_document(

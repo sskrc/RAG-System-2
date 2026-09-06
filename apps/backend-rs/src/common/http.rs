@@ -1,0 +1,64 @@
+//! Shared HTTP client construction for talking to AI services.
+//!
+//! Every AI endpoint (Ollama, yomitoku, face, clip, whisper) may sit behind
+//! the AI gateway of a remote node, which rejects any request lacking
+//! `X-Internal-Token`. Attaching the token as a default header on the client
+//! means each call site — including Ollama calls, which never needed a token
+//! locally — is gateway-ready without per-request plumbing. Sending the
+//! header to a local service that ignores it is harmless.
+
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use std::time::Duration;
+
+pub const INTERNAL_TOKEN_HEADER: &str = "X-Internal-Token";
+
+/// `FS_INTERNAL_API_TOKEN` from the environment, trimmed; `None` when unset
+/// or blank.
+pub fn internal_api_token_from_env() -> Option<String> {
+    std::env::var("FS_INTERNAL_API_TOKEN")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// Default headers carrying the internal token (empty when no token).
+pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    if let Some(token) = internal_token.map(str::trim).filter(|t| !t.is_empty()) {
+        if let Ok(value) = HeaderValue::from_str(token) {
+            headers.insert(HeaderName::from_static("x-internal-token"), value);
+        }
+    }
+    headers
+}
+
+/// Client builder pre-configured for AI service traffic: short connect
+/// timeout, keep-alive pooling, and the internal token as a default header.
+/// Callers add per-request timeouts (inference can legitimately take minutes).
+pub fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_keepalive(Duration::from_secs(30))
+        .default_headers(internal_token_headers(internal_token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_header_is_attached_when_present() {
+        let headers = internal_token_headers(Some(" secret "));
+        assert_eq!(
+            headers.get("x-internal-token").and_then(|v| v.to_str().ok()),
+            Some("secret")
+        );
+    }
+
+    #[test]
+    fn blank_token_yields_no_header() {
+        assert!(internal_token_headers(None).is_empty());
+        assert!(internal_token_headers(Some("   ")).is_empty());
+    }
+}

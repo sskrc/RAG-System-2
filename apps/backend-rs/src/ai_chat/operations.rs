@@ -100,6 +100,7 @@ pub(super) async fn execute_move_file(
             .ok_or_else(|| "parent not found".to_string())?;
         (parent.id, new_name.to_string())
     };
+    crate::common::names::validate_component_name(&final_name)?;
     let dest_parent_arc = state
         .metadata
         .get_inode(dest_parent_ino)
@@ -844,6 +845,7 @@ pub(super) async fn execute_edit_operation(
                 apply_text_edit(state, uid, &normalized, content.to_string()).await?;
             } else {
                 let (parent_path, name) = virtual_parent_and_name(&normalized);
+                crate::common::names::validate_component_name(&name)?;
                 let parent = resolve_inode_by_path(state, &parent_path, uid).await?;
                 if parent.kind != FileKind::Directory {
                     return Err("parent is not a directory".to_string());

@@ -34,9 +34,26 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 // Keep the origin-based fallback.
             }
             const lang = i18n.language || 'en';
-            let accessToken = shareToken || '';
+            let accessToken = '';
 
-            if (!shareToken) {
+            if (shareToken) {
+                // Collabora fetches the document server-side without our share
+                // cookie, so obtain a signed token that proves this browser
+                // already passed the share's password check. Older backends
+                // without the endpoint accept the bare share token for
+                // password-less shares.
+                const response = await fetch(`/api/v1/public/shares/${encodeURIComponent(shareToken)}/wopi-token`, {
+                    credentials: 'include',
+                });
+                if (response.ok) {
+                    const data = await response.json();
+                    accessToken = data.access_token;
+                } else if (response.status === 404) {
+                    accessToken = shareToken;
+                } else {
+                    throw new Error(`Failed to issue share WOPI token: ${response.status}`);
+                }
+            } else {
                 const response = await fetch(`/api/fs/wopi/token/${encodeURIComponent(fileUuid)}`, {
                     credentials: 'include',
                 });

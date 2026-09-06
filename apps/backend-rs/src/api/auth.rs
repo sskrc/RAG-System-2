@@ -97,24 +97,89 @@ pub(crate) struct SessionClaims {
     pub oidc_admin: bool,
 }
 
+/// Session cookie payload format: `v2:{uid}:{role}:{issued_at_unix}:{generation}`.
+///
+/// The cookie is encrypted + authenticated by `PrivateCookieJar`, so these
+/// fields cannot be forged; what they add is a *lifetime*. Because the cookie
+/// key is persistent (`FS_COOKIE_KEY`) a leaked cookie would otherwise stay
+/// valid until the key is rotated. `issued_at` bounds that to
+/// `FS_SESSION_MAX_AGE_SECONDS` (default 7 days), and bumping
+/// `FS_SESSION_GENERATION` invalidates every outstanding session at once
+/// without touching the key.
+const SESSION_FORMAT_VERSION: &str = "v2";
+const DEFAULT_SESSION_MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
+/// Tolerated clock skew for cookies whose `issued_at` is in the future.
+const SESSION_FUTURE_SKEW_SECS: u64 = 5 * 60;
+
+pub(crate) fn session_max_age_secs() -> u64 {
+    std::env::var("FS_SESSION_MAX_AGE_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v >= 60)
+        .unwrap_or(DEFAULT_SESSION_MAX_AGE_SECS)
+}
+
+fn session_generation() -> String {
+    std::env::var("FS_SESSION_GENERATION")
+        .map(|v| v.trim().replace(':', "_"))
+        .unwrap_or_default()
+}
+
+fn unix_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 pub(crate) fn encode_session_value(uid: u32, oidc_admin: bool) -> String {
-    format!("{}:{}", uid, if oidc_admin { "admin" } else { "user" })
+    encode_session_value_at(uid, oidc_admin, unix_now_secs(), &session_generation())
+}
+
+fn encode_session_value_at(uid: u32, oidc_admin: bool, issued_at: u64, generation: &str) -> String {
+    format!(
+        "{SESSION_FORMAT_VERSION}:{uid}:{}:{issued_at}:{generation}",
+        if oidc_admin { "admin" } else { "user" }
+    )
 }
 
 pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
-    if let Ok(uid) = value.parse::<u32>() {
-        return Some(SessionClaims {
-            uid,
-            oidc_admin: uid == 0,
-        });
-    }
+    decode_session_value_at(
+        value,
+        unix_now_secs(),
+        session_max_age_secs(),
+        &session_generation(),
+    )
+}
 
-    let (uid, role) = value.split_once(':')?;
-    let uid = uid.parse::<u32>().ok()?;
+/// Legacy `{uid}` / `{uid}:{role}` cookies (no issue time) are rejected: they
+/// have no bounded lifetime, so users holding one simply log in again once.
+fn decode_session_value_at(
+    value: &str,
+    now: u64,
+    max_age_secs: u64,
+    expected_generation: &str,
+) -> Option<SessionClaims> {
+    let mut parts = value.split(':');
+    if parts.next()? != SESSION_FORMAT_VERSION {
+        return None;
+    }
+    let uid = parts.next()?.parse::<u32>().ok()?;
     let oidc_admin = matches!(
-        role.trim().to_ascii_lowercase().as_str(),
+        parts.next()?.trim().to_ascii_lowercase().as_str(),
         "admin" | "true" | "1"
     );
+    let issued_at = parts.next()?.parse::<u64>().ok()?;
+    let generation = parts.next()?;
+    if parts.next().is_some() || generation != expected_generation {
+        return None;
+    }
+    if issued_at > now.saturating_add(SESSION_FUTURE_SKEW_SECS) {
+        return None;
+    }
+    if now.saturating_sub(issued_at) > max_age_secs {
+        return None;
+    }
 
     Some(SessionClaims { uid, oidc_admin })
 }
@@ -638,6 +703,31 @@ pub async fn frontchannel_logout_handler(jar: PrivateCookieJar) -> impl IntoResp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_value_round_trips_and_expires() {
+        let value = encode_session_value_at(1001, true, 1_000_000, "gen1");
+        let claims = decode_session_value_at(&value, 1_000_100, 3600, "gen1").unwrap();
+        assert_eq!(claims.uid, 1001);
+        assert!(claims.oidc_admin);
+
+        // expired
+        assert!(decode_session_value_at(&value, 1_000_000 + 3601, 3600, "gen1").is_none());
+        // generation bumped → every session invalid
+        assert!(decode_session_value_at(&value, 1_000_100, 3600, "gen2").is_none());
+        // issued far in the future → reject
+        assert!(decode_session_value_at(&value, 999_000, 3600, "gen1").is_none());
+        // small skew tolerated
+        assert!(decode_session_value_at(&value, 999_900, 3600, "gen1").is_some());
+    }
+
+    #[test]
+    fn legacy_session_values_are_rejected() {
+        assert!(decode_session_value_at("1000", 10, 3600, "").is_none());
+        assert!(decode_session_value_at("1000:admin", 10, 3600, "").is_none());
+        assert!(decode_session_value_at("v2:1000:user:5", 10, 3600, "").is_none());
+        assert!(decode_session_value_at("v2:1000:user:5:", 10, 3600, "").is_some());
+    }
 
     #[test]
     fn logout_cookie_keeps_root_path_when_marked_for_removal() {

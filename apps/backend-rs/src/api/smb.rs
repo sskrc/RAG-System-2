@@ -69,7 +69,7 @@ fn process_salt() -> &'static [u8; 32] {
     })
 }
 
-fn credential_fingerprint(username: &str, password: &str) -> [u8; 32] {
+pub(crate) fn credential_fingerprint(username: &str, password: &str) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(process_salt());
     hasher.update(username.as_bytes());

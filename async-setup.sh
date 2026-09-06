@@ -120,6 +120,25 @@ ai_units_disabled() {
   printf '%s' "${units# }"
 }
 
+# AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
+# INSTALL_* で選ばれたものだけ。パスは /<service>/ で、そのまま ai_endpoints の
+# service 名と一致する (ollama/yomitoku/face/clip/whisper)。
+# ※ コンテナ側インストールスクリプトにも同名の複製がある (両方を更新すること)。
+ai_gateway_services() {
+  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport
+  [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
+  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
+  ollama_hostport="${ollama_hostport#http://}"
+  ollama_hostport="${ollama_hostport#https://}"
+  [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
+  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] && printf 'ollama %s\n' "$ollama_hostport"
+  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && printf 'yomitoku %s:8601\n' "$worker_host"
+  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && printf 'face %s:8602\n' "$worker_host"
+  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && printf 'clip %s:8603\n' "$worker_host"
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && printf 'whisper 127.0.0.1:8604\n'
+  return 0
+}
+
 # =============================================================================
 # 設定レジストリ (Single Source of Truth)
 #
@@ -152,13 +171,16 @@ DEV_SOURCE_DIR|h|$SCRIPT_DIR|devモードでコンテナにマウントするリ
 DEV_FRONTEND_PORT|c|5173|devモードの Vite dev サーバポート
 RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージに保存)
 RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
+RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
+AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで /ollama /yomitoku /face /clip /whisper を X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
+AI_GATEWAY_PORT|c|28090|AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
 INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku (port 8601) を有効化
 INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) を有効化
 INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
-INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND)
+INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
 INSTALL_NVIDIA_CUDA_TOOLKIT|c|false|CUDA Toolkit をコンテナに導入するか
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2|Authentik サーバのコンテナイメージ (image:tag)
@@ -310,6 +332,14 @@ OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自�
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
 FS_INTERNAL_API_TOKEN|cba|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
+FS_SHARE_COOKIE_SECRET|cb|!secret:36|共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
+FS_COOKIE_KEY|cb|!secret:64|セッション Cookie の暗号鍵 (自動生成。未設定だとバックエンド再起動ごとに全員ログアウト)
+FS_SESSION_MAX_AGE_SECONDS|cb|604800|ログインセッションの有効期間 (秒)。超えると再ログイン
+FS_SESSION_GENERATION|cb||セッション世代文字列。値を変えると全ユーザーのセッションを一括失効できる
+FS_WOPI_TOKEN_TTL_SECONDS|cb|28800|Collabora (WOPI) アクセストークンの有効期間 (秒)。編集セッション全体を覆う長さにする
+FS_UPLOAD_SESSION_TTL_SECONDS|cb|86400|完了しないチャンクアップロードの一時ディレクトリを削除するまでの秒数
+FS_UPLOAD_MAX_CHUNK_BYTES|cb|268435456|チャンクアップロード 1 チャンクの上限バイト数
+FS_ARCHIVE_EXTRACT_MAX_BYTES|cb|268435456|アーカイブ内プレビューで展開する 1 エントリの上限バイト数 (zip bomb 対策)
 SEARXNG_SECRET|ca|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 
 # --- 以下は生成ファイル内で専用ロジックが書き込む項目 (文書化のみ) ---
@@ -676,6 +706,11 @@ require_tools() {
 ensure_native_stack_assets() {
   # native-stack (プレビルドバイナリ + モデル) は git 管理外。無ければ
   # GitHub Releases / Hugging Face から取得する。存在すれば何もしない。
+  # AI ノードで whisper を置かないなら native-stack (llama.cpp/whisper.cpp) は不要。
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && "$INSTALL_AI_WHISPER" != "true" ]]; then
+    log "Skipping native-stack assets (AI node without whisper)"
+    return 0
+  fi
   "$SCRIPT_DIR/scripts/native-stack-dist.sh" ensure
 }
 
@@ -783,6 +818,12 @@ source_config() {
     : "${FS_INSTANCE_NAME:=RAG System}"
   fi
 
+  # AI 専用ノードの共有トークンは自動生成してはいけない: メインノードと同じ
+  # 値でなければゲートウェイもサービスも全リクエストを拒否する。
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && -z "${FS_INTERNAL_API_TOKEN:-}" ]]; then
+    die "RAG_NODE_ROLE=ai では FS_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
+  fi
+
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
 
@@ -797,8 +838,33 @@ source_config() {
   if [[ -n "$RAG_DATA_DIR" ]]; then
     RAG_DATA_DIR_HOST_MOUNT=true
   fi
+  # --- ノード役割 ---
+  # ai: 選んだ AI サービス (INSTALL_OLLAMA / INSTALL_AI_*) と AI ゲートウェイだけを
+  #     置く分離ノード。バックエンド/フロント/認証基盤/Docker/SMB は持たない。
+  case "${RAG_NODE_ROLE:-full}" in
+    full) ;;
+    ai)
+      [[ "$DEV_MODE" == "true" ]] && die "RAG_NODE_ROLE=ai は --dev モードでは使えません"
+      INSTALL_BACKEND=false
+      INSTALL_FRONTEND=false
+      FS_SMB_ENABLED=false
+      AI_GATEWAY_ENABLED=true
+      # バックエンドが居ないので AI ワーカーの設定逆引きを止める (env 既定値で動く)
+      INTERNAL_BACKEND_API_URL=""
+      ;;
+    *) die "RAG_NODE_ROLE は full か ai を指定してください (現在: $RAG_NODE_ROLE)" ;;
+  esac
+  if [[ "$AI_GATEWAY_ENABLED" == "true" ]]; then
+    if ! [[ "$AI_GATEWAY_PORT" =~ ^[0-9]+$ ]] || (( AI_GATEWAY_PORT < 1 || AI_GATEWAY_PORT > 65535 )); then
+      die "AI_GATEWAY_PORT が不正です: $AI_GATEWAY_PORT"
+    fi
+    if [[ "$RAG_NODE_ROLE" != "ai" && ( "$AI_GATEWAY_PORT" == "$APP_SERVICE_PORT" || "$AI_GATEWAY_PORT" == "$AUTHENTIK_SERVICE_PORT" ) ]]; then
+      die "AI_GATEWAY_PORT ($AI_GATEWAY_PORT) がアプリ/Authentik のポートと重複しています"
+    fi
+  fi
   # whisper サービスはバックエンドと同じ cargo ワークスペースのバイナリを使う
-  if [[ "$INSTALL_AI_WHISPER" == "true" && "$INSTALL_BACKEND" != "true" ]]; then
+  # (AI ノードでは build_backend が whisper_service だけを単体ビルドする)
+  if [[ "$INSTALL_AI_WHISPER" == "true" && "$INSTALL_BACKEND" != "true" && "$RAG_NODE_ROLE" != "ai" ]]; then
     log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
     INSTALL_AI_WHISPER=false
   fi
@@ -2406,6 +2472,18 @@ EOF
 }
 
 build_backend() {
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # AI ノードにバックエンドは無いが、whisper サービスは同じ cargo
+    # ワークスペースの whisper_service バイナリなので、それだけを単体ビルドする。
+    [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
+    log "Building whisper_service only (AI node)"
+    install_rust
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+    cd /opt/rag-system/apps/backend-rs
+    cargo build --release --bin whisper_service
+    return 0
+  fi
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
   log "Building native Rust Backend"
   install_rust
@@ -2895,15 +2973,19 @@ EOF
   log "Ollama is ready; models will be downloaded lazily by the AI worker"
 }
 
+# AI ノード (RAG_NODE_ROLE=ai) には Docker サポートサービス/認証基盤/SSSD が無い。
 support_services_async_job() {
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && { log "Skipping support services (AI node)"; return 0; }
   start_support_services
 }
 
 authentik_async_job() {
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && { log "Skipping Authentik (AI node)"; return 0; }
   configure_authentik
 }
 
 sssd_async_job() {
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] && { log "Skipping SSSD (AI node)"; return 0; }
   configure_sssd
 }
 
@@ -3217,7 +3299,79 @@ run_parallel_setup_phase() {
   return "$rc"
 }
 
+# ホスト側 ai_gateway_services() の複製 (コンテナ内スクリプトは別ファイルになるため)。
+ai_gateway_services() {
+  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport
+  [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
+  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
+  ollama_hostport="${ollama_hostport#http://}"
+  ollama_hostport="${ollama_hostport#https://}"
+  [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
+  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] && printf 'ollama %s\n' "$ollama_hostport"
+  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && printf 'yomitoku %s:8601\n' "$worker_host"
+  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && printf 'face %s:8602\n' "$worker_host"
+  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && printf 'clip %s:8603\n' "$worker_host"
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && printf 'whisper 127.0.0.1:8604\n'
+  return 0
+}
+
+# AI ゲートウェイの Caddy サイトブロック。1 ポートで /<service>/* を各サービスへ
+# 振り分け、X-Internal-Token をゲートウェイで検証する (サービス側の検証は二重防御)。
+# - `route` で書いているのは評価順を固定するため: `handle` はパスの長さで並び替え
+#   られるので、トークン検査より先にパスが一致してしまう。
+# - `header_up Host`: Ollama はループバック待受時に Host を検査し、Tailscale の
+#   100.x は private 扱いにならず 403 になる。上流アドレスに揃えて回避する。
+# - `flush_interval -1`: Ollama の NDJSON ストリーミングを即時フラッシュ。
+# - `response_header_timeout 30m`: モデルロード込みの推論は分単位で待つ。
+ai_gateway_caddy_block() {
+  local service upstream routes=""
+  while read -r service upstream; do
+    [[ -n "$service" ]] || continue
+    routes+="$(cat <<EOF
+
+        # /${service}/api/... -> http://${upstream}/api/...
+        handle_path /${service}/* {
+            reverse_proxy ${upstream} {
+                header_up Host {upstream_hostport}
+                flush_interval -1
+                transport http {
+                    response_header_timeout 30m
+                }
+            }
+        }
+EOF
+)"
+  done < <(ai_gateway_services)
+  cat <<EOF
+
+# --- AI gateway: 1 ポート公開、パスでサービス振り分け、共有トークン必須 ---
+http://:${AI_GATEWAY_PORT} {
+    route {
+        @healthz path /healthz
+        respond @healthz "ok" 200
+
+        @unauthorized not header X-Internal-Token "${FS_INTERNAL_API_TOKEN}"
+        respond @unauthorized "invalid X-Internal-Token" 403
+${routes}
+
+        respond "unknown AI service" 404
+    }
+}
+EOF
+}
+
 write_caddyfile() {
+  local gateway_block=""
+  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
+    gateway_block="$(ai_gateway_caddy_block)"
+  fi
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    log "Writing Caddy AI gateway (AI node: no app/auth sites)"
+    printf '%s\n' "$gateway_block" >/etc/caddy/Caddyfile
+    systemctl enable --now caddy
+    systemctl reload caddy || systemctl restart caddy
+    return 0
+  fi
   log "Writing Caddy reverse proxy"
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
   app_hostport="$(url_hostport "$APP_PUBLIC_URL")"
@@ -3248,6 +3402,17 @@ EOF
 EOF
 )"
   fi
+  # Browser-side hardening headers. HSTS only makes sense when the public URL
+  # is https (Caddy here terminates plain HTTP behind whatever fronts it).
+  local security_headers
+  security_headers='        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        X-Frame-Options SAMEORIGIN
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"'
+  if [[ "$app_scheme" == "https" ]]; then
+    security_headers+='
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"'
+  fi
   cat >/etc/caddy/Caddyfile <<EOF
 http://:${APP_SERVICE_PORT} {
     # Caddy's encoder buffers streaming responses before it has enough data to
@@ -3256,6 +3421,14 @@ http://:${APP_SERVICE_PORT} {
     # retaining compression for regular API and frontend responses.
     @not_sse not header Accept *text/event-stream*
     encode @not_sse gzip zstd
+
+    # Applied to every response, including proxied ones (published pages and
+    # Collabora carry their own CSP; these headers only add, never override
+    # a frame-ancestors policy the backend already set).
+    header {
+${security_headers}
+        defer
+    }
 
     handle /api/v1/internal* {
         respond 404
@@ -3360,6 +3533,7 @@ http://:${AUTHENTIK_SERVICE_PORT} {
         header_up X-Forwarded-Host ${auth_hostport}
     }
 }
+${gateway_block}
 EOF
   systemctl enable --now caddy
   systemctl reload caddy || systemctl restart caddy
@@ -3374,6 +3548,10 @@ write_systemd_services() {
   rag_ai_wants="network-online.target"
   rag_index_after="rag-backend.service rag-llama-embedding.service docker.service network-online.target"
   rag_index_wants="rag-backend.service rag-llama-embedding.service network-online.target"
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # AI ノードにはバックエンドも Docker も無い
+    rag_ai_after="network-online.target"
+  fi
   if [[ "$INSTALL_OLLAMA" == "true" ]]; then
     rag_ai_after="ollama.service ${rag_ai_after}"
     rag_ai_wants="ollama.service ${rag_ai_wants}"
@@ -3398,6 +3576,13 @@ write_systemd_services() {
   else
     llama_embedding_exec="/opt/rag-system/apps/backend-rs/target/release/llama-native-launcher"
   fi
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # AI ノード: バックエンド系ユニットは書かない (残骸があれば止める)
+    systemctl disable --now rag-llama-embedding rag-backend rag-index-worker >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/rag-llama-embedding.service \
+      /etc/systemd/system/rag-backend.service \
+      /etc/systemd/system/rag-index-worker.service
+  else
   cat >/etc/systemd/system/rag-llama-embedding.service <<EOF
 [Unit]
 Description=RAG System llama.cpp Embedding Server
@@ -3450,10 +3635,17 @@ EnvironmentFile=/etc/rag-system/backend.env
 ExecStart=${rag_index_exec}
 Restart=always
 RestartSec=5
+# Hardening: the worker only talks HTTP to the backend / AI services and
+# writes under RAG_DATA_DIR and /run (native backend state).
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=-${RAG_CONTAINER_DATA_DIR} -/run/rag-system
 
 [Install]
 WantedBy=multi-user.target
 EOF
+  fi
 
   rm -f /etc/systemd/system/rag-ai-worker.service
   local ai_service ai_port
@@ -3475,6 +3667,12 @@ Environment=AI_WORKER_SERVICE_PORT=${ai_port}
 ExecStart=${ai_exec}
 Restart=always
 RestartSec=5
+# Hardening: model caches live under the service user's HOME (~/.cache,
+# ~/.insightface), so HOME stays writable; the rest of the system does not.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=-${RAG_CONTAINER_DATA_DIR}
 
 [Install]
 WantedBy=multi-user.target
@@ -3495,6 +3693,10 @@ Environment=WHISPER_SERVICE_PORT=8604
 ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=-${RAG_CONTAINER_DATA_DIR} -/run/rag-system
 
 [Install]
 WantedBy=multi-user.target
@@ -3571,10 +3773,14 @@ bootstrap_container() {
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
-  run_timed_step "Installing Docker" install_docker
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    run_timed_step "Installing Docker" install_docker
+  fi
   wait "$repo_unpack_pid"
   run_timed_step "Preparing persistent data directories" prepare_data_dirs
-  run_timed_step "Writing support services compose" write_support_compose
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
+    run_timed_step "Writing support services compose" write_support_compose
+  fi
 }
 
 workers_container() {
@@ -3621,8 +3827,20 @@ configure_lxd_proxies() {
   lxc config device remove "$LXD_CONTAINER_NAME" rag_https >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_app_custom >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" rag_auth_custom >/dev/null 2>&1 || true
-  upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT"
-  upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT"
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # AI ノードが外へ開けるのは AI ゲートウェイの 1 ポートだけ
+    lxc config device remove "$LXD_CONTAINER_NAME" rag_app >/dev/null 2>&1 || true
+    lxc config device remove "$LXD_CONTAINER_NAME" rag_auth >/dev/null 2>&1 || true
+  else
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_app "$PUBLIC_BIND_ADDRESS" "$APP_SERVICE_PORT" "$APP_SERVICE_PORT"
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_auth "$PUBLIC_BIND_ADDRESS" "$AUTHENTIK_SERVICE_PORT" "$AUTHENTIK_SERVICE_PORT"
+  fi
+  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
+    upsert_proxy "$LXD_CONTAINER_NAME" rag_ai "$PUBLIC_BIND_ADDRESS" "$AI_GATEWAY_PORT" "$AI_GATEWAY_PORT"
+  else
+    lxc config device remove "$LXD_CONTAINER_NAME" rag_ai >/dev/null 2>&1 || true
+  fi
+  # AI ノードに SMB は無い (FS_SMB_ENABLED は source_config で false に固定)
   # SMB clients (Windows in particular) only speak port 445, so the host
   # forwards it 1:1 when the share is enabled.
   if [[ "${FS_SMB_ENABLED:-false}" == "true" ]]; then
@@ -3876,6 +4094,36 @@ print_summary() {
     data_summary="Data directory: $RAG_DATA_DIR (mounted at $RAG_CONTAINER_DATA_DIR)"
   else
     data_summary="Data directory: inside LXD container at $RAG_CONTAINER_DATA_DIR"
+  fi
+
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    local gateway_url service upstream
+    gateway_url="http://$PUBLIC_BIND_ADDRESS:$AI_GATEWAY_PORT"
+    cat <<EOF
+
+AI node deployment complete (RAG_NODE_ROLE=ai).
+
+AI gateway:    $gateway_url   (GET /healthz is open; everything else needs X-Internal-Token)
+$data_summary
+
+Register these on the MAIN node (管理画面 → AI設定 → AIサービス エンドポイント),
+one row per service, with a group name that is NOT used by the main node's GPU (e.g. remote1):
+EOF
+    while read -r service upstream; do
+      [[ -n "$service" ]] || continue
+      printf '  %-9s %s/%s\n' "$service" "$gateway_url" "$service"
+    done < <(ai_gateway_services)
+    cat <<EOF
+
+Check from the main node:
+  curl -fsS $gateway_url/healthz
+  curl -fsS -H "X-Internal-Token: \$FS_INTERNAL_API_TOKEN" $gateway_url/ollama/api/version
+
+Useful commands:
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama rag-yomitoku rag-face rag-clip rag-whisper
+
+EOF
+    return
   fi
 
   if [[ "$DEV_MODE" == "true" ]]; then

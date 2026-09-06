@@ -67,6 +67,9 @@ pub async fn upload_file(
             };
 
             let filename = field.file_name().unwrap_or("uploaded_file").to_string();
+            if let Err(message) = crate::common::names::validate_component_name(&filename) {
+                return (StatusCode::BAD_REQUEST, message).into_response();
+            }
             if let Err(response) =
                 delete_existing_if_needed(&state, &parent, &filename, overwrite).await
             {
@@ -240,8 +243,162 @@ pub async fn upload_init(
         )
             .into_response();
     }
+    let manifest = UploadSessionManifest {
+        uid,
+        parent_id: payload.parent_id,
+        created_at_secs: unix_now_secs(),
+    };
+    if let Err(e) = write_upload_manifest(&temp_dir, &manifest).await {
+        cleanup_temp_dir(&temp_dir).await;
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to record upload session: {}", e),
+        )
+            .into_response();
+    }
 
     (StatusCode::OK, Json(UploadInitResponse { upload_id })).into_response()
+}
+
+// ---------------------------------------------------------------------------
+// Chunked upload sessions
+//
+// `upload_init` records who opened the session and when in a manifest inside
+// the temp dir. `upload_chunk` / `upload_finish` only accept requests from
+// that uid, and a background task removes sessions that were never finished
+// so an abandoned or malicious client cannot fill the disk indefinitely.
+// ---------------------------------------------------------------------------
+
+const UPLOAD_MANIFEST_FILE: &str = "session.json";
+/// Upper bound on chunk indices / count per session (with the 1 GiB body
+/// limit this is far beyond any realistic single file).
+pub(crate) const MAX_UPLOAD_CHUNKS: u32 = 100_000;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UploadSessionManifest {
+    uid: u32,
+    parent_id: u64,
+    created_at_secs: u64,
+}
+
+fn unix_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// How long an unfinished chunked upload session (or any stray upload temp
+/// dir) is kept before the cleanup task deletes it. `FS_UPLOAD_SESSION_TTL_SECONDS`.
+pub(crate) fn upload_session_ttl() -> std::time::Duration {
+    let secs = std::env::var("FS_UPLOAD_SESSION_TTL_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v >= 60)
+        .unwrap_or(24 * 60 * 60);
+    std::time::Duration::from_secs(secs)
+}
+
+/// Largest single chunk accepted (`FS_UPLOAD_MAX_CHUNK_BYTES`, default 256 MiB).
+fn upload_max_chunk_bytes() -> usize {
+    std::env::var("FS_UPLOAD_MAX_CHUNK_BYTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(256 * 1024 * 1024)
+}
+
+async fn write_upload_manifest(
+    temp_dir: &FsPath,
+    manifest: &UploadSessionManifest,
+) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(manifest).map_err(std::io::Error::other)?;
+    tokio::fs::write(temp_dir.join(UPLOAD_MANIFEST_FILE), bytes).await
+}
+
+async fn read_upload_manifest(temp_dir: &FsPath) -> Option<UploadSessionManifest> {
+    let bytes = tokio::fs::read(temp_dir.join(UPLOAD_MANIFEST_FILE))
+        .await
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Verify that the session exists, belongs to `uid` and has not expired.
+/// Sessions of other users are reported as 404 so their ids cannot be probed.
+async fn ensure_upload_session_owner(
+    temp_dir: &FsPath,
+    uid: u32,
+) -> Result<UploadSessionManifest, axum::response::Response> {
+    let not_found = || (StatusCode::NOT_FOUND, "Upload session not found").into_response();
+    if !temp_dir.is_dir() {
+        return Err(not_found());
+    }
+    let Some(manifest) = read_upload_manifest(temp_dir).await else {
+        return Err(not_found());
+    };
+    if manifest.uid != uid {
+        return Err(not_found());
+    }
+    let age = unix_now_secs().saturating_sub(manifest.created_at_secs);
+    if age > upload_session_ttl().as_secs() {
+        cleanup_temp_dir(temp_dir).await;
+        return Err((StatusCode::GONE, "Upload session expired").into_response());
+    }
+    Ok(manifest)
+}
+
+/// Remove upload temp dirs older than the session TTL. Sessions carry their
+/// creation time in the manifest; anything else (legacy dirs, single-shot
+/// upload leftovers after a crash) falls back to the directory mtime.
+pub(crate) async fn cleanup_expired_upload_sessions() -> usize {
+    let root = upload_temp_root();
+    let ttl = upload_session_ttl();
+    let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
+        return 0;
+    };
+    let now_secs = unix_now_secs();
+    let mut removed = 0;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let created_secs = match read_upload_manifest(&path).await {
+            Some(manifest) => Some(manifest.created_at_secs),
+            None => tokio::fs::metadata(&path)
+                .await
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs()),
+        };
+        let Some(created_secs) = created_secs else {
+            continue;
+        };
+        if now_secs.saturating_sub(created_secs) > ttl.as_secs() {
+            cleanup_temp_dir(&path).await;
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Background loop: sweep expired upload sessions at startup and then hourly.
+pub async fn run_upload_temp_cleanup() {
+    loop {
+        let removed = cleanup_expired_upload_sessions().await;
+        if removed > 0 {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "INFO",
+                    "source": "UPLOAD",
+                    "message": format!("removed {removed} expired upload temp dir(s)"),
+                })
+            );
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -250,15 +407,26 @@ pub struct ChunkQuery {
 }
 
 pub async fn upload_chunk(
-    _headers: axum::http::HeaderMap,
+    headers: axum::http::HeaderMap,
     State(_state): State<Arc<super::ApiState>>,
     AxumPath(upload_id): AxumPath<String>,
     Query(query): Query<ChunkQuery>,
     body: Bytes,
 ) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
     let temp_dir = upload_temp_dir(&upload_id);
-    if !temp_dir.exists() {
-        return (StatusCode::NOT_FOUND, "Upload session not found").into_response();
+    if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
+        return response;
+    }
+    if query.index >= MAX_UPLOAD_CHUNKS {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("Chunk index must be below {MAX_UPLOAD_CHUNKS}"),
+        )
+            .into_response();
+    }
+    if body.len() > upload_max_chunk_bytes() {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
     }
 
     let chunk_path = temp_dir.join(query.index.to_string());
@@ -291,10 +459,21 @@ pub async fn upload_finish(
     let uid = extract_uid(&headers);
     let user_default_gid = resolve_user_default_gid(uid);
     let filename = payload.filename;
+    if let Err(message) = crate::common::names::validate_component_name(&filename) {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
     let temp_dir = upload_temp_dir(&upload_id);
 
-    if !temp_dir.exists() {
-        return (StatusCode::NOT_FOUND, "Upload session not found").into_response();
+    if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
+        return response;
+    }
+    if payload.total_chunks > MAX_UPLOAD_CHUNKS {
+        cleanup_temp_dir(&temp_dir).await;
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}"),
+        )
+            .into_response();
     }
 
     let final_parent_id = match resolve_upload_parent(
@@ -434,6 +613,7 @@ async fn create_dir_if_not_exists(
     uid: u32,
     user_default_gid: u32,
 ) -> Result<u64, String> {
+    crate::common::names::validate_component_name(name)?;
     let parent_arc = state
         .metadata
         .get_inode(parent_id)

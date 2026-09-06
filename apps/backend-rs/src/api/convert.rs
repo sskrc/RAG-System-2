@@ -176,28 +176,47 @@ pub async fn get_activity(State(state): State<Arc<ApiState>>) -> impl IntoRespon
     Json(json!(state.conversion_manager.get_activity())).into_response()
 }
 
+/// Look up a job and make sure the caller owns it (or is an admin). Unknown and
+/// foreign jobs both yield 404 so job ids of other users cannot be probed.
+fn load_owned_job(
+    state: &ApiState,
+    headers: &axum::http::HeaderMap,
+    job_id: &str,
+) -> Result<crate::ffmpeg_worker::ConversionJob, axum::response::Response> {
+    let uid = extract_uid(headers);
+    match state.conversion_manager.get_job(job_id) {
+        Some(job) if job.owner_uid == uid || state.is_admin_uid(uid) => Ok(job),
+        _ => Err((StatusCode::NOT_FOUND, "Job not found").into_response()),
+    }
+}
+
 pub async fn get_job_status(
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
     }
 
-    match state.conversion_manager.get_job(&job_id) {
-        Some(job) => Json(json!(job)).into_response(),
-        None => (StatusCode::NOT_FOUND, "Job not found").into_response(),
+    match load_owned_job(&state, &headers, &job_id) {
+        Ok(job) => Json(json!(job)).into_response(),
+        Err(response) => response,
     }
 }
 
 pub async fn cancel_job(
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
     }
 
+    if let Err(response) = load_owned_job(&state, &headers, &job_id) {
+        return response;
+    }
     state.conversion_manager.cancel_job(&job_id);
     StatusCode::NO_CONTENT.into_response()
 }
@@ -233,15 +252,16 @@ pub async fn get_capabilities(State(state): State<Arc<ApiState>>) -> impl IntoRe
 
 pub async fn download_job_result(
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return (StatusCode::FORBIDDEN, "Media conversion is disabled").into_response();
     }
 
-    let job = match state.conversion_manager.get_job(&job_id) {
-        Some(j) => j,
-        None => return (StatusCode::NOT_FOUND, "Job not found").into_response(),
+    let job = match load_owned_job(&state, &headers, &job_id) {
+        Ok(job) => job,
+        Err(response) => return response,
     };
 
     if job.status != crate::ffmpeg_worker::JobStatus::Completed {

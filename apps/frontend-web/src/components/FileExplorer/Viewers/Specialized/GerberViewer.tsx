@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 // @ts-ignore
 import gerberToSvg from 'gerber-to-svg';
+import { sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
 
 interface GerberViewerProps {
     fileUuid: string;
@@ -162,11 +163,15 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             combinedViewBox.maxY = Math.max(combinedViewBox.maxY, layerViewBox.y + layerViewBox.height);
                         }
 
-                        const cleanSvg = svgStr
-                            .replace(/<\?xml[^>]*\?>/g, '')
-                            // Root svg は取り外し、合成時に Y 反転の基準だけ全体 viewBox へ合わせる
-                            .replace(/<svg\b[^>]*>/i, '')
-                            .replace(/<\/svg>/i, '');
+                        // gerber-to-svg output is injected with dangerouslySetInnerHTML;
+                        // strip anything that is not plain geometry first.
+                        const cleanSvg = sanitizeSvgMarkup(
+                            svgStr
+                                .replace(/<\?xml[^>]*\?>/g, '')
+                                // Root svg は取り外し、合成時に Y 反転の基準だけ全体 viewBox へ合わせる
+                                .replace(/<svg\b[^>]*>/i, '')
+                                .replace(/<\/svg>/i, '')
+                        );
 
                         loadedLayers.push({
                             id: filePath,

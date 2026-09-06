@@ -13,6 +13,11 @@ use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
 use axum_extra::extract::cookie::{Cookie, SameSite};
 
+/// CSP for published HTML/SVG documents: sandboxed (opaque origin) but with
+/// scripts, forms, popups and downloads allowed so ordinary static sites work.
+const PUBLISHED_PAGE_CSP: &str =
+    "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+
 fn publishing_enabled(state: &Arc<ApiState>) -> bool {
     state
         .config_store
@@ -426,11 +431,19 @@ pub async fn serve_page(
                 .to_string();
             match tokio::fs::read(path).await {
                 Ok(bytes) => {
-                    return axum::response::Response::builder()
+                    let mut builder = axum::response::Response::builder()
                         .status(StatusCode::OK)
-                        .header(axum::http::header::CONTENT_TYPE, mime)
-                        .body(axum::body::Body::from(bytes))
-                        .unwrap()
+                        .header(axum::http::header::CONTENT_TYPE, &mime)
+                        .header("X-Content-Type-Options", "nosniff");
+                    if crate::api::files::is_active_content_type(&mime) {
+                        // Published HTML is untrusted user content on the app's own
+                        // origin. Scripts may run (interactive pages keep working) but
+                        // without `allow-same-origin` the document gets an opaque
+                        // origin, so it cannot read the viewer's cookies or make
+                        // credentialed same-origin API calls on their behalf.
+                        builder = builder.header("Content-Security-Policy", PUBLISHED_PAGE_CSP);
+                    }
+                    return builder.body(axum::body::Body::from(bytes)).unwrap();
                 }
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             }
@@ -448,6 +461,7 @@ pub struct VerifyPageRequest {
 pub async fn verify_public_page(
     State(state): State<Arc<ApiState>>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<VerifyPageRequest>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
@@ -477,8 +491,9 @@ pub async fn verify_public_page(
     }
 
     if let Some(hash) = page.password_hash {
-        let rl_key = format!("page:{slug}");
-        if let Some(retry) = crate::common::util::password_rate_limited(&rl_key) {
+        let (link_key, client_key) =
+            crate::api::util::password_attempt_keys("page", &slug, &headers);
+        if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
             return (
                 StatusCode::TOO_MANY_REQUESTS,
                 format!("Too many attempts. Retry in {retry}s."),
@@ -487,10 +502,11 @@ pub async fn verify_public_page(
         }
         let provided = payload.password.unwrap_or_default();
         if !crate::common::util::verify_password(&provided, &hash) {
-            crate::common::util::note_failed_password(&rl_key);
+            crate::common::util::note_failed_password(&link_key);
+            crate::common::util::note_failed_password(&client_key);
             return (StatusCode::UNAUTHORIZED, "Invalid password").into_response();
         }
-        crate::common::util::clear_password_attempts(&rl_key);
+        crate::common::util::clear_password_attempts(&client_key);
     }
 
     let cookie_name = format!("page_{}", slug);

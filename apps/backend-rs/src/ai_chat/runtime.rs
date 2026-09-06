@@ -951,7 +951,9 @@ fn spawn_model_status_poller(
         } else {
             cfg.chat_model.clone()
         };
-        let client = reqwest::Client::new();
+        // Shared client so the poll carries X-Internal-Token (needed when
+        // Ollama sits behind a remote AI gateway).
+        let client = state.ai_client.clone();
         let ps_url = ollama_url(&cfg.base_url, "api/ps");
         let mut announced_loading = false;
         for _ in 0..240 {

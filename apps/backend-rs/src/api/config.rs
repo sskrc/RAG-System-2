@@ -150,8 +150,23 @@ pub struct PublicShellConfigResponse {
     pub has_object_backend: bool,
 }
 
-pub async fn get_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    Json(resolve_app_config(&state))
+/// Full configuration including secrets (`oidc_client_secret`, Google Drive
+/// client secret / refresh token, object-store DB connection strings). Admin
+/// only: the regular UI reads the redacted `/public/config/shell` instead, and
+/// workers call this with the internal token (which maps to uid 0).
+pub async fn get_config(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    if !state.is_admin_uid(uid) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "Admin privileges required",
+        )
+            .into_response();
+    }
+    Json(resolve_app_config(&state)).into_response()
 }
 
 #[derive(Serialize)]

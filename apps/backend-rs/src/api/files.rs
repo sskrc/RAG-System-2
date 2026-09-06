@@ -110,6 +110,37 @@ fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMe
     }
 }
 
+/// Content types that can carry executable script when opened as a top-level
+/// document (SVG, HTML, XML with XSLT). Raw user files of these types must not
+/// run with the app's origin, otherwise a shared file becomes stored XSS
+/// against everyone who can view it.
+pub(crate) fn is_active_content_type(content_type: &str) -> bool {
+    let base = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "image/svg+xml" | "text/html" | "application/xhtml+xml" | "text/xml" | "application/xml"
+    )
+}
+
+/// Headers for raw user content served inline on the app origin. `nosniff`
+/// stops browsers from upgrading e.g. text/plain to HTML; for active content a
+/// `sandbox` CSP puts the document in an opaque origin so its scripts cannot
+/// use the viewer's session cookie. Has no effect on <img>/<video>/fetch uses.
+pub(crate) fn inline_content_guard_headers(
+    content_type: &str,
+) -> Vec<(&'static str, &'static str)> {
+    let mut headers = vec![("X-Content-Type-Options", "nosniff")];
+    if is_active_content_type(content_type) {
+        headers.push(("Content-Security-Policy", "sandbox"));
+    }
+    headers
+}
+
 fn utf8_content_type(mime_type: &str) -> String {
     if mime_type.starts_with("text/")
         || mime_type == "application/json"
@@ -804,7 +835,7 @@ pub async fn get_file_content_impl(
                         let limited = file.take(content_length);
                         let stream = ReaderStream::new(limited);
                         let content_type = utf8_content_type(mime_type);
-                        return axum::response::Response::builder()
+                        let mut builder = axum::response::Response::builder()
                             .status(StatusCode::PARTIAL_CONTENT)
                             .header(
                                 "Content-Range",
@@ -812,7 +843,11 @@ pub async fn get_file_content_impl(
                             )
                             .header("Content-Length", content_length.to_string())
                             .header("Accept-Ranges", "bytes")
-                            .header("Content-Type", content_type)
+                            .header("Content-Type", &content_type);
+                        for (name, value) in inline_content_guard_headers(&content_type) {
+                            builder = builder.header(name, value);
+                        }
+                        return builder
                             .body(Body::from_stream(stream))
                             .unwrap()
                             .into_response();
@@ -829,11 +864,15 @@ pub async fn get_file_content_impl(
             Ok(file) => {
                 let stream = ReaderStream::new(file);
                 let content_type = utf8_content_type(mime_type);
-                axum::response::Response::builder()
+                let mut builder = axum::response::Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Length", file_size.to_string())
                     .header("Accept-Ranges", "bytes")
-                    .header("Content-Type", content_type)
+                    .header("Content-Type", &content_type);
+                for (name, value) in inline_content_guard_headers(&content_type) {
+                    builder = builder.header(name, value);
+                }
+                builder
                     .body(Body::from_stream(stream))
                     .unwrap()
                     .into_response()
@@ -1857,45 +1896,132 @@ pub async fn download_batch(
         return (StatusCode::NOT_FOUND, "No accessible files found").into_response();
     }
 
-    // Generate ZIP in a blocking task
-    let state_clone = state.clone();
-    let zip_res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let mut buf = Vec::new();
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-        let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .unix_permissions(0o644);
+    stream_zip_response(
+        state,
+        files_to_zip,
+        "attachment; filename=\"download.zip\"".to_string(),
+    )
+}
 
-        for (path, uuid) in files_to_zip {
-            if let Some(physical_path) = state_clone.storage.get_read_path(&uuid) {
-                if let Ok(content) = std::fs::read(physical_path) {
-                    zip.start_file(path, options).map_err(|e| e.to_string())?;
-                    zip.write_all(&content).map_err(|e| e.to_string())?;
-                }
-            }
+/// Chunk size handed from the ZIP writer thread to the HTTP response.
+const ZIP_STREAM_CHUNK: usize = 256 * 1024;
+
+/// `Write` adapter that forwards buffered chunks to the response body channel.
+/// Runs on the blocking thread that drives the `ZipWriter`; if the client
+/// disconnects the channel closes and the next write fails, which stops the
+/// archive early instead of building it for nobody.
+struct ChannelWriter {
+    tx: tokio::sync::mpsc::Sender<Result<bytes::Bytes, std::io::Error>>,
+    buf: Vec<u8>,
+}
+
+impl ChannelWriter {
+    fn send_buf(&mut self) -> std::io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
         }
-
-        zip.finish().map_err(|e| e.to_string())?;
-        Ok(buf)
-    })
-    .await;
-
-    match zip_res {
-        Ok(Ok(zip_data)) => axum::response::Response::builder()
-            .header("Content-Type", "application/zip")
-            .header(
-                "Content-Disposition",
-                "attachment; filename=\"download.zip\"",
-            )
-            .body(Body::from(zip_data))
-            .unwrap()
-            .into_response(),
-        _ => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to generate ZIP archive",
-        )
-            .into_response(),
+        let chunk = bytes::Bytes::from(std::mem::take(&mut self.buf));
+        self.buf.reserve(ZIP_STREAM_CHUNK);
+        self.tx.blocking_send(Ok(chunk)).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client disconnected")
+        })
     }
+}
+
+impl Write for ChannelWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        if self.buf.len() >= ZIP_STREAM_CHUNK {
+            self.send_buf()?;
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.send_buf()
+    }
+}
+
+/// Stream a ZIP of `(archive_path, file_uuid)` entries as the response body.
+/// Files are copied through a fixed-size buffer and the archive is emitted
+/// incrementally (data-descriptor mode), so memory use is independent of the
+/// total download size. Shared by the batch download and the public share
+/// download endpoints.
+pub(crate) fn stream_zip_response(
+    state: Arc<super::ApiState>,
+    files: Vec<(String, String)>,
+    content_disposition: String,
+) -> axum::response::Response {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(4);
+    tokio::task::spawn_blocking(move || {
+        let error_tx = tx.clone();
+        let result = (|| -> std::io::Result<()> {
+            let mut zip = zip::ZipWriter::new_stream(ChannelWriter {
+                tx,
+                buf: Vec::with_capacity(ZIP_STREAM_CHUNK),
+            });
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .unix_permissions(0o644);
+            for (path, uuid) in files {
+                let Some(physical_path) = state.storage.get_read_path(&uuid) else {
+                    continue;
+                };
+                let Ok(mut file) = std::fs::File::open(&physical_path) else {
+                    continue;
+                };
+                zip.start_file(path, options)
+                    .map_err(std::io::Error::other)?;
+                std::io::copy(&mut file, &mut zip)?;
+            }
+            let mut writer = zip.finish().map_err(std::io::Error::other)?;
+            writer.flush()
+        })();
+        if let Err(error) = result {
+            let _ = error_tx.blocking_send(Err(error));
+        }
+    });
+
+    let body = Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
+    axum::response::Response::builder()
+        .header("Content-Type", "application/zip")
+        .header("Content-Disposition", content_disposition)
+        .body(body)
+        .unwrap()
+}
+
+/// Largest single archive entry that may be extracted into memory for
+/// preview (`FS_ARCHIVE_EXTRACT_MAX_BYTES`, default 256 MiB). Protects
+/// against "zip bombs": a few KiB of compressed input expanding to gigabytes.
+fn archive_extract_max_bytes() -> u64 {
+    std::env::var("FS_ARCHIVE_EXTRACT_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(256 * 1024 * 1024)
+}
+
+const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
+
+/// Read an archive entry into memory, refusing both entries whose declared
+/// size exceeds `limit` and streams that turn out larger than declared.
+fn read_archive_entry_limited<R: Read>(
+    reader: R,
+    declared_size: Option<u64>,
+    limit: u64,
+) -> Result<Vec<u8>, String> {
+    if declared_size.is_some_and(|size| size > limit) {
+        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+    }
+    let mut buf = Vec::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    if buf.len() as u64 > limit {
+        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+    }
+    Ok(buf)
 }
 
 #[derive(serde::Deserialize)]
@@ -1914,6 +2040,10 @@ pub async fn create_directory(
     let user_default_gid = users::get_user_by_uid(uid)
         .map(|u| u.primary_group_id())
         .unwrap_or(uid);
+
+    if let Err(message) = crate::common::names::validate_component_name(&payload.name) {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
 
     // 1. Check parent permission
     let parent_arc = match state.metadata.get_inode(payload.parent_id) {
@@ -2606,6 +2736,9 @@ pub async fn rename_file(
 
     let parent_ino = inode_arc.parent_id;
     let new_name = payload.new_name;
+    if let Err(message) = crate::common::names::validate_component_name(&new_name) {
+        return (StatusCode::BAD_REQUEST, message).into_response();
+    }
 
     // Check if target name already exists in parent
     if let Ok(Some(parent_arc)) = state.metadata.get_inode(parent_ino) {
@@ -2845,43 +2978,43 @@ pub async fn get_archive_file_content(
 
     let filename = inode.name.to_lowercase();
 
-    // 3. Extract content
+    // 3. Extract content (bounded: see archive_extract_max_bytes)
     let target_path_for_mime = target_path.clone();
+    let limit = archive_extract_max_bytes();
     let res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         let file = std::fs::File::open(&physical_path).map_err(|e| e.to_string())?;
 
         if is_zip_container(&filename) {
             let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-            let mut entry = match archive.by_name(&target_path) {
+            let entry = match archive.by_name(&target_path) {
                 Ok(e) => e,
                 Err(zip::result::ZipError::FileNotFound) => {
                     return Err(format!("FILE_NOT_FOUND: {}", target_path))
                 }
                 Err(e) => return Err(e.to_string()),
             };
-            let mut buf = Vec::new();
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e: std::io::Error| e.to_string())?;
-            Ok(buf)
+            let declared = entry.size();
+            read_archive_entry_limited(entry, Some(declared), limit)
         } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-            let mut buf = Vec::new();
+            let mut buf: Option<Result<Vec<u8>, String>> = None;
             let mut reader =
                 sevenz_rust::SevenZReader::open(&physical_path, sevenz_rust::Password::empty())
                     .map_err(|e| e.to_string())?;
             reader
                 .for_each_entries(|entry, reader| {
                     if entry.name() == target_path {
-                        reader
-                            .read_to_end(&mut buf)
-                            .map_err(sevenz_rust::Error::from)?;
+                        buf = Some(read_archive_entry_limited(
+                            reader,
+                            Some(entry.size()),
+                            limit,
+                        ));
                         Ok(false) // Found it, stop
                     } else {
                         Ok(true)
                     }
                 })
                 .map_err(|e| e.to_string())?;
-            Ok(buf)
+            buf.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
         } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
             let mut archive = unrar::Archive::new(&physical_path)
                 .open_for_processing()
@@ -2895,9 +3028,15 @@ pub async fn get_archive_file_content(
                     None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
                 };
                 if header.entry().filename.to_string_lossy() == target_path {
+                    if header.entry().unpacked_size as u64 > limit {
+                        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+                    }
                     let (data, _rest) = header
                         .read()
                         .map_err(|e: unrar::error::UnrarError| e.to_string())?;
+                    if data.len() as u64 > limit {
+                        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
+                    }
                     return Ok(data);
                 }
                 archive = header
@@ -2922,6 +3061,15 @@ pub async fn get_archive_file_content(
         Ok(Err(e)) => {
             if e.starts_with("FILE_NOT_FOUND:") {
                 (StatusCode::NOT_FOUND, e).into_response()
+            } else if e == ARCHIVE_ENTRY_TOO_LARGE {
+                (
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!(
+                        "Archive entry exceeds the preview limit of {} bytes",
+                        limit
+                    ),
+                )
+                    .into_response()
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
             }

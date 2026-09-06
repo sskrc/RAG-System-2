@@ -121,15 +121,18 @@ pub async fn create_share(
         .as_secs();
 
     let expires_at = payload.expires_in_seconds.map(|secs| now + secs);
-    let password_hash = payload
-        .password
-        .map(|p| crate::common::util::hash_password(&p));
+    let requested_password = payload.password;
+    let password_hash = requested_password
+        .as_deref()
+        .map(crate::common::util::hash_password);
 
     // Check for existing share with same settings
     if let Ok(existing_shares) = state.metadata.list_shares_for_inode(ino) {
         for share in existing_shares {
-            if share.password_hash == password_hash
-                && share.expires_at == expires_at
+            if share_password_matches(
+                share.password_hash.as_deref(),
+                requested_password.as_deref(),
+            ) && share.expires_at == expires_at
                 && share.allow_write == allow_write
                 && share.allow_photo_mode == allow_photo_mode
             {
@@ -256,10 +259,10 @@ pub async fn create_photo_album_share(
         .unwrap()
         .as_secs();
     let expires_at = payload.expires_in_seconds.map(|seconds| now + seconds);
-    let password_hash = payload
-        .password
-        .filter(|password| !password.is_empty())
-        .map(|password| crate::common::util::hash_password(&password));
+    let requested_password = payload.password.filter(|password| !password.is_empty());
+    let password_hash = requested_password
+        .as_deref()
+        .map(crate::common::util::hash_password);
 
     let existing_shares = state
         .metadata
@@ -267,7 +270,10 @@ pub async fn create_photo_album_share(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if let Some(share) = existing_shares.into_iter().find(|share| {
         share.created_by == uid
-            && share.password_hash == password_hash
+            && share_password_matches(
+                share.password_hash.as_deref(),
+                requested_password.as_deref(),
+            )
             && share.expires_at == expires_at
     }) {
         return Ok(Json(serde_json::json!({
@@ -818,7 +824,7 @@ fn ensure_share_cookie(
     }
 }
 
-fn load_public_share_record(
+pub(crate) fn load_public_share_record(
     state: &Arc<ApiState>,
     token: &str,
     headers: Option<&axum::http::HeaderMap>,
@@ -945,7 +951,7 @@ fn build_album_share_inode(
     Ok(Arc::new(inode))
 }
 
-fn load_public_share(
+pub(crate) fn load_public_share(
     state: &Arc<ApiState>,
     token: &str,
     headers: Option<&axum::http::HeaderMap>,
@@ -1232,6 +1238,18 @@ pub fn internal_router() -> Router<Arc<ApiState>> {
         )
 }
 
+/// Whether an existing share's password setting equals the one being requested.
+/// Stored hashes are Argon2 with a random salt, so two hashes of the same
+/// password never compare equal — the plaintext has to be verified against the
+/// stored hash instead.
+fn share_password_matches(existing_hash: Option<&str>, requested: Option<&str>) -> bool {
+    match (existing_hash, requested) {
+        (None, None) => true,
+        (Some(hash), Some(password)) => crate::common::util::verify_password(password, hash),
+        _ => false,
+    }
+}
+
 pub fn public_router() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/share/*path", get(serve_public_share_page))
@@ -1460,11 +1478,7 @@ fn ensure_share_writable_dir(
 }
 
 fn ensure_safe_child_name(name: &str) -> Result<(), (StatusCode, String)> {
-    if name.trim().is_empty() || name.contains('/') || name == "." || name == ".." {
-        Err((StatusCode::BAD_REQUEST, "Invalid name".to_string()))
-    } else {
-        Ok(())
-    }
+    crate::common::names::validate_component_name(name).map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
 pub async fn create_public_share_directory(
@@ -2830,6 +2844,7 @@ pub async fn stream_public_photo_events(
 pub async fn verify_public_share(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(payload): Json<VerifyShareRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     if !sharing_enabled(&state) {
@@ -2845,8 +2860,9 @@ pub async fn verify_public_share(
     is_share_valid(&share)?;
 
     if let Some(hash) = share.password_hash {
-        let rl_key = format!("share:{token}");
-        if let Some(retry) = crate::common::util::password_rate_limited(&rl_key) {
+        let (link_key, client_key) =
+            crate::api::util::password_attempt_keys("share", &token, &headers);
+        if let Some(retry) = crate::api::util::password_rate_limited_for(&link_key, &client_key) {
             return Err((
                 StatusCode::TOO_MANY_REQUESTS,
                 format!("Too many attempts. Retry in {retry}s."),
@@ -2854,10 +2870,11 @@ pub async fn verify_public_share(
         }
         let provided = payload.password.unwrap_or_default();
         if !crate::common::util::verify_password(&provided, &hash) {
-            crate::common::util::note_failed_password(&rl_key);
+            crate::common::util::note_failed_password(&link_key);
+            crate::common::util::note_failed_password(&client_key);
             return Err((StatusCode::UNAUTHORIZED, "Invalid password".to_string()));
         }
-        crate::common::util::clear_password_attempts(&rl_key);
+        crate::common::util::clear_password_attempts(&client_key);
     }
 
     // Set a specialized cookie for this share. The value is an HMAC bound to the
@@ -3217,43 +3234,11 @@ async fn build_zip_download_response(
         ));
     }
 
-    use axum::body::Body;
-    use std::io::Write;
-    use zip::write::SimpleFileOptions;
-
-    let state_clone = state.clone();
-    let zip_res = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-        let mut buf = Vec::new();
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-        let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .unix_permissions(0o644);
-
-        for (path, uuid) in files_to_zip {
-            if let Some(physical_path) = state_clone.storage.get_read_path(&uuid) {
-                if let Ok(content) = std::fs::read(physical_path) {
-                    zip.start_file(path, options).map_err(|e| e.to_string())?;
-                    zip.write_all(&content).map_err(|e| e.to_string())?;
-                }
-            }
-        }
-
-        zip.finish().map_err(|e| e.to_string())?;
-        Ok(buf)
-    })
-    .await;
-
-    match zip_res {
-        Ok(Ok(zip_data)) => Ok(axum::response::Response::builder()
-            .header("Content-Type", "application/zip")
-            .header("Content-Disposition", attachment_disposition(&filename))
-            .body(Body::from(zip_data))
-            .unwrap()),
-        _ => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Failed to generate ZIP archive".to_string(),
-        )),
-    }
+    Ok(crate::api::files::stream_zip_response(
+        state.clone(),
+        files_to_zip,
+        attachment_disposition(&filename),
+    ))
 }
 
 fn attachment_disposition(filename: &str) -> String {
@@ -3279,13 +3264,16 @@ fn attachment_disposition(filename: &str) -> String {
     )
 }
 
+/// Resolve a share token to its file. `headers` carries the browser cookies
+/// for the password check; pass `None` only after the caller has authorised
+/// the request by other means (WOPI share tokens).
 pub(crate) async fn verify_and_get_inode_uuid(
     state: &Arc<ApiState>,
     token: &str,
-    headers: &axum::http::HeaderMap,
+    headers: Option<&axum::http::HeaderMap>,
     query_path: Option<&String>,
 ) -> Result<(String, crate::common::inode::Inode), (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
+    let (share, root_inode) = load_public_share(state, token, headers)?;
     let inode = resolve_shared_inode(state, root_inode, query_path, share.created_by)?;
 
     if inode.kind == crate::common::inode::FileKind::Directory {
@@ -3429,7 +3417,8 @@ pub async fn get_public_share_ai_summary(
         mode: query.get("mode").cloned(),
     };
 
-    Ok(crate::api::ai::proxy_summary(Path(uuid), Query(summary_query), State(state)).await)
+    // Share access was already validated above; skip the session visibility check.
+    Ok(crate::api::ai::summary_response(&state, &uuid, summary_query).await)
 }
 
 pub async fn get_public_share_ai_transcript(
@@ -3451,7 +3440,8 @@ pub async fn get_public_share_ai_transcript(
         "Item is a directory or missing UUID".to_string(),
     ))?;
 
-    Ok(crate::api::ai::proxy_transcript(Path(uuid), State(state)).await)
+    // Share access was already validated above; skip the session visibility check.
+    Ok(crate::api::ai::transcript_response(&state, &uuid).await)
 }
 
 pub async fn get_public_share_archive_extract(

@@ -31,6 +31,10 @@ pub struct ConversionJob {
     pub output_filename: Option<String>,
     pub parent_ino: Option<u64>,
     pub save_to_storage: bool,
+    /// uid that started the job; status/cancel/download are restricted to this
+    /// user (or an admin).
+    #[serde(default)]
+    pub owner_uid: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +133,7 @@ impl ConversionManager {
             output_filename: Some(output_filename.clone()),
             parent_ino: Some(parent_ino),
             save_to_storage,
+            owner_uid,
         };
 
         {

@@ -5887,10 +5887,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     )?;
     qdrant.ensure_collection().await?;
 
-    let embedding_client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .pool_idle_timeout(Duration::from_secs(60))
-        .build()?;
+    // Doubles as the Ollama client for caption batches; the default
+    // X-Internal-Token header lets it pass a remote node's AI gateway.
+    let embedding_client =
+        crate::common::http::ai_client_builder(config.internal_api_token.as_deref()).build()?;
     let ocr_client = BackendClient::new(
         config.ocr_api_url.clone(),
         config.internal_api_token.clone(),

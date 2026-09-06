@@ -1,4 +1,4 @@
-use super::util::{check_visible, extract_uid};
+use super::util::{check_visible, ensure_internal_request, extract_uid};
 use crate::common::config::{
     Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
     DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
@@ -1481,11 +1481,25 @@ pub async fn patch_person_group(
 }
 
 pub async fn delete_person_group(
+    headers: axum::http::HeaderMap,
     Path(group_id): Path<i64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
+    }
+    // Same rule as patch_person_group: the caller must be able to see the
+    // people in the group, otherwise the group does not exist for them.
+    let uid = extract_uid(&headers);
+    let group = match state.photo_store.list_person_groups() {
+        Ok(groups) => groups.into_iter().find(|group| group.id == group_id),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let Some(group) = group else {
+        return (StatusCode::NOT_FOUND, "Person group not found").into_response();
+    };
+    if !group_members_visible(&state, &group.members, uid) {
+        return (StatusCode::NOT_FOUND, "Person group not found").into_response();
     }
     match state.photo_store.delete_person_group(group_id) {
         Ok(true) => {
@@ -5058,28 +5072,6 @@ fn queue_photo_similarity_refresh(state: &Arc<super::ApiState>, asset_id: i64) {
             "Failed to enqueue photo similarity refresh for asset {}: {}",
             asset_id, e
         );
-    }
-}
-
-fn ensure_internal_request(
-    headers: &axum::http::HeaderMap,
-    state: &super::ApiState,
-) -> Result<(), axum::response::Response> {
-    let Some(expected) = &state.internal_token else {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Internal API token is not configured",
-        )
-            .into_response());
-    };
-    let matches = headers
-        .get("X-Internal-Token")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|incoming| incoming == expected);
-    if matches {
-        Ok(())
-    } else {
-        Err(StatusCode::FORBIDDEN.into_response())
     }
 }
 

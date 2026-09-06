@@ -5,7 +5,7 @@ use axum::{
     body::Bytes,
     extract::Json as AxumJson,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     Json,
 };
@@ -13,6 +13,12 @@ use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio_util::io::ReaderStream;
+
+/// WOPI file identifiers for public shares are `share_<share token>`.
+const SHARE_IDENTIFIER_PREFIX: &str = "share_";
+/// `sub` claim used in tokens issued for shares (which have no host uid).
+const SHARE_TOKEN_SUBJECT: &str = "share";
+const DEFAULT_WOPI_TOKEN_TTL_SECS: usize = 8 * 60 * 60;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -48,6 +54,17 @@ pub struct WopiTokenResponse {
     pub expires_at: usize,
 }
 
+fn log_wopi(level: &str, message: String) {
+    eprintln!(
+        "{}",
+        serde_json::json!({
+            "level": level,
+            "source": "WOPI",
+            "message": message,
+        })
+    );
+}
+
 /// Fixed internal URL Collabora uses to reach the WOPI endpoints, e.g.
 /// `http://host.docker.internal:28080`. When set, WOPISrc no longer depends
 /// on the public host name the app happens to be served under.
@@ -56,6 +73,18 @@ fn wopi_callback_base() -> Option<String> {
         .ok()
         .map(|value| value.trim().trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// Lifetime of an access token. Collabora keeps using the token it was opened
+/// with for the whole editing session (every PutFile carries it), so this has
+/// to cover a long working session; 8 hours by default,
+/// `FS_WOPI_TOKEN_TTL_SECONDS` to tune.
+fn wopi_token_ttl_secs() -> usize {
+    std::env::var("FS_WOPI_TOKEN_TTL_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|v| *v >= 60)
+        .unwrap_or(DEFAULT_WOPI_TOKEN_TTL_SECS)
 }
 
 /// Public endpoint: returns the WOPISrc the frontend should hand to
@@ -83,11 +112,32 @@ fn unix_timestamp_secs() -> usize {
         .as_secs() as usize
 }
 
-fn validate_wopi_token(
+fn issue_token(state: &ApiState, subject: String, identifier: String) -> Result<WopiTokenResponse, String> {
+    let expires_at = unix_timestamp_secs() + wopi_token_ttl_secs();
+    let claims = WopiClaims {
+        sub: subject,
+        uuid: identifier,
+        exp: expires_at,
+    };
+    let access_token = encode(
+        &Header::new(Algorithm::HS256),
+        &claims,
+        &EncodingKey::from_secret(state.wopi_token_secret.as_bytes()),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(WopiTokenResponse {
+        access_token,
+        expires_at,
+    })
+}
+
+/// Decode and verify a token, requiring it to have been issued for
+/// `expected_identifier` (a file UUID or a `share_<token>` identifier).
+fn decode_wopi_claims(
     state: &ApiState,
     token: Option<&str>,
-    expected_uuid: &str,
-) -> Result<u32, (StatusCode, String)> {
+    expected_identifier: &str,
+) -> Result<WopiClaims, (StatusCode, String)> {
     let token = token
         .filter(|t| !t.trim().is_empty())
         .ok_or((StatusCode::UNAUTHORIZED, "Missing WOPI token".to_string()))?;
@@ -99,13 +149,23 @@ fn validate_wopi_token(
         &validation,
     )
     .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()))?;
-    if data.claims.uuid != expected_uuid {
+    if data.claims.uuid != expected_identifier {
         return Err((
             StatusCode::FORBIDDEN,
             "WOPI token UUID mismatch".to_string(),
         ));
     }
-    data.claims.sub.parse::<u32>().map_err(|_| {
+    Ok(data.claims)
+}
+
+/// Token check for regular (non-share) files: returns the host uid.
+fn validate_wopi_token(
+    state: &ApiState,
+    token: Option<&str>,
+    expected_uuid: &str,
+) -> Result<u32, (StatusCode, String)> {
+    let claims = decode_wopi_claims(state, token, expected_uuid)?;
+    claims.sub.parse::<u32>().map_err(|_| {
         (
             StatusCode::UNAUTHORIZED,
             "Invalid WOPI token subject".to_string(),
@@ -114,7 +174,7 @@ fn validate_wopi_token(
 }
 
 pub async fn issue_wopi_token(
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -128,160 +188,171 @@ pub async fn issue_wopi_token(
         return (StatusCode::FORBIDDEN, "Access denied").into_response();
     }
 
-    let expires_at = unix_timestamp_secs() + 10 * 60;
-    let claims = WopiClaims {
-        sub: uid.to_string(),
-        uuid,
-        exp: expires_at,
-    };
-    let token = match encode(
-        &Header::new(Algorithm::HS256),
-        &claims,
-        &EncodingKey::from_secret(state.wopi_token_secret.as_bytes()),
-    ) {
-        Ok(token) => token,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
+    match issue_token(&state, uid.to_string(), uuid) {
+        Ok(response) => AxumJson(response).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    }
+}
 
-    AxumJson(WopiTokenResponse {
-        access_token: token,
-        expires_at,
+/// Public: WOPI token for viewing a shared document. The caller must be able
+/// to open the share in the browser (valid, not expired, and — for
+/// password-protected shares — carrying the `share_<token>` cookie set by
+/// `/verify`). Collabora fetches the document server-to-server without that
+/// cookie, so this token is what proves the viewer already passed the check.
+pub async fn issue_share_wopi_token(
+    headers: HeaderMap,
+    Path(token): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    if let Err((status, message)) =
+        crate::api::shares::load_public_share(&state, &token, Some(&headers))
+    {
+        return (status, message).into_response();
+    }
+    let identifier = format!("{SHARE_IDENTIFIER_PREFIX}{token}");
+    match issue_token(&state, SHARE_TOKEN_SUBJECT.to_string(), identifier) {
+        Ok(response) => AxumJson(response).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    }
+}
+
+struct ResolvedTarget {
+    /// CAS uuid of the physical file.
+    file_uuid: String,
+    inode: crate::common::inode::Inode,
+    /// Host uid for regular files; `None` for share viewers.
+    uid: Option<u32>,
+}
+
+/// Resolve a WOPI identifier + access token to a readable file.
+///
+/// * `share_<token>`: the access token must be a JWT issued by
+///   [`issue_share_wopi_token`] for this identifier. Shares without a password
+///   also accept the bare share token (older frontends passed it directly).
+/// * anything else is a file UUID and needs a user JWT from
+///   [`issue_wopi_token`], plus visibility for that user.
+async fn resolve_target(
+    state: &Arc<ApiState>,
+    identifier: &str,
+    access_token: Option<&str>,
+) -> Result<ResolvedTarget, (StatusCode, String)> {
+    if let Some(share_token) = identifier.strip_prefix(SHARE_IDENTIFIER_PREFIX) {
+        let authorised_by_jwt = decode_wopi_claims(state, access_token, identifier)
+            .is_ok_and(|claims| claims.sub == SHARE_TOKEN_SUBJECT);
+        if !authorised_by_jwt {
+            // No cookie check here: Collabora is not the browser. The password
+            // gate is the JWT above; only password-less shares may fall back to
+            // presenting the (public) share token itself.
+            let share = crate::api::shares::load_public_share_record(state, share_token, None)?;
+            let bare_token_ok = share.password_hash.is_none()
+                && access_token.is_some_and(|provided| {
+                    crate::common::util::constant_time_eq(
+                        provided.as_bytes(),
+                        share_token.as_bytes(),
+                    )
+                });
+            if !bare_token_ok {
+                return Err((StatusCode::UNAUTHORIZED, "Invalid WOPI token".to_string()));
+            }
+        }
+        let (file_uuid, inode) =
+            crate::api::shares::verify_and_get_inode_uuid(state, share_token, None, None).await?;
+        return Ok(ResolvedTarget {
+            file_uuid,
+            inode,
+            uid: None,
+        });
+    }
+
+    let uid = validate_wopi_token(state, access_token, identifier)?;
+    let inode = state
+        .metadata
+        .get_inode_by_uuid(identifier)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
+    if !check_visible(state, &inode, uid) {
+        return Err((StatusCode::FORBIDDEN, "Access denied".to_string()));
+    }
+    Ok(ResolvedTarget {
+        file_uuid: identifier.to_string(),
+        inode: (*inode).clone(),
+        uid: Some(uid),
     })
-    .into_response()
 }
 
 pub async fn check_file_info(
-    Path(uuid): Path<String>,
+    Path(identifier): Path<String>,
     Query(query): Query<WopiQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    println!("WOPI: CheckFileInfo for {}", uuid);
-
-    let (_target_uuid, inode, is_share) = if uuid.starts_with("share_") {
-        let token = &uuid[6..];
-        let headers = axum::http::HeaderMap::new(); // Dummy headers for now, might need real ones for cookies
-        match crate::api::shares::verify_and_get_inode_uuid(&state, token, &headers, None).await {
-            Ok((u, i)) => (u, i, true),
-            Err((status, msg)) => {
-                println!(
-                    "WOPI: Share validation failed for {}: {} ({})",
-                    token, msg, status
-                );
-                return (status, msg).into_response();
-            }
-        }
-    } else {
-        // Standard user access
-        let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &uuid) {
-            Ok(uid) => uid,
-            Err((status, msg)) => return (status, msg).into_response(),
-        };
-
-        let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-            Ok(Some(i)) => i,
-            Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        };
-
-        if !check_visible(&state, &inode, uid) {
-            println!("WOPI: CheckFileInfo access denied for user {}", uid);
-            return (StatusCode::FORBIDDEN, "Access denied").into_response();
-        }
-        (uuid.clone(), (*inode).clone(), false)
-    };
-
-    let uid = if is_share {
-        1000
-    } else {
-        match validate_wopi_token(&state, query.access_token.as_deref(), &uuid) {
-            Ok(uid) => uid,
-            Err((status, msg)) => return (status, msg).into_response(),
+    let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
+    {
+        Ok(target) => target,
+        Err((status, message)) => {
+            log_wopi(
+                "WARN",
+                format!("CheckFileInfo rejected for {identifier}: {message} ({status})"),
+            );
+            return (status, message).into_response();
         }
     };
 
-    let can_write = if is_share {
-        false
-    } else {
-        check_writable(&state, &inode, uid)
-    };
-    let version = inode
+    let can_write = target
+        .uid
+        .is_some_and(|uid| check_writable(&state, &target.inode, uid));
+    let version = target
+        .inode
         .mtime
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
         .to_string();
 
-    let user_friendly_name = if is_share {
-        "Guest User".to_string()
-    } else {
-        users::get_user_by_uid(uid)
-            .map(|u| u.name().to_string_lossy().into_owned())
-            .unwrap_or_else(|| format!("User {}", uid))
+    // WOPI UserId only has to be stable per session; a share viewer has no
+    // host uid, so it gets an id derived from the identifier instead of
+    // borrowing a real user's uid.
+    let (user_id, user_friendly_name) = match target.uid {
+        Some(uid) => (
+            uid.to_string(),
+            users::get_user_by_uid(uid)
+                .map(|u| u.name().to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("User {}", uid)),
+        ),
+        None => (identifier.clone(), "Guest User".to_string()),
     };
 
     let response = CheckFileInfoResponse {
-        base_file_name: inode.name.clone(),
-        owner_id: inode.owner_uid.to_string(),
-        size: inode.size,
-        user_id: uid.to_string(),
+        base_file_name: target.inode.name.clone(),
+        owner_id: target.inode.owner_uid.to_string(),
+        size: target.inode.size,
+        user_id,
         version,
         user_can_write: can_write,
         read_only: !can_write,
-        supports_update: !is_share,
+        supports_update: target.uid.is_some(),
         supports_locks: false,
         user_can_not_write_relative: true,
         user_friendly_name,
     };
 
-    println!(
-        "WOPI: CheckFileInfo success for {} (user: {})",
-        response.base_file_name, uid
-    );
     (StatusCode::OK, Json(response)).into_response()
 }
 
 pub async fn get_file(
-    Path(uuid): Path<String>,
+    Path(identifier): Path<String>,
     Query(query): Query<WopiQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    println!("WOPI: GetFile for {}", uuid);
-
-    let (target_uuid, inode) = if uuid.starts_with("share_") {
-        let token = &uuid[6..];
-        match crate::api::shares::verify_and_get_inode_uuid(
-            &state,
-            token,
-            &axum::http::HeaderMap::new(),
-            None,
-        )
-        .await
-        {
-            Ok((u, i)) => (u, i),
-            Err((status, msg)) => return (status, msg).into_response(),
-        }
-    } else {
-        let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &uuid) {
-            Ok(uid) => uid,
-            Err((status, msg)) => return (status, msg).into_response(),
-        };
-
-        let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-            Ok(Some(i)) => i,
-            Ok(None) => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        };
-
-        if !check_visible(&state, &inode, uid) {
-            return (StatusCode::FORBIDDEN, "Access denied").into_response();
-        }
-        (uuid.clone(), (*inode).clone())
+    let target = match resolve_target(&state, &identifier, query.access_token.as_deref()).await
+    {
+        Ok(target) => target,
+        Err((status, message)) => return (status, message).into_response(),
     };
 
     let read_path = state
         .storage
-        .get_read_path(&target_uuid)
-        .or_else(|| state.metadata.get_local_path(inode.id));
+        .get_read_path(&target.file_uuid)
+        .or_else(|| state.metadata.get_local_path(target.inode.id));
 
     let Some(read_path) = read_path else {
         return (StatusCode::NOT_FOUND, "Physical file not found").into_response();
@@ -291,10 +362,6 @@ pub async fn get_file(
         Ok(file) => {
             let stream = ReaderStream::new(file);
             let body = Body::from_stream(stream);
-            println!(
-                "WOPI: GetFile streaming {} ({} bytes)",
-                inode.name, inode.size
-            );
             (
                 StatusCode::OK,
                 [("Content-Type", "application/octet-stream")],
@@ -307,24 +374,21 @@ pub async fn get_file(
 }
 
 pub async fn put_file(
-    Path(uuid): Path<String>,
+    Path(identifier): Path<String>,
     Query(query): Query<WopiQuery>,
     State(state): State<Arc<ApiState>>,
     body: Bytes,
 ) -> impl IntoResponse {
-    println!("WOPI: PutFile for {} ({} bytes)", uuid, body.len());
-
-    if uuid.starts_with("share_") {
-        println!("WOPI: PutFile denied for share token {}", uuid);
-        return StatusCode::FORBIDDEN.into_response();
+    if identifier.starts_with(SHARE_IDENTIFIER_PREFIX) {
+        return (StatusCode::FORBIDDEN, "Shared documents are read-only").into_response();
     }
 
-    let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &uuid) {
+    let uid = match validate_wopi_token(&state, query.access_token.as_deref(), &identifier) {
         Ok(uid) => uid,
         Err((status, msg)) => return (status, msg).into_response(),
     };
 
-    match state.metadata.get_inode_by_uuid(&uuid) {
+    match state.metadata.get_inode_by_uuid(&identifier) {
         Ok(Some(inode)) => {
             if !check_writable(&state, &inode, uid) {
                 return (StatusCode::FORBIDDEN, "Write access denied").into_response();
@@ -333,6 +397,10 @@ pub async fn put_file(
             let updated = match state.metadata.replace_file_contents(inode.id, &body) {
                 Ok(updated) => updated,
                 Err(e) => {
+                    log_wopi(
+                        "ERROR",
+                        format!("PutFile failed for {identifier} (uid {uid}): {e}"),
+                    );
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         format!("Failed to replace file contents: {}", e),
@@ -347,8 +415,6 @@ pub async fn put_file(
                     ino: updated.id,
                     parent_ino: updated.parent_id,
                 });
-
-            println!("WOPI: PutFile success for {}", updated.name);
 
             StatusCode::OK.into_response()
         }

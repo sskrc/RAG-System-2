@@ -54,16 +54,15 @@ fn process_dedup(
         None => return Ok(()), // No data?
     };
 
-    // 2. Read Data & Calculate Hash
-    // Note: This reads the whole file. For huge files, we might want chunking or limit?
-    // For now, simple read.
+    // 2. Hash the content. Streamed in 1 MiB chunks so multi-GB media files are
+    // never pulled into memory just to be fingerprinted.
     let path = match storage.get_read_path(&uuid) {
         Some(p) => p,
         None => return Ok(()),
     };
 
-    let data = std::fs::read(&path)?;
-    let hash = sha256::digest(&data);
+    let data_len = std::fs::metadata(&path)?.len();
+    let hash = crate::common::util::sha256_file_hex(&path)?;
 
     // 3. CAS Check
     if let Some(existing_uuid) = metadata.get_cas_uuid(&hash)? {
@@ -87,7 +86,7 @@ fn process_dedup(
 
         // A. Size Check (Always)
         let existing_size = std::fs::metadata(&existing_path)?.len();
-        if existing_size != data.len() as u64 {
+        if existing_size != data_len {
             crate::util::log_structured_error(
                 metadata.as_ref(),
                 ino,
@@ -100,8 +99,7 @@ fn process_dedup(
 
         // B. Secure Verify (Optional)
         if secure_verify {
-            let existing_data = std::fs::read(&existing_path)?;
-            if existing_data != data {
+            if !crate::common::util::files_identical(&existing_path, &path)? {
                 crate::util::log_structured_error(
                     metadata.as_ref(),
                     ino,
@@ -130,7 +128,7 @@ fn process_dedup(
         storage.delete_physical_file(&uuid);
 
         // Record Stats
-        stats.record_dedup(data.len() as u64, &format!("/inode_{}", ino), "dedup")?;
+        stats.record_dedup(data_len, &format!("/inode_{}", ino), "dedup")?;
     } else {
         // New Unique Content
         // Register it

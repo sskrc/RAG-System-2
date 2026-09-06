@@ -88,9 +88,10 @@ struct PhotoIndexAiClient {
 
 impl PhotoIndexAiClient {
     fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .pool_idle_timeout(Duration::from_secs(60))
+        // Default X-Internal-Token header: Ollama group-neighbor unloads and
+        // reachability probes go through this client too, and a remote AI
+        // gateway rejects them without the token.
+        let client = crate::common::http::ai_client_builder(internal_token.as_deref())
             .build()
             .map_err(|error| error.to_string())?;
         Ok(Self {

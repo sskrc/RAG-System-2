@@ -583,6 +583,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
 
     useEffect(() => {
         const handleMessage = (event: MessageEvent) => {
+            // Only the chapter iframe may drive navigation.
+            if (event.source !== iframeRef.current?.contentWindow) return;
             if (event.data?.type !== 'epub:navigate' || !book) return;
             const href = String(event.data.href || '');
             const { path, hash } = splitHref(href);

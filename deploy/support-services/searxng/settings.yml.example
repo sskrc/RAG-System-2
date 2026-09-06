@@ -1,0 +1,29 @@
+# Template only. async-setup.sh regenerates
+# deploy/support-services/searxng/core-config/settings.yml (git-ignored) with
+# the real SEARXNG_SECRET and SEARXNG_PORT; never commit that generated file.
+use_default_settings: true
+
+search:
+  formats:
+    - html
+    - json
+
+doi_resolvers:
+  oadoi.org: "https://oadoi.org/"
+  doi.org: "https://doi.org/"
+  sci-hub.se: "https://sci-hub.se/"
+  sci-hub.st: "https://sci-hub.st/"
+  sci-hub.ru: "https://sci-hub.ru/"
+
+default_doi_resolver: "oadoi.org"
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"   # container-internal; the host publishes it on 127.0.0.1 only
+  base_url: "http://127.0.0.1:8080/"
+  limiter: false
+  public_instance: false
+  secret_key: "__GENERATED_BY_ASYNC_SETUP__"
+
+valkey:
+  url: "valkey://valkey:6379/0"
