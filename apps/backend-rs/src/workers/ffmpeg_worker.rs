@@ -400,7 +400,7 @@ impl ConversionManager {
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or("");
-        while parent.children.contains_key(&final_filename) {
+        while matches!(metadata.lookup(parent.id, &final_filename), Ok(Some(_))) {
             final_filename = if ext.is_empty() {
                 format!("{}_{}", stem, counter)
             } else {

@@ -129,8 +129,88 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.get_recursive_size(ino)
     }
-    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.clear_visibility_cache()
+    fn get_inodes(
+        &self,
+        inos: &[u64],
+    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_inodes(inos)
+    }
+    fn get_children_metadata(
+        &self,
+        parent_ino: u64,
+    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_children_metadata(parent_ino)
+    }
+    fn lookup(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.lookup(parent, name)
+    }
+    fn readdir(
+        &self,
+        parent: u64,
+    ) -> Result<Vec<crate::common::metadata::DirEntry>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        self.metadata.readdir(parent)
+    }
+    fn link_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.link_child(parent, name, child)
+    }
+    fn unlink_child(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.unlink_child(parent, name)
+    }
+    fn rename_entry(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata
+            .rename_entry(old_parent, old_name, new_parent, new_name)
+    }
+    fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_path(ino)
+    }
+    fn is_visible_via_descendants(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.is_visible_via_descendants(ino, uid)
+    }
+    fn refresh_visibility(
+        &self,
+        from: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.refresh_visibility(from)
+    }
+    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.rebuild_visibility()
+    }
+    fn get_rich_metadata(
+        &self,
+        ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_rich_metadata(ino)
+    }
+    fn set_rich_metadata(
+        &self,
+        ino: u64,
+        json: Option<String>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.set_rich_metadata(ino, json)
     }
     fn create_share(
         &self,
@@ -310,15 +390,14 @@ impl StorageBackend for ObjectStorageBackend {
         acl: Acl,
         rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
-        let parent_arc = self
+        let parent_inode = self
             .metadata
             .get_inode(parent)?
             .ok_or_else(|| format!("Parent inode {} not found", parent))?;
-        let mut parent_inode = (*parent_arc).clone();
         if parent_inode.kind != FileKind::Directory {
             return Err("Parent is not a directory".into());
         }
-        if parent_inode.children.contains_key(name) {
+        if self.metadata.lookup(parent, name)?.is_some() {
             return Err(format!("'{}' already exists", name).into());
         }
 
@@ -369,20 +448,17 @@ impl StorageBackend for ObjectStorageBackend {
             xattrs: Default::default(),
             flags: 0,
             inline_pattern: None,
-            children: Default::default(),
-            visible_users: Default::default(),
-            rich_metadata,
+            symlink_target: None,
             storage_mode: Some(StorageMode::Object),
         });
 
-        parent_inode.children.insert(name.to_string(), new_ino);
-        parent_inode.mtime = now;
-        parent_inode.ctime = now;
-
         self.metadata.save_inode(inode.clone())?;
-        self.metadata.save_inode(Arc::new(parent_inode))?;
+        self.metadata.link_child(parent, name, new_ino)?;
+        if rich_metadata.is_some() {
+            self.metadata.set_rich_metadata(new_ino, rich_metadata)?;
+        }
 
-        Ok(inode)
+        Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }
 
     fn replace_file_contents(&self, ino: u64, content: &[u8]) -> BackendResult<Arc<Inode>> {
@@ -432,15 +508,14 @@ impl StorageBackend for ObjectStorageBackend {
         mode: u32,
         acl: Acl,
     ) -> BackendResult<Arc<Inode>> {
-        let parent_arc = self
+        let parent_inode = self
             .metadata
             .get_inode(parent)?
             .ok_or_else(|| format!("Parent inode {} not found", parent))?;
-        let mut parent_inode = (*parent_arc).clone();
         if parent_inode.kind != FileKind::Directory {
             return Err("Parent is not a directory".into());
         }
-        if parent_inode.children.contains_key(name) {
+        if self.metadata.lookup(parent, name)?.is_some() {
             return Err(format!("'{}' already exists", name).into());
         }
 
@@ -467,20 +542,14 @@ impl StorageBackend for ObjectStorageBackend {
             xattrs: Default::default(),
             flags: 0,
             inline_pattern: None,
-            children: Default::default(),
-            visible_users: Default::default(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(StorageMode::Object),
         });
 
-        parent_inode.children.insert(name.to_string(), new_ino);
-        parent_inode.mtime = now;
-        parent_inode.ctime = now;
-
         self.metadata.save_inode(inode.clone())?;
-        self.metadata.save_inode(Arc::new(parent_inode))?;
+        self.metadata.link_child(parent, name, new_ino)?;
 
-        Ok(inode)
+        Ok(self.metadata.get_inode(new_ino)?.unwrap_or(inode))
     }
 
     fn truncate(

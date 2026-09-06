@@ -636,7 +636,8 @@ fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32) -> serde_json
             crate::common::inode::FileKind::Directory => {
                 let mut children = Vec::new();
                 let mut total_size = 0;
-                for (name, &child_ino) in &inode.children {
+                for entry in state.metadata.readdir(ino).unwrap_or_default() {
+                    let (name, child_ino) = (entry.name, entry.ino);
                     if name == "." || name == ".." || child_ino == ino {
                         continue;
                     }

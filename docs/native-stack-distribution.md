@@ -59,3 +59,18 @@ scripts/native-stack-dist.sh upload
   対象で、約 2.4GB 削減されます。tar はハードリンクを 1 回だけ格納するため、
   アーカイブサイズにもそのまま効きます。
 - モデルの sha256 は Hugging Face 上流の LFS oid と一致することを確認済みです。
+
+## フロントエンドの大きなランタイム (web-assets)
+
+Scratch エディター (`apps/frontend-web/public/libs/scratch/gui/`, 約 55MB) のように git に載せたくない
+静的アセットは、同じ仕組みの [scripts/web-assets-dist.sh](../scripts/web-assets-dist.sh) で配布します。
+リポジトリには [web-assets.manifest.json](../web-assets.manifest.json) だけをコミットし、
+`async-setup.sh` の「Ensuring web assets」ステップが `ensure` を呼びます (展開済みで同タグならスキップ)。
+
+```bash
+scripts/web-assets-dist.sh ensure                 # 無ければ取得・sha256 検証・展開
+scripts/web-assets-dist.sh pack web-assets-YYYYMMDD   # 更新時: アーカイブ作成 + manifest 更新
+scripts/web-assets-dist.sh upload                 # GitHub Releases へアップロード
+```
+
+配布対象を増やすときはスクリプト先頭の `TARGETS` に「アーカイブ名 → 展開先」を 1 行足します。

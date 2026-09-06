@@ -7,7 +7,6 @@ use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, Request
 use libc::{EEXIST, ENOENT, ENOTDIR, ENOTEMPTY};
 use std::ffi::OsStr;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 impl VirtualFS {
     pub fn opendir(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
@@ -35,16 +34,14 @@ impl VirtualFS {
             }
 
             let mut entries = Vec::new();
-            for (name, child_ino) in &inode.children {
-                if let Ok(Some(child)) = self.metadata.get_inode(*child_ino) {
-                    // Filter: Only add visible children
-                    if self.is_visible(&child, req.uid(), req.gid()) {
-                        entries.push(DirEntrySnapshot {
-                            name: name.clone(),
-                            ino: *child_ino,
-                            kind: child.kind.clone(),
-                        });
-                    }
+            for child in self.metadata.get_children_metadata(ino).unwrap_or_default() {
+                // Filter: Only add visible children
+                if self.is_visible(&child, req.uid(), req.gid()) {
+                    entries.push(DirEntrySnapshot {
+                        name: child.name.clone(),
+                        ino: child.id,
+                        kind: child.kind.clone(),
+                    });
                 }
             }
 
@@ -158,7 +155,7 @@ impl VirtualFS {
                 reply.error(libc::EACCES);
                 return;
             }
-            if parent_inode.children.contains_key(&name_str) {
+            if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
                 reply.error(EEXIST);
                 return;
             }
@@ -197,29 +194,20 @@ impl VirtualFS {
                 self.metadata.get_storage_mode(),
             );
 
-            // Calculate visible users for the new child
-            let visible_users = VirtualFS::get_all_visible_users_of_inode(&new_inode);
-
-            let _ = self.metadata.save_inode(Arc::new(new_inode));
-
-            // Reload parent to update children
-            if let Ok(Some(p_arc)) = self.metadata.get_inode(parent) {
-                let mut p = (*p_arc).clone();
-                p.children.insert(name_str.clone(), ino);
-                p.nlink += 1;
-                let now = SystemTime::now();
-                p.mtime = now;
-                p.ctime = now;
-                let _ = self.metadata.save_inode(Arc::new(p));
+            if let Err(e) = self.metadata.save_inode(Arc::new(new_inode)) {
+                self.log_error(ino, None, None, &format!("mkdir: save_inode failed: {}", e));
+                reply.error(libc::EIO);
+                return;
+            }
+            if let Err(e) = self.metadata.link_child(parent, &name_str, ino) {
+                let _ = self.metadata.remove_inode(ino);
+                self.log_error(parent, None, None, &format!("mkdir: link_child failed: {}", e));
+                reply.error(libc::EIO);
+                return;
             }
 
             // Propagate visibility
-            let affected = VirtualFS::update_visibility_recursive(
-                &*self.metadata,
-                parent,
-                visible_users,
-                std::collections::HashSet::new(),
-            );
+            let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
             for (a_ino, a_parent_ino) in affected {
                 let _ = self
                     .event_tx
@@ -281,11 +269,12 @@ impl VirtualFS {
                 return;
             }
 
-            let ino = if let Some(ino) = parent_inode.children.get(&name_str) {
-                *ino
-            } else {
-                reply.error(ENOENT);
-                return;
+            let ino = match self.metadata.lookup(parent, &name_str) {
+                Ok(Some(ino)) => ino,
+                _ => {
+                    reply.error(ENOENT);
+                    return;
+                }
             };
 
             // Sticky bit チェック
@@ -312,7 +301,12 @@ impl VirtualFS {
                 reply.error(ENOTDIR);
                 return;
             }
-            if !child_inode.children.is_empty() {
+            if !self
+                .metadata
+                .readdir(child_ino)
+                .map(|entries| entries.is_empty())
+                .unwrap_or(false)
+            {
                 reply.error(ENOTEMPTY);
                 return;
             }
@@ -321,41 +315,24 @@ impl VirtualFS {
             return;
         }
 
-        if let Ok(Some(parent_inode_arc)) = self.metadata.get_inode(parent) {
-            let mut parent_inode = (*parent_inode_arc).clone();
-            parent_inode.children.remove(&name_str);
-            parent_inode.nlink -= 1; // Decrease nlink for ".."
-            let now = SystemTime::now();
-            parent_inode.mtime = now;
-            parent_inode.ctime = now;
-            let _ = self.metadata.save_inode(Arc::new(parent_inode));
+        if let Err(e) = self.metadata.unlink_child(parent, &name_str) {
+            self.log_error(parent, None, None, &format!("rmdir: unlink_child failed: {}", e));
+            reply.error(libc::EIO);
+            return;
         }
-
-        // Calculate visibility to remove
-        let visible_users = if let Ok(Some(child)) = self.metadata.get_inode(child_ino) {
-            VirtualFS::get_all_visible_users_of_inode(&child)
-        } else {
-            std::collections::HashSet::new()
-        };
 
         // Remove child inode from files
         let _ = self.metadata.remove_inode_data(child_ino);
+        let _ = self.metadata.remove_inode(child_ino);
 
-        if !visible_users.is_empty() {
-            let affected = VirtualFS::update_visibility_recursive(
-                &*self.metadata,
-                parent,
-                std::collections::HashSet::new(),
-                visible_users,
-            );
-            for (a_ino, a_parent_ino) in affected {
-                let _ = self
-                    .event_tx
-                    .send(crate::common::event::FsEvent::AclUpdated {
-                        ino: a_ino,
-                        parent_ino: a_parent_ino,
-                    });
-            }
+        let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
+        for (a_ino, a_parent_ino) in affected {
+            let _ = self
+                .event_tx
+                .send(crate::common::event::FsEvent::AclUpdated {
+                    ino: a_ino,
+                    parent_ino: a_parent_ino,
+                });
         }
 
         self.save_metadata();

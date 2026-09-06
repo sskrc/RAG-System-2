@@ -7,7 +7,8 @@ pub const ROOT_INODE: u64 = 1;
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Share {
     pub token: String,
-    pub inode_id: u64,
+    /// Shared subtree root; `None` for photo-album shares.
+    pub inode_id: Option<u64>,
     pub password_hash: Option<String>,
     pub expires_at: Option<u64>, // UNIX timestamp in seconds
     pub created_at: u64,
@@ -17,8 +18,7 @@ pub struct Share {
     #[serde(default)]
     pub allow_photo_mode: bool,
     /// When present, this share exposes the owner's photo album instead of
-    /// the inode subtree. `inode_id` remains as a storage anchor for metadata
-    /// backends whose share records require an inode foreign key.
+    /// an inode subtree (exactly one of the two is set).
     #[serde(default)]
     pub photo_album_id: Option<i64>,
 }
@@ -158,6 +158,27 @@ pub trait MetadataStore: Send + Sync {
 
     /// Rebuild the whole descendant-visibility index from scratch.
     fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
+
+    // --- Extracted ("rich") metadata ---------------------------------------
+    //
+    // A JSON document produced by the metadata extractor (archive listings,
+    // document properties, ...). It is read on demand, never as part of a
+    // directory listing, so it lives in its own table.
+
+    fn get_rich_metadata(
+        &self,
+        _ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(None)
+    }
+
+    fn set_rich_metadata(
+        &self,
+        _ino: u64,
+        _json: Option<String>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
     }
     fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;

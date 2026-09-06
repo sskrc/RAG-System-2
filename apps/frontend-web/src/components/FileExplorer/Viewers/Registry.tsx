@@ -559,7 +559,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
+            shareSubPath: c.shareSubPath,
+            readOnly: c.isShareMode,
+            onDirtyStateChange: c.setIsDirty,
+            registerSaveHandler: c.registerSaveHandler
         })
     },
     {

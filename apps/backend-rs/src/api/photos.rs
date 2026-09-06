@@ -1871,7 +1871,7 @@ pub async fn patch_index_settings(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
     let mode = payload.mode.unwrap_or(current.mode);
-    let directories = payload
+    let directory_paths = payload
         .directories
         .map(|items| {
             items
@@ -1885,6 +1885,14 @@ pub async fn patch_index_settings(
                 .into_iter()
                 .collect::<Vec<(String, bool)>>()
         });
+    // Rules are stored by directory inode so they survive renames; paths that
+    // no longer resolve are dropped.
+    let directories: Vec<(u64, bool)> = directory_paths
+        .into_iter()
+        .filter_map(|(path, enabled)| {
+            resolve_directory_ino(state.metadata.as_ref(), &path).map(|ino| (ino, enabled))
+        })
+        .collect();
     let extensions = payload
         .extensions
         .map(|items| {
@@ -3271,6 +3279,19 @@ fn directory_node_parts(path: &str) -> (Option<String>, String, usize) {
     (parent_path, name, depth)
 }
 
+/// Resolve a virtual directory path to its inode by walking the tree.
+fn resolve_directory_ino(
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    path: &str,
+) -> Option<u64> {
+    let mut current = crate::common::metadata::ROOT_INODE;
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        current = metadata.lookup(current, part).ok().flatten()?;
+    }
+    let inode = metadata.get_inode(current).ok().flatten()?;
+    (inode.kind == FileKind::Directory).then_some(current)
+}
+
 fn build_index_settings_response(
     state: &super::ApiState,
     uid: u32,
@@ -3457,8 +3478,8 @@ fn collect_media_inodes(
             if depth > 0 && !recursive {
                 return;
             }
-            for child_ino in inode.children.values() {
-                collect_media_inodes(state, *child_ino, uid, recursive, depth + 1, out);
+            for entry in state.metadata.readdir(inode.id).unwrap_or_default() {
+                collect_media_inodes(state, entry.ino, uid, recursive, depth + 1, out);
             }
         }
         _ => {}

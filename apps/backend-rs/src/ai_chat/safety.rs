@@ -383,8 +383,9 @@ pub(super) fn backup_tree_for_delete(
     let mut queue = VecDeque::from([(root_inode.clone(), virtual_path.to_string())]);
     while let Some((inode, path)) = queue.pop_front() {
         if inode.kind == FileKind::Directory {
-            for (name, child_id) in &inode.children {
-                if let Ok(Some(child)) = state.metadata.get_inode(*child_id) {
+            for child in state.metadata.get_children_metadata(inode.id).unwrap_or_default() {
+                let name = &child.name;
+                {
                     let child_path = if path == "/" {
                         format!("/{name}")
                     } else {

@@ -58,8 +58,13 @@ pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid:
             return true;
         }
     }
-    // visible_users cache
-    if inode.visible_users.contains_key(&uid.to_string()) || inode.visible_users.contains_key("*") {
+    // Ghost traversal: a directory is visible when something below it is.
+    if inode.kind == crate::common::inode::FileKind::Directory
+        && state
+            .metadata
+            .is_visible_via_descendants(inode.id, uid)
+            .unwrap_or(false)
+    {
         return true;
     }
     false

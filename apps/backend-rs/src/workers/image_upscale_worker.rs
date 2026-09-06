@@ -406,12 +406,7 @@ fn propagate_visibility(
         return;
     }
 
-    let affected = crate::def::VirtualFS::update_visibility_recursive(
-        metadata.as_ref(),
-        parent_id,
-        direct_users,
-        std::collections::HashSet::new(),
-    );
+    let affected = crate::def::VirtualFS::propagate_visibility(metadata.as_ref(), parent_id);
     for (a_ino, a_parent_ino) in affected {
         let _ = event_tx.send(crate::common::event::FsEvent::AclUpdated {
             ino: a_ino,

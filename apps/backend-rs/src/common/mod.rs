@@ -12,6 +12,7 @@ pub mod hwaccel;
 pub mod image_upscale;
 pub mod inode;
 pub mod media_types;
+pub mod media_values;
 pub mod metadata;
 pub mod names;
 pub mod native_binaries;

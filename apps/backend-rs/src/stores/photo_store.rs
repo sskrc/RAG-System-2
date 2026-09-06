@@ -1,3 +1,7 @@
+use crate::common::media_values::{
+    capture_epoch, capture_epoch_upper_bound, capture_text, format_exposure_time,
+    format_f_number, format_focal_length, format_iso,
+};
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
@@ -391,7 +395,7 @@ impl PhotoStore {
         asset_id: i64,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
-        let changed = conn.execute("DELETE FROM photo_assets WHERE id = ?1", params![asset_id])?;
+        let changed = conn.execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?;
         Ok(changed > 0)
     }
 
@@ -648,7 +652,7 @@ impl PhotoStore {
             SELECT {}
             FROM photo_album_items i
             JOIN photo_albums album ON album.id = i.album_id
-            JOIN photo_assets a ON a.id = i.asset_id
+            JOIN photo_asset_view a ON a.ino = i.asset_id
             WHERE i.album_id = ?1 AND album.owner_uid = ?2
             ORDER BY i.position ASC, i.asset_id ASC
             LIMIT ?3 OFFSET ?4
@@ -718,7 +722,7 @@ impl PhotoStore {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT DISTINCT a.gps_lat, a.gps_lon
-             FROM photo_assets a
+             FROM photo_asset_view a
              LEFT JOIN photo_geocode_cache g ON g.cache_key = a.geocode_cache_key
              WHERE a.gps_lat IS NOT NULL AND a.gps_lon IS NOT NULL
                AND a.geocode_cache_key IS NOT NULL
@@ -753,29 +757,16 @@ impl PhotoStore {
             ],
         )?;
 
-        let _ = tx.execute(
+        // Place information is content metadata: write it once, on the blob.
+        tx.execute(
             "UPDATE media_metadata
              SET place_label = COALESCE(?2, place_label),
                  full_address = COALESCE(?3, full_address),
                  postal_code = COALESCE(?4, postal_code),
                  updated_at = strftime('%s', 'now')
-             WHERE file_uuid IN (
-                SELECT file_uuid FROM photo_assets WHERE geocode_cache_key = ?1
+             WHERE blob_id IN (
+                SELECT blob_id FROM photo_assets WHERE geocode_cache_key = ?1
              )",
-            params![
-                metadata.cache_key,
-                metadata.place_label,
-                metadata.full_address,
-                metadata.postal_code,
-            ],
-        );
-        tx.execute(
-            "UPDATE photo_assets
-             SET place_label = COALESCE(?2, place_label),
-                 full_address = COALESCE(?3, full_address),
-                 postal_code = COALESCE(?4, postal_code),
-                 updated_at = strftime('%s', 'now')
-             WHERE geocode_cache_key = ?1",
             params![
                 metadata.cache_key,
                 metadata.place_label,
@@ -815,14 +806,18 @@ impl PhotoStore {
             .unwrap_or_else(|| ("blacklist".to_string(), None));
 
         let mut directory_rules = HashMap::new();
+        // Rules are keyed by inode; the path is whatever the tree says today.
         let mut dir_stmt = conn.prepare(
-            "SELECT path, enabled FROM photo_user_index_dir_rules WHERE uid = ?1 ORDER BY path ASC",
+            "SELECT (SELECT MIN(p.path) FROM inode_paths p WHERE p.ino = dr.ino), dr.enabled
+             FROM photo_user_index_dir_rules dr WHERE dr.uid = ?1",
         )?;
         for row in dir_stmt.query_map(params![uid as i64], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0))
+            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)? != 0))
         })? {
             let (path, enabled) = row?;
-            directory_rules.insert(path, enabled);
+            if let Some(path) = path {
+                directory_rules.insert(path, enabled);
+            }
         }
 
         let mut extension_rules = HashMap::new();
@@ -849,7 +844,7 @@ impl PhotoStore {
         &self,
         uid: u32,
         mode: String,
-        directory_rules: Vec<(String, bool)>,
+        directory_rules: Vec<(u64, bool)>,
         extension_rules: Vec<(String, bool)>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mode = normalize_index_mode(&mode);
@@ -876,19 +871,16 @@ impl PhotoStore {
         )?;
 
         let mut seen_dirs = HashSet::new();
-        for (path, enabled) in directory_rules {
-            let Some(path) = normalize_index_dir_path(&path) else {
-                continue;
-            };
-            if !seen_dirs.insert(path.clone()) {
+        for (ino, enabled) in directory_rules {
+            if !seen_dirs.insert(ino) {
                 continue;
             }
             tx.execute(
                 r#"
-                INSERT INTO photo_user_index_dir_rules (uid, path, enabled, updated_at)
+                INSERT INTO photo_user_index_dir_rules (uid, ino, enabled, updated_at)
                 VALUES (?1, ?2, ?3, ?4)
                 "#,
-                params![uid as i64, path, bool_to_i64(enabled), now],
+                params![uid as i64, ino as i64, bool_to_i64(enabled), now],
             )?;
         }
 
@@ -940,6 +932,10 @@ impl PhotoStore {
             .unwrap_or(default_enabled)
     }
 
+    /// Register (or refresh) the Photo Explorer row for one file. Content
+    /// metadata is expected to be in `media_metadata` already (the media
+    /// event worker writes it); this only records the photo-specific state
+    /// and applies any cached reverse-geocode result to the content row.
     pub fn upsert_asset(
         &self,
         asset: PhotoAssetUpsert,
@@ -954,121 +950,47 @@ impl PhotoStore {
         conn.execute(
             r#"
             INSERT INTO photo_assets (
-                file_uuid, ino, virtual_path, filename, media_type, mime, extension, size,
-                width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon, gps_alt,
-                place_label, full_address, postal_code, geocode_cache_key,
-                camera_make, camera_model, lens_model, iso, f_number, exposure_time,
-                focal_length, orientation, photo_index_status, last_indexed_at, last_error,
-                created_at, updated_at
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23,
-                ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?32
-            )
-            ON CONFLICT(file_uuid) DO UPDATE SET
-                ino = excluded.ino,
-                virtual_path = excluded.virtual_path,
-                filename = excluded.filename,
-                media_type = excluded.media_type,
-                mime = excluded.mime,
+                ino, blob_id, extension, geocode_cache_key,
+                photo_index_status, last_indexed_at, last_error, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+            ON CONFLICT(ino) DO UPDATE SET
+                blob_id = excluded.blob_id,
                 extension = excluded.extension,
-                size = excluded.size,
-                width = excluded.width,
-                height = excluded.height,
-                duration_ms = excluded.duration_ms,
-                captured_at = excluded.captured_at,
-                modified_at = excluded.modified_at,
-                gps_lat = excluded.gps_lat,
-                gps_lon = excluded.gps_lon,
-                gps_alt = excluded.gps_alt,
-                place_label = excluded.place_label,
-                full_address = COALESCE(excluded.full_address, photo_assets.full_address),
-                postal_code = COALESCE(excluded.postal_code, photo_assets.postal_code),
                 geocode_cache_key = excluded.geocode_cache_key,
-                camera_make = excluded.camera_make,
-                camera_model = excluded.camera_model,
-                lens_model = excluded.lens_model,
-                iso = excluded.iso,
-                f_number = excluded.f_number,
-                exposure_time = excluded.exposure_time,
-                focal_length = excluded.focal_length,
-                orientation = excluded.orientation,
                 photo_index_status = excluded.photo_index_status,
                 last_indexed_at = excluded.last_indexed_at,
                 last_error = excluded.last_error,
                 updated_at = excluded.updated_at
             "#,
             params![
-                asset.file_uuid,
                 asset.ino as i64,
-                asset.virtual_path,
-                asset.filename,
-                asset.media_type,
-                asset.mime,
+                asset.file_uuid,
                 asset.extension,
-                asset.size as i64,
-                asset.width,
-                asset.height,
-                asset.duration_ms,
-                asset.captured_at,
-                asset.modified_at,
-                asset.gps_lat,
-                asset.gps_lon,
-                asset.gps_alt,
-                asset.place_label,
-                asset.full_address,
-                asset.postal_code,
                 geocode_key,
-                asset.camera_make,
-                asset.camera_model,
-                asset.lens_model,
-                asset.iso,
-                asset.f_number,
-                asset.exposure_time,
-                asset.focal_length,
-                asset.orientation,
                 asset.photo_index_status,
                 Some(now),
                 asset.last_error,
                 now,
             ],
         )?;
-        let file_uuid = asset.file_uuid;
-
-        conn.execute(
-            "UPDATE photo_assets
-             SET place_label = COALESCE((
-                    SELECT place_label FROM photo_geocode_cache
-                    WHERE cache_key = photo_assets.geocode_cache_key
-                 ), place_label),
-                 full_address = COALESCE((
-                    SELECT full_address FROM photo_geocode_cache
-                    WHERE cache_key = photo_assets.geocode_cache_key
-                 ), full_address),
-                 postal_code = COALESCE((
-                    SELECT postal_code FROM photo_geocode_cache
-                    WHERE cache_key = photo_assets.geocode_cache_key
-                 ), postal_code)
-             WHERE file_uuid = ?1",
-            params![file_uuid],
-        )?;
-        let _ = conn.execute(
-            "UPDATE media_metadata
-             SET place_label = COALESCE((
-                    SELECT place_label FROM photo_assets WHERE file_uuid = ?1
-                 ), place_label),
-                 full_address = COALESCE((
-                    SELECT full_address FROM photo_assets WHERE file_uuid = ?1
-                 ), full_address),
-                 postal_code = COALESCE((
-                    SELECT postal_code FROM photo_assets WHERE file_uuid = ?1
-                 ), postal_code)
-             WHERE file_uuid = ?1",
-            params![file_uuid],
-        );
+        if let Some(key) = &geocode_key {
+            conn.execute(
+                "UPDATE media_metadata
+                 SET place_label = COALESCE((
+                        SELECT g.place_label FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), place_label),
+                     full_address = COALESCE((
+                        SELECT g.full_address FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), full_address),
+                     postal_code = COALESCE((
+                        SELECT g.postal_code FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), postal_code)
+                 WHERE blob_id = ?2",
+                params![key, asset.file_uuid],
+            )?;
+        }
         drop(conn);
-        self.get_asset_by_file_uuid(&file_uuid)?
+        self.get_asset(asset.ino as i64)?
             .ok_or_else(|| "upserted photo asset not found".into())
     }
 
@@ -1079,7 +1001,7 @@ impl PhotoStore {
         let conn = self.conn.lock().unwrap();
         let asset = conn
             .query_row(
-                asset_select_sql("WHERE id = ?1").as_str(),
+                asset_select_sql("WHERE ino = ?1").as_str(),
                 params![id],
                 map_asset,
             )
@@ -1109,7 +1031,7 @@ impl PhotoStore {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             asset_select_sql(
-                "WHERE file_uuid = ?1 ORDER BY COALESCE(captured_at, '') DESC, COALESCE(modified_at, 0) DESC, id DESC",
+                "WHERE file_uuid = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
             )
             .as_str(),
         )?;
@@ -1126,7 +1048,7 @@ impl PhotoStore {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             asset_select_sql(
-                "WHERE ino = ?1 ORDER BY COALESCE(captured_at, '') DESC, COALESCE(modified_at, 0) DESC, id DESC",
+                "WHERE ino = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
             )
             .as_str(),
         )?;
@@ -1136,33 +1058,26 @@ impl PhotoStore {
         Ok(assets)
     }
 
-    /// Rewrite the stored `virtual_path` of every asset below `old_dir` after
-    /// that directory was renamed or moved to `new_dir`. `virtual_path` is
-    /// denormalized on assets for prefix search and ordering, so it does not
-    /// follow the inode tree by itself. Nothing else about the assets changes.
-    /// Returns the number of rewritten rows.
-    pub fn rename_directory_prefix(
+    /// Number of assets whose path is below `dir`. Paths are derived from the
+    /// inode tree, so a directory rename needs no rewrite here; this only lets
+    /// the event worker report how many assets moved.
+    pub fn count_assets_under_path(
         &self,
-        old_dir: &str,
-        new_dir: &str,
+        dir: &str,
     ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let old_dir = old_dir.trim_end_matches('/');
-        let new_dir = new_dir.trim_end_matches('/');
-        if old_dir.is_empty() || old_dir == new_dir {
+        let dir = dir.trim_end_matches('/');
+        if dir.is_empty() {
             return Ok(0);
         }
-        let old_prefix = format!("{old_dir}/");
-        let new_prefix = format!("{new_dir}/");
         let conn = self.conn.lock().unwrap();
-        // substr/length compare exact characters, so no LIKE escaping is needed.
-        let changed = conn.execute(
-            "UPDATE photo_assets
-                SET virtual_path = ?2 || substr(virtual_path, length(?1) + 1),
-                    updated_at = ?3
-              WHERE substr(virtual_path, 1, length(?1)) = ?1",
-            params![old_prefix, new_prefix, unix_now()],
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM photo_assets a
+             JOIN inode_paths p ON p.ino = a.ino
+             WHERE p.path >= ?1 || '/' AND p.path < ?1 || '0'",
+            params![dir],
+            |row| row.get(0),
         )?;
-        Ok(changed)
+        Ok(count.max(0) as usize)
     }
 
     pub fn mark_asset_index_queued(
@@ -1178,7 +1093,7 @@ impl PhotoStore {
                 photo_index_task_id = ?1,
                 last_error = NULL,
                 updated_at = ?2
-            WHERE id = ?3
+            WHERE ino = ?3
             "#,
             params![task_id, unix_now(), asset_id],
         )?;
@@ -1192,7 +1107,8 @@ impl PhotoStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE photo_assets SET orientation = ?1, updated_at = ?2 WHERE id = ?3",
+            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2
+             WHERE blob_id = (SELECT blob_id FROM photo_assets WHERE ino = ?3)",
             params![orientation, unix_now(), asset_id],
         )?;
         Ok(())
@@ -1212,7 +1128,7 @@ impl PhotoStore {
                 derivative_error = ?2,
                 derivative_updated_at = ?3,
                 updated_at = ?3
-            WHERE id = ?4
+            WHERE ino = ?4
             "#,
             params![status, error, unix_now(), asset_id],
         )?;
@@ -1232,8 +1148,8 @@ impl PhotoStore {
             .query_row(
                 r#"
                 SELECT file_uuid, ino, size, modified_at
-                FROM photo_assets
-                WHERE id = ?1
+                FROM photo_asset_view
+                WHERE ino = ?1
                 "#,
                 params![asset_id],
                 |row| {
@@ -1363,7 +1279,7 @@ impl PhotoStore {
                 last_indexed_at = ?8,
                 last_error = ?9,
                 updated_at = ?8
-            WHERE id = ?10
+            WHERE ino = ?10
             "#,
             params![
                 clean_string(result.image_embedding_model),
@@ -1402,7 +1318,7 @@ impl PhotoStore {
         let tx = conn.transaction()?;
         let exists = tx
             .query_row(
-                "SELECT 1 FROM photo_assets WHERE id = ?1",
+                "SELECT 1 FROM photo_assets WHERE ino = ?1",
                 params![asset_id],
                 |row| row.get::<_, i64>(0),
             )
@@ -1456,12 +1372,18 @@ impl PhotoStore {
             params.push(Box::new(owner_uid as i64));
         }
 
-        if let Some(date_from) = clean_optional(query.date_from) {
+        if let Some(date_from) = clean_optional(query.date_from)
+            .as_deref()
+            .and_then(capture_epoch)
+        {
             sql.push_str(" AND captured_at >= ?");
             params.push(Box::new(date_from));
         }
 
-        if let Some(date_to) = clean_optional(query.date_to).map(inclusive_date_upper_bound) {
+        if let Some(date_to) = clean_optional(query.date_to)
+            .as_deref()
+            .and_then(capture_epoch_upper_bound)
+        {
             sql.push_str(" AND captured_at <= ?");
             params.push(Box::new(date_to));
         }
@@ -1515,14 +1437,19 @@ impl PhotoStore {
                 if idx > 0 {
                     sql.push_str(" OR ");
                 }
-                sql.push_str("(virtual_path = ? OR virtual_path LIKE ?)");
+                // Range on the inode_paths primary key ('0' is the character
+                // after '/'), instead of a LIKE that cannot use the index.
+                sql.push_str(
+                    "EXISTS (SELECT 1 FROM inode_paths p WHERE p.ino = photo_asset_view.ino
+                             AND (p.path = ? OR (p.path >= ? || '/' AND p.path < ? || '0')))",
+                );
             }
             sql.push(')');
             for prefix in dir_prefixes {
-                let exact = prefix.clone();
-                let like = format!("{}/%", prefix.trim_end_matches('/'));
-                params.push(Box::new(exact));
-                params.push(Box::new(like));
+                let dir = prefix.trim_end_matches('/').to_string();
+                params.push(Box::new(dir.clone()));
+                params.push(Box::new(dir.clone()));
+                params.push(Box::new(dir));
             }
         }
 
@@ -1600,7 +1527,7 @@ impl PhotoStore {
         // would rank every captured asset above every non-captured one and
         // break the timeline's date ordering.
         sql.push_str(
-            " ORDER BY COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
+            " ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
         );
         params.push(Box::new(query.limit.clamp(1, 500)));
         params.push(Box::new(query.offset.max(0)));
@@ -3470,7 +3397,7 @@ fn load_similarity_items(
         r#"
         SELECT {}, i.score, i.rank
         FROM photo_similarity_items i
-        JOIN photo_assets a ON a.id = i.asset_id
+        JOIN photo_asset_view a ON a.ino = i.asset_id
         WHERE i.group_id = ?1
         ORDER BY COALESCE(i.rank, 0) ASC, i.score DESC
         "#,
@@ -3514,7 +3441,7 @@ fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusqlite::Resul
                 a.height
             FROM photo_similarity_groups g
             JOIN photo_similarity_items i ON i.group_id = g.id
-            JOIN photo_assets a ON a.id = i.asset_id
+            JOIN photo_asset_view a ON a.ino = i.asset_id
             WHERE g.status = 'pending'
               AND g.reason = 'near_duplicate'
             ORDER BY g.id ASC, COALESCE(i.rank, 0) ASC
@@ -3656,9 +3583,9 @@ fn backfill_missing_pending_similarity_groups(
         let mut stmt = conn.prepare(
             r#"
             SELECT id
-            FROM photo_assets
+            FROM photo_asset_view
             WHERE perceptual_hash IS NOT NULL
-              AND COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at) IS NOT NULL
+              AND COALESCE(captured_at, modified_at) IS NOT NULL
             ORDER BY COALESCE(last_indexed_at, updated_at, id) DESC
             LIMIT ?1
             "#,
@@ -3952,9 +3879,9 @@ fn refresh_similarity_for_asset(
                 image_embedding,
                 width,
                 height,
-                COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at)
-            FROM photo_assets
-            WHERE id = ?1
+                COALESCE(captured_at, modified_at)
+            FROM photo_asset_view
+            WHERE ino = ?1
             "#,
             params![asset_id],
             |row| {
@@ -3986,14 +3913,14 @@ fn refresh_similarity_for_asset(
             image_embedding,
             width,
             height,
-            COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at)
-        FROM photo_assets
+            COALESCE(captured_at, modified_at)
+        FROM photo_asset_view
         WHERE id != ?1
           AND perceptual_hash IS NOT NULL
         "#,
     );
     let mut params_vec: Vec<Box<dyn ToSql>> = vec![Box::new(asset_id)];
-    sql.push_str(" AND COALESCE(CAST(strftime('%s', captured_at) AS INTEGER), modified_at) BETWEEN ?2 AND ?3");
+    sql.push_str(" AND COALESCE(captured_at, modified_at) BETWEEN ?2 AND ?3");
     params_vec.push(Box::new(anchor_time - SIMILARITY_TIME_WINDOW_SECONDS));
     params_vec.push(Box::new(anchor_time + SIMILARITY_TIME_WINDOW_SECONDS));
     sql.push_str(" LIMIT 200");
@@ -4253,14 +4180,6 @@ fn like_pattern(value: &str) -> String {
     format!("%{}%", value.replace('%', "\\%").replace('_', "\\_"))
 }
 
-fn inclusive_date_upper_bound(value: String) -> String {
-    if value.len() == 10 && value.as_bytes().get(4) == Some(&b'-') {
-        format!("{value}T23:59:59.999999")
-    } else {
-        value
-    }
-}
-
 fn normalize_index_mode(mode: &str) -> String {
     match mode.trim().to_ascii_lowercase().as_str() {
         "whitelist" => "whitelist".to_string(),
@@ -4305,13 +4224,14 @@ fn append_user_index_filter(
             (
                 SELECT dr.enabled
                 FROM photo_user_index_dir_rules dr
+                JOIN inode_paths rp ON rp.ino = dr.ino
                 WHERE dr.uid = ?
                   AND (
-                    dr.path = '/'
-                    OR {path_col} = dr.path
-                    OR substr({path_col}, 1, length(dr.path) + 1) = dr.path || '/'
+                    rp.path = '/'
+                    OR {path_col} = rp.path
+                    OR substr({path_col}, 1, length(rp.path) + 1) = rp.path || '/'
                   )
-                ORDER BY length(dr.path) DESC
+                ORDER BY length(rp.path) DESC
                 LIMIT 1
             ),
             CASE COALESCE(
@@ -4413,7 +4333,7 @@ fn asset_select_sql(tail: &str) -> String {
     format!(
         r#"
         SELECT {}
-        FROM photo_assets
+        FROM photo_asset_view
         {tail}
         "#,
         asset_select_columns("")
@@ -4442,7 +4362,7 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
         width: row.get(9)?,
         height: row.get(10)?,
         duration_ms: row.get(11)?,
-        captured_at: row.get(12)?,
+        captured_at: row.get::<_, Option<i64>>(12)?.map(capture_text),
         modified_at: row.get(13)?,
         gps_lat: row.get(14)?,
         gps_lon: row.get(15)?,
@@ -4453,10 +4373,10 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
         camera_make: row.get(20)?,
         camera_model: row.get(21)?,
         lens_model: row.get(22)?,
-        iso: row.get(23)?,
-        f_number: row.get(24)?,
-        exposure_time: row.get(25)?,
-        focal_length: row.get(26)?,
+        iso: row.get::<_, Option<f64>>(23)?.map(format_iso),
+        f_number: row.get::<_, Option<f64>>(24)?.map(format_f_number),
+        exposure_time: row.get::<_, Option<f64>>(25)?.map(format_exposure_time),
+        focal_length: row.get::<_, Option<f64>>(26)?.map(format_focal_length),
         orientation: row.get(27)?,
         has_faces: row.get::<_, i64>(28)? != 0,
         face_count: row.get(29)?,
@@ -4472,6 +4392,137 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode};
+    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::media_metadata::{MediaMetadata, MediaMetadataStore};
+    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use std::time::SystemTime;
+
+    /// The three stores an asset spans: its inode (path/name), its content
+    /// metadata, and the photo row itself.
+    struct Fixture {
+        store: PhotoStore,
+        media: MediaMetadataStore,
+        inodes: SqliteMetadataStore,
+    }
+
+    fn fixture() -> Fixture {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let inodes = SqliteMetadataStore::new(db.clone()).unwrap();
+        // Directories created by `ensure_dir` must not collide with the small
+        // inode numbers tests hand-pick for their assets.
+        inodes.set_next_inode(1_000_000).unwrap();
+        Fixture {
+            store: PhotoStore::new(db.clone()).unwrap(),
+            media: MediaMetadataStore::new(db).unwrap(),
+            inodes,
+        }
+    }
+
+    fn test_inode(id: u64, kind: FileKind, file_uuid: Option<String>, size: u64) -> Inode {
+        Inode {
+            id,
+            parent_id: 0,
+            name: String::new(),
+            kind,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid,
+            content_hash: None,
+            size,
+            atime: SystemTime::UNIX_EPOCH,
+            mtime: SystemTime::UNIX_EPOCH,
+            ctime: SystemTime::UNIX_EPOCH,
+            crtime: SystemTime::UNIX_EPOCH,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(crate::common::inode::StorageMode::Object),
+        }
+    }
+
+    impl Fixture {
+        /// Create the directories of `path`, returning the ino of the last one.
+        fn ensure_dir(&self, path: &str) -> u64 {
+            let mut current = ROOT_INODE;
+            for part in path.split('/').filter(|p| !p.is_empty()) {
+                current = match self.inodes.lookup(current, part).unwrap() {
+                    Some(ino) => ino,
+                    None => {
+                        let ino = self.inodes.next_inode().unwrap();
+                        self.inodes
+                            .save_inode(Arc::new(test_inode(ino, FileKind::Directory, None, 0)))
+                            .unwrap();
+                        self.inodes.link_child(current, part, ino).unwrap();
+                        ino
+                    }
+                };
+            }
+            current
+        }
+
+        /// Seed the inode, the content metadata and the photo row for `asset`,
+        /// the way ingest does in production.
+        fn seed(
+            &self,
+            asset: PhotoAssetUpsert,
+        ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
+            let dir = match asset.virtual_path.rfind('/') {
+                Some(0) | None => "/".to_string(),
+                Some(idx) => asset.virtual_path[..idx].to_string(),
+            };
+            let parent = self.ensure_dir(&dir);
+            if self.inodes.get_inode(asset.ino)?.is_none() {
+                self.inodes.save_inode(Arc::new(test_inode(
+                    asset.ino,
+                    FileKind::File,
+                    Some(asset.file_uuid.clone()),
+                    asset.size,
+                )))?;
+                self.inodes
+                    .link_child(parent, &asset.filename, asset.ino)?;
+            }
+            let now = unix_now();
+            self.media.upsert(&MediaMetadata {
+                file_uuid: asset.file_uuid.clone(),
+                ino: asset.ino,
+                virtual_path: asset.virtual_path.clone(),
+                filename: asset.filename.clone(),
+                media_type: asset.media_type.clone(),
+                mime: asset.mime.clone(),
+                extension: asset.extension.clone(),
+                size: asset.size,
+                width: asset.width,
+                height: asset.height,
+                duration_ms: asset.duration_ms,
+                captured_at: asset.captured_at.clone(),
+                modified_at: asset.modified_at,
+                gps_lat: asset.gps_lat,
+                gps_lon: asset.gps_lon,
+                gps_alt: asset.gps_alt,
+                place_label: asset.place_label.clone(),
+                full_address: asset.full_address.clone(),
+                postal_code: asset.postal_code.clone(),
+                camera_make: asset.camera_make.clone(),
+                camera_model: asset.camera_model.clone(),
+                lens_model: asset.lens_model.clone(),
+                iso: asset.iso.clone(),
+                f_number: asset.f_number.clone(),
+                exposure_time: asset.exposure_time.clone(),
+                focal_length: asset.focal_length.clone(),
+                orientation: asset.orientation.clone(),
+                raw_metadata: None,
+                extracted_at: Some(now),
+                updated_at: now,
+            })?;
+            self.store.upsert_asset(asset)
+        }
+    }
 
     fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> PhotoAssetUpsert {
         PhotoAssetUpsert {
@@ -4508,52 +4559,70 @@ mod tests {
     }
 
     #[test]
-    fn directory_rename_rewrites_only_descendant_paths() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+    fn asset_paths_follow_the_inode_tree() {
+        let fx = fixture();
         let mut inside = test_asset_upsert("uuid-inside", 11, "a.jpg");
         inside.virtual_path = "/trips/2026/a.jpg".to_string();
         let mut nested = test_asset_upsert("uuid-nested", 12, "b.jpg");
         nested.virtual_path = "/trips/2026/day1/b.jpg".to_string();
-        // Same prefix as a string, but a sibling directory: must not change.
         let mut sibling = test_asset_upsert("uuid-sibling", 13, "c.jpg");
         sibling.virtual_path = "/trips/2026-old/c.jpg".to_string();
         let mut elsewhere = test_asset_upsert("uuid-elsewhere", 14, "d.jpg");
         elsewhere.virtual_path = "/other/d.jpg".to_string();
         for asset in [inside, nested, sibling, elsewhere] {
-            store.upsert_asset(asset).unwrap();
+            fx.seed(asset).unwrap();
         }
+        assert_eq!(fx.store.count_assets_under_path("/trips/2026").unwrap(), 2);
 
-        let changed = store
-            .rename_directory_prefix("/trips/2026", "/archive/trips 2026")
+        // Renaming the directory in the tree is enough: paths are derived.
+        let trips = fx.inodes.lookup(ROOT_INODE, "trips").unwrap().unwrap();
+        fx.inodes
+            .rename_entry(trips, "2026", trips, "2027")
             .unwrap();
-        assert_eq!(changed, 2);
 
-        let paths: std::collections::HashMap<String, String> = store
+        let mut paths: Vec<(String, String)> = fx
+            .store
             .list_all_assets()
             .unwrap()
             .into_iter()
             .map(|asset| (asset.file_uuid, asset.virtual_path))
             .collect();
-        assert_eq!(paths["uuid-inside"], "/archive/trips 2026/a.jpg");
-        assert_eq!(paths["uuid-nested"], "/archive/trips 2026/day1/b.jpg");
-        assert_eq!(paths["uuid-sibling"], "/trips/2026-old/c.jpg");
-        assert_eq!(paths["uuid-elsewhere"], "/other/d.jpg");
-
-        // Root and no-op renames touch nothing.
-        assert_eq!(store.rename_directory_prefix("/", "/x").unwrap(), 0);
+        paths.sort();
         assert_eq!(
-            store.rename_directory_prefix("/other", "/other").unwrap(),
-            0
+            paths,
+            vec![
+                ("uuid-elsewhere".to_string(), "/other/d.jpg".to_string()),
+                ("uuid-inside".to_string(), "/trips/2027/a.jpg".to_string()),
+                ("uuid-nested".to_string(), "/trips/2027/day1/b.jpg".to_string()),
+                ("uuid-sibling".to_string(), "/trips/2026-old/c.jpg".to_string()),
+            ]
         );
+        assert_eq!(fx.store.count_assets_under_path("/trips/2026").unwrap(), 0);
+        assert_eq!(fx.store.count_assets_under_path("/trips/2027").unwrap(), 2);
+
+        // Directory filter uses the derived paths too.
+        let under = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                dir_prefixes: vec!["/trips/2027".to_string()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(under.len(), 2);
+        let listed = fx.store.get_asset(11).unwrap().unwrap();
+        assert_eq!(listed.filename, "a.jpg");
+        assert_eq!(listed.id, 11);
     }
 
     #[test]
     fn geocode_metadata_is_persisted_on_photo_assets() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let fx = fixture();
+        let store = &fx.store;
         let mut input = test_asset_upsert("tokyo", 100, "tokyo.jpg");
         input.gps_lat = Some(35.685_175);
         input.gps_lon = Some(139.752_8);
-        let asset = store.upsert_asset(input).unwrap();
+        let asset = fx.seed(input).unwrap();
         assert!(asset.full_address.is_none());
 
         let cache_key = geocode_cache_key(35.685_175, 139.752_8);
@@ -4578,15 +4647,13 @@ mod tests {
 
     #[test]
     fn person_match_all_requires_every_person_in_the_same_asset() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let together = store
-            .upsert_asset(test_asset_upsert("together", 101, "together.jpg"))
+        let fx = fixture();
+        let store = &fx.store;
+        let together = fx.seed(test_asset_upsert("together", 101, "together.jpg"))
             .unwrap();
-        let alice_only = store
-            .upsert_asset(test_asset_upsert("alice", 102, "alice.jpg"))
+        let alice_only = fx.seed(test_asset_upsert("alice", 102, "alice.jpg"))
             .unwrap();
-        let bob_only = store
-            .upsert_asset(test_asset_upsert("bob", 103, "bob.jpg"))
+        let bob_only = fx.seed(test_asset_upsert("bob", 103, "bob.jpg"))
             .unwrap();
 
         let now = unix_now();
@@ -4673,28 +4740,29 @@ mod tests {
 
     #[test]
     fn combined_metadata_filters_support_partial_place_or_camera_and_date_range() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let fx = fixture();
+        let store = &fx.store;
 
         let mut chiba = test_asset_upsert("chiba", 201, "chiba.jpg");
         chiba.camera_make = Some("nubia".to_string());
         chiba.camera_model = Some("nubia Z80 Ultra".to_string());
         chiba.place_label = Some("日本, 千葉県, 千葉市, 千葉港".to_string());
         chiba.captured_at = Some("2026-05-10T12:00:00Z".to_string());
-        store.upsert_asset(chiba).unwrap();
+        fx.seed(chiba).unwrap();
 
         let mut kanagawa = test_asset_upsert("kanagawa", 202, "kanagawa.jpg");
         kanagawa.camera_make = Some("Apple".to_string());
         kanagawa.camera_model = Some("iPhone 16 Pro".to_string());
         kanagawa.place_label = Some("日本, 神奈川県, 横浜市".to_string());
         kanagawa.captured_at = Some("2026-06-10T12:00:00Z".to_string());
-        store.upsert_asset(kanagawa).unwrap();
+        fx.seed(kanagawa).unwrap();
 
         let mut tokyo = test_asset_upsert("tokyo", 203, "tokyo.jpg");
         tokyo.camera_make = Some("nubia".to_string());
         tokyo.camera_model = Some("nubia Z80 Ultra".to_string());
         tokyo.place_label = Some("日本, 東京都".to_string());
         tokyo.captured_at = Some("2025-05-10T12:00:00Z".to_string());
-        store.upsert_asset(tokyo).unwrap();
+        fx.seed(tokyo).unwrap();
 
         let place_or_camera_or = store
             .list_assets(PhotoAssetQuery {
@@ -4740,9 +4808,9 @@ mod tests {
 
     #[test]
     fn load_similarity_items_reads_score_after_all_asset_columns() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let asset = store
-            .upsert_asset(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
             .unwrap();
         let now = unix_now();
         let conn = store.conn.lock().unwrap();
@@ -4776,12 +4844,11 @@ mod tests {
 
     #[test]
     fn refresh_similarity_does_not_create_mirrored_duplicate_groups() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let first = store
-            .upsert_asset(test_asset_upsert("dup-a", 401, "dup-a.jpg"))
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("dup-a", 401, "dup-a.jpg"))
             .unwrap();
-        let second = store
-            .upsert_asset(test_asset_upsert("dup-b", 402, "dup-b.jpg"))
+        let second = fx.seed(test_asset_upsert("dup-b", 402, "dup-b.jpg"))
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();
@@ -4811,12 +4878,11 @@ mod tests {
 
     #[test]
     fn prune_removes_mirrored_duplicate_similarity_groups() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let first = store
-            .upsert_asset(test_asset_upsert("mirror-a", 501, "mirror-a.jpg"))
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("mirror-a", 501, "mirror-a.jpg"))
             .unwrap();
-        let second = store
-            .upsert_asset(test_asset_upsert("mirror-b", 502, "mirror-b.jpg"))
+        let second = fx.seed(test_asset_upsert("mirror-b", 502, "mirror-b.jpg"))
             .unwrap();
         let now = unix_now();
         {
@@ -4862,12 +4928,11 @@ mod tests {
 
     #[test]
     fn photo_album_crud_preserves_order_and_isolates_owners() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let first = store
-            .upsert_asset(test_asset_upsert("album-first", 301, "first.jpg"))
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("album-first", 301, "first.jpg"))
             .unwrap();
-        let second = store
-            .upsert_asset(test_asset_upsert("album-second", 302, "second.jpg"))
+        let second = fx.seed(test_asset_upsert("album-second", 302, "second.jpg"))
             .unwrap();
 
         let album = store
@@ -4968,7 +5033,8 @@ mod tests {
 
     #[test]
     fn person_groups_support_multiple_memberships_parents_and_unbounded_depth() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let fx = fixture();
+        let store = &fx.store;
         let alice = store
             .create_person("Alice".to_string(), Vec::new(), Vec::new())
             .unwrap();
@@ -5025,7 +5091,8 @@ mod tests {
 
     #[test]
     fn exclusive_person_group_actions_move_members_between_groups() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let fx = fixture();
+        let store = &fx.store;
         let alice = store
             .create_person("Alice".to_string(), Vec::new(), Vec::new())
             .unwrap();
@@ -5136,9 +5203,9 @@ mod tests {
 
     #[test]
     fn face_correction_actions_release_connection_before_reloading_results() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        let asset = store
-            .upsert_asset(test_asset_upsert(
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert(
                 "face-corrections",
                 501,
                 "face-corrections.jpg",
@@ -5196,7 +5263,8 @@ mod tests {
 
     #[test]
     fn assigning_a_face_cluster_moves_it_between_people() {
-        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let fx = fixture();
+        let store = &fx.store;
         let now = unix_now();
         let cluster_id = {
             let conn = store.conn.lock().unwrap();

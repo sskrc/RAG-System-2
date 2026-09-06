@@ -108,8 +108,8 @@ pub(crate) fn load_transcription_payload(
         }
     }
 
-    parse_json_string(inode.rich_metadata.as_ref())
-        .and_then(|raw| extract_transcription_payload(Some(&raw)))
+    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
+    parse_json_string(stored.as_ref()).and_then(|raw| extract_transcription_payload(Some(&raw)))
 }
 
 fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
@@ -130,7 +130,8 @@ fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
         }
     }
 
-    parse_json_string(inode.rich_metadata.as_ref()).and_then(|raw| extract_ocr_payload(Some(&raw)))
+    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
+    parse_json_string(stored.as_ref()).and_then(|raw| extract_ocr_payload(Some(&raw)))
 }
 
 fn merge_rich_metadata_payload(existing: Option<Value>, incoming: Value) -> Value {
@@ -184,8 +185,8 @@ pub async fn post_rich_metadata(
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    let mut inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => i,
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
 
@@ -193,12 +194,11 @@ pub async fn post_rich_metadata(
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
 
-    let existing_rich_metadata =
-        strip_rich_metadata_ocr(parse_json_string(inode.rich_metadata.as_ref()));
+    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
+    let existing_rich_metadata = strip_rich_metadata_ocr(parse_json_string(stored.as_ref()));
     let payload = strip_rich_metadata_ocr(Some(payload)).unwrap_or(Value::Null);
-    inode.rich_metadata =
-        Some(merge_rich_metadata_payload(existing_rich_metadata, payload).to_string());
-    match state.metadata.save_inode(Arc::new(inode)) {
+    let merged = merge_rich_metadata_payload(existing_rich_metadata, payload).to_string();
+    match state.metadata.set_rich_metadata(inode.id, Some(merged)) {
         Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
     }
@@ -245,7 +245,7 @@ pub async fn get_rich_metadata(
     let uid = extract_uid(&headers);
 
     // 1. Resolve path from UUID
-    let mut inode = match state.metadata.get_inode_by_uuid(&uuid) {
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
         _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
     };
@@ -255,9 +255,10 @@ pub async fn get_rich_metadata(
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
 
+    let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
+
     if crate::common::media_types::media_kind_for_name(&inode.name).is_some() {
-        let stored_rich_metadata =
-            strip_rich_metadata_ocr(parse_json_string(inode.rich_metadata.as_ref()));
+        let stored_rich_metadata = strip_rich_metadata_ocr(parse_json_string(stored.as_ref()));
         return match ensure_media_metadata(
             state.media_metadata_store.as_ref(),
             state.metadata.as_ref(),
@@ -288,7 +289,7 @@ pub async fn get_rich_metadata(
 
     // 2. Check if rich_metadata is stored in DB and if it's complete
     let mut needs_reextract = false;
-    if let Some(meta_str) = &inode.rich_metadata {
+    if let Some(meta_str) = &stored {
         if let Ok(json) = serde_json::from_str::<Value>(meta_str) {
             // Special check for Gerber: if it has archive_type="gerber" but NO gerber_files, it's incomplete
             if json.get("archive_type").and_then(|v| v.as_str()) == Some("gerber") {
@@ -326,8 +327,10 @@ pub async fn get_rich_metadata(
         crate::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
     {
         // Update the DB with the newly extracted metadata
-        inode.rich_metadata = Some(new_meta.clone());
-        if let Err(e) = state.metadata.save_inode(Arc::new(inode)) {
+        if let Err(e) = state
+            .metadata
+            .set_rich_metadata(inode.id, Some(new_meta.clone()))
+        {
             eprintln!("Failed to save updated rich metadata: {}", e);
         }
 

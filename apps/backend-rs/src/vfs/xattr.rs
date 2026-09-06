@@ -101,32 +101,22 @@ impl VirtualFS {
 
             if let Ok(new_acl) = serde_json::from_slice::<crate::common::inode::Acl>(value) {
                 if let Ok(Some(old_inode)) = self.metadata.get_inode(ino) {
-                    let old_visible = VirtualFS::get_all_visible_users_of_inode(&old_inode);
+                    let old_visible = old_inode.direct_visible_principals();
 
                     // Update ACL
                     inode.acl = new_acl;
                     inode.ctime = std::time::SystemTime::now();
 
-                    let new_visible = VirtualFS::get_all_visible_users_of_inode(&inode);
-
-                    // Calculate Diff
-                    let added: std::collections::HashSet<_> =
-                        new_visible.difference(&old_visible).cloned().collect();
-                    let removed: std::collections::HashSet<_> =
-                        old_visible.difference(&new_visible).cloned().collect();
+                    let new_visible = inode.direct_visible_principals();
 
                     if let Err(_) = self.metadata.save_inode(Arc::new(inode.clone())) {
                         reply.error(libc::EIO);
                         return;
                     }
 
-                    if !added.is_empty() || !removed.is_empty() {
-                        let affected = VirtualFS::update_visibility_recursive(
-                            &*self.metadata,
-                            inode.parent_id,
-                            added,
-                            removed,
-                        );
+                    if new_visible != old_visible && inode.parent_id != 0 {
+                        let affected =
+                            VirtualFS::propagate_visibility(&*self.metadata, inode.parent_id);
                         for (a_ino, a_parent_ino) in affected {
                             let _ = self
                                 .event_tx
@@ -214,28 +204,21 @@ impl VirtualFS {
             if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
                 let mut inode = (*inode_arc).clone();
                 let parent_id = inode.parent_id;
-                let old_visible = VirtualFS::get_all_visible_users_of_inode(&inode);
+                let old_visible = inode.direct_visible_principals();
 
                 // Clear ACL
                 inode.acl = crate::inode::Acl::default();
                 inode.ctime = std::time::SystemTime::now();
 
-                let new_visible = VirtualFS::get_all_visible_users_of_inode(&inode);
-                let removed: std::collections::HashSet<_> =
-                    old_visible.difference(&new_visible).cloned().collect();
+                let new_visible = inode.direct_visible_principals();
 
                 if let Err(_) = self.metadata.save_inode(Arc::new(inode.clone())) {
                     reply.error(libc::EIO);
                     return;
                 }
 
-                if !removed.is_empty() {
-                    let affected = VirtualFS::update_visibility_recursive(
-                        &*self.metadata,
-                        parent_id,
-                        std::collections::HashSet::new(),
-                        removed,
-                    );
+                if new_visible != old_visible && parent_id != 0 {
+                    let affected = VirtualFS::propagate_visibility(&*self.metadata, parent_id);
                     for (a_ino, a_parent_ino) in affected {
                         let _ = self
                             .event_tx

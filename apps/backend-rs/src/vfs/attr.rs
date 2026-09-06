@@ -61,11 +61,11 @@ impl VirtualFS {
                     }
                 }
 
-                if let Some(child_ino) = parent_inode.children.get(name_str) {
-                    if let Ok(Some(child_inode)) = self.metadata.get_inode(*child_ino) {
+                if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
+                    if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
                         // Visibility Check
                         if self.is_visible(&child_inode, req.uid(), req.gid()) {
-                            let attr = Self::file_attr(*child_ino, &child_inode);
+                            let attr = Self::file_attr(child_ino, &child_inode);
                             reply.entry(&TTL, &attr, 0);
                             return;
                         }

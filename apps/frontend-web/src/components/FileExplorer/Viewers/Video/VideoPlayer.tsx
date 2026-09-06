@@ -67,6 +67,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const previewVideoRef = useRef<HTMLVideoElement>(null);
     const originalVideoRef = useRef<HTMLVideoElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
+    const controlsRef = useRef<HTMLDivElement>(null);
     const [playing, setPlaying] = useState(false);
     const [volume, setVolume] = useState(initialVolume);
     const [controlsVisible, setControlsVisible] = useState(true);
@@ -75,6 +76,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [duration, setDuration] = useState(0);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [isNarrowLayout, setIsNarrowLayout] = useState(false);
+    // Measured height of the controls overlay so the transcript panel can keep
+    // the same 16px gap above the controls as it has to the top edge.
+    const [controlsHeight, setControlsHeight] = useState(92);
     const [activeSource, setActiveSource] = useState<'preview' | 'original'>(() => sourceUrl ? 'preview' : 'original');
     const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const onPlayStateChangeRef = useRef(onPlayStateChange);
@@ -410,6 +414,22 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         return () => observer.disconnect();
     }, []);
 
+    useLayoutEffect(() => {
+        const element = controlsRef.current;
+        if (!element) return;
+        const update = () => {
+            const height = element.getBoundingClientRect().height;
+            if (height > 0) setControlsHeight(Math.round(height));
+        };
+        update();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(update);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [isSlimTransport]);
+
+    const transcriptEdgeGap = 16;
+
     return (
         <div
             ref={wrapperRef}
@@ -507,7 +527,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </div>
 
             {/* Controls Overlay */}
-            <div style={{
+            <div ref={controlsRef} style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
                 padding: '20px',
                 background: 'linear-gradient(transparent, rgba(0,0,0,0.8))',
@@ -616,10 +636,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 placement="right"
                 style={{
                     position: 'absolute',
-                    top: 16,
-                    right: 16,
-                    bottom: 108,
-                    width: 'min(380px, calc(100% - 32px))',
+                    top: transcriptEdgeGap,
+                    right: transcriptEdgeGap,
+                    // Same breathing room above the controls as at the top edge.
+                    bottom: controlsHeight + transcriptEdgeGap,
+                    width: `min(380px, calc(100% - ${transcriptEdgeGap * 2}px))`,
                     zIndex: 20,
                 }}
             />

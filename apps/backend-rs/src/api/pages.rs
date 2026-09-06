@@ -309,14 +309,12 @@ pub async fn serve_page(
     // Traverse path if directory publish
     if page.is_dir {
         for segment in remaining.iter() {
-            let children = &current_inode.children;
-            let next = if let Some(child_id) = children.get(segment) {
-                match state.metadata.get_inode(*child_id) {
+            let next = match state.metadata.lookup(current_inode.id, segment) {
+                Ok(Some(child_id)) => match state.metadata.get_inode(child_id) {
                     Ok(Some(child)) => child,
                     _ => return StatusCode::NOT_FOUND.into_response(),
-                }
-            } else {
-                return StatusCode::NOT_FOUND.into_response();
+                },
+                _ => return StatusCode::NOT_FOUND.into_response(),
             };
             current_inode = next;
         }
@@ -339,8 +337,8 @@ pub async fn serve_page(
         // Try index files
         let index_candidates = ["index.html", "index.htm", "index.xhtml"];
         for name in index_candidates.iter() {
-            if let Some(child_ino) = current_inode.children.get(*name) {
-                if let Ok(Some(child)) = state.metadata.get_inode(*child_ino) {
+            if let Ok(Some(child_ino)) = state.metadata.lookup(current_inode.id, name) {
+                if let Ok(Some(child)) = state.metadata.get_inode(child_ino) {
                     if let Some(uuid) = &child.file_uuid {
                         if let Some(path) = state.storage.get_read_path(uuid) {
                             let mime = mime_guess::from_path(&child.name)
@@ -363,16 +361,16 @@ pub async fn serve_page(
         }
 
         // Directory listing
-        let mut entries: Vec<(String, bool)> = current_inode
-            .children
-            .iter()
-            .filter_map(|(name, ino)| {
-                state.metadata.get_inode(*ino).ok().flatten().map(|child| {
-                    (
-                        name.clone(),
-                        child.kind == crate::common::inode::FileKind::Directory,
-                    )
-                })
+        let mut entries: Vec<(String, bool)> = state
+            .metadata
+            .get_children_metadata(current_inode.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|child| {
+                (
+                    child.name.clone(),
+                    child.kind == crate::common::inode::FileKind::Directory,
+                )
             })
             .collect();
         entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));

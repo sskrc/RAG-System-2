@@ -2052,6 +2052,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [localPhotoDetailStatus, setLocalPhotoDetailStatus] = useState<PhotoDetailLoadStatus>('idle');
     const [localArchiveEntries, setLocalArchiveEntries] = useState<ArchiveEntry[]>(EMPTY_ARCHIVE_ENTRIES);
     const [isDirty, setIsDirty] = useState(false);
+    // Viewers that persist their own (non-text) document register a save
+    // callback here so the unsaved-changes close dialog can save through them.
+    const customSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+    const registerSaveHandler = useCallback((handler: (() => Promise<boolean>) | null) => {
+        customSaveRef.current = handler;
+    }, []);
     const [collabPeerCount, setCollabPeerCount] = useState(1);
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
     const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
@@ -2353,6 +2359,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     }, []);
 
     const saveCurrentContent = useCallback(async () => {
+        if (customSaveRef.current) {
+            const ok = await customSaveRef.current();
+            if (ok) setIsDirty(false);
+            return ok;
+        }
         if (!onSave) return false;
         const contentBeingSaved = latestEditContentRef.current;
         const result = await onSave();
@@ -2551,7 +2562,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     const handleSaveAndClose = async () => {
-        if (onSave) await saveCurrentContent();
+        if (onSave || customSaveRef.current) await saveCurrentContent();
         setIsCloseModalOpen(false);
         onClose();
     };
@@ -3516,7 +3527,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 const ViewerComp = viewer.component;
                                                 const vProps = viewer.propsMapper({
                                                     actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
-                                                    midiHandoff, setMidiHandoff, metadata, isShareMode, setIsDirty,
+                                                    midiHandoff, setMidiHandoff, metadata, isShareMode, setIsDirty, registerSaveHandler,
                                                     richMetadata: finalRichMetadata,
                                                     photoPreviewUrl,
                                                     photoPreviewPosterUrl,

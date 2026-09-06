@@ -4,9 +4,10 @@ import { Activity, AlertCircle, Loader2, Maximize2, PanelRight, Pause, Play, Rot
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
+import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import {
-    centerMessageStyle, checkLabelStyle, headerBarStyle, hintStyle, hintTextStyle, numberInputStyle, overlayBadgeStyle,
-    PANEL_BORDER, rowActiveStyle, rowCountStyle, rowNameStyle, rowStyle, searchInputStyle, sectionTitleStyle,
+    centerMessageStyle, checkLabelStyle, drawerPanelStyle, headerBarStyle, hintStyle, hintTextStyle, headerActionsStyle, narrowHeaderStyle, narrowTabRowStyle, numberInputStyle, tabRowStyle, overlayBadgeStyle,
+    PANEL_BORDER, rowActiveStyle, rowCountStyle, rowNameStyle, rowStyle, scrimStyle, searchInputStyle, sectionTitleStyle,
     sidePanelStyle, smallButtonActiveStyle, smallButtonStyle, TEXT_DIM, TEXT_MAIN,
 } from '../Common/previewPanelStyles';
 import { decodeMdl, exprText, looksLikeMdl, norm, parseMDL, type GraphDef, type MdlModel, type MdlVar, type VarObj, type VarRole } from './vensim/mdlModel';
@@ -192,7 +193,10 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     const [tableVars, setTableVars] = useState<string[] | null>(null);
     const [tableStride, setTableStride] = useState(1);
     const [varFilter, setVarFilter] = useState('');
-    const [showPanel, setShowPanel] = useState(!compact);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const width = useElementWidth(rootRef);
+    const narrow = width > 0 && width < NARROW_BREAKPOINT;
+    const panel = usePanelOpen(narrow, compact);
     const [flash, setFlash] = useState<string | null>(null);
     const [status, setStatus] = useState<{ x: number; y: number; k: number; w: number; h: number } | null>(null);
 
@@ -482,7 +486,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     </div>
                 </div>
             )}
-            {!compact && model && (
+            {!compact && !narrow && model && (
                 <div style={{ ...overlayBadgeStyle, left: '12px', bottom: sc ? '56px' : '12px' }}>
                     <span>{t('preview.vensim.stocks')} {stockCount}</span>
                     <span>{t('preview.vensim.flows')} {flowCount}</span>
@@ -491,7 +495,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     {status && <span>X {status.x.toFixed(0)} Y {status.y.toFixed(0)}</span>}
                 </div>
             )}
-            <div style={{ ...hintStyle, bottom: sc && !compact ? '56px' : '12px' }}>{t('preview.vensim.panZoomHint')}</div>
+            {!narrow && <div style={{ ...hintStyle, bottom: sc && !compact ? '56px' : '12px' }}>{t('preview.vensim.panZoomHint')}</div>}
             {!compact && (
                 <div style={{ position: 'absolute', top: model && model.views.length > 1 ? '48px' : '12px', right: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
@@ -674,7 +678,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     const renderPanel = () => {
         if (!model) return null;
         return (
-            <aside style={sidePanelStyle}>
+            <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
                 <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>
                     {t('preview.vensim.simulation')}<span style={{ flex: 1 }} />
                     {sc && <span style={{ textTransform: 'none' }}>{t('preview.vensim.rows', { count: sc.results.nsave })} / {sc.results.ms.toFixed(1)} ms</span>}
@@ -755,26 +759,31 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     };
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.canvas, color: '#e7ecf2', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.canvas, color: '#e7ecf2', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
             {!compact && (
-                <div style={headerBarStyle}>
+                <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <Activity size={15} color="#4f9cf5" />
-                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
-                    {currentView && model && model.views.length > 1 && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{currentView.name}</span>}
+                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{filename}</span>
+                    {currentView && model && model.views.length > 1 && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{currentView.name}</span>}
                     <div style={{ flex: 1 }} />
-                    <ViewModeTabs active={tab} items={tabItems} onChange={setTab} />
-                    {tab === 'diagram' && (
-                        <button onClick={fitDiagram} title={t('preview.fitToScreen')} style={smallButtonStyle}><Maximize2 size={13} /> {t('preview.fitToScreen')}</button>
-                    )}
+                    <div style={narrow ? narrowTabRowStyle : tabRowStyle}>
+                        <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
+                    </div>
+                    <div style={headerActionsStyle}>
+                    {/* Always rendered so the tab group keeps its position when switching modes. */}
+                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} style={{ ...smallButtonStyle, opacity: tab === 'diagram' ? 1 : 0.4, cursor: tab === 'diagram' ? 'pointer' : 'default' }}>
+                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                    </button>
                     <button
                         onClick={() => { if (!sim || sim.errors.length) { setFlash(t('preview.vensim.cannotRun')); return; } setCursorAuto(true); setOverrides(prev => new Map(prev)); setFlash(t('preview.vensim.simDone')); }}
                         style={{ ...smallButtonStyle, borderColor: '#4f9cf5', color: '#8fc0ff', fontWeight: 600 }}>
-                        <Play size={12} /> {t('preview.vensim.run')}
+                        <Play size={12} />{!narrow && <> {t('preview.vensim.run')}</>}
                     </button>
-                    <button onClick={() => setShowPanel(p => !p)} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(showPanel ? smallButtonActiveStyle : {}) }}><PanelRight size={13} /></button>
+                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(panel.open ? smallButtonActiveStyle : {}) }}><PanelRight size={13} /></button>
+                    </div>
                 </div>
             )}
-            <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
                 <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
                     {/* The diagram canvas stays mounted so its viewport survives tab switches. */}
                     <div style={{ position: 'absolute', inset: 0, visibility: tab === 'diagram' ? 'visible' : 'hidden' }}>{renderDiagram()}</div>
@@ -798,7 +807,12 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         <div style={{ position: 'absolute', left: '50%', top: '14px', transform: 'translateX(-50%)', zIndex: 7, ...msgStyle('ok'), margin: 0, boxShadow: '0 8px 24px rgba(0,0,0,.5)' }}>{flash}</div>
                     )}
                 </div>
-                {showPanel && !compact && renderPanel()}
+                {panel.open && (
+                    <>
+                        {narrow && <div style={scrimStyle} onClick={panel.close} />}
+                        {renderPanel()}
+                    </>
+                )}
             </div>
         </div>
     );

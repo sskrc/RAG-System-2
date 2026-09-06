@@ -628,7 +628,7 @@ async fn create_dir_if_not_exists(
         return Err("Write access denied".to_string());
     }
 
-    if let Some(&ino) = parent.children.get(name) {
+    if let Ok(Some(ino)) = state.metadata.lookup(parent_id, name) {
         let child = state
             .metadata
             .get_inode(ino)
@@ -716,7 +716,7 @@ pub(crate) async fn delete_existing_if_needed(
     filename: &str,
     overwrite: bool,
 ) -> Result<(), (StatusCode, String)> {
-    let Some(existing_ino) = parent.children.get(filename).copied() else {
+    let Ok(Some(existing_ino)) = state.metadata.lookup(parent.id, filename) else {
         return Ok(());
     };
 
@@ -738,22 +738,10 @@ fn remove_parent_child_link(
     parent_id: u64,
     filename: &str,
 ) -> Result<(), String> {
-    let Some(parent_arc) = state
-        .metadata
-        .get_inode(parent_id)
-        .map_err(|e| e.to_string())?
-    else {
-        return Ok(());
-    };
-
-    let mut parent = (*parent_arc).clone();
-    parent.children.remove(filename);
-    let now = std::time::SystemTime::now();
-    parent.mtime = now;
-    parent.ctime = now;
     state
         .metadata
-        .save_inode(Arc::new(parent))
+        .unlink_child(parent_id, filename)
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
@@ -885,12 +873,7 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
         return;
     }
 
-    let affected = crate::def::VirtualFS::update_visibility_recursive(
-        state.metadata.as_ref(),
-        parent_id,
-        direct_users,
-        std::collections::HashSet::new(),
-    );
+    let affected = crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), parent_id);
     for (a_ino, a_parent_ino) in affected {
         let _ = state
             .event_tx

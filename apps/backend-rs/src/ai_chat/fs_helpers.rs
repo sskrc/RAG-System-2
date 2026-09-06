@@ -810,10 +810,10 @@ pub(super) async fn resolve_inode_by_path(
         .split('/')
         .filter(|s| !s.is_empty())
     {
-        let next_id = current
-            .children
-            .get(segment)
-            .copied()
+        let next_id = state
+            .metadata
+            .lookup(current.id, segment)
+            .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("path not found: {normalized}"))?;
         let next = state
             .metadata
@@ -834,11 +834,12 @@ pub(super) async fn list_children_as_values(
     uid: u32,
 ) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
-    for (name, child_id) in &dir.children {
-        if let Some(child) = state
-            .metadata
-            .get_inode(*child_id)
-            .map_err(|e| e.to_string())?
+    for child in state
+        .metadata
+        .get_children_metadata(dir.id)
+        .map_err(|e| e.to_string())?
+    {
+        let name = child.name.clone();
         {
             if check_visible(state, &child, uid) {
                 let path = crate::util::get_full_path(state.metadata.as_ref(), child.id)
@@ -1017,14 +1018,11 @@ pub(super) async fn search_files_impl(
         }
 
         let mut children = Vec::new();
-        for child_id in dir.children.values() {
-            let Some(child) = state
-                .metadata
-                .get_inode(*child_id)
-                .map_err(|e| e.to_string())?
-            else {
-                continue;
-            };
+        for child in state
+            .metadata
+            .get_children_metadata(dir.id)
+            .map_err(|e| e.to_string())?
+        {
             if !check_visible(state, &child, uid) {
                 continue;
             }

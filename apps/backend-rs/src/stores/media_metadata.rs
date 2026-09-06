@@ -1,5 +1,9 @@
 use crate::common::inode::Inode;
 use crate::common::media_types::{extension_lower, media_kind_for_name};
+use crate::common::media_values::{
+    capture_epoch, capture_epoch_upper_bound, capture_text, exif_number, format_exposure_time,
+    format_f_number, format_focal_length, format_iso,
+};
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
 use crate::stores::db::Database;
@@ -85,25 +89,26 @@ impl MediaMetadataStore {
         metadata: &MediaMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
+        // The blob row normally exists already (the inode store creates it);
+        // make sure of it so the FK holds when metadata arrives first.
         conn.execute(
-            "DELETE FROM media_metadata WHERE ino = ?1 AND file_uuid <> ?2",
-            params![metadata.ino as i64, metadata.file_uuid],
+            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)",
+            params![metadata.file_uuid, metadata.size as i64, unix_now()],
         )?;
         conn.execute(
             r#"
             INSERT INTO media_metadata (
-                file_uuid, ino, media_type, mime, extension, size,
+                blob_id, media_type, mime, extension, size,
                 width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
                 gps_alt, place_label, full_address, postal_code,
                 camera_make, camera_model, lens_model, iso, f_number,
                 exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26,
-                ?27, ?28
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
+                ?26, ?27
             )
-            ON CONFLICT(file_uuid) DO UPDATE SET
-                ino = excluded.ino,
+            ON CONFLICT(blob_id) DO UPDATE SET
                 media_type = excluded.media_type,
                 mime = excluded.mime,
                 extension = excluded.extension,
@@ -133,7 +138,6 @@ impl MediaMetadataStore {
             "#,
             params![
                 metadata.file_uuid,
-                metadata.ino as i64,
                 metadata.media_type,
                 metadata.mime,
                 metadata.extension,
@@ -141,7 +145,7 @@ impl MediaMetadataStore {
                 metadata.width,
                 metadata.height,
                 metadata.duration_ms,
-                metadata.captured_at,
+                metadata.captured_at.as_deref().and_then(capture_epoch),
                 metadata.modified_at,
                 metadata.gps_lat,
                 metadata.gps_lon,
@@ -152,10 +156,10 @@ impl MediaMetadataStore {
                 metadata.camera_make,
                 metadata.camera_model,
                 metadata.lens_model,
-                metadata.iso,
-                metadata.f_number,
-                metadata.exposure_time,
-                metadata.focal_length,
+                metadata.iso.as_deref().and_then(exif_number),
+                metadata.f_number.as_deref().and_then(exif_number),
+                metadata.exposure_time.as_deref().and_then(exif_number),
+                metadata.focal_length.as_deref().and_then(exif_number),
                 metadata.orientation,
                 metadata.raw_metadata,
                 metadata.extracted_at,
@@ -176,7 +180,7 @@ impl MediaMetadataStore {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         conn.execute(
-            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2 WHERE file_uuid = ?3",
+            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2 WHERE blob_id = ?3",
             params![orientation, now, file_uuid],
         )?;
         Ok(())
@@ -189,17 +193,20 @@ impl MediaMetadataStore {
         let conn = self.conn.lock().unwrap();
         Ok(conn
             .query_row(
-                &media_metadata_select("WHERE file_uuid = ?1"),
+                &media_metadata_select("WHERE m.blob_id = ?1"),
                 params![file_uuid],
                 map_media_metadata,
             )
             .optional()?)
     }
 
+    /// Drop the metadata of the blob behind `ino`. Rows also disappear on
+    /// their own when the blob is removed with its last inode.
     pub fn delete_by_ino(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "DELETE FROM media_metadata WHERE ino = ?1",
+            "DELETE FROM media_metadata
+             WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
             params![ino as i64],
         )?;
         Ok(())
@@ -211,23 +218,20 @@ impl MediaMetadataStore {
         ino: u64,
         transcription_json: &Value,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let _ = ino; // transcriptions are a property of the content, not the tree position
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "DELETE FROM media_transcriptions WHERE ino = ?1 AND file_uuid <> ?2",
-            params![ino as i64, file_uuid],
+            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
+            params![file_uuid, unix_now()],
         )?;
         conn.execute(
             r#"
-            INSERT INTO media_transcriptions (
-                file_uuid, ino, transcription_json
-            ) VALUES (
-                ?1, ?2, ?3
-            )
-            ON CONFLICT(file_uuid) DO UPDATE SET
-                ino = excluded.ino,
+            INSERT INTO media_transcriptions (blob_id, transcription_json)
+            VALUES (?1, ?2)
+            ON CONFLICT(blob_id) DO UPDATE SET
                 transcription_json = excluded.transcription_json
             "#,
-            params![file_uuid, ino as i64, transcription_json.to_string()],
+            params![file_uuid, transcription_json.to_string()],
         )?;
         Ok(())
     }
@@ -239,7 +243,7 @@ impl MediaMetadataStore {
         let conn = self.conn.lock().unwrap();
         let raw = conn
             .query_row(
-                "SELECT transcription_json FROM media_transcriptions WHERE file_uuid = ?1",
+                "SELECT transcription_json FROM media_transcriptions WHERE blob_id = ?1",
                 params![file_uuid],
                 |row| row.get::<_, String>(0),
             )
@@ -254,7 +258,8 @@ impl MediaMetadataStore {
         let conn = self.conn.lock().unwrap();
         let raw = conn
             .query_row(
-                "SELECT transcription_json FROM media_transcriptions WHERE ino = ?1",
+                "SELECT transcription_json FROM media_transcriptions
+                 WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
                 params![ino as i64],
                 |row| row.get::<_, String>(0),
             )
@@ -268,7 +273,8 @@ impl MediaMetadataStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "DELETE FROM media_transcriptions WHERE ino = ?1",
+            "DELETE FROM media_transcriptions
+             WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
             params![ino as i64],
         )?;
         Ok(())
@@ -336,7 +342,7 @@ impl MediaMetadataStore {
         }
         let file_uuids = clean_strings(query.file_uuids.clone());
         if !file_uuids.is_empty() {
-            sql.push_str(" AND file_uuid IN (");
+            sql.push_str(" AND m.blob_id IN (");
             for index in 0..file_uuids.len() {
                 if index > 0 {
                     sql.push_str(", ");
@@ -348,11 +354,16 @@ impl MediaMetadataStore {
                 params.push(Box::new(file_uuid));
             }
         }
-        if let Some(date_from) = clean_optional(query.date_from.clone()) {
+        if let Some(date_from) = clean_optional(query.date_from.clone())
+            .as_deref()
+            .and_then(capture_epoch)
+        {
             sql.push_str(" AND captured_at >= ?");
             params.push(Box::new(date_from));
         }
-        if let Some(date_to) = clean_optional(query.date_to.clone()).map(inclusive_date_upper_bound)
+        if let Some(date_to) = clean_optional(query.date_to.clone())
+            .as_deref()
+            .and_then(capture_epoch_upper_bound)
         {
             sql.push_str(" AND captured_at <= ?");
             params.push(Box::new(date_to));
@@ -383,7 +394,7 @@ impl MediaMetadataStore {
         );
 
         sql.push_str(
-            " ORDER BY COALESCE(captured_at, '') DESC, COALESCE(modified_at, 0) DESC, ino DESC LIMIT ? OFFSET ?",
+            " ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, ino DESC LIMIT ? OFFSET ?",
         );
         params.push(Box::new(limit.clamp(1, 1000)));
         params.push(Box::new(offset.max(0)));
@@ -768,12 +779,14 @@ fn normalize_capture_date(value: &str) -> String {
 fn media_metadata_select(filter: &str) -> String {
     format!(
         r#"
-        SELECT file_uuid, ino, media_type, mime, extension, size,
-               width, height, duration_ms, captured_at, modified_at, gps_lat, gps_lon,
-               gps_alt, place_label, full_address, postal_code,
-               camera_make, camera_model, lens_model, iso, f_number,
-               exposure_time, focal_length, orientation, raw_metadata, extracted_at, updated_at
-        FROM media_metadata
+        SELECT m.blob_id,
+               COALESCE((SELECT MIN(i.ino) FROM inodes i WHERE i.blob_id = m.blob_id), 0) AS ino,
+               m.media_type, m.mime, m.extension, m.size,
+               m.width, m.height, m.duration_ms, m.captured_at, m.modified_at, m.gps_lat, m.gps_lon,
+               m.gps_alt, m.place_label, m.full_address, m.postal_code,
+               m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number,
+               m.exposure_time, m.focal_length, m.orientation, m.raw_metadata, m.extracted_at, m.updated_at
+        FROM media_metadata m
         {filter}
         "#
     )
@@ -792,7 +805,7 @@ fn map_media_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMetadata
         width: row.get(6)?,
         height: row.get(7)?,
         duration_ms: row.get(8)?,
-        captured_at: row.get(9)?,
+        captured_at: row.get::<_, Option<i64>>(9)?.map(capture_text),
         modified_at: row.get(10)?,
         gps_lat: row.get(11)?,
         gps_lon: row.get(12)?,
@@ -803,10 +816,10 @@ fn map_media_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMetadata
         camera_make: row.get(17)?,
         camera_model: row.get(18)?,
         lens_model: row.get(19)?,
-        iso: row.get(20)?,
-        f_number: row.get(21)?,
-        exposure_time: row.get(22)?,
-        focal_length: row.get(23)?,
+        iso: row.get::<_, Option<f64>>(20)?.map(format_iso),
+        f_number: row.get::<_, Option<f64>>(21)?.map(format_f_number),
+        exposure_time: row.get::<_, Option<f64>>(22)?.map(format_exposure_time),
+        focal_length: row.get::<_, Option<f64>>(23)?.map(format_focal_length),
         orientation: row.get(24)?,
         raw_metadata: row.get(25)?,
         extracted_at: row.get(26)?,
@@ -822,14 +835,6 @@ fn clean_optional(value: Option<String>) -> Option<String> {
 
 fn like_pattern(value: &str) -> String {
     format!("%{}%", value.trim())
-}
-
-fn inclusive_date_upper_bound(value: String) -> String {
-    if value.len() == 10 && value.as_bytes().get(4) == Some(&b'-') {
-        format!("{value}T23:59:59.999999")
-    } else {
-        value
-    }
 }
 
 fn normalize_dir_prefixes(values: Vec<String>) -> Vec<String> {
@@ -990,7 +995,7 @@ mod tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
     use crate::metadata_store_sqlite::SqliteMetadataStore;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
@@ -1072,9 +1077,7 @@ mod tests {
                 xattrs: HashMap::new(),
                 flags: 0,
                 inline_pattern: None,
-                children: BTreeMap::new(),
-                visible_users: HashMap::new(),
-                rich_metadata: None,
+                symlink_target: None,
                 storage_mode: Some(StorageMode::Object),
             }
         }
@@ -1082,9 +1085,11 @@ mod tests {
         inode_store
             .save_inode(Arc::new(test_inode(10, "file-1", "photo.jpg", 100)))
             .unwrap();
+        inode_store.link_child(1, "photo.jpg", 10).unwrap();
         inode_store
             .save_inode(Arc::new(test_inode(11, "file-2", "photo-2.jpg", 100)))
             .unwrap();
+        inode_store.link_child(1, "photo-2.jpg", 11).unwrap();
 
         let metadata = MediaMetadata {
             file_uuid: "file-1".to_string(),
@@ -1205,7 +1210,9 @@ mod tests {
 
     #[test]
     fn stores_and_replaces_media_transcriptions_by_uuid_and_ino() {
-        let store = MediaMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        let inode_store = SqliteMetadataStore::new(db).unwrap();
         let first = serde_json::json!({
             "text": "hello",
             "chunks": [
@@ -1226,14 +1233,54 @@ mod tests {
             Some(first.clone())
         );
 
+        // Transcriptions belong to the content (blob), so a second blob keeps
+        // its own row and the first is untouched.
         store.upsert_transcription("file-2", 10, &second).unwrap();
-        assert_eq!(store.get_transcription_by_uuid("file-1").unwrap(), None);
+        assert_eq!(
+            store.get_transcription_by_uuid("file-1").unwrap(),
+            Some(first.clone())
+        );
         assert_eq!(
             store.get_transcription_by_uuid("file-2").unwrap(),
             Some(second.clone())
         );
 
+        // Deleting by inode resolves the blob through the inode store.
+        let inode = Inode {
+            id: 10,
+            parent_id: 0,
+            name: "clip.mp4".to_string(),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid: Some("file-2".to_string()),
+            content_hash: None,
+            size: 1,
+            atime: SystemTime::UNIX_EPOCH,
+            mtime: SystemTime::UNIX_EPOCH,
+            ctime: SystemTime::UNIX_EPOCH,
+            crtime: SystemTime::UNIX_EPOCH,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        };
+        inode_store.save_inode(Arc::new(inode)).unwrap();
+        assert_eq!(
+            store.get_transcription_by_ino(10).unwrap(),
+            Some(second.clone())
+        );
         store.delete_transcription_by_ino(10).unwrap();
+        assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
+
+        // Removing the last inode of a blob takes the blob's rows with it.
+        store.upsert_transcription("file-2", 10, &second).unwrap();
+        inode_store.remove_inode(10).unwrap();
         assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
     }
 }

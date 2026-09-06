@@ -112,41 +112,25 @@ pub(super) async fn execute_move_file(
     if !check_writable(state, &dest_parent_arc, uid) {
         return Err("destination forbidden".to_string());
     }
-    let mut dest_parent = (*dest_parent_arc).clone();
-    if dest_parent.children.contains_key(&final_name) {
+    if matches!(
+        state.metadata.lookup(dest_parent_ino, &final_name),
+        Ok(Some(_))
+    ) {
         return Err("destination name already exists".to_string());
     }
-    let mut old_parent = state
+    state
         .metadata
-        .get_inode(inode.parent_id)
+        .rename_entry(inode.parent_id, &inode.name, dest_parent_ino, &final_name)
+        .map_err(|e| e.to_string())?;
+    let moved = state
+        .metadata
+        .get_inode(inode.id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "old parent not found".to_string())?
-        .as_ref()
-        .clone();
-    old_parent.children.remove(&inode.name);
-    old_parent.mtime = std::time::SystemTime::now();
-    old_parent.ctime = std::time::SystemTime::now();
-    state
-        .metadata
-        .save_inode(Arc::new(old_parent))
-        .map_err(|e| e.to_string())?;
-
-    let mut moved = inode.clone();
-    moved.parent_id = dest_parent_ino;
-    moved.name = final_name.clone();
-    moved.ctime = std::time::SystemTime::now();
-    state
-        .metadata
-        .save_inode(Arc::new(moved.clone()))
-        .map_err(|e| e.to_string())?;
-
-    dest_parent.children.insert(final_name.clone(), moved.id);
-    dest_parent.mtime = std::time::SystemTime::now();
-    dest_parent.ctime = std::time::SystemTime::now();
-    state
-        .metadata
-        .save_inode(Arc::new(dest_parent))
-        .map_err(|e| e.to_string())?;
+        .ok_or_else(|| "moved inode not found".to_string())?;
+    if inode.parent_id != dest_parent_ino {
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
+    }
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: moved.id,
         old_parent_ino: inode.parent_id,
@@ -184,12 +168,9 @@ pub(super) async fn execute_delete_file(
         .await
         .map_err(|e| e.to_string())?;
     let inode = inode_arc.as_ref().clone();
-    if let Ok(Some(parent_arc)) = state.metadata.get_inode(inode.parent_id) {
-        let mut parent = (*parent_arc).clone();
-        parent.children.remove(&inode.name);
-        parent.mtime = std::time::SystemTime::now();
-        parent.ctime = std::time::SystemTime::now();
-        let _ = state.metadata.save_inode(Arc::new(parent));
+    if inode.parent_id != 0 {
+        let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
     }
     // File targets already emitted FileDeleted (with uuid) inside
     // delete_recursive; only announce directory deletions here.
@@ -668,7 +649,7 @@ pub(super) async fn execute_yt_dlp_operation(
                 .to_string_lossy()
                 .to_string()
         };
-        if !overwrite && dest_dir.children.contains_key(&filename) {
+        if !overwrite && matches!(state.metadata.lookup(dest_dir.id, &filename), Ok(Some(_))) {
             return Err(format!(
                 "保存先に同名ファイルが既に存在します: {}/{}",
                 save_path.trim_end_matches('/'),

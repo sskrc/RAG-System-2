@@ -304,7 +304,9 @@ const transcriptPanelBaseStyle = (
             gap: '8px',
             color: 'var(--text-primary)',
             minHeight: 0,
-            height: '100%',
+            // Callers position this panel with explicit top/bottom offsets.
+            // A fixed height would override `bottom` and push the panel past
+            // the container's lower edge, so leave the height to the box.
             borderTopLeftRadius: '18px',
             borderBottomLeftRadius: '18px',
             borderTopRightRadius: 0,

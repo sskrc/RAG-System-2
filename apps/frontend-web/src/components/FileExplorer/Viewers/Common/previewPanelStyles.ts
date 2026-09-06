@@ -10,17 +10,66 @@ export const TEXT_DIM = 'rgba(255,255,255,0.55)';
 export const TEXT_MAIN = 'rgba(255,255,255,0.85)';
 
 export const headerBarStyle: CSSProperties = {
-    height: '40px',
+    minHeight: '40px',
     flex: '0 0 auto',
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '10px',
+    gap: '4px 10px',
     padding: '0 12px',
     borderBottom: PANEL_BORDER,
     background: 'rgba(0,0,0,0.35)',
     color: TEXT_MAIN,
     fontSize: '12px',
     minWidth: 0,
+};
+
+// Header on narrow containers: wraps, tabs drop to their own full-width row.
+export const narrowHeaderStyle: CSSProperties = {
+    padding: '6px 8px',
+    gap: '6px',
+};
+
+// Header action buttons move as one group when the header wraps.
+export const headerActionsStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    flexShrink: 0,
+    marginLeft: 'auto',
+};
+
+// Wide layout: the tab group wraps to its own row rather than squeezing its buttons.
+export const tabRowStyle: CSSProperties = {
+    flexShrink: 0,
+    display: 'flex',
+};
+
+export const narrowTabRowStyle: CSSProperties = {
+    order: 5,
+    width: '100%',
+    display: 'flex',
+    minWidth: 0,
+};
+
+// Side panel shown as a right-hand drawer over the content on narrow containers.
+export const drawerPanelStyle: CSSProperties = {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: 'min(84%, 300px)',
+    flex: 'none',
+    zIndex: 8,
+    background: 'rgba(11,14,19,0.96)',
+    boxShadow: '0 0 40px rgba(0,0,0,0.6)',
+};
+
+export const scrimStyle: CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 7,
+    background: 'rgba(0,0,0,0.45)',
 };
 
 export const sidePanelStyle: CSSProperties = {

@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Loader2, Maximize2, PanelRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
+import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import {
-    centerMessageStyle, checkLabelStyle, headerBarStyle, hintStyle, hintTextStyle, overlayBadgeStyle,
+    centerMessageStyle, checkLabelStyle, drawerPanelStyle, headerActionsStyle, headerBarStyle, hintStyle, hintTextStyle, narrowHeaderStyle, overlayBadgeStyle, scrimStyle,
     rowCountStyle, rowNameStyle, rowStyle, sectionTitleStyle, sidePanelStyle, smallButtonActiveStyle,
     smallButtonStyle, swatchStyle, TEXT_DIM,
 } from '../Common/previewPanelStyles';
@@ -38,7 +39,10 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     const [notXschem, setNotXschem] = useState<string | null>(null);
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [showLabels, setShowLabels] = useState(true);
-    const [showPanel, setShowPanel] = useState(!compact);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const width = useElementWidth(rootRef);
+    const narrow = width > 0 && width < NARROW_BREAKPOINT;
+    const panel = usePanelOpen(narrow, compact);
     const [missing, setMissing] = useState<string[]>([]);
     const [status, setStatus] = useState<{ x: number; y: number; k: number } | null>(null);
 
@@ -151,22 +155,24 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: IC_BG, color: '#e6edf3', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
+        <div ref={rootRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: IC_BG, color: '#e6edf3', position: 'relative', minHeight: compact ? '250px' : '400px' }}>
             {!compact && (
-                <div style={headerBarStyle}>
+                <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <CircuitBoard size={15} color="#4fe07a" />
-                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
-                    {loaded && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>xschem {loaded.doc.version}</span>}
+                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{filename}</span>
+                    {loaded && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>xschem {loaded.doc.version}</span>}
                     <div style={{ flex: 1 }} />
+                    <div style={headerActionsStyle}>
                     <button onClick={fitNow} title={t('preview.fitToScreen')} style={smallButtonStyle}>
-                        <Maximize2 size={13} /> {t('preview.fitToScreen')}
+                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
                     </button>
-                    <button onClick={() => setShowPanel(p => !p)} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(showPanel ? smallButtonActiveStyle : {}) }}>
+                    <button onClick={panel.toggle} title={t('preview.ic.togglePanel')} style={{ ...smallButtonStyle, ...(panel.open ? smallButtonActiveStyle : {}) }}>
                         <PanelRight size={13} />
                     </button>
+                    </div>
                 </div>
             )}
-            <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+            <div style={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
                 <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
                     <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }} />
                     {loading && (
@@ -181,7 +187,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                             <span>{error}</span>
                         </div>
                     )}
-                    {!loading && !error && loaded && !compact && (
+                    {!loading && !error && loaded && !compact && !narrow && (
                         <div style={{ ...overlayBadgeStyle, bottom: '12px', left: '12px' }}>
                             <span>{t('preview.ic.wires', { count: loaded.doc.wires.length })}</span>
                             <span>{t('preview.ic.components', { count: loaded.doc.comps.length })}</span>
@@ -189,7 +195,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                             {status && <span>Y {status.y.toFixed(1)}</span>}
                         </div>
                     )}
-                    {!loading && !error && <div style={hintStyle}>{t('preview.ic.panZoomHint')}</div>}
+                    {!loading && !error && !narrow && <div style={hintStyle}>{t('preview.ic.panZoomHint')}</div>}
                     {!compact && !loading && !error && (
                         <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
@@ -198,8 +204,10 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     )}
                 </div>
 
-                {showPanel && !compact && loaded && (
-                    <aside style={sidePanelStyle}>
+                {panel.open && loaded && (
+                    <>
+                    {narrow && <div style={scrimStyle} onClick={panel.close} />}
+                    <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
                         <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.ic.display')}</div>
                         <label style={checkLabelStyle}>
                             <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
@@ -241,6 +249,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                             </>
                         )}
                     </aside>
+                    </>
                 )}
             </div>
         </div>

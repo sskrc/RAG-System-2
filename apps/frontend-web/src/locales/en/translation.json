@@ -640,6 +640,19 @@
             "stats": "{{count}} tracks ({{playable}} playable)",
             "empty": "No tracks were found"
         },
+        "scratch": {
+            "editor": "Editor",
+            "player": "Player",
+            "save": "Save",
+            "saving": "Saving…",
+            "saved": "Saved",
+            "unsaved": "Unsaved changes",
+            "readOnly": "Read-only (cannot save)",
+            "loading": "Loading the Scratch editor…",
+            "loadFailed": "Could not load the project",
+            "saveFailed": "Save failed",
+            "shortcutHint": "Ctrl+S saves"
+        },
         "vensim": {
             "diagram": "Diagram",
             "graphs": "Graphs",

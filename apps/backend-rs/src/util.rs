@@ -16,28 +16,13 @@ pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
     }
 }
 
+/// Absolute virtual path of `ino`. One indexed lookup in the metadata store
+/// (`inode_paths`); an inode that is not linked anywhere resolves to "/".
 pub fn get_full_path(
     metadata: &dyn crate::common::metadata::MetadataStore,
     ino: u64,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-    let mut path_parts = Vec::new();
-    let mut current_ino = ino;
-
-    while current_ino != crate::common::metadata::ROOT_INODE {
-        if let Some(inode) = metadata.get_inode(current_ino)? {
-            path_parts.push(inode.name.clone());
-            current_ino = inode.parent_id;
-        } else {
-            break;
-        }
-    }
-
-    path_parts.reverse();
-    if path_parts.is_empty() {
-        Ok("/".to_string())
-    } else {
-        Ok(format!("/{}", path_parts.join("/")))
-    }
+    Ok(metadata.get_path(ino)?.unwrap_or_else(|| "/".to_string()))
 }
 
 pub fn is_uniform(data: &[u8]) -> Option<u8> {

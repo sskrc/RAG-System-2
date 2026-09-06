@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" value="notranslate">
+<title>Scratch</title>
+<style>
+  html, body, .app {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+  }
+  /* Scratch 本家と同じ最小サイズ。エディターがこれより小さい場合は iframe 内でスクロールする */
+  body.mode-editor, body.mode-editor .app {
+    min-width: 1024px;
+    min-height: 640px;
+  }
+  * { box-sizing: border-box; }
+</style>
+</head>
+<body>
+<!--
+  Scratch 公式エディタ (scratch-gui) のスタンドアロンビルド。
+  このページは同一オリジンの iframe として ScratchPreview.tsx から読み込まれ、
+  postMessage でプロジェクトの受け渡し (load / save) とモード切替を行う。
+  ?locale=ja|en  UI 言語 (scratch-gui の detectLocale がクエリから読む)
+  ?mode=editor|player  初期表示
+-->
+<script>
+  self.SCRATCH_GUI_BASE = new URL('gui/', location.href).pathname;
+</script>
+<script src="gui/scratch-gui-standalone.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var params = new URLSearchParams(location.search);
+  var initialMode = params.get('mode') === 'player' ? 'player' : 'editor';
+  var parentWin = window.parent !== window ? window.parent : null;
+
+  function post(msg, transfer) {
+    if (!parentWin) return;
+    try { parentWin.postMessage(msg, location.origin, transfer || []); }
+    catch (e) { console.error('[scratch] postMessage failed', e); }
+  }
+
+  // ---------- GUI をマウント ----------
+  var app = document.createElement('div');
+  app.className = 'app';
+  document.body.appendChild(app);
+  document.body.classList.add('mode-' + initialMode);
+
+  GUI.setAppElement(app);
+
+  // EditorState は store 生成時にしか isPlayerOnly / isFullScreen を読まないので、
+  // 初期モードはここで渡す (root.render の props では反映されない)。
+  var state = new GUI.EditorState({
+    isPlayerOnly: initialMode === 'player',
+    isFullScreen: initialMode === 'player'
+  });
+  var store = state.store;
+  var root = GUI.createStandaloneRoot(state, app);
+
+  root.render({
+    // '0' は組み込みのデフォルトプロジェクト。これを渡さないと GUI が初期化を始めない
+    projectId: GUI.defaultProjectId || '0',
+    basePath: self.SCRATCH_GUI_BASE,
+    canEditTitle: false,
+    canSave: false,            // サーバー保存はホスト側 (ScratchPreview) が担当
+    canChangeLanguage: false,  // 言語はアプリ側の i18n に従う (?locale=)
+    backpackVisible: false,
+    showComingSoon: false,
+    isTotallyNormal: true,
+    onClickLogo: function () {},
+    onUpdateProjectTitle: function () {}
+  });
+
+  // ---------- 読み込み状態 ----------
+  function loadingState() {
+    return store.getState().scratchGui.projectState.loadingState;
+  }
+  function isShowing(st) {
+    // NOT_LOADED は含めない: GUI 側がデフォルトプロジェクトを読み込み始める直前で、
+    // ここで割り込むと状態が上書きされてしまう
+    return st === 'SHOWING_WITHOUT_ID' || st === 'SHOWING_WITH_ID';
+  }
+  function dispatchIf(action) {
+    if (action) store.dispatch(action);
+  }
+
+  // 初期プロジェクト（デフォルトのネコ）の読み込みが終わるまで待つ
+  function whenReady(fn) {
+    if (isShowing(loadingState())) { fn(); return; }
+    var done = false;
+    var unsub = store.subscribe(function () {
+      if (done || !isShowing(loadingState())) return;
+      done = true;
+      unsub();
+      fn();
+    });
+  }
+
+  function titleFromFilename(name) {
+    var m = (name || '').match(/^(.*)\.sb[23]?$/i);
+    return m ? m[1].substring(0, 100) : (name || '');
+  }
+
+  function setChanged(changed) {
+    store.dispatch({ type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: !!changed });
+  }
+
+  // 「ファイル > コンピューターから読み込む」と同じ手順で VM に流し込む
+  function loadBuffer(buf, filename) {
+    var st = loadingState();
+    if (!isShowing(st)) {
+      whenReady(function () { loadBuffer(buf, filename); });
+      return;
+    }
+    dispatchIf(GUI.requestProjectUpload(st));
+    store.dispatch(GUI.openLoadingProject());
+    var vm = store.getState().scratchGui.vm;
+    var ok = false;
+    vm.loadProject(buf)
+      .then(function () {
+        ok = true;
+        store.dispatch({ type: 'projectTitle/SET_PROJECT_TITLE', title: titleFromFilename(filename) });
+        // プレイヤーモードでは緑の旗を押すまで VM が動かないので、ステージを一度描き直す
+        try { if (vm.renderer) vm.renderer.draw(); } catch (e) { /* ignore */ }
+        // 読み込み直後は「未変更」扱いにする（GUI 本体と同じ。描画が非同期なので少し遅らせる）
+        setTimeout(function () { setChanged(false); watchChanges(); });
+        post({ type: 'scratch:loaded', name: filename });
+      })
+      .catch(function (err) {
+        console.error(err);
+        post({ type: 'scratch:load-error', message: err && err.message ? err.message : String(err) });
+      })
+      .then(function () {
+        try { dispatchIf(GUI.onLoadedProject(loadingState(), false, ok)); }
+        finally { store.dispatch(GUI.closeLoadingProject()); }
+      });
+  }
+
+  // ---------- 変更検知 ----------
+  var watching = false;
+  var lastChanged = false;
+  function watchChanges() {
+    if (watching) return;
+    watching = true;
+    lastChanged = !!store.getState().scratchGui.projectChanged;
+    store.subscribe(function () {
+      var changed = !!store.getState().scratchGui.projectChanged;
+      if (changed === lastChanged) return;
+      lastChanged = changed;
+      post({ type: 'scratch:changed', changed: changed });
+    });
+  }
+
+  // ---------- 保存 (sb3 をホストへ渡す) ----------
+  function saveToHost(requestId) {
+    var vm = store.getState().scratchGui.vm;
+    var p;
+    try { p = vm.saveProjectSb3(); } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p)
+      .then(function (blob) { return blob.arrayBuffer ? blob.arrayBuffer() : new Response(blob).arrayBuffer(); })
+      .then(function (buf) {
+        post({ type: 'scratch:save-data', requestId: requestId, buffer: buf }, [buf]);
+      })
+      .catch(function (err) {
+        console.error(err);
+        post({ type: 'scratch:save-error', requestId: requestId, message: err && err.message ? err.message : String(err) });
+      });
+  }
+
+  // ---------- モード切替 ----------
+  function setMode(mode) {
+    var player = mode === 'player';
+    document.body.classList.toggle('mode-editor', !player);
+    document.body.classList.toggle('mode-player', player);
+    store.dispatch(GUI.setPlayer(player));
+    store.dispatch(GUI.setFullScreen(player));
+    // ステージのサイズは window のリサイズを見て決まるので明示的に通知する
+    setTimeout(function () { window.dispatchEvent(new Event('resize')); });
+  }
+
+  // ---------- ホストからのメッセージ ----------
+  window.addEventListener('message', function (e) {
+    if (!parentWin || e.source !== parentWin || e.origin !== location.origin) return;
+    var msg = e.data;
+    if (!msg || typeof msg.type !== 'string') return;
+    switch (msg.type) {
+      case 'scratch:load':
+        if (msg.buffer) loadBuffer(msg.buffer, msg.name || 'project.sb3');
+        break;
+      case 'scratch:save':
+        saveToHost(msg.requestId);
+        break;
+      case 'scratch:saved':
+        setChanged(false);
+        break;
+      case 'scratch:mode':
+        setMode(msg.mode);
+        break;
+      case 'scratch:stop':
+        try { store.getState().scratchGui.vm.stopAll(); } catch (err) { /* ignore */ }
+        break;
+      default:
+        break;
+    }
+  });
+
+  // Ctrl/Cmd+S はホスト側の保存に回す (ブラウザの「ページを保存」を抑止)
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'scratch:save-shortcut' });
+    }
+  }, true);
+
+  whenReady(function () {
+    watchChanges();
+    post({ type: 'scratch:ready' });
+  });
+
+  // デバッグ用
+  window.scratchStore = store;
+})();
+</script>
+</body>
+</html>

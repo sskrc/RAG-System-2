@@ -305,7 +305,9 @@ fn handle_directory_moved(
     if old_path == new_path {
         return;
     }
-    match photo_store.rename_directory_prefix(&old_path, &new_path) {
+    // Asset paths are derived from the inode tree, so nothing is rewritten;
+    // clients are only told how many assets now live under the new path.
+    match photo_store.count_assets_under_path(&new_path) {
         Ok(0) => {}
         Ok(count) => emit_photo_event(
             event_tx,
@@ -316,7 +318,7 @@ fn handle_directory_moved(
             },
         ),
         Err(e) => eprintln!(
-            "Photo event worker failed to move asset paths {} -> {}: {}",
+            "Photo event worker failed to count moved assets {} -> {}: {}",
             old_path, new_path, e
         ),
     }

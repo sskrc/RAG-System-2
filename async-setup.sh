@@ -714,6 +714,14 @@ ensure_native_stack_assets() {
   "$SCRIPT_DIR/scripts/native-stack-dist.sh" ensure
 }
 
+ensure_web_assets() {
+  # フロントエンドの大きなベンダリング済みランタイム (Scratch エディターなど) は
+  # git 管理外。GitHub Releases から public/libs/ 配下へ展開する (冪等)。
+  # ソースはコンテナへコピー/バインドされる前にここで揃えておく。
+  [[ "${INSTALL_FRONTEND:-true}" == "true" ]] || return 0
+  "$SCRIPT_DIR/scripts/web-assets-dist.sh" ensure
+}
+
 # CONFIG_FILE を読み込む。.env は source、.toml は tomllib で解釈する。
 # TOML のセクションは整理用で、キー名がそのまま設定名 (settings_table 参照)。
 # [env] セクションだけは特別で、表に無い環境変数を自由に伝搬させる逃げ道。
@@ -4243,6 +4251,7 @@ main() {
   run_timed_step "Checking required tools" require_tools
   run_timed_step "Loading configuration" source_config
   run_timed_step "Ensuring native-stack assets" ensure_native_stack_assets
+  run_timed_step "Ensuring web assets" ensure_web_assets
   run_timed_step "Persisting generated secrets" persist_generated_secrets
   run_timed_step "Launching or reusing LXD container" launch_container
   run_timed_step "Configuring LXD data mount" configure_lxd_data_mount

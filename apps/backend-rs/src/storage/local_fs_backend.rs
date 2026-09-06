@@ -208,9 +208,7 @@ impl MetadataStore for LocalFSBackend {
             xattrs: Self::load_xattrs(&path),
             flags: 0,
             inline_pattern: None,
-            children: std::collections::BTreeMap::new(),
-            visible_users: HashMap::new(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         };
 
@@ -220,17 +218,96 @@ impl MetadataStore for LocalFSBackend {
             vec![Permission::Read, Permission::Write, Permission::Delete],
         );
 
-        if kind == FileKind::Directory {
-            for entry in fs::read_dir(&path)? {
-                let entry = entry?;
-                let child_path = entry.path();
-                let child_name = entry.file_name().to_string_lossy().to_string();
-                let child_ino = self.register_path(child_path);
-                inode.children.insert(child_name, child_ino);
+        Ok(Some(Arc::new(inode)))
+    }
+
+    fn lookup(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let Some(parent_path) = self.get_path(parent) else {
+            return Ok(None);
+        };
+        let child_path = self.safe_child_path(&parent_path, name)?;
+        if !child_path.exists() {
+            return Ok(None);
+        }
+        Ok(Some(self.register_path(child_path)))
+    }
+
+    fn readdir(
+        &self,
+        parent: u64,
+    ) -> Result<Vec<crate::common::metadata::DirEntry>, Box<dyn std::error::Error + Send + Sync>>
+    {
+        let Some(parent_path) = self.get_path(parent) else {
+            return Ok(Vec::new());
+        };
+        if !parent_path.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for entry in fs::read_dir(&parent_path)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            let ino = self.register_path(entry.path());
+            out.push(crate::common::metadata::DirEntry { name, ino });
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
+    }
+
+    /// The directory entry is the file itself on a local filesystem;
+    /// `import_file` / `create_directory` already created it.
+    fn link_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(parent_path) = self.get_path(parent) {
+            let child_path = self.safe_child_path(&parent_path, name)?;
+            if child_path.exists() {
+                let mut cache = self.ino_to_path.lock().unwrap();
+                cache.insert(child, child_path);
             }
         }
+        Ok(())
+    }
 
-        Ok(Some(Arc::new(inode)))
+    fn unlink_child(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        // Removal happens in remove_inode / remove_inode_data.
+        self.lookup(parent, name)
+    }
+
+    fn rename_entry(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let old_parent_path = self
+            .get_path(old_parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", old_parent))?;
+        let new_parent_path = self
+            .get_path(new_parent)
+            .ok_or_else(|| format!("Parent inode {} is not mapped", new_parent))?;
+        let from = self.safe_child_path(&old_parent_path, old_name)?;
+        let to = self.safe_child_path(&new_parent_path, new_name)?;
+        if to.exists() {
+            return Err(format!("'{}' already exists", new_name).into());
+        }
+        fs::rename(&from, &to)?;
+        let mut cache = self.ino_to_path.lock().unwrap();
+        let ino = Self::path_to_ino(&from);
+        cache.insert(ino, to);
+        Ok(())
     }
 
     fn get_inode_by_uuid(
@@ -410,10 +487,6 @@ impl MetadataStore for LocalFSBackend {
             total = fs::metadata(path)?.len();
         }
         Ok(total)
-    }
-
-    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
     }
 
     fn create_share(

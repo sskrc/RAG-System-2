@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "repo": "sskrc/RAG-System-2",
+  "release_tag": "web-assets-20260907",
+  "archives": [
+    {
+      "name": "scratch-gui-standalone.tar.gz",
+      "size": 30409138,
+      "sha256": "3c33c4838cee861e6c9620040b68463e49edc5ce0172e3a7fb759c88dc561319",
+      "target": "apps/frontend-web/public/libs/scratch/gui"
+    }
+  ]
+}

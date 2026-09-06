@@ -1,12 +1,18 @@
 use crate::common::dedup::{DedupEvent, DedupStatsStore};
 use crate::stores::db::Database;
-use chrono::Local;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::error::Error;
 use std::sync::{Arc, Mutex};
 
 pub struct SqliteDedupStatsStore {
     conn: Mutex<Connection>,
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 impl SqliteDedupStatsStore {
@@ -40,7 +46,8 @@ impl SqliteDedupStatsStore {
 
         let mut stmt = tx.prepare("INSERT INTO dedup_events (timestamp, path, saved_bytes, event_type) VALUES (?, ?, ?, ?)")?;
         for e in events {
-            stmt.execute(params![e.timestamp, e.path, e.saved_bytes, e.event_type])?;
+            let ts = crate::common::media_values::capture_epoch(&e.timestamp).unwrap_or_else(now_secs);
+            stmt.execute(params![ts, e.path, e.saved_bytes as i64, e.event_type])?;
         }
         drop(stmt);
 
@@ -59,12 +66,10 @@ impl DedupStatsStore for SqliteDedupStatsStore {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?; // Use transaction for atomicity
 
-        let timestamp = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-
         // 1. Log event
         tx.execute(
             "INSERT INTO dedup_events (timestamp, path, saved_bytes, event_type) VALUES (?, ?, ?, ?)",
-            params![timestamp, path, bytes, event_type],
+            params![now_secs(), path, bytes as i64, event_type],
         )?;
 
         // 2. Update stats
@@ -131,11 +136,11 @@ impl DedupStatsStore for SqliteDedupStatsStore {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare("SELECT timestamp, path, saved_bytes, event_type FROM dedup_events ORDER BY id DESC LIMIT ?")?;
 
-        let rows = stmt.query_map(params![limit], |row| {
+        let rows = stmt.query_map(params![limit as i64], |row| {
             Ok(DedupEvent {
-                timestamp: row.get(0)?,
+                timestamp: crate::common::media_values::rfc3339_text(row.get::<_, i64>(0)?),
                 path: row.get(1)?,
-                saved_bytes: row.get(2)?,
+                saved_bytes: row.get::<_, i64>(2)?.max(0) as u64,
                 event_type: row.get(3)?,
             })
         })?;

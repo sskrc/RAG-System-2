@@ -37,9 +37,7 @@ async fn refresh_zip_metadata(
     if let Some(rich_meta) =
         crate::metadata_extractor::extract_inode_rich_metadata(&read_path, &inode.name).await
     {
-        let mut updated_inode = (*inode).clone();
-        updated_inode.rich_metadata = Some(rich_meta);
-        if let Err(e) = metadata.save_inode(Arc::new(updated_inode)) {
+        if let Err(e) = metadata.set_rich_metadata(inode.id, Some(rich_meta)) {
             println!(
                 "Thumbnail worker: failed to update ZIP rich metadata for {}: {}",
                 inode.name, e

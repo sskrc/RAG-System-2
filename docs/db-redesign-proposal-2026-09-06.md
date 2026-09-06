@@ -367,17 +367,70 @@ photo_assets.ino 非索引、foreign_keys は 2 ストアのみ、Multiplexed*/F
 - [x] ✅ `cargo check` 警告 0、`cargo test --lib stores::` 43 件通過 (テストは `:memory:` の代わりに `Database::open_temp()`)
 - 備考: backend が複数ある構成では backend 1 以降の DB にも photo/media/task 表が (空で) 作られる。無害だが、気になるなら段 5 で分割を検討
 
-### 段 2: 木構造 (A)
-- [ ] `inodes` から parent_id/name/nlink 撤去、`dir_entries` 単一正、`inode_paths`
-- [ ] `Inode` から `children` / `visible_users` 撤去、`readdir` / `lookup` / `get_path` を trait に追加
-- [ ] acl / xattr 個別 API、`save_inode` は 1 行
-- [ ] `inode_visibility` 集合表 + ACL 変更時再計算
-- [ ] `rich_metadata` 分離
-- [ ] vfs / util / routing / local_fs_backend の追従
+### 段 2: 木構造 (A) (2026-09-06 完了)
+- [x] ✅ `inodes` から parent_id/name/nlink 撤去、`dir_entries(parent_ino, name, child_ino)` を単一正に、`inode_paths(path PK, ino)` 実体化、
+      `acls.permission` は小文字 + CHECK (`Permission::as_str/parse`)、`acls.allow` / `dir_entries.file_type` 削除、時刻列は `*_ns`
+- [x] ✅ `Inode` から `children` / `visible_users` を撤去。`parent_id` / `name` / `nlink` は **派生フィールド** (dir_entries の先頭リンクから算出、
+      `save_inode` は書かない)。ディレクトリの nlink は btrfs 同様 1 固定
+- [x] ✅ trait に `lookup` / `readdir` / `link_child` / `unlink_child` / `rename_entry` / `get_path` を追加。
+      SQLite 実装は各 1 トランザクション (rename は `inode_paths` の前置換 UPDATE 1 文、自分の配下への移動は拒否)。
+      `get_children_metadata` は entry 読み + inodes/acls/xattrs の IN 句 3 文で N に依存しない。`get_inodes` もバルク化
+- [x] ✅ `save_inode` は inodes 1 行 + acls/xattrs の**差分**のみ書く (無条件 DELETE→INSERT を廃止)。個別 API 化 (`set_acl` 等) は
+      呼び出し側 30 箇所の改修コストに対して利得が薄いため見送り
+- [x] ✅ `visibility_cache` (件数) → `inode_visibility(ino, principal)` 集合表。`refresh_visibility(from)` が from から祖先方向に
+      再計算し、集合が変わらなくなったら停止 (`rebuild_visibility` は深さ順の全再計算)。`Inode::is_visible` は直接可視のみ、
+      ゴースト到達は `VirtualFS::is_visible` / `api::util::check_visible` がディレクトリに限って `is_visible_via_descendants` を照会
+- [x] ✅ `rich_metadata` → `inode_rich_metadata(ino PK, json)`。trait `get_rich_metadata` / `set_rich_metadata`。一覧では読まれない
+- [x] ✅ vfs (dir/link/file/attr/xattr/def)、api (files/webdav/pages/shares/upload/system/photos/util)、ai_chat、workers、
+      storage (object/local/gdrive/routing) を新 API に追従。`JsonMetadataStore` は削除しテストは SQLite へ移植
+- [x] ✅ 副産物の修正: unlink がハードリンク残存時に inode を消していた問題 (nlink>1 なら残す)、rename が既存ターゲットを
+      ハードリンク考慮なしに消していた問題、rename での自分の配下への移動を拒否
+- [x] ✅ アルバム共有の仮想ディレクトリ (`shares.rs`) は `children` を持てなくなったため、`ino = 1<<62 + album_id` の番兵 + `share_children()`
+      で photo_store から都度列挙する方式に変更
+- [x] ✅ `cargo check` 警告 0、`cargo test --lib` 184 件通過 (新規テスト: ツリー導出・ハードリンク・rename 前置換・可視性伝播/撤回・rich_metadata)
+- 備考: 段 1 で先送りした「共有 writer 1 本」は未実施。段 2 で読み経路は `open_reader()` に分離済みなので、段 4 で各ストアの
+  書き込みを `Database::writer()` に寄せるか判断する
 
-### 段 3: 識別子 (B) + 表統合 (D)
-- [ ] `blobs`、`symlink_target`、media を blob キー
-- [ ] `photo_assets` を ino キーに痩身、`photo_asset_view`、`*_asset_id → ino`
+### 段 3: 識別子 (B) + 表統合 (D) (2026-09-06 完了)
+- [x] ✅ `blobs(blob_id PK, hash UNIQUE NULL, size, ref_count, created_at)` を新設し `cas_blocks` を吸収。`inodes.blob_id → blobs` FK。
+      `save_inode` が blob 行を upsert し、`remove_inode` は最後の参照が消えた blob を削除 (media 行は CASCADE で消える)。
+      CAS API (`get/set/remove_cas_uuid`, `*_ref_count`, `get_cas_blocks`) は `blobs.hash` / `blobs.ref_count` 上で動く
+- [x] ✅ `inodes.symlink_target` を分離 (`CHECK ((kind = 2) = (symlink_target IS NOT NULL))`)。`Inode.symlink_target` フィールド追加、
+      `file_uuid` は blob id 専用に。Rust 側のフィールド名 `file_uuid` は 531 箇所の改名コストに見合わないため維持 (doc コメントで blob id と明記)
+- [x] ✅ `media_metadata` / `media_transcriptions` を `blob_id PK` に (ino 列撤去、`blobs` への FK CASCADE)。`MediaMetadata.ino` は
+      `MIN(ino) FROM inodes WHERE blob_id` の派生。transcription は内容の性質なので inode 差し替えでは消えず、blob 消滅で消える
+- [x] ✅ `photo_assets` を `ino PK` + 写真固有 17 列に痩身 (`extension` は名前由来なので残す)。EXIF/寸法/場所は `media_metadata`、
+      パス/名前は `inode_paths` / `dir_entries` から `photo_asset_view` が合成 (`id` 列 = ino)。`ASSET_SELECT_COLUMNS` はそのまま、
+      `asset_select_sql` と 3 箇所の JOIN を view に差し替えるだけで読み側は無変更。`*_asset_id` FK は `photo_assets(ino)` へ
+- [x] ✅ `rename_directory_prefix` と photo_event_worker の前置換処理を削除 (パスは派生)。`AssetsMoved` イベントは
+      `count_assets_under_path` (inode_paths の範囲条件) で件数だけ報告
+- [x] ✅ ディレクトリ絞り込みを `EXISTS (... inode_paths p WHERE p.ino = photo_asset_view.ino AND (p.path = ? OR range))` に変更。
+      ジオコーディング結果の反映先は `media_metadata` のみ (photo 側の重複列は消滅)。`update_asset_orientation` も media 側へ
+- [x] ✅ photo_store のテストは inode + media + photo の 3 ストアを同一 DB で組む `Fixture::seed` に移行 (14 テスト)。
+      `cargo check` 警告 0、`cargo test --lib` 185 件通過
+- 判断: `photo_assets.ino` / `media_metadata` から `inodes` / `blobs` への **表間 FK は宣言しない**。ルーティング層が複数 backend 構成で
+  合成するグローバル ino はこの DB の `inodes` に存在しないため (提案書 C-4 の注意事項がそのまま当たる)。view は LEFT JOIN なので
+  他 backend の資産もパス空文字で列挙は続く。単一 backend 構成が前提である旨を段 5 で再確認する
+- 副産物の修正: FUSE unlink / rename 置換で `remove_inode` を `remove_inode_data` より先に呼んでいたため物理ファイルが消えなかった順序を修正
 
-### 段 4: 型規約 (E) + 小表 (F)
-- [ ] 時刻 INTEGER 化、EXIF REAL 化、CHECK、shares NULL 許容、`system_kv`、dir_rules を ino キー
+### 段 4: 型規約 (E) + 小表 (F) (2026-09-06 完了)
+- [x] ✅ `media_metadata.captured_at` を UTC 秒 INTEGER に (EXIF は無タイムゾーンなので UTC 扱いで往復一致)。`iso` / `f_number` /
+      `exposure_time` (秒) / `focal_length` (mm) を REAL に。API/抽出器との相互変換は新モジュール `common/media_values.rs`
+      (`capture_epoch` / `capture_text` / `exif_number` / `format_*`) に集約し、`MediaMetadata` / `PhotoAsset` の API 型は文字列のまま
+      (フロントの `MediaInfoSheet` は文字列前提のため契約を変えない)。日付フィルタは epoch 境界に変換、ORDER BY の `strftime` 変換は不要になった
+- [x] ✅ `dedup_events.timestamp` をローカル時刻文字列から UTC 秒 INTEGER に (読み出しは RFC3339)
+- [x] ✅ CHECK 追加: `task_queue.status` (pending/running/waiting/failed)、`photo_face_clusters.status` (active/hidden)、
+      `photo_similarity_groups.status` (pending/notified/accepted/dismissed)、`photo_asset_faces.manual_status`
+      (none/moved/confirmed/ignored/not_a_face)、`shares.allow_*`、`photo_user_index_dir_rules.enabled`。
+      `photo_person_clusters.relation` (primary/confirmed) はコード上の集合が狭いので保留
+- [x] ✅ `AUTOINCREMENT` はログ表 (`audit_logs`, `dedup_events`) のみに残し photo 系 7 表は `INTEGER PRIMARY KEY`
+- [x] ✅ `system_params` + `system_stats` → `system_kv(key, value)` と `inode_sequence(id=1, next)`。`next_inode()` の `MAX(ino)` は
+      INTEGER PRIMARY KEY 上の 1 回の B-tree 降下なので O(1) として残す (明示 ino で保存する呼び出しへの保険)
+- [x] ✅ `shares.inode_id` を NULL 許容にし `CHECK ((inode_id IS NOT NULL) <> (photo_album_id IS NOT NULL))`。`Share.inode_id: Option<u64>`、
+      アルバム共有の `ROOT_INODE` 流用を廃止 (shares.rs / routing / sqlite の 15 箇所)
+- [x] ✅ `photo_user_index_dir_rules` を `(uid, ino)` キーに。API はパスで受け取り `resolve_directory_ino` で ino に解決、読み出しは
+      `inode_paths` からパスへ戻す。絞り込み SQL は `inode_paths` を JOIN
+- [x] ✅ `cargo check` 警告 0、`cargo test --lib` 187 件通過 (新規: media_values の往復テスト、blob 追従、shares の CHECK)
+- 保留 (段 5 判断待ち): dedup 系表と `DedupStatsStore` trait の削除可否、埋め込みの `sqlite-vec` 化、共有 writer への集約、
+  多 backend 構成での photo/media view の前提確認
+

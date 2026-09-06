@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(fk, 1);
         let reader = db.open_reader().unwrap();
         assert!(reader
-            .execute("INSERT INTO system_params (key, value) VALUES ('x', 'y')", [])
+            .execute("INSERT INTO system_kv (key, value) VALUES ('x', 'y')", [])
             .is_err());
     }
 

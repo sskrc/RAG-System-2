@@ -1,6 +1,6 @@
 use crate::backend::StorageBackend;
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
-use crate::common::metadata::{MetadataStore, ROOT_INODE};
+use crate::common::metadata::{DirEntry, MetadataStore, ROOT_INODE};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
@@ -188,21 +188,299 @@ impl RoutingMetadataStore {
         inode.id = self.to_global_ino(backend_idx, inode.id);
         inode.parent_id = self.to_global_ino(backend_idx, inode.parent_id);
 
-        // Translate children
-        let mut new_children = BTreeMap::new();
-        for (name, child_local_ino) in inode.children {
-            new_children.insert(name, self.to_global_ino(backend_idx, child_local_ino));
-        }
-        inode.children = new_children;
-
         // Set storage mode based on backend
         inode.storage_mode = Some(self.backends[backend_idx].get_storage_mode());
 
         inode
     }
+
+    /// True for the synthetic directories that only exist to hold mount points
+    /// (never for the root when a backend is mounted at `/`).
+    fn is_pure_virtual(&self, ino: u64) -> bool {
+        self.backends.len() > 1
+            && self.virtual_dirs.contains_key(&ino)
+            && !(ino == ROOT_INODE && self.root_backend_idx.is_some())
+    }
+
+    /// Entries contributed by the virtual routing layer under `parent`
+    /// (mount points and nested virtual directories).
+    fn virtual_entries(&self, parent: u64) -> Vec<DirEntry> {
+        if self.backends.len() <= 1 {
+            return Vec::new();
+        }
+        self.virtual_dirs
+            .get(&parent)
+            .map(|node| {
+                node.children
+                    .iter()
+                    .map(|(name, ino)| DirEntry {
+                        name: name.clone(),
+                        ino: *ino,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Absolute path of a virtual directory or mount point, if `ino` is one.
+    fn virtual_path(&self, ino: u64) -> Option<String> {
+        if self.backends.len() <= 1 {
+            return None;
+        }
+        if ino == ROOT_INODE {
+            return Some("/".to_string());
+        }
+        // Mount points and virtual directories are both children of some
+        // virtual node; walk up through the virtual nodes.
+        let mut parts = Vec::new();
+        let mut current = ino;
+        loop {
+            let parent = self.virtual_dirs.iter().find_map(|(parent_ino, node)| {
+                node.children
+                    .iter()
+                    .find(|(_, child)| **child == current)
+                    .map(|(name, _)| (*parent_ino, name.clone()))
+            })?;
+            parts.push(parent.1);
+            if parent.0 == ROOT_INODE {
+                break;
+            }
+            current = parent.0;
+        }
+        parts.reverse();
+        Some(format!("/{}", parts.join("/")))
+    }
+
+    fn backend_for(&self, ino: u64) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => Ok(i),
+            _ => Err(format!("inode {} is not backed by a storage backend", ino).into()),
+        }
+    }
 }
 
 impl MetadataStore for RoutingMetadataStore {
+    fn lookup(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(entry) = self
+            .virtual_entries(parent)
+            .into_iter()
+            .find(|entry| entry.name == name)
+        {
+            return Ok(Some(entry.ino));
+        }
+        if self.is_pure_virtual(parent) {
+            return Ok(None);
+        }
+        let idx = match self.get_backend_index(parent) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(None),
+        };
+        Ok(self.backends[idx]
+            .lookup(self.to_local_ino(parent), name)?
+            .map(|local| self.to_global_ino(idx, local)))
+    }
+
+    fn readdir(
+        &self,
+        parent: u64,
+    ) -> Result<Vec<DirEntry>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut entries = self.virtual_entries(parent);
+        if !self.is_pure_virtual(parent) {
+            if let Some(idx) = self.get_backend_index(parent).filter(|i| *i < self.backends.len()) {
+                for entry in self.backends[idx].readdir(self.to_local_ino(parent))? {
+                    entries.push(DirEntry {
+                        name: entry.name,
+                        ino: self.to_global_ino(idx, entry.ino),
+                    });
+                }
+            }
+        }
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        entries.dedup_by(|a, b| a.name == b.name);
+        Ok(entries)
+    }
+
+    fn get_children_metadata(
+        &self,
+        parent_ino: u64,
+    ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut out: Vec<Arc<Inode>> = Vec::new();
+        for entry in self.virtual_entries(parent_ino) {
+            if let Some(inode) = self.get_inode(entry.ino)? {
+                let mut inode = (*inode).clone();
+                inode.parent_id = parent_ino;
+                inode.name = entry.name;
+                out.push(Arc::new(inode));
+            }
+        }
+        if !self.is_pure_virtual(parent_ino) {
+            if let Some(idx) = self
+                .get_backend_index(parent_ino)
+                .filter(|i| *i < self.backends.len())
+            {
+                for inode in self.backends[idx].get_children_metadata(self.to_local_ino(parent_ino))? {
+                    let mut translated = self.translate_inode(idx, (*inode).clone());
+                    translated.parent_id = parent_ino;
+                    out.push(Arc::new(translated));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn link_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot create entries in a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        if self.get_backend_index(child) != Some(idx) {
+            return Err("Cannot link an inode into a different backend".into());
+        }
+        self.backends[idx].link_child(self.to_local_ino(parent), name, self.to_local_ino(child))
+    }
+
+    fn unlink_child(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(parent) {
+            return Err("Cannot remove entries from a virtual routing directory".into());
+        }
+        let idx = self.backend_for(parent)?;
+        Ok(self.backends[idx]
+            .unlink_child(self.to_local_ino(parent), name)?
+            .map(|local| self.to_global_ino(idx, local)))
+    }
+
+    fn rename_entry(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(old_parent) || self.is_pure_virtual(new_parent) {
+            return Err("Cannot rename entries of a virtual routing directory".into());
+        }
+        let idx = self.backend_for(old_parent)?;
+        if self.backend_for(new_parent)? != idx {
+            return Err("Moving between storage backends is not supported".into());
+        }
+        self.backends[idx].rename_entry(
+            self.to_local_ino(old_parent),
+            old_name,
+            self.to_local_ino(new_parent),
+            new_name,
+        )
+    }
+
+    fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        if let Some(path) = self.virtual_path(ino) {
+            return Ok(Some(path));
+        }
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(None),
+        };
+        let Some(local) = self.backends[idx].get_path(self.to_local_ino(ino))? else {
+            return Ok(None);
+        };
+        // Prefix with the mount point unless this backend is mounted at "/".
+        let mount = self
+            .mount_inodes
+            .get(idx)
+            .and_then(|mount_ino| self.virtual_path(*mount_ino));
+        Ok(Some(match mount {
+            Some(prefix) if prefix != "/" => {
+                if local == "/" {
+                    prefix
+                } else {
+                    format!("{prefix}{local}")
+                }
+            }
+            _ => local,
+        }))
+    }
+
+    fn is_visible_via_descendants(
+        &self,
+        ino: u64,
+        uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(ino) {
+            // Virtual directories are world-readable containers.
+            return Ok(true);
+        }
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(false),
+        };
+        self.backends[idx].is_visible_via_descendants(self.to_local_ino(ino), uid)
+    }
+
+    fn refresh_visibility(
+        &self,
+        from: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        if self.is_pure_virtual(from) {
+            return Ok(Vec::new());
+        }
+        let idx = match self.get_backend_index(from) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(Vec::new()),
+        };
+        Ok(self.backends[idx]
+            .refresh_visibility(self.to_local_ino(from))?
+            .into_iter()
+            .map(|(ino, parent)| {
+                (
+                    self.to_global_ino(idx, ino),
+                    if parent == 0 {
+                        0
+                    } else {
+                        self.to_global_ino(idx, parent)
+                    },
+                )
+            })
+            .collect())
+    }
+
+    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        for backend in &self.backends {
+            backend.rebuild_visibility()?;
+        }
+        Ok(())
+    }
+
+    fn get_rich_metadata(
+        &self,
+        ino: u64,
+    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        let idx = match self.get_backend_index(ino) {
+            Some(i) if i < self.backends.len() => i,
+            _ => return Ok(None),
+        };
+        self.backends[idx].get_rich_metadata(self.to_local_ino(ino))
+    }
+
+    fn set_rich_metadata(
+        &self,
+        ino: u64,
+        json: Option<String>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let idx = self.backend_for(ino)?;
+        self.backends[idx].set_rich_metadata(self.to_local_ino(ino), json)
+    }
     fn get_inode(
         &self,
         ino: u64,
@@ -231,14 +509,9 @@ impl MetadataStore for RoutingMetadataStore {
                 xattrs: std::collections::HashMap::new(),
                 flags: 0,
                 inline_pattern: None,
-                children: BTreeMap::new(),
-                visible_users: std::collections::HashMap::new(),
-                rich_metadata: None,
+                symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
             };
-            if let Some(root_node) = self.virtual_dirs.get(&ROOT_INODE) {
-                root.children = root_node.children.clone();
-            }
             // Add Guest Read permission to root
             root.acl
                 .entries
@@ -270,9 +543,7 @@ impl MetadataStore for RoutingMetadataStore {
                 xattrs: std::collections::HashMap::new(),
                 flags: 0,
                 inline_pattern: None,
-                children: node.children.clone(),
-                visible_users: std::collections::HashMap::new(),
-                rich_metadata: None,
+                symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
             };
             dir.acl
@@ -288,14 +559,7 @@ impl MetadataStore for RoutingMetadataStore {
 
         let local_ino = self.to_local_ino(ino);
         if let Some(inode_arc) = self.backends[idx].get_inode(local_ino)? {
-            let mut translated = self.translate_inode(idx, (*inode_arc).clone());
-            if ino == ROOT_INODE {
-                if let Some(root_node) = self.virtual_dirs.get(&ROOT_INODE) {
-                    for (name, child) in &root_node.children {
-                        translated.children.insert(name.clone(), *child);
-                    }
-                }
-            }
+            let translated = self.translate_inode(idx, (*inode_arc).clone());
             Ok(Some(Arc::new(translated)))
         } else {
             Ok(None)
@@ -333,19 +597,6 @@ impl MetadataStore for RoutingMetadataStore {
         let mut local_inode = (*inode).clone();
         local_inode.id = self.to_local_ino(inode.id);
         local_inode.parent_id = self.to_local_ino(inode.parent_id);
-
-        // Translate children back
-        let mut new_children = BTreeMap::new();
-        for (name, child_global_ino) in local_inode.children {
-            // Keep only children that actually belong to the same backend.
-            // Virtual routing nodes and mountpoints of other backends must not be
-            // persisted into a physical backend metadata store.
-            if self.get_backend_index(child_global_ino) == Some(idx) {
-                new_children.insert(name, self.to_local_ino(child_global_ino));
-            }
-        }
-        local_inode.children = new_children;
-
         self.backends[idx].save_inode(Arc::new(local_inode))
     }
 
@@ -623,13 +874,6 @@ impl MetadataStore for RoutingMetadataStore {
         crate::common::inode::StorageMode::Object // Root/Default
     }
 
-    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for backend in &self.backends {
-            let _ = backend.clear_visibility_cache();
-        }
-        Ok(())
-    }
-
     fn create_share(
         &self,
         mut share: crate::common::metadata::Share,
@@ -639,14 +883,17 @@ impl MetadataStore for RoutingMetadataStore {
                 .backends
                 .first()
                 .ok_or("No metadata backend is available")?;
-            share.inode_id = crate::common::metadata::ROOT_INODE;
+            share.inode_id = None;
             return backend.create_share(share);
         }
-        let idx = match self.get_backend_index(share.inode_id) {
+        let inode_id = share
+            .inode_id
+            .ok_or("A file share needs a target inode")?;
+        let idx = match self.get_backend_index(inode_id) {
             Some(i) if i < self.backends.len() => i,
             _ => return Err("Cannot share virtual root".into()),
         };
-        share.inode_id = self.to_local_ino(share.inode_id);
+        share.inode_id = Some(self.to_local_ino(inode_id));
         self.backends[idx].create_share(share)
     }
 
@@ -657,7 +904,7 @@ impl MetadataStore for RoutingMetadataStore {
     {
         for (i, backend) in self.backends.iter().enumerate() {
             if let Some(mut share) = backend.get_share(token)? {
-                share.inode_id = self.to_global_ino(i, share.inode_id);
+                share.inode_id = share.inode_id.map(|ino| self.to_global_ino(i, ino));
                 return Ok(Some(share));
             }
         }
@@ -683,7 +930,7 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(shares
             .into_iter()
             .map(|mut s| {
-                s.inode_id = self.to_global_ino(idx, s.inode_id);
+                s.inode_id = s.inode_id.map(|ino| self.to_global_ino(idx, ino));
                 s
             })
             .collect())
@@ -696,7 +943,7 @@ impl MetadataStore for RoutingMetadataStore {
         for (i, backend) in self.backends.iter().enumerate() {
             let shares = backend.list_all_shares()?;
             all.extend(shares.into_iter().map(|mut s| {
-                s.inode_id = self.to_global_ino(i, s.inode_id);
+                s.inode_id = s.inode_id.map(|ino| self.to_global_ino(i, ino));
                 s
             }));
         }

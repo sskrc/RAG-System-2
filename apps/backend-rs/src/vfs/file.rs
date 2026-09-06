@@ -47,7 +47,7 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut parent_inode = (*parent_inode_arc).clone();
+        let parent_inode = (*parent_inode_arc).clone();
 
         if parent_inode.kind != FileKind::Directory {
             reply.error(ENOTDIR);
@@ -64,7 +64,7 @@ impl VirtualFS {
             return;
         }
 
-        if parent_inode.children.contains_key(&name_str) {
+        if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
             reply.error(EEXIST);
             return;
         }
@@ -124,38 +124,25 @@ impl VirtualFS {
             self.metadata.get_storage_mode(),
         );
 
-        let visible_users = Self::get_all_visible_users_of_inode(&new_inode);
-
-        // Update parent
-        parent_inode.children.insert(name_str.clone(), ino);
-        let now = SystemTime::now();
-        parent_inode.mtime = now;
-        parent_inode.ctime = now;
-
-        // Save both
         if let Err(e) = self.metadata.save_inode(Arc::new(new_inode)) {
             self.log_error(ino, None, None, &format!("mknod: save_inode failed: {}", e));
             reply.error(libc::EIO);
             return;
         }
-        if let Err(e) = self.metadata.save_inode(Arc::new(parent_inode)) {
+        if let Err(e) = self.metadata.link_child(parent, &name_str, ino) {
+            let _ = self.metadata.remove_inode(ino);
             self.log_error(
                 parent,
                 None,
                 None,
-                &format!("mknod: save_parent_inode failed: {}", e),
+                &format!("mknod: link_child failed: {}", e),
             );
             reply.error(libc::EIO);
             return;
         }
 
         // Propagate visibility
-        Self::update_visibility_recursive(
-            &*self.metadata,
-            parent,
-            visible_users,
-            std::collections::HashSet::new(),
-        );
+        Self::propagate_visibility(&*self.metadata, parent);
 
         let inode = self.metadata.get_inode(ino).unwrap().unwrap();
 
@@ -197,7 +184,7 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut parent_inode = (*parent_inode_arc).clone();
+        let parent_inode = (*parent_inode_arc).clone();
 
         if parent_inode.kind != FileKind::Directory {
             reply.error(ENOTDIR);
@@ -214,7 +201,7 @@ impl VirtualFS {
             return;
         }
 
-        if parent_inode.children.contains_key(&name_str) {
+        if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
             reply.error(EEXIST);
             return;
         }
@@ -267,15 +254,6 @@ impl VirtualFS {
         // No physical file creation needed!
         new_inode.inline_pattern = Some(0);
 
-        let visible_users = Self::get_all_visible_users_of_inode(&new_inode);
-
-        // Update parent
-        parent_inode.children.insert(name_str.clone(), ino);
-        let now = SystemTime::now();
-        parent_inode.mtime = now;
-        parent_inode.ctime = now;
-
-        // Save both
         if let Err(e) = self.metadata.save_inode(Arc::new(new_inode.clone())) {
             self.log_error(
                 ino,
@@ -286,24 +264,20 @@ impl VirtualFS {
             reply.error(libc::EIO);
             return;
         }
-        if let Err(e) = self.metadata.save_inode(Arc::new(parent_inode.clone())) {
+        if let Err(e) = self.metadata.link_child(parent, &name_str, ino) {
+            let _ = self.metadata.remove_inode(ino);
             self.log_error(
                 parent,
                 None,
                 None,
-                &format!("create: save_parent_inode failed: {}", e),
+                &format!("create: link_child failed: {}", e),
             );
             reply.error(libc::EIO);
             return;
         }
 
         // Propagate visibility
-        let affected = Self::update_visibility_recursive(
-            &*self.metadata,
-            parent,
-            visible_users,
-            std::collections::HashSet::new(),
-        );
+        let affected = Self::propagate_visibility(&*self.metadata, parent);
         for (a_ino, a_parent_ino) in affected {
             let _ = self
                 .event_tx
@@ -695,7 +669,7 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut parent_inode = (*parent_inode_arc).clone();
+        let parent_inode = (*parent_inode_arc).clone();
 
         // Parent directory Write permission check (for deletion)
         if !self.check_acl(
@@ -715,9 +689,9 @@ impl VirtualFS {
             return;
         }
 
-        let ino = match parent_inode.children.remove(&name_str) {
-            Some(i) => i,
-            None => {
+        let ino = match self.metadata.lookup(parent, &name_str) {
+            Ok(Some(i)) => i,
+            _ => {
                 reply.error(ENOENT);
                 return;
             }
@@ -731,8 +705,6 @@ impl VirtualFS {
                     && req.uid() != parent_inode.owner_uid
                     && req.uid() != child_inode.owner_uid
                 {
-                    // Restore
-                    parent_inode.children.insert(name_str, ino);
                     reply.error(libc::EPERM); // or EACCES
                     return;
                 }
@@ -748,27 +720,22 @@ impl VirtualFS {
         };
         let inode = (*inode_arc).clone(); // Clone for ownership to use in refcount logic
 
-        // Calculate visibility to remove
-        let visible_users = Self::get_all_visible_users_of_inode(&inode);
+        // A hard-linked file survives as long as another name points at it.
+        let other_links_remain = inode.nlink > 1;
 
-        let now = SystemTime::now();
-        parent_inode.mtime = now;
-        parent_inode.ctime = now;
-
-        let _ = self.metadata.save_inode(Arc::new(parent_inode));
-        let _ = self.metadata.remove_inode(ino);
-
-        // Propagate visibility removal
-        if !visible_users.is_empty() {
-            Self::update_visibility_recursive(
-                &*self.metadata,
-                parent,
-                std::collections::HashSet::new(),
-                visible_users,
-            );
+        if let Err(e) = self.metadata.unlink_child(parent, &name_str) {
+            self.log_error(parent, None, None, &format!("unlink: unlink_child failed: {}", e));
+            reply.error(libc::EIO);
+            return;
+        }
+        if !other_links_remain {
+            // Data first: remove_inode_data needs the row to find the blob.
+            let _ = self.metadata.remove_inode_data(ino);
+            let _ = self.metadata.remove_inode(ino);
         }
 
-        let _ = self.metadata.remove_inode_data(ino);
+        // Propagate visibility removal
+        Self::propagate_visibility(&*self.metadata, parent);
 
         // Broadcast Event (uuid lets the RAG event worker queue rag_delete)
         let _ = self
@@ -815,7 +782,7 @@ impl VirtualFS {
                 return;
             }
         };
-        let mut old_parent = (*old_parent_arc).clone();
+        let old_parent = (*old_parent_arc).clone();
 
         if old_parent.kind != FileKind::Directory {
             reply.error(ENOTDIR);
@@ -839,9 +806,9 @@ impl VirtualFS {
             return;
         }
 
-        let ino = match old_parent.children.get(&name_str) {
-            Some(i) => *i,
-            None => {
+        let ino = match self.metadata.lookup(parent, &name_str) {
+            Ok(Some(i)) => i,
+            _ => {
                 reply.error(ENOENT);
                 return;
             }
@@ -861,23 +828,7 @@ impl VirtualFS {
             }
         }
 
-        // Remove from old_parent
-        old_parent.children.remove(&name_str);
-
-        let inode_arc = match self.metadata.get_inode(ino) {
-            Ok(Some(i)) => i,
-            _ => {
-                reply.error(ENOENT);
-                return;
-            }
-        };
-        let mut inode = (*inode_arc).clone();
-
-        // Calculate visibility of moving inode
-        let moving_visible_users = Self::get_all_visible_users_of_inode(&inode);
-
-        // Handle same-directory rename correctly
-        let mut new_parent = if parent == newparent {
+        let new_parent = if parent == newparent {
             old_parent.clone()
         } else {
             match self.metadata.get_inode(newparent) {
@@ -906,17 +857,23 @@ impl VirtualFS {
             return;
         }
 
-        if let Some(existing_ino) = new_parent.children.get(&newname_str) {
-            let existing_ino = *existing_ino;
-
+        if let Ok(Some(existing_ino)) = self.metadata.lookup(newparent, &newname_str) {
+            if existing_ino == ino {
+                // Renaming a hard link onto itself is a successful no-op.
+                reply.ok();
+                return;
+            }
             // Target exists. Check if it is a directory and not empty.
             if let Ok(Some(existing_inode_arc)) = self.metadata.get_inode(existing_ino) {
                 let existing_inode = (*existing_inode_arc).clone();
                 if existing_inode.kind == FileKind::Directory {
-                    if !existing_inode.children.is_empty() {
+                    let empty = self
+                        .metadata
+                        .readdir(existing_ino)
+                        .map(|entries| entries.is_empty())
+                        .unwrap_or(false);
+                    if !empty {
                         reply.error(libc::ENOTEMPTY);
-                        // Restore old_parent state
-                        old_parent.children.insert(name_str, ino);
                         return;
                     }
                 }
@@ -929,71 +886,34 @@ impl VirtualFS {
                         && !self.is_admin_uid(req.uid())
                     {
                         reply.error(libc::EPERM);
-                        // Restore old_parent state
-                        old_parent.children.insert(name_str, ino);
                         return;
                     }
                 }
 
-                // Safe to remove existing
-                new_parent.children.remove(&newname_str);
-
-                // --- Cleanup implementation of existing ---
-                let replaced_visible_users = Self::get_all_visible_users_of_inode(&existing_inode);
-
-                let _ = self.metadata.remove_inode(existing_ino);
-
-                if !replaced_visible_users.is_empty() {
-                    Self::update_visibility_recursive(
-                        &*self.metadata,
-                        newparent,
-                        std::collections::HashSet::new(),
-                        replaced_visible_users,
-                    );
+                // Replace the existing target.
+                let _ = self.metadata.unlink_child(newparent, &newname_str);
+                if existing_inode.nlink <= 1 {
+                    let _ = self.metadata.remove_inode_data(existing_ino);
+                    let _ = self.metadata.remove_inode(existing_ino);
                 }
-
-                let _ = self.metadata.remove_inode_data(existing_ino);
-                // --- End Cleanup ---
             }
         }
 
-        new_parent.children.insert(newname_str.clone(), ino);
-        inode.parent_id = newparent;
-        inode.name = newname_str.clone();
-
-        let now = SystemTime::now();
-        old_parent.mtime = now;
-        old_parent.ctime = now;
-        new_parent.mtime = now;
-        new_parent.ctime = now;
-        inode.ctime = now;
-
-        let _ = self.metadata.save_inode(Arc::new(inode));
-        if parent == newparent {
-            let _ = self.metadata.save_inode(Arc::new(new_parent));
-        } else {
-            let _ = self.metadata.save_inode(Arc::new(old_parent));
-            let _ = self.metadata.save_inode(Arc::new(new_parent));
+        if let Err(e) = self
+            .metadata
+            .rename_entry(parent, &name_str, newparent, &newname_str)
+        {
+            self.log_error(ino, None, None, &format!("rename: rename_entry failed: {}", e));
+            reply.error(libc::EIO);
+            return;
         }
 
         self.save_metadata();
 
-        // Propagate visibility for the move
-        if parent != newparent && !moving_visible_users.is_empty() {
-            // Remove from old tree
-            Self::update_visibility_recursive(
-                &*self.metadata,
-                parent,
-                std::collections::HashSet::new(),
-                moving_visible_users.clone(),
-            );
-            // Add to new tree
-            Self::update_visibility_recursive(
-                &*self.metadata,
-                newparent,
-                moving_visible_users,
-                std::collections::HashSet::new(),
-            );
+        // Visibility follows the subtree: refresh both sides of the move.
+        Self::propagate_visibility(&*self.metadata, parent);
+        if parent != newparent {
+            Self::propagate_visibility(&*self.metadata, newparent);
         }
 
         // Broadcast Event

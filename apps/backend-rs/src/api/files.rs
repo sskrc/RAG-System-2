@@ -499,25 +499,18 @@ mod rom_detection_tests {
 mod acl_update_tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
-    use crate::common::metadata::{Metadata, MetadataStore, ROOT_INODE};
-    use crate::metadata_store::JsonMetadataStore;
-    use std::collections::BTreeMap;
+    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::stores::db::Database;
     use std::sync::Arc;
     use std::time::SystemTime;
 
-    fn make_inode(
-        id: u64,
-        parent_id: u64,
-        name: &str,
-        kind: FileKind,
-        owner_uid: u32,
-        children: BTreeMap<String, u64>,
-    ) -> Inode {
+    fn make_inode(id: u64, kind: FileKind, owner_uid: u32) -> Inode {
         let is_dir = matches!(kind, FileKind::Directory);
         Inode {
             id,
-            parent_id,
-            name: name.to_string(),
+            parent_id: 0,
+            name: String::new(),
             kind,
             owner_uid,
             owner_gid: owner_uid,
@@ -530,65 +523,29 @@ mod acl_update_tests {
             mtime: SystemTime::now(),
             ctime: SystemTime::now(),
             crtime: SystemTime::now(),
-            nlink: if is_dir { 2 } else { 1 },
+            nlink: 1,
             rdev: 0,
             xattrs: Default::default(),
             flags: 0,
             inline_pattern: None,
-            children,
-            visible_users: Default::default(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(StorageMode::Object),
         }
     }
 
     #[test]
     fn recursive_acl_update_propagates_to_descendants() {
-        let metadata_path = std::env::temp_dir().join(format!(
-            "rag-acl-recursive-{}-{}.json",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let store = SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        // root(1) -> child(2, dir) -> grandchild(3, file), all owned by 1000.
+        store
+            .save_inode(Arc::new(make_inode(2, FileKind::Directory, 1000)))
+            .unwrap();
+        store.link_child(ROOT_INODE, "child", 2).unwrap();
+        store
+            .save_inode(Arc::new(make_inode(3, FileKind::File, 1000)))
+            .unwrap();
+        store.link_child(2, "grandchild", 3).unwrap();
 
-        let mut meta = Metadata::new();
-        meta.files.insert(
-            ROOT_INODE,
-            Arc::new(make_inode(
-                ROOT_INODE,
-                0,
-                ".",
-                FileKind::Directory,
-                0,
-                BTreeMap::from([(String::from("child"), 2)]),
-            )),
-        );
-        meta.files.insert(
-            2,
-            Arc::new(make_inode(
-                2,
-                ROOT_INODE,
-                "child",
-                FileKind::Directory,
-                1000,
-                BTreeMap::from([(String::from("grandchild"), 3)]),
-            )),
-        );
-        meta.files.insert(
-            3,
-            Arc::new(make_inode(
-                3,
-                2,
-                "grandchild",
-                FileKind::File,
-                1000,
-                BTreeMap::new(),
-            )),
-        );
-
-        let store = JsonMetadataStore::new(meta, metadata_path);
         let mut new_acl = Acl::default();
         new_acl
             .entries
@@ -598,14 +555,14 @@ mod acl_update_tests {
 
         let child = store.get_inode(2).unwrap().unwrap();
         let grandchild = store.get_inode(3).unwrap().unwrap();
-        let root = store.get_inode(ROOT_INODE).unwrap().unwrap();
 
         assert_eq!(child.acl.entries.get("1001"), Some(&vec![Permission::Read]));
         assert_eq!(
             grandchild.acl.entries.get("1001"),
             Some(&vec![Permission::Read])
         );
-        assert_eq!(root.visible_users.get("1001"), Some(&2u32));
+        // 1001 can now traverse the root because something below is visible.
+        assert!(store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 2));
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
     }
@@ -1199,13 +1156,42 @@ pub struct UpdateFileRequest {
     pub content: String,
 }
 
+/// `PUT /files/:uuid` — replace a file's contents.
+///
+/// Accepts either the legacy JSON body `{"content": "<text>"}` (text editors,
+/// draw.io) or, for any non-JSON `Content-Type` such as
+/// `application/octet-stream`, the raw request body as the new file bytes
+/// (binary editors such as the Scratch viewer saving an `.sb3`).
 pub async fn update_file_content(
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<UpdateFileRequest>,
+    body: axum::body::Bytes,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
+
+    let is_json = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|ct| {
+            ct.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        })
+        .unwrap_or(false);
+    let content: Vec<u8> = if is_json {
+        match serde_json::from_slice::<UpdateFileRequest>(&body) {
+            Ok(payload) => payload.content.into_bytes(),
+            Err(e) => {
+                return (StatusCode::BAD_REQUEST, format!("Invalid JSON payload: {}", e))
+                    .into_response();
+            }
+        }
+    } else {
+        body.to_vec()
+    };
 
     // Look up inode to check permissions
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
@@ -1218,10 +1204,7 @@ pub async fn update_file_content(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
-    let updated_inode = match state
-        .metadata
-        .replace_file_contents(inode.id, payload.content.as_bytes())
-    {
+    let updated_inode = match state.metadata.replace_file_contents(inode.id, &content) {
         Ok(updated) => updated,
         Err(e) => {
             return (
@@ -1840,7 +1823,8 @@ pub(crate) fn gather_files_recursive(
 
         match inode.kind {
             crate::common::inode::FileKind::Directory => {
-                for (name, &child_ino) in &inode.children {
+                for entry in state.metadata.readdir(ino).unwrap_or_default() {
+                    let (name, child_ino) = (entry.name, entry.ino);
                     let path = if current_path.is_empty() {
                         name.clone()
                     } else {
@@ -2051,7 +2035,7 @@ pub async fn create_directory(
         Ok(None) => return (StatusCode::NOT_FOUND, "Parent directory not found").into_response(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let mut parent = (*parent_arc).clone();
+    let parent = (*parent_arc).clone();
 
     if parent.kind != FileKind::Directory {
         return (StatusCode::BAD_REQUEST, "Parent is not a directory").into_response();
@@ -2061,15 +2045,10 @@ pub async fn create_directory(
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
 
-    if parent.children.contains_key(&payload.name) {
+    if let Ok(Some(existing_ino)) = state.metadata.lookup(payload.parent_id, &payload.name) {
         if payload.overwrite.unwrap_or(false) {
-            let existing_ino = parent.children.get(&payload.name).unwrap();
-            let _ = delete_recursive(&state, *existing_ino).await;
-            parent.children.remove(&payload.name);
-            let now = std::time::SystemTime::now();
-            parent.mtime = now;
-            parent.ctime = now;
-            let _ = state.metadata.save_inode(Arc::new(parent.clone()));
+            let _ = delete_recursive(&state, existing_ino).await;
+            let _ = state.metadata.unlink_child(payload.parent_id, &payload.name);
         } else {
             return (StatusCode::CONFLICT, "Directory already exists").into_response();
         }
@@ -2118,12 +2097,7 @@ pub async fn create_directory(
     // 5. Propagate Visibility
     let direct_users = crate::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
     if !direct_users.is_empty() {
-        crate::def::VirtualFS::update_visibility_recursive(
-            state.metadata.as_ref(),
-            payload.parent_id,
-            direct_users,
-            std::collections::HashSet::new(),
-        );
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), payload.parent_id);
     }
 
     // 5. Broadcast Event
@@ -2234,23 +2208,10 @@ fn apply_acl_update(
             .map_err(|e| e.to_string())?;
         outcome.modified.push((inode.id, parent_ino));
 
-        if parent_ino != 0 {
-            let added_users = new_direct_users
-                .difference(&old_direct_users)
-                .cloned()
-                .collect::<std::collections::HashSet<_>>();
-            let removed_users = old_direct_users
-                .difference(&new_direct_users)
-                .cloned()
-                .collect::<std::collections::HashSet<_>>();
+        if parent_ino != 0 && new_direct_users != old_direct_users {
             outcome
                 .visibility
-                .extend(crate::def::VirtualFS::update_visibility_recursive(
-                    metadata,
-                    parent_ino,
-                    added_users,
-                    removed_users,
-                ));
+                .extend(crate::def::VirtualFS::propagate_visibility(metadata, parent_ino));
         }
 
         if recursive && inode.kind == FileKind::Directory {
@@ -2421,13 +2382,8 @@ pub async fn delete_file(
 
     // 3. Update Parent
     if inode.parent_id != 0 {
-        if let Ok(Some(parent_arc)) = state.metadata.get_inode(inode.parent_id) {
-            let mut parent = (*parent_arc).clone();
-            parent.children.remove(&inode.name);
-            parent.mtime = std::time::SystemTime::now();
-            parent.ctime = std::time::SystemTime::now();
-            let _ = state.metadata.save_inode(Arc::new(parent));
-        }
+        let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
     }
 
     // 4. Broadcast Event (file targets already emitted their FileDeleted —
@@ -2473,7 +2429,13 @@ pub fn delete_recursive<'a>(
 
         match inode.kind {
             crate::common::inode::FileKind::Directory => {
-                let children: Vec<u64> = inode.children.values().cloned().collect();
+                let children: Vec<u64> = state
+                    .metadata
+                    .readdir(ino)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|entry| entry.ino)
+                    .collect();
                 for child_ino in children {
                     delete_recursive(state, child_ino).await?;
                 }
@@ -2522,14 +2484,15 @@ fn copy_name_candidate(name: &str, copy_index: usize) -> String {
     }
 }
 
-fn unique_child_name(parent: &Inode, desired_name: &str) -> String {
-    if !parent.children.contains_key(desired_name) {
+fn unique_child_name(state: &Arc<super::ApiState>, parent_ino: u64, desired_name: &str) -> String {
+    let taken = |name: &str| matches!(state.metadata.lookup(parent_ino, name), Ok(Some(_)));
+    if !taken(desired_name) {
         return desired_name.to_string();
     }
 
     for copy_index in 1..10_000 {
         let candidate = copy_name_candidate(desired_name, copy_index);
-        if !parent.children.contains_key(&candidate) {
+        if !taken(&candidate) {
             return candidate;
         }
     }
@@ -2645,7 +2608,7 @@ fn copy_inode_recursive(
         return Ok(None);
     }
 
-    let copied_name = unique_child_name(&dest_parent, &source.name);
+    let copied_name = unique_child_name(state, dest_parent_ino, &source.name);
     let (owner_uid, owner_gid, mode, acl) = inherited_child_metadata(&dest_parent, &source, uid);
 
     match source.kind {
@@ -2665,7 +2628,7 @@ fn copy_inode_recursive(
                     owner_gid,
                     mode,
                     acl,
-                    source.rich_metadata.clone(),
+                    state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
                 .map_err(|e| e.to_string())?;
 
@@ -2700,7 +2663,13 @@ fn copy_inode_recursive(
                     name: copied_name,
                 });
 
-            let children: Vec<u64> = source.children.values().copied().collect();
+            let children: Vec<u64> = state
+                .metadata
+                .readdir(source.id)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|entry| entry.ino)
+                .collect();
             for child_ino in children {
                 let _ = copy_inode_recursive(state, child_ino, copied_dir_arc.id, uid)?;
             }
@@ -2741,29 +2710,21 @@ pub async fn rename_file(
     }
 
     // Check if target name already exists in parent
-    if let Ok(Some(parent_arc)) = state.metadata.get_inode(parent_ino) {
-        if parent_arc.children.contains_key(&new_name) {
-            return (StatusCode::CONFLICT, "Target name already exists").into_response();
-        }
+    if matches!(state.metadata.lookup(parent_ino, &new_name), Ok(Some(_))) {
+        return (StatusCode::CONFLICT, "Target name already exists").into_response();
     }
 
-    // Update parent
-    if let Ok(Some(parent_arc)) = state.metadata.get_inode(parent_ino) {
-        let mut parent = (*parent_arc).clone();
-        let now = std::time::SystemTime::now();
-        parent.children.remove(&inode_arc.name);
-        parent.children.insert(new_name.clone(), ino);
-        parent.mtime = now;
-        parent.ctime = now;
-        let _ = state.metadata.save_inode(Arc::new(parent));
+    let old_name = inode_arc.name.clone();
+    if let Err(e) = state
+        .metadata
+        .rename_entry(parent_ino, &old_name, parent_ino, &new_name)
+    {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Failed to rename: {}", e),
+        )
+            .into_response();
     }
-
-    // Update inode
-    let mut updated_inode = (*inode_arc).clone();
-    let old_name = updated_inode.name.clone();
-    updated_inode.name = new_name.clone();
-    updated_inode.ctime = std::time::SystemTime::now();
-    let _ = state.metadata.save_inode(Arc::new(updated_inode));
 
     // Broadcast Event
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
@@ -2801,7 +2762,7 @@ pub async fn batch_move_files(
         Ok(Some(i)) if i.kind == crate::common::inode::FileKind::Directory => i,
         _ => return (StatusCode::BAD_REQUEST, "Invalid destination").into_response(),
     };
-    let mut dest_parent = (*dest_parent_arc).clone();
+    let dest_parent = (*dest_parent_arc).clone();
 
     // Check dest parent writable
     if !check_writable(&state, &dest_parent, uid) {
@@ -2814,37 +2775,34 @@ pub async fn batch_move_files(
             if !check_writable(&state, &inode_arc, uid) {
                 continue;
             }
-            let mut inode = (*inode_arc).clone();
+            let inode = (*inode_arc).clone();
             let old_parent_ino = inode.parent_id;
             let name = inode.name.clone();
 
-            if old_parent_ino == dest_parent_ino {
+            if old_parent_ino == dest_parent_ino || old_parent_ino == 0 {
                 continue;
             }
 
             // Check if name conflict at destination
-            if dest_parent.children.contains_key(&name) {
+            if matches!(state.metadata.lookup(dest_parent_ino, &name), Ok(Some(_))) {
+                continue;
+            }
+            // A directory cannot be moved into itself.
+            if inode.kind == crate::common::inode::FileKind::Directory
+                && is_descendant_or_same(&state, ino, dest_parent_ino).unwrap_or(true)
+            {
                 continue;
             }
 
-            // Move logic
-            // 1. Remove from old parent
-            if let Ok(Some(old_parent_arc)) = state.metadata.get_inode(old_parent_ino) {
-                let mut old_parent = (*old_parent_arc).clone();
-                let now = std::time::SystemTime::now();
-                old_parent.children.remove(&name);
-                old_parent.mtime = now;
-                old_parent.ctime = now;
-                let _ = state.metadata.save_inode(Arc::new(old_parent));
+            if state
+                .metadata
+                .rename_entry(old_parent_ino, &name, dest_parent_ino, &name)
+                .is_err()
+            {
+                continue;
             }
-
-            // 2. Update inode
-            inode.parent_id = dest_parent_ino;
-            inode.ctime = std::time::SystemTime::now();
-            let _ = state.metadata.save_inode(Arc::new(inode));
-
-            // 3. Add to new parent
-            dest_parent.children.insert(name.clone(), ino);
+            crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), old_parent_ino);
+            crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
 
             // Broadcast Event
             let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
@@ -2860,11 +2818,6 @@ pub async fn batch_move_files(
     }
 
     if moved_count > 0 {
-        let now = std::time::SystemTime::now();
-        dest_parent.mtime = now;
-        dest_parent.ctime = now;
-        let _ = state.metadata.save_inode(Arc::new(dest_parent));
-
         // Log Audit
         let _ = state.metadata.log_audit(crate::common::audit::AuditEntry {
             id: None,

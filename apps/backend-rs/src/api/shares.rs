@@ -148,7 +148,7 @@ pub async fn create_share(
 
     let share = Share {
         token: token.clone(),
-        inode_id: ino,
+        inode_id: Some(ino),
         password_hash,
         expires_at,
         created_at: now,
@@ -290,7 +290,7 @@ pub async fn create_photo_album_share(
         .metadata
         .create_share(Share {
             token: token.clone(),
-            inode_id: crate::common::metadata::ROOT_INODE,
+            inode_id: None,
             password_hash,
             expires_at,
             created_at: now,
@@ -406,7 +406,10 @@ pub async fn list_all_shares(
             continue;
         }
 
-        let inode = state.metadata.get_inode(s.inode_id).map_err(|e| {
+        let Some(inode_id) = s.inode_id else {
+            continue;
+        };
+        let inode = state.metadata.get_inode(inode_id).map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Database error: {}", e),
@@ -471,7 +474,9 @@ pub async fn delete_share(
         let can_delete = if share.photo_album_id.is_some() {
             is_admin || share.created_by == uid
         } else {
-            let inode = state.metadata.get_inode(share.inode_id).unwrap_or(None);
+            let inode = share
+                .inode_id
+                .and_then(|ino| state.metadata.get_inode(ino).unwrap_or(None));
             is_admin || share.created_by == uid || inode.is_some_and(|i| i.can_write(uid, 1000))
         };
 
@@ -880,46 +885,27 @@ fn unique_album_child_name(
     }
 }
 
-fn build_album_share_inode(
+/// Synthetic inode numbers for album shares: `ALBUM_SHARE_INODE_BASE + album_id`.
+/// Real inodes never reach this range (backends use `(idx + 1) << 48` at most).
+pub(crate) const ALBUM_SHARE_INODE_BASE: u64 = 1 << 62;
+
+fn album_share_id(inode: &crate::common::inode::Inode) -> Option<i64> {
+    (inode.id >= ALBUM_SHARE_INODE_BASE).then(|| (inode.id - ALBUM_SHARE_INODE_BASE) as i64)
+}
+
+/// `(name, asset inode)` for every asset of an album share, with names made
+/// unique the same way a directory listing would.
+fn album_share_entries(
     state: &Arc<ApiState>,
-    share: &Share,
+    owner_uid: u32,
     album_id: i64,
-) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
-    let album = state
-        .photo_store
-        .get_album(album_id, share.created_by)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((StatusCode::NOT_FOUND, "Photo album not found".to_string()))?;
+) -> Result<Vec<(String, Arc<crate::common::inode::Inode>)>, (StatusCode, String)> {
     let asset_ids = state
         .photo_store
-        .list_album_asset_ids(album_id, share.created_by)
+        .list_album_asset_ids(album_id, owner_uid)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-
-    let anchor = state
-        .metadata
-        .get_inode(share.inode_id)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or((
-            StatusCode::NOT_FOUND,
-            "Share storage anchor not found".to_string(),
-        ))?;
-    let mut inode = crate::api::files::inode_for_response(state.as_ref(), &anchor);
-    inode.id = 0;
-    inode.parent_id = 0;
-    inode.name = album.title;
-    inode.kind = crate::common::inode::FileKind::Directory;
-    inode.owner_uid = share.created_by;
-    inode.file_uuid = None;
-    inode.content_hash = None;
-    inode.size = 0;
-    inode.children.clear();
-    let album_time =
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(album.updated_at.max(0) as u64);
-    inode.atime = album_time;
-    inode.mtime = album_time;
-    inode.ctime = album_time;
-    inode.crtime = album_time;
-
+    let mut names: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    let mut out = Vec::new();
     for asset_id in asset_ids {
         let Some(asset) = state
             .photo_store
@@ -935,17 +921,97 @@ fn build_album_share_inode(
         else {
             continue;
         };
-        if !crate::api::util::check_visible(state, &asset_inode, share.created_by)
+        if !crate::api::util::check_visible(state, &asset_inode, owner_uid)
             || !state
                 .photo_store
-                .asset_index_visible_for_user(share.created_by, &asset)
+                .asset_index_visible_for_user(owner_uid, &asset)
                 .unwrap_or(true)
         {
             continue;
         }
-        let child_name = unique_album_child_name(&inode.children, &asset.filename, asset.id);
+        let child_name = unique_album_child_name(&names, &asset.filename, asset.id);
+        names.insert(child_name.clone(), asset_inode.id);
+        out.push((child_name, asset_inode));
+    }
+    Ok(out)
+}
+
+/// Directory entries of a share root or any directory below it. Album shares
+/// are synthetic directories whose entries come from the photo store.
+fn share_children(
+    state: &Arc<ApiState>,
+    inode: &crate::common::inode::Inode,
+) -> Result<Vec<(String, u64)>, (StatusCode, String)> {
+    if let Some(album_id) = album_share_id(inode) {
+        return Ok(album_share_entries(state, inode.owner_uid, album_id)?
+            .into_iter()
+            .map(|(name, child)| (name, child.id))
+            .collect());
+    }
+    Ok(state
+        .metadata
+        .readdir(inode.id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .into_iter()
+        .map(|entry| (entry.name, entry.ino))
+        .collect())
+}
+
+fn share_lookup(
+    state: &Arc<ApiState>,
+    inode: &crate::common::inode::Inode,
+    name: &str,
+) -> Result<Option<u64>, (StatusCode, String)> {
+    if album_share_id(inode).is_some() {
+        return Ok(share_children(state, inode)?
+            .into_iter()
+            .find(|(child_name, _)| child_name == name)
+            .map(|(_, ino)| ino));
+    }
+    state
+        .metadata
+        .lookup(inode.id, name)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+fn build_album_share_inode(
+    state: &Arc<ApiState>,
+    share: &Share,
+    album_id: i64,
+) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
+    let album = state
+        .photo_store
+        .get_album(album_id, share.created_by)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((StatusCode::NOT_FOUND, "Photo album not found".to_string()))?;
+
+    // The synthetic album directory borrows the root's attributes.
+    let anchor = state
+        .metadata
+        .get_inode(crate::common::metadata::ROOT_INODE)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or((
+            StatusCode::NOT_FOUND,
+            "Share storage anchor not found".to_string(),
+        ))?;
+    let mut inode = crate::api::files::inode_for_response(state.as_ref(), &anchor);
+    inode.id = ALBUM_SHARE_INODE_BASE + album_id as u64;
+    inode.parent_id = 0;
+    inode.name = album.title;
+    inode.kind = crate::common::inode::FileKind::Directory;
+    inode.owner_uid = share.created_by;
+    inode.file_uuid = None;
+    inode.content_hash = None;
+    inode.size = 0;
+    let album_time =
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(album.updated_at.max(0) as u64);
+    inode.atime = album_time;
+    inode.mtime = album_time;
+    inode.ctime = album_time;
+    inode.crtime = album_time;
+
+    for (_, asset_inode) in album_share_entries(state, share.created_by, album_id)? {
         inode.size = inode.size.saturating_add(asset_inode.size);
-        inode.children.insert(child_name, asset_inode.id);
     }
 
     Ok(Arc::new(inode))
@@ -962,9 +1028,12 @@ pub(crate) fn load_public_share(
         return Ok((share, album_inode));
     }
 
+    let root_ino = share
+        .inode_id
+        .ok_or((StatusCode::NOT_FOUND, "Share has no target".to_string()))?;
     let root_inode = state
         .metadata
-        .get_inode(share.inode_id)
+        .get_inode(root_ino)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((
             StatusCode::NOT_FOUND,
@@ -1004,13 +1073,13 @@ fn resolve_shared_inode(
                     "Cannot navigate into a file".to_string(),
                 ));
             }
-            let child_ino = current_inode.children.get(part).ok_or((
+            let child_ino = share_lookup(state, &current_inode, part)?.ok_or((
                 StatusCode::NOT_FOUND,
                 format!("Path part not found: {}", part),
             ))?;
             let child = state
                 .metadata
-                .get_inode(*child_ino)
+                .get_inode(child_ino)
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
                 .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
             if !crate::api::util::check_visible(state, &child, uid) {
@@ -1035,10 +1104,9 @@ fn resolve_shared_inode_by_uuid(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()))?;
 
-    if root_inode
-        .children
-        .values()
-        .any(|inode_id| *inode_id == candidate.id)
+    if share_children(state, &root_inode)?
+        .iter()
+        .any(|(_, inode_id)| *inode_id == candidate.id)
     {
         if crate::api::util::check_visible(state, &candidate, uid) {
             return Ok(candidate);
@@ -1526,7 +1594,7 @@ pub async fn delete_public_share_path(
         query.get("uuid"),
         query.get("path"),
     )?;
-    if inode.id == share.inode_id {
+    if Some(inode.id) == share.inode_id {
         return Err((
             StatusCode::BAD_REQUEST,
             "Cannot delete shared root".to_string(),
@@ -1558,7 +1626,7 @@ pub async fn rename_public_share_path(
         payload.uuid.as_ref(),
         payload.path.as_ref(),
     )?;
-    if inode.id == share.inode_id {
+    if Some(inode.id) == share.inode_id {
         return Err((
             StatusCode::BAD_REQUEST,
             "Cannot rename shared root".to_string(),
@@ -2917,7 +2985,7 @@ pub async fn get_public_share_content(
     if inode.kind == crate::common::inode::FileKind::Directory {
         // Return children list, limited metadata
         let mut children = Vec::new();
-        for (name, &child_ino) in &inode.children {
+        for (name, child_ino) in share_children(&state, &inode)? {
             if let Ok(Some(child_arc)) = state.metadata.get_inode(child_ino) {
                 if !crate::api::util::check_visible(&state, &child_arc, share.created_by) {
                     continue;
@@ -3076,8 +3144,8 @@ pub async fn get_public_share_download(
     } else {
         if share.photo_album_id.is_some() && inode.id == root_inode.id {
             let mut files_to_zip = Vec::new();
-            for (name, child_ino) in &inode.children {
-                let Ok(Some(child)) = state.metadata.get_inode(*child_ino) else {
+            for (name, child_ino) in share_children(&state, &inode)? {
+                let Ok(Some(child)) = state.metadata.get_inode(child_ino) else {
                     continue;
                 };
                 if child.kind != crate::common::inode::FileKind::File
@@ -3196,11 +3264,10 @@ fn share_relative_path(
     if inode.id == root_inode.id {
         return Ok(inode.name.clone());
     }
-    if root_inode.id == 0 {
-        return root_inode
-            .children
-            .iter()
-            .find_map(|(name, child_ino)| (*child_ino == inode.id).then(|| name.clone()))
+    if album_share_id(root_inode).is_some() {
+        return share_children(state, root_inode)?
+            .into_iter()
+            .find_map(|(name, child_ino)| (child_ino == inode.id).then_some(name))
             .ok_or((StatusCode::NOT_FOUND, "File not found".to_string()));
     }
 

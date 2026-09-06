@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::SystemTime,
@@ -215,9 +215,7 @@ impl VirtualFS {
             xattrs: HashMap::new(),
             flags: 0,
             inline_pattern: None,
-            children: BTreeMap::new(),
-            visible_users: std::collections::HashMap::new(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(storage_mode),
         }
     }
@@ -233,7 +231,8 @@ impl VirtualFS {
         in_session_set || crate::common::admin_groups::resolver().is_admin(uid)
     }
 
-    /// Check if a node is visible to the user.
+    /// Check if a node is visible to the user: directly (owner/ACL/admin) or,
+    /// for directories, because something below it is visible to them.
     pub fn is_visible(&self, inode: &Inode, uid: u32, _gid: u32) -> bool {
         {
             let admins = self
@@ -244,7 +243,14 @@ impl VirtualFS {
                 return true;
             }
         }
-        crate::common::admin_groups::resolver().is_admin(uid)
+        if crate::common::admin_groups::resolver().is_admin(uid) {
+            return true;
+        }
+        inode.kind == FileKind::Directory
+            && self
+                .metadata
+                .is_visible_via_descendants(inode.id, uid)
+                .unwrap_or(false)
     }
 
     pub fn check_acl(
@@ -265,150 +271,31 @@ impl VirtualFS {
         crate::common::admin_groups::resolver().is_admin(uid)
     }
 
-    /// Calculate the set of users who can see a specific inode (directly).
+    /// Principals (uid strings or "*") who can see `inode` directly.
     pub fn get_direct_visible_users(inode: &Inode) -> std::collections::HashSet<String> {
-        let mut users = std::collections::HashSet::new();
-        users.insert(inode.owner_uid.to_string());
-        for (user, perms) in &inode.acl.entries {
-            if perms.contains(&crate::common::inode::Permission::Read) {
-                users.insert(user.clone());
-            }
-        }
-        users
+        inode.direct_visible_principals()
     }
 
-    /// Helper to gather all users who should propagate visibility from a child
-    pub fn get_all_visible_users_of_inode(inode: &Inode) -> std::collections::HashSet<String> {
-        let mut users = Self::get_direct_visible_users(inode);
-        // Also include users who can see the child because of *its* children (recursive)
-        for (u, _) in &inode.visible_users {
-            users.insert(u.clone());
-        }
-        users
-    }
-
-    /// Recursively update visibility up the tree.
-    /// added_users: Users gaining visibility from a child.
-    /// removed_users: Users losing visibility from a child.
-    /// Returns: List of (ino, parent_ino) pairs where visibility transitioned (0 <-> 1).
-    pub fn update_visibility_recursive(
-        metadata: &dyn MetadataStore,
-        start_parent_id: u64,
-        added_users: std::collections::HashSet<String>,
-        removed_users: std::collections::HashSet<String>,
-    ) -> Vec<(u64, u64)> {
-        if added_users.is_empty() && removed_users.is_empty() {
-            return Vec::new();
-        }
-
-        let mut affected_inos = Vec::new();
-        let mut curr_id = start_parent_id;
-        let mut loop_detector = std::collections::HashSet::new();
-
-        // We need to propagate changes up.
-        // Current set of users to add/remove for the *next* iteration (parent)
-        let mut pending_add = added_users;
-        let mut pending_remove = removed_users;
-
-        loop {
-            if loop_detector.contains(&curr_id) {
-                break;
-            }
-            loop_detector.insert(curr_id);
-
-            if pending_add.is_empty() && pending_remove.is_empty() {
-                break;
-            }
-
-            if let Ok(Some(inode_arc)) = metadata.get_inode(curr_id) {
-                let mut inode = (*inode_arc).clone();
-                let mut next_add = std::collections::HashSet::new();
-                let mut next_remove = std::collections::HashSet::new();
-                let mut changed = false;
-                let mut visibility_transition = false;
-
-                // Process Adds
-                for u in &pending_add {
-                    let count = inode.visible_users.entry(u.clone()).or_insert(0);
-                    if *count == 0 {
-                        // 0 -> 1 Transition: Visibility gained for this node
-                        next_add.insert(u.clone());
-                        visibility_transition = true;
-                    }
-                    *count += 1;
-                    changed = true;
-                }
-
-                // Process Removes
-                for u in &pending_remove {
-                    if let std::collections::hash_map::Entry::Occupied(mut entry) =
-                        inode.visible_users.entry(u.clone())
-                    {
-                        let count = entry.get_mut();
-                        if *count > 0 {
-                            *count -= 1;
-                            changed = true;
-                            if *count == 0 {
-                                // 1 -> 0 Transition: Visibility lost for this node
-                                entry.remove();
-                                next_remove.insert(u.clone());
-                                visibility_transition = true;
-                            }
-                        }
-                    }
-                }
-
-                if changed {
-                    let _ = metadata.save_inode(Arc::new(inode.clone()));
-                    if visibility_transition {
-                        affected_inos.push((inode.id, inode.parent_id));
-                    }
-                }
-
-                // Prepare for next iteration
-                pending_add = next_add;
-                pending_remove = next_remove;
-
-                let next_parent = inode.parent_id;
-                if next_parent == curr_id {
-                    break; // Root
-                }
-                curr_id = next_parent;
-            } else {
-                break;
+    /// Recompute the descendant-visibility index from `from` up to the root
+    /// after a change below `from` (create, delete, move, ACL edit).
+    /// Returns `(ino, parent_ino)` of every directory whose set changed so
+    /// callers can broadcast `AclUpdated`.
+    pub fn propagate_visibility(metadata: &dyn MetadataStore, from: u64) -> Vec<(u64, u64)> {
+        match metadata.refresh_visibility(from) {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::warn!("visibility refresh from {} failed: {}", from, e);
+                Vec::new()
             }
         }
-        affected_inos
     }
 
     pub fn rebuild_visibility_cache(
         metadata: &dyn MetadataStore,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        println!("Rebuilding visibility cache...");
-        metadata.clear_visibility_cache()?;
-
-        let mut offset = 0;
-        let limit = 100;
-        loop {
-            let inodes = metadata.list_inodes(limit, offset)?;
-            if inodes.is_empty() {
-                break;
-            }
-
-            for inode in inodes {
-                let direct_users = Self::get_direct_visible_users(&inode);
-                if !direct_users.is_empty() && inode.parent_id != 0 {
-                    Self::update_visibility_recursive(
-                        metadata,
-                        inode.parent_id,
-                        direct_users,
-                        HashSet::new(),
-                    );
-                }
-            }
-            offset += limit;
-        }
-        println!("Visibility cache rebuild complete.");
+        println!("Rebuilding visibility index...");
+        metadata.rebuild_visibility()?;
+        println!("Visibility index rebuild complete.");
         Ok(())
     }
 
@@ -541,9 +428,7 @@ mod tests {
             xattrs: HashMap::new(),
             flags: 0,
             inline_pattern: None,
-            children: BTreeMap::new(),
-            visible_users: std::collections::HashMap::new(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::Object),
         }
     }
@@ -668,7 +553,7 @@ mod tests {
     fn test_recursive_visibility_propagation() {
         let temp_dir = std::env::temp_dir().join(format!("test_vfs_prop_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let metadata_path = temp_dir.join("metadata.json");
+        let metadata_path = temp_dir.join("metadata.db");
         let storage_path = temp_dir.join("storage");
         fs::create_dir_all(&storage_path).unwrap();
 
@@ -679,15 +564,11 @@ mod tests {
             .expect("Failed to create sqlite store"),
         );
 
-        // Root (1) -> A (2) -> B (3) -> C (4)
-        // User 1001 only has read access to C.
-
-        // Create C (File) with Read perm for 1001
+        // Root (1) -> A (2) -> B (3) -> C (4); user 1001 only has read access to C.
         let mut acl_c = Acl::default();
         acl_c
             .entries
             .insert("1001".to_string(), vec![Permission::Read]);
-
         let mut c = VirtualFS::new_inode(
             4,
             "C".to_string(),
@@ -704,8 +585,6 @@ mod tests {
             crate::inode::StorageMode::Object,
         );
         c.acl = acl_c;
-
-        // Create B (Dir)
         let b = VirtualFS::new_inode(
             3,
             "B".to_string(),
@@ -721,8 +600,6 @@ mod tests {
             None,
             crate::inode::StorageMode::Object,
         );
-
-        // Create A (Dir)
         let a = VirtualFS::new_inode(
             2,
             "A".to_string(),
@@ -738,107 +615,61 @@ mod tests {
             None,
             crate::inode::StorageMode::Object,
         );
+        store.save_inode(Arc::new(a)).unwrap();
+        store.link_child(1, "A", 2).unwrap();
+        store.save_inode(Arc::new(b)).unwrap();
+        store.link_child(2, "B", 3).unwrap();
+        store.save_inode(Arc::new(c)).unwrap();
+        store.link_child(3, "C", 4).unwrap();
 
-        // Insert into store
-        let _ = store.save_inode(Arc::new(c));
-        let _ = store.save_inode(Arc::new(b));
-        let _ = store.save_inode(Arc::new(a));
+        // Propagate from C's parent (B) up to the root.
+        let changed = VirtualFS::propagate_visibility(&*store, 3);
+        assert!(changed.iter().any(|(ino, _)| *ino == 3));
+        assert!(changed.iter().any(|(ino, _)| *ino == 2));
+        assert!(store.is_visible_via_descendants(3, 1001).unwrap(), "B missing 1001");
+        assert!(store.is_visible_via_descendants(2, 1001).unwrap(), "A missing 1001");
+        assert!(store.is_visible_via_descendants(1, 1001).unwrap());
 
-        // Setup hierarchy
-        if let Ok(Some(p_arc)) = store.get_inode(3) {
-            let mut p = (*p_arc).clone();
-            p.children.insert("C".to_string(), 4);
-            let _ = store.save_inode(Arc::new(p));
-        }
-        if let Ok(Some(p_arc)) = store.get_inode(2) {
-            let mut p = (*p_arc).clone();
-            p.children.insert("B".to_string(), 3);
-            let _ = store.save_inode(Arc::new(p));
-        }
-        if let Ok(Some(p_arc)) = store.get_inode(1) {
-            let mut p = (*p_arc).clone();
-            p.children.insert("A".to_string(), 2);
-            let _ = store.save_inode(Arc::new(p));
-        }
+        // Revocation: clearing C's ACL retracts the visibility all the way up.
+        let mut c_revoked = (*store.get_inode(4).unwrap().unwrap()).clone();
+        c_revoked.acl = Acl::default();
+        store.save_inode(Arc::new(c_revoked)).unwrap();
+        VirtualFS::propagate_visibility(&*store, 3);
+        assert!(!store.is_visible_via_descendants(3, 1001).unwrap());
+        assert!(!store.is_visible_via_descendants(2, 1001).unwrap());
 
-        // Propagate from C -> B (Add 1001)
-        let c_inode = store.get_inode(4).unwrap().unwrap();
-        let visible_in_c = VirtualFS::get_all_visible_users_of_inode(&c_inode);
-        println!("DEBUG: visible_in_c: {:?}", visible_in_c);
-
-        VirtualFS::update_visibility_recursive(
-            &*store,
+        // Two visible children: removing one keeps the parent visible.
+        let mut c_again = (*store.get_inode(4).unwrap().unwrap()).clone();
+        c_again
+            .acl
+            .entries
+            .insert("1001".to_string(), vec![Permission::Read]);
+        store.save_inode(Arc::new(c_again)).unwrap();
+        let mut c2 = VirtualFS::new_inode(
+            5,
+            "C2".to_string(),
+            None,
+            crate::inode::FileKind::File,
             3,
-            visible_in_c.clone(),
-            std::collections::HashSet::new(),
+            0,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
+            crate::inode::StorageMode::Object,
         );
-
-        // Propagate from B -> A (Add 1001 via B)
-        // In a real scenario, this happens recursively. But here we manually trigger or expect
-        // `update_visibility_recursive` to handle it?
-        // Wait, `update_visibility_recursive` loops up to root. So calling it on 3 (B) should update B, then A, then 1.
-        // So checking A directly should work.
-
-        // Update: My implementation loops up parenting chain.
-        // So calling on parent of C (which is B=3) should update B, then A(2), then Root(1).
-
-        // Verify B has 1001
-        let b_final = store.get_inode(3).unwrap().unwrap();
-        println!("DEBUG: b_final.visible_users: {:?}", b_final.visible_users);
-        assert!(b_final.visible_users.contains_key("1001"), "B missing 1001");
-        assert_eq!(*b_final.visible_users.get("1001").unwrap(), 1);
-
-        // Verify A has 1001
-        let a_final = store.get_inode(2).unwrap().unwrap();
-        assert!(a_final.visible_users.contains_key("1001"), "A missing 1001");
-        assert_eq!(*a_final.visible_users.get("1001").unwrap(), 1);
-
-        // Test Revocation
-        // Remove 1001 from C effectively (simulated by passing removed_users)
-        VirtualFS::update_visibility_recursive(
-            &*store,
-            3,
-            std::collections::HashSet::new(),
-            visible_in_c,
-        );
-
-        let b_revoked = store.get_inode(3).unwrap().unwrap();
-        assert!(!b_revoked.visible_users.contains_key("1001"));
-
-        let a_revoked = store.get_inode(2).unwrap().unwrap();
-        assert!(!a_revoked.visible_users.contains_key("1001"));
-
-        // Test Multi-Child RefCount
-        // Add another child C2 to B with implicit visibility for 1001
-        // Manually increment B's count to simulate C2 adding visibility
-        let mut users = std::collections::HashSet::new();
-        users.insert("1001".to_string());
-        VirtualFS::update_visibility_recursive(
-            &*store,
-            3,
-            users.clone(),
-            std::collections::HashSet::new(),
-        ); // C1
-        VirtualFS::update_visibility_recursive(
-            &*store,
-            3,
-            users.clone(),
-            std::collections::HashSet::new(),
-        ); // C2
-
-        let b_multi = store.get_inode(3).unwrap().unwrap();
-        assert_eq!(*b_multi.visible_users.get("1001").unwrap(), 2);
-
-        // Remove one
-        VirtualFS::update_visibility_recursive(
-            &*store,
-            3,
-            std::collections::HashSet::new(),
-            users.clone(),
-        );
-        let b_still_vis = store.get_inode(3).unwrap().unwrap();
-        assert_eq!(*b_still_vis.visible_users.get("1001").unwrap(), 1);
-        assert!(b_still_vis.visible_users.contains_key("1001"));
+        c2.acl
+            .entries
+            .insert("1001".to_string(), vec![Permission::Read]);
+        store.save_inode(Arc::new(c2)).unwrap();
+        store.link_child(3, "C2", 5).unwrap();
+        VirtualFS::propagate_visibility(&*store, 3);
+        store.unlink_child(3, "C2").unwrap();
+        store.remove_inode(5).unwrap();
+        VirtualFS::propagate_visibility(&*store, 3);
+        assert!(store.is_visible_via_descendants(3, 1001).unwrap());
 
         // Setup VFS for check methods
         let dedup_stats = Arc::new(NoOpDedupStatsStore);
@@ -863,11 +694,10 @@ mod tests {
         );
 
         let a_ref = store.get_inode(2).unwrap().unwrap();
-
-        // Check 1001 can see A (since we left specific visibility on)
+        // 1001 can see A only through its descendants (ghost traversal).
         assert!(vfs.is_visible(&a_ref, 1001, 1001));
-
-        // Check 1001 cannot Write A
+        assert!(!vfs.is_visible(&a_ref, 1002, 1002));
+        // ...but cannot write to it.
         assert!(!vfs.check_acl(&a_ref, 1001, Permission::Write));
     }
 }

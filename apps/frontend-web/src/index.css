@@ -688,6 +688,22 @@ body {
   color: #fff;
 }
 
+.ui-tab-btn {
+  white-space: nowrap;
+}
+
+.ui-tab-group.is-stretch {
+  margin-left: 0;
+  width: 100%;
+}
+
+.ui-tab-group.is-stretch .ui-tab-btn {
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .ui-playback-toggle {
   border: none;
   border-radius: 50%;

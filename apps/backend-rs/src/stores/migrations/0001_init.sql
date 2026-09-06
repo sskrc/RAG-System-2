@@ -6,10 +6,11 @@
 -- this file is rewritten in place per stage instead of adding 0002, 0003, ...
 --
 -- Stage 1: one file, columns that used to arrive via ALTER TABLE folded in.
--- Stage 2 (this revision): the inode tree is reshaped (dir_entries as the
--- single source of the hierarchy, inode_paths, inode_visibility, lowercase
--- ACL permissions with CHECK). Stages 3-4 reshape blobs/media, photo_assets
--- and types.
+-- Stage 2: the inode tree (dir_entries as the single source of the hierarchy,
+--          inode_paths, inode_visibility, lowercase ACL permissions).
+-- Stage 3: blobs, symlink_target, blob-keyed media, slim photo_assets + view.
+-- Stage 4: typed columns (UTC seconds, REAL EXIF numbers), CHECKed enums,
+--          system_kv / inode_sequence, nullable shares.inode_id, dir rules by ino.
 --
 -- No PRAGMAs here: connection settings belong to stores/db.rs and
 -- journal_mode/foreign_keys cannot be changed inside the migration transaction.
@@ -24,6 +25,17 @@
 -- path so path resolution, photo virtual paths and audit paths are one
 -- indexed lookup; it is maintained in the same transaction as dir_entries.
 
+-- One stored byte sequence. `blob_id` is the storage uuid used on disk;
+-- `hash` is set only when content-addressed dedup has fingerprinted it, and
+-- `ref_count` is the dedup reference count (0 when dedup is off).
+CREATE TABLE blobs (
+    blob_id    TEXT    PRIMARY KEY,
+    hash       TEXT    UNIQUE,
+    size       INTEGER NOT NULL DEFAULT 0,
+    ref_count  INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+);
+
 CREATE TABLE inodes (
     ino               INTEGER PRIMARY KEY,
     kind              INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 6), -- FileKind, see kind_to_int
@@ -35,17 +47,18 @@ CREATE TABLE inodes (
     mtime_ns          INTEGER NOT NULL,
     ctime_ns          INTEGER NOT NULL,
     crtime_ns         INTEGER NOT NULL,
-    file_uuid         TEXT,                          -- storage uuid; symlink target until stage 3
+    blob_id           TEXT REFERENCES blobs(blob_id),  -- content; NULL for inline/empty files and directories without one
+    symlink_target    TEXT,
     content_hash      TEXT,
     inline_data       BLOB,
     acl_inherit       INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit IN (0, 1)),
     acl_inherit_owner INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit_owner IN (0, 1)),
-    rich_metadata     TEXT                           -- moves to its own table in stage 2b
+    CHECK ((kind = 2) = (symlink_target IS NOT NULL))
 );
--- uuid -> inode resolution is the hot path of every /files/{uuid} style API.
+-- blob -> inode resolution is the hot path of every /files/{uuid} style API.
 -- Deliberately not UNIQUE: content-addressed dedup may point several inodes
--- at one storage uuid.
-CREATE INDEX idx_inodes_file_uuid ON inodes(file_uuid);
+-- at one blob.
+CREATE INDEX idx_inodes_blob ON inodes(blob_id);
 
 CREATE TABLE dir_entries (
     parent_ino INTEGER NOT NULL REFERENCES inodes(ino) ON DELETE CASCADE,
@@ -86,23 +99,24 @@ CREATE TABLE xattrs (
     PRIMARY KEY (ino, name)
 ) WITHOUT ROWID;
 
--- Content-addressed storage / deduplication
-CREATE TABLE cas_blocks (
-    hash TEXT PRIMARY KEY,
-    storage_uuid TEXT NOT NULL UNIQUE,
-    ref_count INTEGER NOT NULL DEFAULT 0,
-    compressed_algo TEXT,
-    original_size INTEGER NOT NULL
+-- Extractor output (archive listings, document properties, ...) as JSON.
+-- Read on demand by the rich-metadata API, never during directory listings.
+CREATE TABLE inode_rich_metadata (
+    ino  INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
+    json TEXT NOT NULL
 );
 
-CREATE TABLE system_stats (
-    key TEXT PRIMARY KEY,
-    value_int INTEGER
-);
-
-CREATE TABLE system_params (
-    key TEXT PRIMARY KEY,
+-- Free-form runtime parameters (rebuild checkpoints and the like).
+CREATE TABLE system_kv (
+    key   TEXT PRIMARY KEY,
     value TEXT
+);
+
+-- Next inode number to hand out (one row). MAX(ino) is still consulted as a
+-- guard because callers may save inodes with explicit numbers.
+CREATE TABLE inode_sequence (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    next INTEGER NOT NULL
 );
 
 CREATE TABLE audit_logs (
@@ -117,17 +131,18 @@ CREATE TABLE audit_logs (
 );
 CREATE INDEX idx_audit_timestamp ON audit_logs(timestamp DESC);
 
+-- A share exposes either an inode subtree or a photo album, never both.
 CREATE TABLE shares (
     token TEXT PRIMARY KEY,
-    inode_id INTEGER NOT NULL,
+    inode_id INTEGER REFERENCES inodes(ino) ON DELETE CASCADE,
+    photo_album_id INTEGER,
     password_hash TEXT,
     expires_at INTEGER,
     created_at INTEGER NOT NULL,
     created_by INTEGER NOT NULL,
-    allow_write INTEGER NOT NULL DEFAULT 0,
-    allow_photo_mode INTEGER NOT NULL DEFAULT 0,
-    photo_album_id INTEGER,
-    FOREIGN KEY (inode_id) REFERENCES inodes(ino) ON DELETE CASCADE
+    allow_write INTEGER NOT NULL DEFAULT 0 CHECK (allow_write IN (0, 1)),
+    allow_photo_mode INTEGER NOT NULL DEFAULT 0 CHECK (allow_photo_mode IN (0, 1)),
+    CHECK ((inode_id IS NOT NULL) <> (photo_album_id IS NOT NULL))
 );
 CREATE INDEX idx_shares_inode ON shares(inode_id);
 CREATE INDEX idx_shares_photo_album ON shares(photo_album_id);
@@ -145,12 +160,11 @@ CREATE TABLE published_pages (
 CREATE INDEX idx_published_inode ON published_pages(inode_id);
 
 ------------------------------------------------------------------------
--- Media metadata (content-intrinsic, keyed by storage uuid)
+-- Media metadata (content-intrinsic, keyed by blob; dies with the blob)
 ------------------------------------------------------------------------
 
 CREATE TABLE media_metadata (
-    file_uuid TEXT PRIMARY KEY,
-    ino INTEGER NOT NULL,
+    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
     media_type TEXT NOT NULL,
     mime TEXT,
     extension TEXT NOT NULL,
@@ -158,7 +172,7 @@ CREATE TABLE media_metadata (
     width INTEGER,
     height INTEGER,
     duration_ms INTEGER,
-    captured_at TEXT,
+    captured_at INTEGER,                -- UTC seconds (EXIF times have no zone; treated as UTC)
     modified_at INTEGER,
     gps_lat REAL,
     gps_lon REAL,
@@ -169,100 +183,104 @@ CREATE TABLE media_metadata (
     camera_make TEXT,
     camera_model TEXT,
     lens_model TEXT,
-    iso TEXT,
-    f_number TEXT,
-    exposure_time TEXT,
-    focal_length TEXT,
+    iso REAL,
+    f_number REAL,
+    exposure_time REAL,                 -- seconds
+    focal_length REAL,                  -- millimetres
     orientation TEXT,
     raw_metadata TEXT,
     extracted_at INTEGER,
     updated_at INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX idx_media_metadata_ino ON media_metadata(ino);
 CREATE INDEX idx_media_metadata_capture ON media_metadata(captured_at DESC, modified_at DESC);
 CREATE INDEX idx_media_metadata_camera ON media_metadata(camera_make, camera_model, lens_model);
 CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
 
 CREATE TABLE media_transcriptions (
-    file_uuid TEXT PRIMARY KEY,
-    ino INTEGER NOT NULL,
+    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
     transcription_json TEXT NOT NULL
 );
-CREATE UNIQUE INDEX idx_media_transcriptions_ino ON media_transcriptions(ino);
 
 ------------------------------------------------------------------------
 -- Photos
 ------------------------------------------------------------------------
 
+-- Photo Explorer state for one file in the tree. Everything that describes
+-- the *content* (EXIF, dimensions, camera, place) lives in media_metadata and
+-- everything that describes the *tree position* (path, name) in the inode
+-- tables; photo_asset_view joins them back into the row shape the API uses.
+-- `ino` is not a foreign key: a routing layer with several backends hands out
+-- global inode numbers that do not exist in this file's `inodes`.
 CREATE TABLE photo_assets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_uuid TEXT NOT NULL,
-    ino INTEGER NOT NULL,
-    virtual_path TEXT NOT NULL,
-    filename TEXT NOT NULL,
-    media_type TEXT NOT NULL,
-    mime TEXT,
-    extension TEXT NOT NULL,
-    size INTEGER NOT NULL,
-    width INTEGER,
-    height INTEGER,
-    duration_ms INTEGER,
-    captured_at TEXT,
-    modified_at INTEGER,
-    gps_lat REAL,
-    gps_lon REAL,
-    gps_alt REAL,
-    place_label TEXT,
-    full_address TEXT,
-    postal_code TEXT,
-    geocode_cache_key TEXT,
-    camera_make TEXT,
-    camera_model TEXT,
-    lens_model TEXT,
-    iso TEXT,
-    f_number TEXT,
-    exposure_time TEXT,
-    focal_length TEXT,
-    orientation TEXT,
+    ino                   INTEGER PRIMARY KEY,
+    blob_id               TEXT    NOT NULL,
+    extension             TEXT    NOT NULL,                -- name-derived, so it stays here
+    geocode_cache_key     TEXT,
     image_embedding_model TEXT,
-    image_embedding BLOB,
-    perceptual_hash TEXT,
-    photo_index_task_id TEXT,
-    has_faces INTEGER NOT NULL DEFAULT 0,
-    face_count INTEGER NOT NULL DEFAULT 0,
-    photo_index_status TEXT NOT NULL DEFAULT 'metadata',
-    last_indexed_at INTEGER,
-    last_error TEXT,
-    derivative_status TEXT NOT NULL DEFAULT 'pending',
-    derivative_error TEXT,
+    image_embedding       BLOB,
+    perceptual_hash       TEXT,
+    photo_index_task_id   TEXT,
+    has_faces             INTEGER NOT NULL DEFAULT 0 CHECK (has_faces IN (0, 1)),
+    face_count            INTEGER NOT NULL DEFAULT 0,
+    photo_index_status    TEXT    NOT NULL DEFAULT 'metadata'
+                          CHECK (photo_index_status IN ('metadata', 'queued', 'ready', 'error', 'skipped')),
+    last_indexed_at       INTEGER,
+    last_error            TEXT,
+    derivative_status     TEXT    NOT NULL DEFAULT 'pending'
+                          CHECK (derivative_status IN ('pending', 'ready', 'error')),
+    derivative_error      TEXT,
     derivative_updated_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE(file_uuid)
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL
 );
-CREATE INDEX idx_photo_assets_ino ON photo_assets(ino);
-CREATE INDEX idx_photo_assets_date ON photo_assets(captured_at DESC, modified_at DESC);
-CREATE INDEX idx_photo_assets_media_type ON photo_assets(media_type);
-CREATE INDEX idx_photo_assets_camera ON photo_assets(camera_make, camera_model, lens_model);
+CREATE INDEX idx_photo_assets_blob ON photo_assets(blob_id);
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
 CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
 
+-- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
+-- LEFT JOINs keep assets listable even when their inode lives in another
+-- backend's database (they then have an empty path).
+CREATE VIEW photo_asset_view AS
+SELECT a.ino                                            AS id,
+       a.blob_id                                        AS file_uuid,
+       a.ino                                            AS ino,
+       COALESCE((SELECT MIN(p.path) FROM inode_paths p WHERE p.ino = a.ino), '') AS virtual_path,
+       COALESCE((SELECT d.name FROM dir_entries d WHERE d.child_ino = a.ino
+                 ORDER BY d.parent_ino, d.name LIMIT 1), '')                     AS filename,
+       COALESCE(m.media_type, '')                       AS media_type,
+       m.mime                                           AS mime,
+       a.extension                                      AS extension,
+       COALESCE(b.size, m.size, 0)                      AS size,
+       m.width, m.height, m.duration_ms, m.captured_at,
+       COALESCE(m.modified_at, i.mtime_ns / 1000000000) AS modified_at,
+       m.gps_lat, m.gps_lon, m.gps_alt, m.place_label, m.full_address, m.postal_code,
+       m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number, m.exposure_time,
+       m.focal_length, m.orientation,
+       a.has_faces, a.face_count, a.photo_index_status, a.last_indexed_at, a.last_error,
+       a.derivative_status, a.derivative_error, a.derivative_updated_at,
+       a.geocode_cache_key, a.image_embedding_model, a.image_embedding, a.perceptual_hash,
+       a.photo_index_task_id, a.created_at, a.updated_at
+FROM photo_assets a
+LEFT JOIN inodes i         ON i.ino = a.ino
+LEFT JOIN blobs b          ON b.blob_id = a.blob_id
+LEFT JOIN media_metadata m ON m.blob_id = a.blob_id;
+
 CREATE TABLE photo_face_clusters (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     cluster_key TEXT NOT NULL UNIQUE,
     representative_asset_id INTEGER,
     representative_face_id INTEGER,
     embedding_model TEXT,
     embedding BLOB,
     face_count INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'active',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE photo_asset_faces (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     asset_id INTEGER NOT NULL,
     frame_ms INTEGER,
     cluster_id INTEGER,
@@ -275,10 +293,11 @@ CREATE TABLE photo_asset_faces (
     embedding_model TEXT,
     embedding BLOB,
     manual_cluster_id INTEGER,
-    manual_status TEXT NOT NULL DEFAULT 'none',
+    manual_status TEXT NOT NULL DEFAULT 'none'
+        CHECK (manual_status IN ('none', 'moved', 'confirmed', 'ignored', 'not_a_face')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE,
+    FOREIGN KEY(asset_id) REFERENCES photo_assets(ino) ON DELETE CASCADE,
     FOREIGN KEY(cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL,
     FOREIGN KEY(manual_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
 );
@@ -287,7 +306,7 @@ CREATE INDEX idx_photo_asset_faces_effective_cluster
     ON photo_asset_faces(COALESCE(manual_cluster_id, cluster_id));
 
 CREATE TABLE photo_people (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     display_name TEXT NOT NULL,
     normalized_name TEXT NOT NULL UNIQUE,
     aliases TEXT,
@@ -314,7 +333,7 @@ CREATE TABLE photo_person_clusters (
 );
 
 CREATE TABLE photo_person_groups (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     description TEXT,
     created_at INTEGER NOT NULL,
@@ -345,7 +364,7 @@ CREATE INDEX idx_photo_person_group_memberships_person
     ON photo_person_group_memberships(person_id);
 
 CREATE TABLE photo_face_corrections (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     face_id INTEGER NOT NULL,
     from_cluster_id INTEGER,
     to_cluster_id INTEGER,
@@ -357,13 +376,14 @@ CREATE TABLE photo_face_corrections (
 );
 
 CREATE TABLE photo_similarity_groups (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     group_key TEXT NOT NULL UNIQUE,
     reason TEXT NOT NULL,
     time_window_seconds INTEGER,
     representative_asset_id INTEGER,
     score REAL,
-    status TEXT NOT NULL DEFAULT 'pending',
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'notified', 'accepted', 'dismissed')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -376,7 +396,7 @@ CREATE TABLE photo_similarity_items (
     created_at INTEGER NOT NULL,
     PRIMARY KEY(group_id, asset_id),
     FOREIGN KEY(group_id) REFERENCES photo_similarity_groups(id) ON DELETE CASCADE,
-    FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE
+    FOREIGN KEY(asset_id) REFERENCES photo_assets(ino) ON DELETE CASCADE
 );
 
 CREATE TABLE photo_user_index_settings (
@@ -385,12 +405,14 @@ CREATE TABLE photo_user_index_settings (
     updated_at INTEGER NOT NULL
 );
 
+-- Keyed by directory inode so the rule follows a rename; the path is
+-- resolved through inode_paths when read.
 CREATE TABLE photo_user_index_dir_rules (
     uid INTEGER NOT NULL,
-    path TEXT NOT NULL,
-    enabled INTEGER NOT NULL,
+    ino INTEGER NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
     updated_at INTEGER NOT NULL,
-    PRIMARY KEY(uid, path)
+    PRIMARY KEY(uid, ino)
 );
 
 CREATE TABLE photo_user_index_extension_rules (
@@ -410,14 +432,14 @@ CREATE TABLE photo_geocode_cache (
 );
 
 CREATE TABLE photo_albums (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     owner_uid INTEGER NOT NULL,
     title TEXT NOT NULL,
     description TEXT,
     cover_asset_id INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    FOREIGN KEY(cover_asset_id) REFERENCES photo_assets(id) ON DELETE SET NULL,
+    FOREIGN KEY(cover_asset_id) REFERENCES photo_assets(ino) ON DELETE SET NULL,
     CHECK(length(trim(title)) BETWEEN 1 AND 100)
 );
 CREATE INDEX idx_photo_albums_owner_updated ON photo_albums(owner_uid, updated_at DESC, id DESC);
@@ -429,7 +451,7 @@ CREATE TABLE photo_album_items (
     added_at INTEGER NOT NULL,
     PRIMARY KEY(album_id, asset_id),
     FOREIGN KEY(album_id) REFERENCES photo_albums(id) ON DELETE CASCADE,
-    FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE
+    FOREIGN KEY(asset_id) REFERENCES photo_assets(ino) ON DELETE CASCADE
 );
 CREATE INDEX idx_photo_album_items_order ON photo_album_items(album_id, position, asset_id);
 CREATE INDEX idx_photo_album_items_asset ON photo_album_items(asset_id, album_id);
@@ -443,7 +465,7 @@ CREATE TABLE task_queue (
     queue TEXT NOT NULL,
     task_type TEXT NOT NULL,
     payload TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'waiting', 'failed')),
     attempts INTEGER NOT NULL DEFAULT 0,
     claimed_by TEXT,
     claimed_at INTEGER,
@@ -484,7 +506,7 @@ CREATE TABLE dedup_stats_global (
 
 CREATE TABLE dedup_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp TEXT NOT NULL,
+    timestamp INTEGER NOT NULL,         -- UTC seconds
     path TEXT NOT NULL,
     saved_bytes INTEGER NOT NULL,
     event_type TEXT NOT NULL

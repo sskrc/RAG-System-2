@@ -131,7 +131,7 @@ impl SqliteMetadataStore {
                 xattrs: HashMap::new(),
                 flags: 0,
                 inline_pattern: None,
-                rich_metadata: None,
+                symlink_target: None,
                 storage_mode: Some(crate::common::inode::StorageMode::Object),
             };
             // Guests may read and traverse the root by default.
@@ -153,7 +153,8 @@ impl SqliteMetadataStore {
     pub fn set_next_inode(&self, next: u64) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
-            "INSERT OR REPLACE INTO system_stats (key, value_int) VALUES ('next_inode', ?)",
+            "INSERT INTO inode_sequence (id, next) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET next = excluded.next",
             params![next as i64],
         )?;
         Ok(())
@@ -205,8 +206,8 @@ impl SqliteMetadataStore {
             let sql = format!(
                 "SELECT i.ino, i.kind, i.mode, i.uid, i.gid, i.size,
                         i.atime_ns, i.mtime_ns, i.ctime_ns, i.crtime_ns,
-                        i.file_uuid, i.content_hash, i.inline_data,
-                        i.acl_inherit, i.acl_inherit_owner, i.rich_metadata,
+                        i.blob_id, i.content_hash, i.inline_data,
+                        i.acl_inherit, i.acl_inherit_owner, i.symlink_target,
                         (SELECT d.parent_ino FROM dir_entries d WHERE d.child_ino = i.ino
                            ORDER BY d.parent_ino, d.name LIMIT 1),
                         (SELECT d.name FROM dir_entries d WHERE d.child_ino = i.ino
@@ -257,7 +258,7 @@ impl SqliteMetadataStore {
                     xattrs: HashMap::new(),
                     flags: 0,
                     inline_pattern: inline_data.and_then(|d| d.first().copied()),
-                    rich_metadata: row.get(15)?,
+                    symlink_target: row.get(15)?,
                     storage_mode: Some(crate::common::inode::StorageMode::Object),
                 })
             })?;
@@ -440,7 +441,7 @@ impl MetadataStore for SqliteMetadataStore {
         let conn = self.reader();
         let ino: Option<i64> = conn
             .query_row(
-                "SELECT ino FROM inodes WHERE file_uuid = ?1 ORDER BY ino LIMIT 1",
+                "SELECT ino FROM inodes WHERE blob_id = ?1 ORDER BY ino LIMIT 1",
                 params![uuid],
                 |row| row.get(0),
             )
@@ -465,10 +466,19 @@ impl MetadataStore for SqliteMetadataStore {
         let tx = conn.transaction()?;
 
         let inline_data: Option<Vec<u8>> = inode.inline_pattern.map(|p| vec![p]);
+        // The blob row must exist before the inode can reference it. Size is
+        // kept in step with the inode; hash/ref_count belong to dedup.
+        if let Some(blob_id) = &inode.file_uuid {
+            tx.execute(
+                "INSERT INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(blob_id) DO UPDATE SET size = excluded.size",
+                params![blob_id, inode.size as i64, now_secs()],
+            )?;
+        }
         tx.execute(
             "INSERT INTO inodes
                 (ino, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
-                 file_uuid, content_hash, inline_data, acl_inherit, acl_inherit_owner, rich_metadata)
+                 blob_id, content_hash, inline_data, acl_inherit, acl_inherit_owner, symlink_target)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(ino) DO UPDATE SET
                 kind = excluded.kind,
@@ -480,12 +490,12 @@ impl MetadataStore for SqliteMetadataStore {
                 mtime_ns = excluded.mtime_ns,
                 ctime_ns = excluded.ctime_ns,
                 crtime_ns = excluded.crtime_ns,
-                file_uuid = excluded.file_uuid,
+                blob_id = excluded.blob_id,
                 content_hash = excluded.content_hash,
                 inline_data = excluded.inline_data,
                 acl_inherit = excluded.acl_inherit,
                 acl_inherit_owner = excluded.acl_inherit_owner,
-                rich_metadata = excluded.rich_metadata",
+                symlink_target = excluded.symlink_target",
             params![
                 inode.id as i64,
                 Self::kind_to_int(&inode.kind),
@@ -502,7 +512,7 @@ impl MetadataStore for SqliteMetadataStore {
                 inline_data,
                 inode.acl.inherit as i64,
                 inode.acl.inherit_owner as i64,
-                inode.rich_metadata,
+                inode.symlink_target,
             ],
         )?;
 
@@ -585,9 +595,27 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn remove_inode(&self, ino: u64) -> Result<(), BoxError> {
         // dir_entries (both sides), inode_paths, acls, xattrs and the
-        // visibility set cascade from this row.
-        let conn = self.writer();
-        conn.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
+        // visibility set cascade from this row. The blob (and with it the
+        // media metadata) goes when no inode references it any more.
+        let mut conn = self.writer();
+        let tx = conn.transaction()?;
+        let blob: Option<String> = tx
+            .query_row(
+                "SELECT blob_id FROM inodes WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        tx.execute("DELETE FROM inodes WHERE ino = ?1", params![ino as i64])?;
+        if let Some(blob) = blob {
+            tx.execute(
+                "DELETE FROM blobs
+                 WHERE blob_id = ?1 AND NOT EXISTS (SELECT 1 FROM inodes WHERE blob_id = ?1)",
+                params![blob],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -814,19 +842,52 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    // --- Rich metadata ----------------------------------------------------
+
+    fn get_rich_metadata(&self, ino: u64) -> Result<Option<String>, BoxError> {
+        let conn = self.reader();
+        Ok(conn
+            .query_row(
+                "SELECT json FROM inode_rich_metadata WHERE ino = ?1",
+                params![ino as i64],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?)
+    }
+
+    fn set_rich_metadata(&self, ino: u64, json: Option<String>) -> Result<(), BoxError> {
+        let conn = self.writer();
+        match json {
+            Some(json) => {
+                conn.execute(
+                    "INSERT INTO inode_rich_metadata (ino, json) VALUES (?1, ?2)
+                     ON CONFLICT(ino) DO UPDATE SET json = excluded.json",
+                    params![ino as i64, json],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "DELETE FROM inode_rich_metadata WHERE ino = ?1",
+                    params![ino as i64],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     // --- Inode numbers ----------------------------------------------------
 
     fn next_inode(&self) -> Result<u64, BoxError> {
         let mut conn = self.writer();
         let tx = conn.transaction()?;
         let current: Option<i64> = tx
-            .query_row(
-                "SELECT value_int FROM system_stats WHERE key = 'next_inode'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT next FROM inode_sequence WHERE id = 1", [], |row| {
+                row.get(0)
+            })
             .optional()?;
         let mut next = current.map(|v| v as u64).unwrap_or(2);
+        // MAX on the INTEGER PRIMARY KEY is a single B-tree descent; it guards
+        // against callers that saved inodes with explicit numbers.
         let max_id: Option<i64> = tx
             .query_row("SELECT MAX(ino) FROM inodes", [], |row| row.get(0))
             .optional()?
@@ -837,20 +898,21 @@ impl MetadataStore for SqliteMetadataStore {
             }
         }
         tx.execute(
-            "INSERT OR REPLACE INTO system_stats (key, value_int) VALUES ('next_inode', ?1)",
+            "INSERT INTO inode_sequence (id, next) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET next = excluded.next",
             params![(next + 1) as i64],
         )?;
         tx.commit()?;
         Ok(next)
     }
 
-    // --- CAS / dedup ------------------------------------------------------
+    // --- CAS / dedup (blobs.hash / blobs.ref_count) -------------------------
 
     fn get_cas_uuid(&self, hash: &str) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
         Ok(conn
             .query_row(
-                "SELECT storage_uuid FROM cas_blocks WHERE hash = ?",
+                "SELECT blob_id FROM blobs WHERE hash = ?1",
                 params![hash],
                 |row| row.get(0),
             )
@@ -860,19 +922,17 @@ impl MetadataStore for SqliteMetadataStore {
     fn set_cas_uuid(&self, hash: String, uuid: String) -> Result<(), BoxError> {
         let mut conn = self.writer();
         let tx = conn.transaction()?;
-        // `hash` now maps to `uuid`. A stale row mapping this hash to a
-        // different uuid is dropped, but a row that already tracks this uuid
-        // (possibly the placeholder created by `increment_ref_count`) is
-        // adopted in place so its ref_count survives.
+        // `hash` now fingerprints `uuid`. Another blob that carried this hash
+        // loses it (the hash is UNIQUE); the blob row itself is created if the
+        // dedup worker got here before the inode was saved.
         tx.execute(
-            "DELETE FROM cas_blocks WHERE hash = ?1 AND storage_uuid <> ?2",
+            "UPDATE blobs SET hash = NULL WHERE hash = ?1 AND blob_id <> ?2",
             params![hash, uuid],
         )?;
         tx.execute(
-            "INSERT INTO cas_blocks (hash, storage_uuid, original_size) VALUES (?1, ?2, 0)
-             ON CONFLICT(hash) DO UPDATE SET storage_uuid = excluded.storage_uuid
-             ON CONFLICT(storage_uuid) DO UPDATE SET hash = excluded.hash",
-            params![hash, uuid],
+            "INSERT INTO blobs (blob_id, hash, size, created_at) VALUES (?2, ?1, 0, ?3)
+             ON CONFLICT(blob_id) DO UPDATE SET hash = excluded.hash",
+            params![hash, uuid, now_secs()],
         )?;
         tx.commit()?;
         Ok(())
@@ -880,7 +940,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn remove_cas_uuid(&self, hash: &str) -> Result<(), BoxError> {
         let conn = self.writer();
-        conn.execute("DELETE FROM cas_blocks WHERE hash = ?", params![hash])?;
+        conn.execute("UPDATE blobs SET hash = NULL WHERE hash = ?1", params![hash])?;
         Ok(())
     }
 
@@ -888,7 +948,7 @@ impl MetadataStore for SqliteMetadataStore {
         let conn = self.reader();
         let count: Option<i64> = conn
             .query_row(
-                "SELECT ref_count FROM cas_blocks WHERE storage_uuid = ?",
+                "SELECT ref_count FROM blobs WHERE blob_id = ?1",
                 params![uuid],
                 |row| row.get(0),
             )
@@ -899,11 +959,10 @@ impl MetadataStore for SqliteMetadataStore {
     fn increment_ref_count(&self, uuid: &str) -> Result<u64, BoxError> {
         let conn = self.writer();
         let count: i64 = conn.query_row(
-            "INSERT INTO cas_blocks (hash, storage_uuid, ref_count, original_size)
-             VALUES ('pending_' || hex(randomblob(4)), ?1, 1, 0)
-             ON CONFLICT(storage_uuid) DO UPDATE SET ref_count = ref_count + 1
+            "INSERT INTO blobs (blob_id, size, ref_count, created_at) VALUES (?1, 0, 1, ?2)
+             ON CONFLICT(blob_id) DO UPDATE SET ref_count = ref_count + 1
              RETURNING ref_count",
-            params![uuid],
+            params![uuid, now_secs()],
             |row| row.get(0),
         )?;
         Ok(count.max(0) as u64)
@@ -911,13 +970,15 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn decrement_ref_count(&self, uuid: &str) -> Result<u64, BoxError> {
         let conn = self.writer();
-        let count: i64 = conn.query_row(
-            "UPDATE cas_blocks SET ref_count = max(0, ref_count - 1)
-             WHERE storage_uuid = ? RETURNING ref_count",
-            params![uuid],
-            |row| row.get(0),
-        )?;
-        Ok(count.max(0) as u64)
+        let count: Option<i64> = conn
+            .query_row(
+                "UPDATE blobs SET ref_count = max(0, ref_count - 1)
+                 WHERE blob_id = ?1 RETURNING ref_count",
+                params![uuid],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(count.unwrap_or(0).max(0) as u64)
     }
 
     fn save_metadata(&self) -> Result<(), BoxError> {
@@ -938,7 +999,8 @@ impl MetadataStore for SqliteMetadataStore {
         let mut out = Vec::new();
         if let Some(after) = start_after {
             let mut stmt = conn.prepare(
-                "SELECT hash, storage_uuid FROM cas_blocks WHERE hash > ? ORDER BY hash LIMIT ?",
+                "SELECT hash, blob_id FROM blobs WHERE hash IS NOT NULL AND hash > ?
+                 ORDER BY hash LIMIT ?",
             )?;
             let rows = stmt.query_map(params![after, limit as i64], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -947,8 +1009,9 @@ impl MetadataStore for SqliteMetadataStore {
                 out.push(row?);
             }
         } else {
-            let mut stmt =
-                conn.prepare("SELECT hash, storage_uuid FROM cas_blocks ORDER BY hash LIMIT ?")?;
+            let mut stmt = conn.prepare(
+                "SELECT hash, blob_id FROM blobs WHERE hash IS NOT NULL ORDER BY hash LIMIT ?",
+            )?;
             let rows =
                 stmt.query_map(params![limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
             for row in rows {
@@ -964,7 +1027,7 @@ impl MetadataStore for SqliteMetadataStore {
         let conn = self.reader();
         Ok(conn
             .query_row(
-                "SELECT value FROM system_params WHERE key = ?",
+                "SELECT value FROM system_kv WHERE key = ?",
                 [key],
                 |row| row.get(0),
             )
@@ -974,7 +1037,7 @@ impl MetadataStore for SqliteMetadataStore {
     fn set_system_param(&self, key: String, value: String) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
-            "INSERT OR REPLACE INTO system_params (key, value) VALUES (?1, ?2)",
+            "INSERT OR REPLACE INTO system_kv (key, value) VALUES (?1, ?2)",
             params![key, value],
         )?;
         Ok(())
@@ -1131,7 +1194,7 @@ impl MetadataStore for SqliteMetadataStore {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 share.token,
-                share.inode_id as i64,
+                share.inode_id.map(|v| v as i64),
                 share.password_hash,
                 share.expires_at.map(|v| v as i64),
                 share.created_at as i64,
@@ -1250,7 +1313,7 @@ const SHARE_SELECT: &str = "SELECT token, inode_id, password_hash, expires_at, c
 fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::Share> {
     Ok(crate::common::metadata::Share {
         token: row.get(0)?,
-        inode_id: row.get::<_, i64>(1)? as u64,
+        inode_id: row.get::<_, Option<i64>>(1)?.map(|v| v as u64),
         password_hash: row.get(2)?,
         expires_at: row.get::<_, Option<i64>>(3)?.map(|v| v as u64),
         created_at: row.get::<_, i64>(4)? as u64,
@@ -1305,7 +1368,7 @@ mod tests {
             xattrs: HashMap::new(),
             flags: 0,
             inline_pattern: None,
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(crate::common::inode::StorageMode::Object),
         }
     }
@@ -1565,7 +1628,7 @@ mod tests {
         store
             .create_share(crate::common::metadata::Share {
                 token: "album-share".to_string(),
-                inode_id: ROOT_INODE,
+                inode_id: None,
                 password_hash: Some("hashed".to_string()),
                 expires_at: Some(12345),
                 created_at: 100,
@@ -1580,6 +1643,20 @@ mod tests {
         assert!(loaded.allow_photo_mode);
         assert!(store.list_shares_for_inode(ROOT_INODE).unwrap().is_empty());
         assert_eq!(store.list_shares_for_photo_album(42).unwrap().len(), 1);
+        // Exactly one target: neither both nor none.
+        assert!(store
+            .create_share(crate::common::metadata::Share {
+                token: "bad".to_string(),
+                inode_id: Some(ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 1,
+                created_by: 1,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: Some(1),
+            })
+            .is_err());
     }
 
     #[test]
@@ -1606,7 +1683,10 @@ mod tests {
             store.get_cas_uuid("hash-1").unwrap().as_deref(),
             Some("uuid-2")
         );
-        assert_eq!(store.get_ref_count("uuid-1").unwrap(), 0);
+        // The blob keeps its reference count; only the fingerprint moved.
+        assert_eq!(store.get_ref_count("uuid-1").unwrap(), 2);
+        store.remove_cas_uuid("hash-1").unwrap();
+        assert!(store.get_cas_uuid("hash-1").unwrap().is_none());
     }
 
     #[test]
@@ -1614,7 +1694,7 @@ mod tests {
         let store = store();
         let conn = store.conn.lock().unwrap();
         let mut stmt = conn
-            .prepare("EXPLAIN QUERY PLAN SELECT ino FROM inodes WHERE file_uuid = 'x'")
+            .prepare("EXPLAIN QUERY PLAN SELECT ino FROM inodes WHERE blob_id = 'x'")
             .unwrap();
         let plan: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(3))
@@ -1622,7 +1702,7 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert!(
-            plan.iter().any(|line| line.contains("idx_inodes_file_uuid")),
+            plan.iter().any(|line| line.contains("idx_inodes_blob")),
             "{plan:?}"
         );
     }
@@ -1635,6 +1715,73 @@ mod tests {
         store.save_inode(Arc::new(inode)).unwrap();
         assert_eq!(store.get_inode_by_uuid("uuid-30").unwrap().unwrap().id, 30);
         assert!(store.get_inode_by_uuid("missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn rich_metadata_is_stored_separately_and_cascades() {
+        let store = store();
+        store.save_inode(Arc::new(create_test_inode(7))).unwrap();
+        assert_eq!(store.get_rich_metadata(7).unwrap(), None);
+        store
+            .set_rich_metadata(7, Some("{\"a\":1}".to_string()))
+            .unwrap();
+        assert_eq!(
+            store.get_rich_metadata(7).unwrap().as_deref(),
+            Some("{\"a\":1}")
+        );
+        // Re-saving the inode does not touch it.
+        store.save_inode(Arc::new(create_test_inode(7))).unwrap();
+        assert!(store.get_rich_metadata(7).unwrap().is_some());
+        store.set_rich_metadata(7, None).unwrap();
+        assert_eq!(store.get_rich_metadata(7).unwrap(), None);
+        store
+            .set_rich_metadata(7, Some("{}".to_string()))
+            .unwrap();
+        store.remove_inode(7).unwrap();
+        assert_eq!(store.get_rich_metadata(7).unwrap(), None);
+    }
+
+    #[test]
+    fn blobs_follow_inodes_and_symlinks_keep_their_target() {
+        let store = store();
+        let mut f = create_test_inode(20);
+        f.file_uuid = Some("blob-20".to_string());
+        f.size = 123;
+        store.save_inode(Arc::new(f)).unwrap();
+        let blob_size: i64 = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT size FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blob_size, 123);
+
+        // A second inode sharing the blob (dedup) keeps the blob alive.
+        let mut g = create_test_inode(21);
+        g.file_uuid = Some("blob-20".to_string());
+        store.save_inode(Arc::new(g)).unwrap();
+        store.remove_inode(20).unwrap();
+        assert!(store.get_inode_by_uuid("blob-20").unwrap().is_some());
+        store.remove_inode(21).unwrap();
+        let blobs: i64 = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blobs, 0, "orphan blob removed with its last inode");
+
+        let mut link = create_test_inode(30);
+        link.kind = FileKind::Symlink;
+        link.mode = 0o777;
+        link.symlink_target = Some("/somewhere/else".to_string());
+        store.save_inode(Arc::new(link)).unwrap();
+        let loaded = store.get_inode(30).unwrap().unwrap();
+        assert_eq!(loaded.symlink_target.as_deref(), Some("/somewhere/else"));
+        // The CHECK constraint refuses a symlink without a target.
+        let mut broken = create_test_inode(31);
+        broken.kind = FileKind::Symlink;
+        assert!(store.save_inode(Arc::new(broken)).is_err());
     }
 
     #[test]

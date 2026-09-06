@@ -82,7 +82,8 @@ pub struct Inode {
     pub owner_gid: u32,
     pub mode: u32,                    // Unix 9-bit permissions used by getattr
     pub acl: Acl,                     // New ACL field
-    pub file_uuid: Option<String>,    // For files: storage UUID. For symlinks: target path.
+    /// Storage blob id (`blobs.blob_id`) for files; None for inline files.
+    pub file_uuid: Option<String>,
     pub content_hash: Option<String>, // Logical content Hash (if known/deduplicated)
     pub size: u64,
     #[serde(with = "system_time_format")]
@@ -100,7 +101,8 @@ pub struct Inode {
     pub xattrs: HashMap<String, Vec<u8>>,
     pub flags: u32,
     pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
-    pub rich_metadata: Option<String>,
+    /// Target path of a symbolic link (only for `FileKind::Symlink`).
+    pub symlink_target: Option<String>,
     #[serde(default)]
     pub storage_mode: Option<StorageMode>,
 }

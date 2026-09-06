@@ -1,0 +1,32 @@
+import { useEffect, useState, type RefObject } from 'react';
+
+// Width of the viewer's own root element (not the window): previews live inside
+// overlays and sidebars, so responsive decisions must follow the container.
+export const NARROW_BREAKPOINT = 720;
+
+export function useElementWidth<T extends HTMLElement>(ref: RefObject<T | null>): number {
+    const [width, setWidth] = useState(0);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const ro = new ResizeObserver(entries => {
+            for (const e of entries) setWidth(e.contentRect.width);
+        });
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [ref]);
+    return width;
+}
+
+/**
+ * Side panel open state that follows the layout: closed by default on narrow
+ * containers, open on wide ones, and a manual toggle sticks until the layout
+ * class (narrow / wide) changes again.
+ */
+export function usePanelOpen(narrow: boolean, compact: boolean) {
+    const [pref, setPref] = useState<{ narrow: boolean; open: boolean } | null>(null);
+    const open = compact ? false : (pref && pref.narrow === narrow ? pref.open : !narrow);
+    const toggle = () => setPref({ narrow, open: !open });
+    const close = () => setPref({ narrow, open: false });
+    return { open, toggle, close };
+}

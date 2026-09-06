@@ -1,5 +1,5 @@
 use super::util::{check_visible, check_writable, extract_uid};
-use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+use crate::common::inode::{Acl, FileKind, Inode};
 use axum::{
     body::{Body, Bytes},
     extract::State,
@@ -714,10 +714,10 @@ fn resolve_existing(
         if current.kind != FileKind::Directory {
             return Err(DavError::new(StatusCode::NOT_FOUND, "Path not found"));
         }
-        let child_ino = current
-            .children
-            .get(segment)
-            .copied()
+        let child_ino = state
+            .metadata
+            .lookup(current.id, segment)
+            .map_err(|e| DavError::internal(e.to_string()))?
             .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Path not found"))?;
         current = state
             .metadata
@@ -928,24 +928,26 @@ fn collect_propfind_entries(
     }
 
     let next_depth = depth.child_depth();
-    for (name, child_ino) in &inode.children {
-        match state.metadata.get_inode(*child_ino) {
-            Ok(Some(child)) if check_visible(state, &child, uid) => {
-                let mut child_segments = segments.clone();
-                child_segments.push(name.clone());
-                collect_propfind_entries(
-                    state,
-                    uid,
-                    child,
-                    child_segments,
-                    next_depth,
-                    true,
-                    entries,
-                    seen,
-                );
-            }
-            _ => {}
+    for child in state
+        .metadata
+        .get_children_metadata(inode.id)
+        .unwrap_or_default()
+    {
+        if !check_visible(state, &child, uid) {
+            continue;
         }
+        let mut child_segments = segments.clone();
+        child_segments.push(child.name.clone());
+        collect_propfind_entries(
+            state,
+            uid,
+            child,
+            child_segments,
+            next_depth,
+            true,
+            entries,
+            seen,
+        );
     }
 }
 
@@ -1374,7 +1376,7 @@ async fn create_put_file(
     if !check_writable(&state, &parent, uid) {
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
-    if parent.children.contains_key(&filename) {
+    if matches!(state.metadata.lookup(parent.id, &filename), Ok(Some(_))) {
         return (StatusCode::CONFLICT, "Target already exists").into_response();
     }
 
@@ -1473,7 +1475,7 @@ async fn handle_mkcol(
     if !check_writable(&state, &parent, uid) {
         return (StatusCode::FORBIDDEN, "Write access denied").into_response();
     }
-    if parent.children.contains_key(&dirname) {
+    if matches!(state.metadata.lookup(parent.id, &dirname), Ok(Some(_))) {
         return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
     }
 
@@ -1683,7 +1685,7 @@ async fn handle_copy_move(
     }
 
     let overwrite = overwrite_enabled(headers);
-    let existing_dest = dest_parent.children.get(&dest_name).copied();
+    let existing_dest = state.metadata.lookup(dest_parent.id, &dest_name).ok().flatten();
     if let Some(existing_ino) = existing_dest {
         if existing_ino == source.id {
             if is_move {
@@ -1881,21 +1883,10 @@ fn unlink_parent_child(
     parent_id: u64,
     name: &str,
 ) -> Result<(), String> {
-    let Some(parent_arc) = state
-        .metadata
-        .get_inode(parent_id)
-        .map_err(|e| e.to_string())?
-    else {
-        return Ok(());
-    };
-    let mut parent = (*parent_arc).clone();
-    parent.children.remove(name);
-    let now = SystemTime::now();
-    parent.mtime = now;
-    parent.ctime = now;
     state
         .metadata
-        .save_inode(Arc::new(parent))
+        .unlink_child(parent_id, name)
+        .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
@@ -1909,65 +1900,15 @@ fn move_inode_to_destination(
     let old_parent_ino = source.parent_id;
     let old_name = source.name.clone();
 
-    if state.metadata.get_storage_mode_ino(source.id) == StorageMode::FileSystem {
-        let source_path = state
-            .metadata
-            .get_local_path(source.id)
-            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Source path not found"))?;
-        let dest_parent_path = state
-            .metadata
-            .get_local_path(dest_parent_ino)
-            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination path not found"))?;
-        std::fs::rename(&source_path, dest_parent_path.join(dest_name))
-            .map_err(|e| DavError::internal(e.to_string()))?;
-    }
-
-    if old_parent_ino == dest_parent_ino {
-        let mut parent = state
-            .metadata
-            .get_inode(old_parent_ino)
-            .map_err(|e| DavError::internal(e.to_string()))?
-            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Parent not found"))?
-            .as_ref()
-            .clone();
-        let now = SystemTime::now();
-        parent.children.remove(&old_name);
-        parent.children.insert(dest_name.to_string(), source.id);
-        parent.mtime = now;
-        parent.ctime = now;
-        state
-            .metadata
-            .save_inode(Arc::new(parent))
-            .map_err(|e| DavError::internal(e.to_string()))?;
-    } else {
-        unlink_parent_child(state, old_parent_ino, &old_name).map_err(DavError::internal)?;
-        let mut dest_parent = state
-            .metadata
-            .get_inode(dest_parent_ino)
-            .map_err(|e| DavError::internal(e.to_string()))?
-            .ok_or_else(|| DavError::new(StatusCode::NOT_FOUND, "Destination parent not found"))?
-            .as_ref()
-            .clone();
-        let now = SystemTime::now();
-        dest_parent
-            .children
-            .insert(dest_name.to_string(), source.id);
-        dest_parent.mtime = now;
-        dest_parent.ctime = now;
-        state
-            .metadata
-            .save_inode(Arc::new(dest_parent))
-            .map_err(|e| DavError::internal(e.to_string()))?;
-    }
-
-    let mut updated = source.as_ref().clone();
-    updated.parent_id = dest_parent_ino;
-    updated.name = dest_name.to_string();
-    updated.ctime = SystemTime::now();
+    // The backend moves the entry (and, for local filesystems, the file).
     state
         .metadata
-        .save_inode(Arc::new(updated))
+        .rename_entry(old_parent_ino, &old_name, dest_parent_ino, dest_name)
         .map_err(|e| DavError::internal(e.to_string()))?;
+    if old_parent_ino != dest_parent_ino {
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), old_parent_ino);
+        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
+    }
 
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: source.id,
@@ -2040,7 +1981,7 @@ fn copy_inode_to_destination(
                     owner_gid,
                     mode,
                     acl,
-                    source.rich_metadata.clone(),
+                    state.metadata.get_rich_metadata(source.id).ok().flatten(),
                 )
                 .map_err(|e| DavError::internal(e.to_string()))?;
             let mut copied = (*copied).clone();
@@ -2083,12 +2024,16 @@ fn copy_inode_to_destination(
                 });
 
             if copy_children {
-                for (child_name, child_ino) in &source.children {
+                let entries = state
+                    .metadata
+                    .readdir(source.id)
+                    .map_err(|e| DavError::internal(e.to_string()))?;
+                for entry in entries {
                     let _ = copy_inode_to_destination(
                         state,
-                        *child_ino,
+                        entry.ino,
                         copied_dir.id,
-                        child_name,
+                        &entry.name,
                         uid,
                         true,
                     )?;
@@ -2136,12 +2081,7 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
         return;
     }
 
-    let affected = crate::def::VirtualFS::update_visibility_recursive(
-        state.metadata.as_ref(),
-        parent_id,
-        direct_users,
-        std::collections::HashSet::new(),
-    );
+    let affected = crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), parent_id);
     for (a_ino, a_parent_ino) in affected {
         let _ = state
             .event_tx
@@ -2155,7 +2095,7 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::HashMap;
 
     fn sample_inode() -> Inode {
         let now = SystemTime::UNIX_EPOCH;
@@ -2180,10 +2120,8 @@ mod tests {
             xattrs: HashMap::new(),
             flags: 0,
             inline_pattern: None,
-            children: BTreeMap::new(),
-            visible_users: HashMap::new(),
-            rich_metadata: None,
-            storage_mode: Some(StorageMode::FileSystem),
+            symlink_target: None,
+            storage_mode: Some(crate::common::inode::StorageMode::FileSystem),
         }
     }
 

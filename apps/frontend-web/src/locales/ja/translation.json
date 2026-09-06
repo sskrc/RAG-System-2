@@ -640,6 +640,19 @@
             "stats": "{{count}} トラック ({{playable}} 再生可能)",
             "empty": "トラックが見つかりませんでした"
         },
+        "scratch": {
+            "editor": "エディター",
+            "player": "プレイヤー",
+            "save": "保存",
+            "saving": "保存中…",
+            "saved": "保存しました",
+            "unsaved": "未保存の変更があります",
+            "readOnly": "閲覧のみ（保存はできません）",
+            "loading": "Scratch エディターを読み込み中…",
+            "loadFailed": "プロジェクトを読み込めませんでした",
+            "saveFailed": "保存に失敗しました",
+            "shortcutHint": "Ctrl+S で保存"
+        },
         "vensim": {
             "diagram": "ダイアグラム",
             "graphs": "グラフ",

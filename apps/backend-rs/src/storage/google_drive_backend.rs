@@ -8,7 +8,7 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, Write};
@@ -237,7 +237,7 @@ impl GoogleDriveBackend {
 
         let created = parse_google_time(file.created_time.as_deref());
         let modified = parse_google_time(file.modified_time.as_deref());
-        let mut inode = Inode {
+        let inode = Inode {
             id: ino,
             parent_id,
             name: file.name,
@@ -266,22 +266,27 @@ impl GoogleDriveBackend {
             xattrs: HashMap::new(),
             flags: 0,
             inline_pattern: None,
-            children: BTreeMap::new(),
-            visible_users: HashMap::new(),
-            rich_metadata: None,
+            symlink_target: None,
             storage_mode: Some(StorageMode::GoogleDrive),
         };
 
-        if kind == FileKind::Directory {
-            if let Ok(children) = self.client.list_children(&file.id) {
-                for child in children {
-                    let child_ino = self.register_drive_id(&child.id);
-                    inode.children.insert(child.name.clone(), child_ino);
-                }
-            }
-        }
-
         inode
+    }
+
+    fn list_entries(&self, parent: u64) -> Result<Vec<crate::common::metadata::DirEntry>, BoxError> {
+        let Some(drive_id) = self.drive_id_for_ino(parent) else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for child in self.client.list_children(&drive_id)? {
+            let ino = self.register_drive_id(&child.id);
+            out.push(crate::common::metadata::DirEntry {
+                name: child.name,
+                ino,
+            });
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(out)
     }
 
     fn create_drive_entry(&self, inode: &Inode) -> Result<String, BoxError> {
@@ -359,6 +364,54 @@ impl MetadataStore for GoogleDriveBackend {
     }
 
     fn remove_inode(&self, _ino: u64) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn lookup(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
+        Ok(self
+            .list_entries(parent)?
+            .into_iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.ino))
+    }
+
+    fn readdir(&self, parent: u64) -> Result<Vec<crate::common::metadata::DirEntry>, BoxError> {
+        self.list_entries(parent)
+    }
+
+    /// Drive files carry their own parent; `import_file` / `create_directory`
+    /// already placed the entry.
+    fn link_child(&self, _parent: u64, _name: &str, _child: u64) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
+        self.lookup(parent, name)
+    }
+
+    fn rename_entry(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+    ) -> Result<(), BoxError> {
+        let ino = self
+            .lookup(old_parent, old_name)?
+            .ok_or_else(|| format!("'{}' not found", old_name))?;
+        if self.lookup(new_parent, new_name)?.is_some() {
+            return Err(format!("'{}' already exists", new_name).into());
+        }
+        let drive_id = self
+            .drive_id_for_ino(ino)
+            .ok_or_else(|| format!("inode {} is not mapped", ino))?;
+        let parent_id = if old_parent == new_parent {
+            None
+        } else {
+            self.drive_id_for_ino(new_parent)
+        };
+        self.client
+            .update_metadata(&drive_id, new_name, parent_id.as_deref())?;
         Ok(())
     }
 
@@ -443,14 +496,10 @@ impl MetadataStore for GoogleDriveBackend {
         }
 
         let mut total = 0;
-        for child_ino in inode.children.values() {
-            total += self.get_recursive_size(*child_ino)?;
+        for entry in self.list_entries(ino)? {
+            total += self.get_recursive_size(entry.ino)?;
         }
         Ok(total)
-    }
-
-    fn clear_visibility_cache(&self) -> Result<(), BoxError> {
-        Ok(())
     }
 
     fn create_share(&self, _share: crate::common::metadata::Share) -> Result<(), BoxError> {
@@ -598,7 +647,7 @@ impl StorageBackend for GoogleDriveBackend {
         owner_gid: u32,
         mode: u32,
         acl: Acl,
-        rich_metadata: Option<String>,
+        _rich_metadata: Option<String>,
     ) -> BackendResult<Arc<Inode>> {
         let parent_inode = self
             .get_inode(parent)?
@@ -606,7 +655,7 @@ impl StorageBackend for GoogleDriveBackend {
         if parent_inode.kind != FileKind::Directory {
             return Err("Parent is not a directory".into());
         }
-        if parent_inode.children.contains_key(name) {
+        if self.lookup(parent, name)?.is_some() {
             return Err(format!("'{}' already exists", name).into());
         }
 
@@ -620,7 +669,6 @@ impl StorageBackend for GoogleDriveBackend {
         inode.owner_gid = owner_gid;
         inode.mode = mode;
         inode.acl = acl;
-        inode.rich_metadata = rich_metadata;
         inode.storage_mode = Some(StorageMode::GoogleDrive);
 
         Ok(Arc::new(inode))
@@ -641,7 +689,7 @@ impl StorageBackend for GoogleDriveBackend {
         if parent_inode.kind != FileKind::Directory {
             return Err("Parent is not a directory".into());
         }
-        if parent_inode.children.contains_key(name) {
+        if self.lookup(parent, name)?.is_some() {
             return Err(format!("'{}' already exists", name).into());
         }
 

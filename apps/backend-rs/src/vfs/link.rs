@@ -55,7 +55,7 @@ impl VirtualFS {
             return;
         }
 
-        if parent_inode.children.contains_key(&name_str) {
+        if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
             reply.error(EEXIST);
             return;
         }
@@ -80,10 +80,10 @@ impl VirtualFS {
             (req.uid(), req.gid())
         };
 
-        let new_inode = Self::new_inode(
+        let mut new_inode = Self::new_inode(
             ino,
             name_str.clone(),
-            Some(link_str),
+            None,
             FileKind::Symlink,
             parent,
             0,
@@ -95,26 +95,21 @@ impl VirtualFS {
             Some(&parent_inode.acl),
             self.metadata.get_storage_mode(),
         );
+        new_inode.symlink_target = Some(link_str);
 
-        let visible_users = Self::get_all_visible_users_of_inode(&new_inode);
-
-        let _ = self.metadata.save_inode(Arc::new(new_inode));
-
-        if let Ok(Some(p_arc)) = self.metadata.get_inode(parent) {
-            let mut p = (*p_arc).clone();
-            p.children.insert(name_str, ino);
-            let now = SystemTime::now();
-            p.mtime = now;
-            p.ctime = now;
-            let _ = self.metadata.save_inode(Arc::new(p));
+        if let Err(e) = self.metadata.save_inode(Arc::new(new_inode)) {
+            self.log_error(ino, None, None, &format!("symlink: save_inode failed: {}", e));
+            reply.error(libc::EIO);
+            return;
+        }
+        if let Err(e) = self.metadata.link_child(parent, &name_str, ino) {
+            let _ = self.metadata.remove_inode(ino);
+            self.log_error(parent, None, None, &format!("symlink: link_child failed: {}", e));
+            reply.error(libc::EIO);
+            return;
         }
         // Propagate visibility
-        let affected = VirtualFS::update_visibility_recursive(
-            &*self.metadata,
-            parent,
-            visible_users,
-            std::collections::HashSet::new(),
-        );
+        let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
         for (a_ino, a_parent_ino) in affected {
             let _ = self
                 .event_tx
@@ -143,7 +138,7 @@ impl VirtualFS {
             if inode.kind != FileKind::Symlink {
                 reply.error(libc::EINVAL);
             } else {
-                if let Some(ref target) = inode.file_uuid {
+                if let Some(ref target) = inode.symlink_target {
                     reply.data(target.as_bytes());
                 } else {
                     reply.error(ENOENT);
@@ -193,7 +188,7 @@ impl VirtualFS {
             return;
         }
 
-        if parent_inode.children.contains_key(&name_str) {
+        if matches!(self.metadata.lookup(newparent, &name_str), Ok(Some(_))) {
             reply.error(EEXIST);
             return;
         }
@@ -212,29 +207,17 @@ impl VirtualFS {
             return;
         }
 
-        child_inode.nlink += 1;
         child_inode.ctime = SystemTime::now();
-
-        let visible_users = Self::get_all_visible_users_of_inode(&child_inode);
-
         let _ = self.metadata.save_inode(Arc::new(child_inode));
 
-        if let Ok(Some(p_arc)) = self.metadata.get_inode(newparent) {
-            let mut p = (*p_arc).clone();
-            p.children.insert(name_str, ino);
-            let now = SystemTime::now();
-            p.mtime = now;
-            p.ctime = now;
-            let _ = self.metadata.save_inode(Arc::new(p));
+        if let Err(e) = self.metadata.link_child(newparent, &name_str, ino) {
+            self.log_error(newparent, None, None, &format!("link: link_child failed: {}", e));
+            reply.error(libc::EIO);
+            return;
         }
 
         // Propagate visibility
-        let affected = VirtualFS::update_visibility_recursive(
-            &*self.metadata,
-            newparent,
-            visible_users,
-            std::collections::HashSet::new(),
-        );
+        let affected = VirtualFS::propagate_visibility(&*self.metadata, newparent);
         for (a_ino, a_parent_ino) in affected {
             let _ = self
                 .event_tx
