@@ -21,6 +21,14 @@ const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
 enum PhotoWorkItem {
     Upsert(u64),
     Delete(u64),
+    /// A rename/move whose subject may be a directory. Directories are not
+    /// assets, but every asset below them stores a denormalized virtual_path
+    /// that has to follow the rename.
+    DirectoryMoved {
+        ino: u64,
+        old_parent_ino: u64,
+        old_name: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -45,9 +53,30 @@ pub async fn start_photo_event_worker(
     let dispatcher = tokio::spawn(async move {
         while let Ok(event) = event_rx.recv().await {
             match event {
-                FsEvent::FileCreated { ino, .. }
-                | FsEvent::FileModified { ino, .. }
-                | FsEvent::Renamed { ino, .. } => {
+                FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
+                    if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {
+                        break;
+                    }
+                }
+                FsEvent::Renamed {
+                    ino,
+                    old_parent_ino,
+                    old_name,
+                    ..
+                } => {
+                    // Files re-resolve their own path through Upsert; the
+                    // directory case is handled by DirectoryMoved.
+                    if queue_tx
+                        .send(PhotoWorkItem::DirectoryMoved {
+                            ino,
+                            old_parent_ino,
+                            old_name,
+                        })
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
                     if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {
                         break;
                     }
@@ -109,6 +138,24 @@ async fn process_photo_queue(
                         let (ino, kind) = match item {
                             PhotoWorkItem::Upsert(ino) => (ino, PhotoWorkKind::Upsert),
                             PhotoWorkItem::Delete(ino) => (ino, PhotoWorkKind::Delete),
+                            PhotoWorkItem::DirectoryMoved {
+                                ino,
+                                old_parent_ino,
+                                old_name,
+                            } => {
+                                // Not debounced: the tree already changed, and the
+                                // stale prefix must be fixed before any pending
+                                // Upsert for a descendant resolves its path.
+                                handle_directory_moved(
+                                    &metadata,
+                                    &photo_store,
+                                    &event_tx,
+                                    ino,
+                                    old_parent_ino,
+                                    &old_name,
+                                );
+                                continue;
+                            }
                         };
                         pending.insert(ino, (Instant::now() + PHOTO_EVENT_DEBOUNCE, kind));
                     }
@@ -220,6 +267,58 @@ async fn run_photo_work_item(
                 }
             }
         }
+    }
+}
+
+fn join_virtual_path(parent: &str, name: &str) -> String {
+    format!("{}/{}", parent.trim_end_matches('/'), name)
+}
+
+/// Fix the denormalized `photo_assets.virtual_path` under a directory that
+/// was renamed or moved. The inode tree has already been updated when the
+/// event arrives, so the new path comes from the inode and the old path from
+/// the (unchanged) old parent plus the old name.
+fn handle_directory_moved(
+    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    photo_store: &Arc<PhotoStore>,
+    event_tx: &broadcast::Sender<FsEvent>,
+    ino: u64,
+    old_parent_ino: u64,
+    old_name: &str,
+) {
+    let inode = match metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        _ => return,
+    };
+    if inode.kind != FileKind::Directory {
+        return;
+    }
+    let old_parent_path = match crate::util::get_full_path(metadata.as_ref(), old_parent_ino) {
+        Ok(path) => path,
+        Err(_) => return,
+    };
+    let old_path = join_virtual_path(&old_parent_path, old_name);
+    let new_path = match crate::util::get_full_path(metadata.as_ref(), ino) {
+        Ok(path) => path,
+        Err(_) => return,
+    };
+    if old_path == new_path {
+        return;
+    }
+    match photo_store.rename_directory_prefix(&old_path, &new_path) {
+        Ok(0) => {}
+        Ok(count) => emit_photo_event(
+            event_tx,
+            PhotoEvent::AssetsMoved {
+                old_path,
+                new_path,
+                count,
+            },
+        ),
+        Err(e) => eprintln!(
+            "Photo event worker failed to move asset paths {} -> {}: {}",
+            old_path, new_path, e
+        ),
     }
 }
 

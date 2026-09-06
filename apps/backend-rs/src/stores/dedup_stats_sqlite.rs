@@ -1,32 +1,18 @@
 use crate::common::dedup::{DedupEvent, DedupStatsStore};
+use crate::stores::db::Database;
 use chrono::Local;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::error::Error;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub struct SqliteDedupStatsStore {
     conn: Mutex<Connection>,
 }
 
 impl SqliteDedupStatsStore {
-    pub fn new(path: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS dedup_stats_global (
-                key TEXT PRIMARY KEY,
-                value INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS dedup_events (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL,
-                path TEXT NOT NULL,
-                saved_bytes INTEGER NOT NULL,
-                event_type TEXT NOT NULL
-            );
-            "#,
-        )?;
+    /// Schema and PRAGMAs are owned by [`Database`].
+    pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn Error>> {
+        let conn = db.open_connection()?;
         Ok(Self {
             conn: Mutex::new(conn),
         })

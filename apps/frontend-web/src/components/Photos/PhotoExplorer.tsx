@@ -182,6 +182,13 @@ type PhotoEvent =
       indexed: number;
       queued: number;
       skipped: number;
+    }
+  | {
+      // A directory rename/move rewrote the virtual_path of every asset below it.
+      type: 'assets_moved';
+      old_path: string;
+      new_path: string;
+      count: number;
     };
 
 interface PhotoExplorerProps {
@@ -1376,6 +1383,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             changedAssetIds.add(event.asset_id);
           }
           needsCameraOptionsReload = true;
+          needsSummaryReload = true;
+          break;
+        case 'assets_moved':
+          // Paths of many assets changed at once; reload the listing rather
+          // than patching each asset.
+          needsAssetsReload = true;
+          needsFocusedAssetsReload = activePersonId !== null || activeClusterId !== null;
           needsSummaryReload = true;
           break;
         case 'asset_deleted':

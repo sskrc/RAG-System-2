@@ -102,4 +102,12 @@ pub enum PhotoEvent {
         queued: usize,
         skipped: usize,
     },
+    /// A directory was renamed or moved and the denormalized `virtual_path`
+    /// of every asset below it was rewritten. Clients should reload any
+    /// path-scoped listing instead of patching assets one by one.
+    AssetsMoved {
+        old_path: String,
+        new_path: String,
+        count: usize,
+    },
 }

@@ -2,10 +2,10 @@ use crate::common::inode::Inode;
 use crate::common::media_types::{extension_lower, media_kind_for_name};
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
+use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -69,75 +69,12 @@ pub struct MediaMetadataStore {
 }
 
 impl MediaMetadataStore {
-    pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            r#"
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-
-            -- This table is the RDB source of truth for file-intrinsic media
-            -- metadata keyed by file_uuid. Inode-derived presentation fields
-            -- such as filename and virtual_path are resolved from the inode
-            -- store when needed rather than duplicated here.
-            CREATE TABLE IF NOT EXISTS media_metadata (
-                file_uuid TEXT PRIMARY KEY,
-                ino INTEGER NOT NULL,
-                media_type TEXT NOT NULL,
-                mime TEXT,
-                extension TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                width INTEGER,
-                height INTEGER,
-                duration_ms INTEGER,
-                captured_at TEXT,
-                modified_at INTEGER,
-                gps_lat REAL,
-                gps_lon REAL,
-                gps_alt REAL,
-                place_label TEXT,
-                full_address TEXT,
-                postal_code TEXT,
-                camera_make TEXT,
-                camera_model TEXT,
-                lens_model TEXT,
-                iso TEXT,
-                f_number TEXT,
-                exposure_time TEXT,
-                focal_length TEXT,
-                orientation TEXT,
-                raw_metadata TEXT,
-                extracted_at INTEGER,
-                updated_at INTEGER NOT NULL
-            );
-
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_media_metadata_ino
-                ON media_metadata(ino);
-            CREATE INDEX IF NOT EXISTS idx_media_metadata_capture
-                ON media_metadata(captured_at DESC, modified_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_media_metadata_camera
-                ON media_metadata(camera_make, camera_model, lens_model);
-            CREATE INDEX IF NOT EXISTS idx_media_metadata_type
-                ON media_metadata(media_type);
-
-            CREATE TABLE IF NOT EXISTS media_transcriptions (
-                file_uuid TEXT PRIMARY KEY,
-                ino INTEGER NOT NULL,
-                transcription_json TEXT NOT NULL
-            );
-
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_media_transcriptions_ino
-                ON media_transcriptions(ino);
-            "#,
-        )?;
-
-        // Best-effort cleanup for older databases that still carry the
-        // duplicated inode presentation columns. Ignore errors so fresh
-        // databases and older SQLite builds still boot cleanly.
-        let _ = conn.execute("ALTER TABLE media_metadata DROP COLUMN virtual_path", []);
-        let _ = conn.execute("ALTER TABLE media_metadata DROP COLUMN filename", []);
-
+    /// Schema and PRAGMAs are owned by [`Database`]. `media_metadata` is the
+    /// RDB source of truth for file-intrinsic media metadata keyed by
+    /// file_uuid; inode-derived presentation fields (filename, virtual_path)
+    /// are resolved from the inode store when needed.
+    pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = db.open_connection()?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -1108,9 +1045,10 @@ mod tests {
 
     #[test]
     fn stores_and_filters_media_metadata_without_photo_tables() {
-        let store = MediaMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
 
-        let inode_store = SqliteMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+        let inode_store = SqliteMetadataStore::new(db).unwrap();
 
         fn test_inode(id: u64, file_uuid: &str, name: &str, size: u64) -> Inode {
             Inode {
@@ -1267,7 +1205,7 @@ mod tests {
 
     #[test]
     fn stores_and_replaces_media_transcriptions_by_uuid_and_ino() {
-        let store = MediaMetadataStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = MediaMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let first = serde_json::json!({
             "text": "hello",
             "chunks": [

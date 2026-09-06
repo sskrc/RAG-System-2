@@ -684,3 +684,24 @@ export const isLikelyBinary = (content: string) => {
     }
     return nonPrintable / sample.length > 0.1;
 };
+
+// Vensim system dynamics model (text). Note: .mdl is also used by some binary
+// game model formats; the viewer sniffs the content and falls back to raw text.
+export const isVensimModelFile = (name: string) => {
+    if (!name) return false;
+    return name.toLowerCase().endsWith('.mdl');
+};
+
+// GDSII IC layout stream
+export const isGdsFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['gds', 'gds2', 'gdsii'].includes(ext);
+};
+
+// xschem schematic / symbol (text)
+export const isXschemFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ext === 'sch' || ext === 'sym';
+};

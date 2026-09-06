@@ -485,8 +485,10 @@ mod tests {
         fs::create_dir_all(&storage_path).expect("Failed to create storage_data dir");
 
         let metadata = Arc::new(
-            crate::metadata_store_sqlite::SqliteMetadataStore::new(db_path.clone())
-                .expect("Failed to create sqlite store"),
+            crate::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+                crate::stores::db::Database::open(&db_path).expect("Failed to open database"),
+            ))
+            .expect("Failed to create sqlite store"),
         );
         let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
             path: storage_path.to_string_lossy().to_string(),
@@ -671,8 +673,10 @@ mod tests {
         fs::create_dir_all(&storage_path).unwrap();
 
         let store = Arc::new(
-            crate::metadata_store_sqlite::SqliteMetadataStore::new(metadata_path.clone())
-                .expect("Failed to create sqlite store"),
+            crate::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+                crate::stores::db::Database::open(&metadata_path).expect("Failed to open database"),
+            ))
+            .expect("Failed to create sqlite store"),
         );
 
         // Root (1) -> A (2) -> B (3) -> C (4)

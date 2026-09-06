@@ -3,8 +3,10 @@ use fs::common::dedup::DedupStatsStore;
 use fs::config_store::ConfigStore;
 use fs::metadata_store_sqlite::SqliteMetadataStore;
 use fs::storage::Storage;
+use fs::stores::db::Database;
 use fs::VirtualFS;
 use fuser::MountOption;
+use std::collections::HashMap;
 use std::fs as std_fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -388,42 +390,26 @@ fn main() {
         }
     }
 
-    if db_paths.is_empty() {
-        println!("No object metadata DB configured; skipping object DB redundancy sync.");
-    } else {
-        // DB Redundancy Sync:
-        // Find a valid source (existing DB)
-        let source_db = db_paths.iter().find(|p| p.exists());
-
-        if let Some(source) = source_db {
-            for target in &db_paths {
-                if !target.exists() {
-                    println!("Syncing DB from {:?} to {:?}", source, target);
-                    if let Err(e) = std_fs::copy(source, target) {
-                        eprintln!("Failed to sync DB from {:?} to {:?}: {}", source, target, e);
-                    }
-                    // Sync WAL and SHM if exists
-                    let mut wal = source.clone();
-                    wal.set_extension("db-wal");
-                    if wal.exists() {
-                        let mut target_wal = target.clone();
-                        target_wal.set_extension("db-wal");
-                        let _ = std_fs::copy(wal, target_wal);
-                    }
-                    let mut shm = source.clone();
-                    shm.set_extension("db-shm");
-                    if shm.exists() {
-                        let mut target_shm = target.clone();
-                        target_shm.set_extension("db-shm");
-                        let _ = std_fs::copy(shm, target_shm);
-                    }
-                }
-            }
-        } else {
-            // No DB exists, this might be a fresh install.
-            // We let the initialization logic proceed (it will create new DBs).
-            println!("No existing DB found suitable for sync. Treating as fresh install.");
+    // One `Database` per file: it owns PRAGMAs and the schema migration.
+    // Several backends may point at the same file, and the runtime stores
+    // (photo/media/task/dedup) share backend 0's file, so open each path once.
+    let mut databases: HashMap<PathBuf, Arc<Database>> = HashMap::new();
+    fn open_database(
+        databases: &mut HashMap<PathBuf, Arc<Database>>,
+        path: &Path,
+    ) -> Arc<Database> {
+        if let Some(db) = databases.get(path) {
+            return db.clone();
         }
+        let db = match Database::open(path) {
+            Ok(db) => Arc::new(db),
+            Err(e) => {
+                eprintln!("Error: failed to open metadata database {:?}: {}", path, e);
+                std::process::exit(1);
+            }
+        };
+        databases.insert(path.to_path_buf(), db.clone());
+        db
     }
 
     // Initialize Backends
@@ -468,7 +454,8 @@ fn main() {
                     };
 
                     println!("  Using metadata DB: {:?}", db_path);
-                    let metadata = Arc::new(SqliteMetadataStore::new(db_path).unwrap());
+                    let db = open_database(&mut databases, &db_path);
+                    let metadata = Arc::new(SqliteMetadataStore::new(db).unwrap());
 
                     if storage_opt.is_none() {
                         storage_opt = Some(storage.clone());
@@ -553,16 +540,18 @@ fn main() {
         }
     }
 
+    let runtime_db = open_database(&mut databases, &runtime_metadata_db);
+
     // Initialize Dedup Stats Stores (Simplified for now)
     let dedup_stats_store: Arc<dyn DedupStatsStore + Send + Sync> = Arc::new(
-        fs::dedup_stats_sqlite::SqliteDedupStatsStore::new(runtime_metadata_db.clone()).unwrap(),
+        fs::dedup_stats_sqlite::SqliteDedupStatsStore::new(runtime_db.clone()).unwrap(),
     );
     let photo_store = Arc::new(
-        fs::photo_store::PhotoStore::new(runtime_metadata_db.clone())
+        fs::photo_store::PhotoStore::new(runtime_db.clone())
             .expect("Failed to initialize photo metadata store"),
     );
     let media_metadata_store = Arc::new(
-        fs::media_metadata::MediaMetadataStore::new(runtime_metadata_db.clone())
+        fs::media_metadata::MediaMetadataStore::new(runtime_db.clone())
             .expect("Failed to initialize shared media metadata store"),
     );
 
@@ -579,7 +568,7 @@ fn main() {
 
     // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
     let task_queue_store = Arc::new(
-        fs::task_queue_store::TaskQueueStore::new(runtime_metadata_db.clone())
+        fs::task_queue_store::TaskQueueStore::new(runtime_db.clone())
             .expect("Failed to initialize task queue store"),
     );
     let task_queue = Arc::new(fs::task_queue::TaskQueue::new(task_queue_store));

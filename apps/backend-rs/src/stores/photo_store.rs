@@ -1,8 +1,8 @@
+use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const FACE_CLUSTER_COSINE_THRESHOLD: f32 = 0.55;
 const SIMILARITY_TIME_WINDOW_SECONDS: i64 = 60 * 60;
@@ -366,313 +366,9 @@ pub struct PhotoStore {
 }
 
 impl PhotoStore {
-    pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            r#"
-            PRAGMA foreign_keys = ON;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-
-            CREATE TABLE IF NOT EXISTS photo_assets (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                file_uuid TEXT NOT NULL,
-                ino INTEGER NOT NULL,
-                virtual_path TEXT NOT NULL,
-                filename TEXT NOT NULL,
-                media_type TEXT NOT NULL,
-                mime TEXT,
-                extension TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                width INTEGER,
-                height INTEGER,
-                duration_ms INTEGER,
-                captured_at TEXT,
-                modified_at INTEGER,
-                gps_lat REAL,
-                gps_lon REAL,
-                gps_alt REAL,
-                place_label TEXT,
-                full_address TEXT,
-                postal_code TEXT,
-                geocode_cache_key TEXT,
-                camera_make TEXT,
-                camera_model TEXT,
-                lens_model TEXT,
-                iso TEXT,
-                f_number TEXT,
-                exposure_time TEXT,
-                focal_length TEXT,
-                orientation TEXT,
-                image_embedding_model TEXT,
-                image_embedding BLOB,
-                perceptual_hash TEXT,
-                photo_index_task_id TEXT,
-                has_faces INTEGER NOT NULL DEFAULT 0,
-                face_count INTEGER NOT NULL DEFAULT 0,
-                photo_index_status TEXT NOT NULL DEFAULT 'metadata',
-                last_indexed_at INTEGER,
-                last_error TEXT,
-                derivative_status TEXT NOT NULL DEFAULT 'pending',
-                derivative_error TEXT,
-                derivative_updated_at INTEGER,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                UNIQUE(file_uuid)
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_date
-                ON photo_assets(captured_at DESC, modified_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_media_type
-                ON photo_assets(media_type);
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_camera
-                ON photo_assets(camera_make, camera_model, lens_model);
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_index_status
-                ON photo_assets(photo_index_status);
-            CREATE INDEX IF NOT EXISTS idx_photo_assets_phash
-                ON photo_assets(perceptual_hash);
-            CREATE TABLE IF NOT EXISTS photo_face_clusters (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                cluster_key TEXT NOT NULL UNIQUE,
-                representative_asset_id INTEGER,
-                representative_face_id INTEGER,
-                embedding_model TEXT,
-                embedding BLOB,
-                face_count INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'active',
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_asset_faces (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                asset_id INTEGER NOT NULL,
-                frame_ms INTEGER,
-                cluster_id INTEGER,
-                detector_face_id TEXT,
-                bbox_x REAL NOT NULL,
-                bbox_y REAL NOT NULL,
-                bbox_w REAL NOT NULL,
-                bbox_h REAL NOT NULL,
-                confidence REAL,
-                embedding_model TEXT,
-                embedding BLOB,
-                manual_cluster_id INTEGER,
-                manual_status TEXT NOT NULL DEFAULT 'none',
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE,
-                FOREIGN KEY(cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL,
-                FOREIGN KEY(manual_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_photo_asset_faces_asset
-                ON photo_asset_faces(asset_id);
-            CREATE INDEX IF NOT EXISTS idx_photo_asset_faces_effective_cluster
-                ON photo_asset_faces(COALESCE(manual_cluster_id, cluster_id));
-
-            CREATE TABLE IF NOT EXISTS photo_people (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                display_name TEXT NOT NULL,
-                normalized_name TEXT NOT NULL UNIQUE,
-                aliases TEXT,
-                primary_cluster_id INTEGER,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                FOREIGN KEY(primary_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_unnamed_people (
-                person_id INTEGER PRIMARY KEY,
-                FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_person_clusters (
-                person_id INTEGER NOT NULL,
-                cluster_id INTEGER NOT NULL,
-                relation TEXT NOT NULL DEFAULT 'confirmed',
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY(person_id, cluster_id),
-                UNIQUE(cluster_id),
-                FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE,
-                FOREIGN KEY(cluster_id) REFERENCES photo_face_clusters(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_person_groups (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                description TEXT,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                CHECK(length(trim(name)) BETWEEN 1 AND 100)
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_person_group_edges (
-                parent_group_id INTEGER NOT NULL,
-                child_group_id INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY(parent_group_id, child_group_id),
-                FOREIGN KEY(parent_group_id) REFERENCES photo_person_groups(id) ON DELETE CASCADE,
-                FOREIGN KEY(child_group_id) REFERENCES photo_person_groups(id) ON DELETE CASCADE,
-                CHECK(parent_group_id != child_group_id)
-            );
-            CREATE INDEX IF NOT EXISTS idx_photo_person_group_edges_child
-                ON photo_person_group_edges(child_group_id);
-
-            CREATE TABLE IF NOT EXISTS photo_person_group_memberships (
-                group_id INTEGER NOT NULL,
-                person_id INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY(group_id, person_id),
-                FOREIGN KEY(group_id) REFERENCES photo_person_groups(id) ON DELETE CASCADE,
-                FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE
-            );
-            CREATE INDEX IF NOT EXISTS idx_photo_person_group_memberships_person
-                ON photo_person_group_memberships(person_id);
-
-            CREATE TABLE IF NOT EXISTS photo_face_corrections (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                face_id INTEGER NOT NULL,
-                from_cluster_id INTEGER,
-                to_cluster_id INTEGER,
-                action TEXT NOT NULL,
-                created_by INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                note TEXT,
-                FOREIGN KEY(face_id) REFERENCES photo_asset_faces(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_similarity_groups (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                group_key TEXT NOT NULL UNIQUE,
-                reason TEXT NOT NULL,
-                time_window_seconds INTEGER,
-                representative_asset_id INTEGER,
-                score REAL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_similarity_items (
-                group_id INTEGER NOT NULL,
-                asset_id INTEGER NOT NULL,
-                score REAL,
-                rank INTEGER,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY(group_id, asset_id),
-                FOREIGN KEY(group_id) REFERENCES photo_similarity_groups(id) ON DELETE CASCADE,
-                FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_user_index_settings (
-                uid INTEGER PRIMARY KEY,
-                mode TEXT NOT NULL DEFAULT 'blacklist',
-                updated_at INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_user_index_dir_rules (
-                uid INTEGER NOT NULL,
-                path TEXT NOT NULL,
-                enabled INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                PRIMARY KEY(uid, path)
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_user_index_extension_rules (
-                uid INTEGER NOT NULL,
-                extension TEXT NOT NULL,
-                enabled INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                PRIMARY KEY(uid, extension)
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_geocode_cache (
-                cache_key TEXT PRIMARY KEY,
-                place_label TEXT,
-                full_address TEXT,
-                postal_code TEXT,
-                resolved_at INTEGER NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS photo_albums (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                owner_uid INTEGER NOT NULL,
-                title TEXT NOT NULL,
-                description TEXT,
-                cover_asset_id INTEGER,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                FOREIGN KEY(cover_asset_id) REFERENCES photo_assets(id) ON DELETE SET NULL,
-                CHECK(length(trim(title)) BETWEEN 1 AND 100)
-            );
-            CREATE INDEX IF NOT EXISTS idx_photo_albums_owner_updated
-                ON photo_albums(owner_uid, updated_at DESC, id DESC);
-
-            CREATE TABLE IF NOT EXISTS photo_album_items (
-                album_id INTEGER NOT NULL,
-                asset_id INTEGER NOT NULL,
-                position INTEGER NOT NULL,
-                added_at INTEGER NOT NULL,
-                PRIMARY KEY(album_id, asset_id),
-                FOREIGN KEY(album_id) REFERENCES photo_albums(id) ON DELETE CASCADE,
-                FOREIGN KEY(asset_id) REFERENCES photo_assets(id) ON DELETE CASCADE
-            );
-            CREATE INDEX IF NOT EXISTS idx_photo_album_items_order
-                ON photo_album_items(album_id, position, asset_id);
-            CREATE INDEX IF NOT EXISTS idx_photo_album_items_asset
-                ON photo_album_items(asset_id, album_id);
-            "#,
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "image_embedding_model",
-            "image_embedding_model TEXT",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "image_embedding",
-            "image_embedding BLOB",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "perceptual_hash",
-            "perceptual_hash TEXT",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "photo_index_task_id",
-            "photo_index_task_id TEXT",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "derivative_status",
-            "derivative_status TEXT NOT NULL DEFAULT 'pending'",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "derivative_error",
-            "derivative_error TEXT",
-        )?;
-        ensure_column(
-            &conn,
-            "photo_assets",
-            "derivative_updated_at",
-            "derivative_updated_at INTEGER",
-        )?;
-        migrate_drop_photo_roots(&conn)?;
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_photo_assets_geocode_key
-             ON photo_assets(geocode_cache_key)",
-            [],
-        )?;
-
+    /// Schema and PRAGMAs are owned by [`Database`].
+    pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = db.open_connection()?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -1438,6 +1134,35 @@ impl PhotoStore {
             .query_map(params![ino as i64], map_asset)?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(assets)
+    }
+
+    /// Rewrite the stored `virtual_path` of every asset below `old_dir` after
+    /// that directory was renamed or moved to `new_dir`. `virtual_path` is
+    /// denormalized on assets for prefix search and ordering, so it does not
+    /// follow the inode tree by itself. Nothing else about the assets changes.
+    /// Returns the number of rewritten rows.
+    pub fn rename_directory_prefix(
+        &self,
+        old_dir: &str,
+        new_dir: &str,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let old_dir = old_dir.trim_end_matches('/');
+        let new_dir = new_dir.trim_end_matches('/');
+        if old_dir.is_empty() || old_dir == new_dir {
+            return Ok(0);
+        }
+        let old_prefix = format!("{old_dir}/");
+        let new_prefix = format!("{new_dir}/");
+        let conn = self.conn.lock().unwrap();
+        // substr/length compare exact characters, so no LIKE escaping is needed.
+        let changed = conn.execute(
+            "UPDATE photo_assets
+                SET virtual_path = ?2 || substr(virtual_path, length(?1) + 1),
+                    updated_at = ?3
+              WHERE substr(virtual_path, 1, length(?1)) = ?1",
+            params![old_prefix, new_prefix, unix_now()],
+        )?;
+        Ok(changed)
     }
 
     pub fn mark_asset_index_queued(
@@ -3979,162 +3704,6 @@ fn asset_has_pending_similarity_group(conn: &Connection, asset_id: i64) -> rusql
     Ok(count > 0)
 }
 
-fn ensure_column(conn: &Connection, table: &str, column: &str, ddl: &str) -> rusqlite::Result<()> {
-    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table))?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let name: String = row.get(1)?;
-        if name == column {
-            return Ok(());
-        }
-    }
-    conn.execute(&format!("ALTER TABLE {} ADD COLUMN {}", table, ddl), [])?;
-    Ok(())
-}
-
-fn column_exists(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
-    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table))?;
-    let mut rows = stmt.query([])?;
-    while let Some(row) = rows.next()? {
-        let name: String = row.get(1)?;
-        if name == column {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// photo root 概念の廃止に伴うスキーマ移行。
-/// 旧スキーマ (photo_assets.root_id / photo_similarity_groups.root_id /
-/// photo_roots テーブル) を検出したら root_id 抜きのテーブルへ再構築する。
-/// 行 id は維持するので photo_asset_faces / photo_similarity_items の参照は
-/// 壊れない。file_uuid 重複 (複数 root に同一ファイルが載っていた場合) は
-/// 先勝ちで 1 行に畳む。
-fn migrate_drop_photo_roots(conn: &Connection) -> rusqlite::Result<()> {
-    if !column_exists(conn, "photo_assets", "root_id")? {
-        conn.execute_batch("DROP TABLE IF EXISTS photo_roots;")?;
-        return Ok(());
-    }
-    conn.execute_batch(
-        r#"
-        PRAGMA foreign_keys = OFF;
-        BEGIN;
-
-        CREATE TABLE photo_assets_migrated (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            file_uuid TEXT NOT NULL,
-            ino INTEGER NOT NULL,
-            virtual_path TEXT NOT NULL,
-            filename TEXT NOT NULL,
-            media_type TEXT NOT NULL,
-            mime TEXT,
-            extension TEXT NOT NULL,
-            size INTEGER NOT NULL,
-            width INTEGER,
-            height INTEGER,
-            duration_ms INTEGER,
-            captured_at TEXT,
-            modified_at INTEGER,
-            gps_lat REAL,
-            gps_lon REAL,
-            gps_alt REAL,
-            place_label TEXT,
-            full_address TEXT,
-            postal_code TEXT,
-            geocode_cache_key TEXT,
-            camera_make TEXT,
-            camera_model TEXT,
-            lens_model TEXT,
-            iso TEXT,
-            f_number TEXT,
-            exposure_time TEXT,
-            focal_length TEXT,
-            orientation TEXT,
-            image_embedding_model TEXT,
-            image_embedding BLOB,
-            perceptual_hash TEXT,
-            photo_index_task_id TEXT,
-            has_faces INTEGER NOT NULL DEFAULT 0,
-            face_count INTEGER NOT NULL DEFAULT 0,
-            photo_index_status TEXT NOT NULL DEFAULT 'metadata',
-            last_indexed_at INTEGER,
-            last_error TEXT,
-            derivative_status TEXT NOT NULL DEFAULT 'pending',
-            derivative_error TEXT,
-            derivative_updated_at INTEGER,
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL,
-            UNIQUE(file_uuid)
-        );
-        INSERT OR IGNORE INTO photo_assets_migrated (
-            id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
-            size, width, height, duration_ms, captured_at, modified_at,
-            gps_lat, gps_lon, gps_alt, place_label,
-            full_address, postal_code, geocode_cache_key,
-            camera_make, camera_model, lens_model, iso, f_number, exposure_time,
-            focal_length, orientation, image_embedding_model, image_embedding,
-            perceptual_hash, photo_index_task_id, has_faces, face_count,
-            photo_index_status, last_indexed_at, last_error,
-            derivative_status, derivative_error, derivative_updated_at,
-            created_at, updated_at
-        )
-        SELECT
-            id, file_uuid, ino, virtual_path, filename, media_type, mime, extension,
-            size, width, height, duration_ms, captured_at, modified_at,
-            gps_lat, gps_lon, gps_alt, place_label,
-            NULL, NULL, NULL,
-            camera_make, camera_model, lens_model, iso, f_number, exposure_time,
-            focal_length, orientation, image_embedding_model, image_embedding,
-            perceptual_hash, photo_index_task_id, has_faces, face_count,
-            photo_index_status, last_indexed_at, last_error,
-            derivative_status, derivative_error, derivative_updated_at,
-            created_at, updated_at
-        FROM photo_assets ORDER BY id ASC;
-        DROP TABLE photo_assets;
-        ALTER TABLE photo_assets_migrated RENAME TO photo_assets;
-
-        CREATE TABLE photo_similarity_groups_migrated (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            group_key TEXT NOT NULL UNIQUE,
-            reason TEXT NOT NULL,
-            time_window_seconds INTEGER,
-            representative_asset_id INTEGER,
-            score REAL,
-            status TEXT NOT NULL DEFAULT 'pending',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
-        );
-        INSERT INTO photo_similarity_groups_migrated (
-            id, group_key, reason, time_window_seconds, representative_asset_id,
-            score, status, created_at, updated_at
-        )
-        SELECT
-            id, group_key, reason, time_window_seconds, representative_asset_id,
-            score, status, created_at, updated_at
-        FROM photo_similarity_groups;
-        DROP TABLE photo_similarity_groups;
-        ALTER TABLE photo_similarity_groups_migrated RENAME TO photo_similarity_groups;
-
-        DROP TABLE IF EXISTS photo_roots;
-
-        CREATE INDEX IF NOT EXISTS idx_photo_assets_date
-            ON photo_assets(captured_at DESC, modified_at DESC);
-        CREATE INDEX IF NOT EXISTS idx_photo_assets_media_type
-            ON photo_assets(media_type);
-        CREATE INDEX IF NOT EXISTS idx_photo_assets_camera
-            ON photo_assets(camera_make, camera_model, lens_model);
-        CREATE INDEX IF NOT EXISTS idx_photo_assets_index_status
-            ON photo_assets(photo_index_status);
-        CREATE INDEX IF NOT EXISTS idx_photo_assets_phash
-            ON photo_assets(perceptual_hash);
-
-        COMMIT;
-        PRAGMA foreign_keys = ON;
-        "#,
-    )?;
-    Ok(())
-}
-
 fn normalize_dir_prefixes(values: Vec<String>) -> Vec<String> {
     let mut out = Vec::new();
     for value in values {
@@ -4904,127 +4473,6 @@ fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn migrates_legacy_root_id_schema() {
-        let path = std::env::temp_dir().join(format!(
-            "photo_store_migration_test_{}.db",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
-        {
-            // 旧スキーマ (photo_roots + root_id 付き photo_assets) を再現する
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(
-                r#"
-                CREATE TABLE photo_roots (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    root_ino INTEGER NOT NULL UNIQUE,
-                    root_uuid TEXT,
-                    virtual_path TEXT NOT NULL,
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    recursive INTEGER NOT NULL DEFAULT 1,
-                    created_by INTEGER NOT NULL,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                );
-                INSERT INTO photo_roots VALUES (1, 1, NULL, '/', 1, 1, 0, 0, 0);
-                CREATE TABLE photo_assets (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    root_id INTEGER NOT NULL,
-                    file_uuid TEXT NOT NULL,
-                    ino INTEGER NOT NULL,
-                    virtual_path TEXT NOT NULL,
-                    filename TEXT NOT NULL,
-                    media_type TEXT NOT NULL,
-                    mime TEXT,
-                    extension TEXT NOT NULL,
-                    size INTEGER NOT NULL,
-                    width INTEGER,
-                    height INTEGER,
-                    duration_ms INTEGER,
-                    captured_at TEXT,
-                    modified_at INTEGER,
-                    gps_lat REAL,
-                    gps_lon REAL,
-                    gps_alt REAL,
-                    place_label TEXT,
-                    camera_make TEXT,
-                    camera_model TEXT,
-                    lens_model TEXT,
-                    iso TEXT,
-                    f_number TEXT,
-                    exposure_time TEXT,
-                    focal_length TEXT,
-                    orientation TEXT,
-                    image_embedding_model TEXT,
-                    image_embedding BLOB,
-                    perceptual_hash TEXT,
-                    photo_index_task_id TEXT,
-                    has_faces INTEGER NOT NULL DEFAULT 0,
-                    face_count INTEGER NOT NULL DEFAULT 0,
-                    photo_index_status TEXT NOT NULL DEFAULT 'metadata',
-                    last_indexed_at INTEGER,
-                    last_error TEXT,
-                    derivative_status TEXT NOT NULL DEFAULT 'pending',
-                    derivative_error TEXT,
-                    derivative_updated_at INTEGER,
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    UNIQUE(root_id, file_uuid)
-                );
-                INSERT INTO photo_assets (
-                    id, root_id, file_uuid, ino, virtual_path, filename, media_type,
-                    extension, size, created_at, updated_at
-                ) VALUES
-                    (10, 1, 'uuid-a', 100, '/photos/a.jpg', 'a.jpg', 'image', 'jpg', 1, 0, 0),
-                    (11, 1, 'uuid-b', 101, '/photos/b.jpg', 'b.jpg', 'image', 'jpg', 1, 0, 0),
-                    (12, 2, 'uuid-a', 100, '/photos/a.jpg', 'a.jpg', 'image', 'jpg', 1, 0, 0);
-                CREATE TABLE photo_similarity_groups (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    root_id INTEGER NOT NULL,
-                    group_key TEXT NOT NULL UNIQUE,
-                    reason TEXT NOT NULL,
-                    time_window_seconds INTEGER,
-                    representative_asset_id INTEGER,
-                    score REAL,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL,
-                    FOREIGN KEY(root_id) REFERENCES photo_roots(id) ON DELETE CASCADE
-                );
-                INSERT INTO photo_similarity_groups VALUES
-                    (5, 1, 'legacy-group', 'near_duplicate', 60, 10, 0.9, 'pending', 0, 0);
-                "#,
-            )
-            .unwrap();
-        }
-
-        let store = PhotoStore::new(path.clone()).unwrap();
-        // root_id 重複 (uuid-a が root 1/2 の両方にある) は 1 行に畳まれ、id は維持
-        let assets = store.list_all_assets().unwrap();
-        assert_eq!(assets.len(), 2);
-        assert_eq!(assets[0].id, 10);
-        assert_eq!(assets[0].file_uuid, "uuid-a");
-        assert_eq!(assets[1].id, 11);
-        // 類似グループも root_id 抜きで引き継がれる
-        let groups = store.list_similarity_groups(None, 10).unwrap();
-        assert!(groups.iter().any(|g| g.id == 5));
-        // photo_roots テーブルは消えている
-        {
-            let conn = store.conn.lock().unwrap();
-            let count: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='photo_roots'",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(count, 0);
-        }
-        drop(store);
-        let _ = std::fs::remove_file(&path);
-    }
-
     fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> PhotoAssetUpsert {
         PhotoAssetUpsert {
             file_uuid: file_uuid.to_string(),
@@ -5060,8 +4508,48 @@ mod tests {
     }
 
     #[test]
+    fn directory_rename_rewrites_only_descendant_paths() {
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
+        let mut inside = test_asset_upsert("uuid-inside", 11, "a.jpg");
+        inside.virtual_path = "/trips/2026/a.jpg".to_string();
+        let mut nested = test_asset_upsert("uuid-nested", 12, "b.jpg");
+        nested.virtual_path = "/trips/2026/day1/b.jpg".to_string();
+        // Same prefix as a string, but a sibling directory: must not change.
+        let mut sibling = test_asset_upsert("uuid-sibling", 13, "c.jpg");
+        sibling.virtual_path = "/trips/2026-old/c.jpg".to_string();
+        let mut elsewhere = test_asset_upsert("uuid-elsewhere", 14, "d.jpg");
+        elsewhere.virtual_path = "/other/d.jpg".to_string();
+        for asset in [inside, nested, sibling, elsewhere] {
+            store.upsert_asset(asset).unwrap();
+        }
+
+        let changed = store
+            .rename_directory_prefix("/trips/2026", "/archive/trips 2026")
+            .unwrap();
+        assert_eq!(changed, 2);
+
+        let paths: std::collections::HashMap<String, String> = store
+            .list_all_assets()
+            .unwrap()
+            .into_iter()
+            .map(|asset| (asset.file_uuid, asset.virtual_path))
+            .collect();
+        assert_eq!(paths["uuid-inside"], "/archive/trips 2026/a.jpg");
+        assert_eq!(paths["uuid-nested"], "/archive/trips 2026/day1/b.jpg");
+        assert_eq!(paths["uuid-sibling"], "/trips/2026-old/c.jpg");
+        assert_eq!(paths["uuid-elsewhere"], "/other/d.jpg");
+
+        // Root and no-op renames touch nothing.
+        assert_eq!(store.rename_directory_prefix("/", "/x").unwrap(), 0);
+        assert_eq!(
+            store.rename_directory_prefix("/other", "/other").unwrap(),
+            0
+        );
+    }
+
+    #[test]
     fn geocode_metadata_is_persisted_on_photo_assets() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let mut input = test_asset_upsert("tokyo", 100, "tokyo.jpg");
         input.gps_lat = Some(35.685_175);
         input.gps_lon = Some(139.752_8);
@@ -5090,7 +4578,7 @@ mod tests {
 
     #[test]
     fn person_match_all_requires_every_person_in_the_same_asset() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let together = store
             .upsert_asset(test_asset_upsert("together", 101, "together.jpg"))
             .unwrap();
@@ -5185,7 +4673,7 @@ mod tests {
 
     #[test]
     fn combined_metadata_filters_support_partial_place_or_camera_and_date_range() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
 
         let mut chiba = test_asset_upsert("chiba", 201, "chiba.jpg");
         chiba.camera_make = Some("nubia".to_string());
@@ -5252,7 +4740,7 @@ mod tests {
 
     #[test]
     fn load_similarity_items_reads_score_after_all_asset_columns() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let asset = store
             .upsert_asset(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
             .unwrap();
@@ -5288,7 +4776,7 @@ mod tests {
 
     #[test]
     fn refresh_similarity_does_not_create_mirrored_duplicate_groups() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let first = store
             .upsert_asset(test_asset_upsert("dup-a", 401, "dup-a.jpg"))
             .unwrap();
@@ -5323,7 +4811,7 @@ mod tests {
 
     #[test]
     fn prune_removes_mirrored_duplicate_similarity_groups() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let first = store
             .upsert_asset(test_asset_upsert("mirror-a", 501, "mirror-a.jpg"))
             .unwrap();
@@ -5374,7 +4862,7 @@ mod tests {
 
     #[test]
     fn photo_album_crud_preserves_order_and_isolates_owners() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let first = store
             .upsert_asset(test_asset_upsert("album-first", 301, "first.jpg"))
             .unwrap();
@@ -5480,7 +4968,7 @@ mod tests {
 
     #[test]
     fn person_groups_support_multiple_memberships_parents_and_unbounded_depth() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let alice = store
             .create_person("Alice".to_string(), Vec::new(), Vec::new())
             .unwrap();
@@ -5537,7 +5025,7 @@ mod tests {
 
     #[test]
     fn exclusive_person_group_actions_move_members_between_groups() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let alice = store
             .create_person("Alice".to_string(), Vec::new(), Vec::new())
             .unwrap();
@@ -5648,7 +5136,7 @@ mod tests {
 
     #[test]
     fn face_correction_actions_release_connection_before_reloading_results() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let asset = store
             .upsert_asset(test_asset_upsert(
                 "face-corrections",
@@ -5708,7 +5196,7 @@ mod tests {
 
     #[test]
     fn assigning_a_face_cluster_moves_it_between_people() {
-        let store = PhotoStore::new(PathBuf::from(":memory:")).unwrap();
+        let store = PhotoStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
         let now = unix_now();
         let cluster_id = {
             let conn = store.conn.lock().unwrap();

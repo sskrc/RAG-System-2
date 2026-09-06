@@ -280,7 +280,19 @@ impl StorageBackend for ObjectStorageBackend {
         if let Some(inode) = self.metadata.get_inode(ino)? {
             if inode.kind == FileKind::File {
                 if let Some(uuid) = &inode.file_uuid {
-                    self.storage.delete_physical_file(uuid);
+                    // Content-addressed dedup lets several inodes share one
+                    // storage uuid. Only the last reference may delete the
+                    // bytes; earlier ones just drop their count. Without dedup
+                    // the count is 0 or 1 and this is a plain delete.
+                    let refs = self.metadata.get_ref_count(uuid).unwrap_or(0);
+                    if refs > 1 {
+                        let _ = self.metadata.decrement_ref_count(uuid);
+                    } else {
+                        self.storage.delete_physical_file(uuid);
+                        if let Some(hash) = &inode.content_hash {
+                            let _ = self.metadata.remove_cas_uuid(hash);
+                        }
+                    }
                 }
             }
         }

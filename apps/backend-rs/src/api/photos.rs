@@ -2892,6 +2892,9 @@ fn photo_event_relevant(
 ) -> bool {
     match event {
         PhotoEvent::ScanCompleted { .. } => true,
+        // Directory moves are rare and rewrite many paths at once; every
+        // listener reloads rather than reasoning about old/new prefixes here.
+        PhotoEvent::AssetsMoved { .. } => true,
         PhotoEvent::AssetChanged {
             asset_id,
             virtual_path,

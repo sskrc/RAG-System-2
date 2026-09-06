@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -9,6 +9,31 @@ pub enum Permission {
     Delete,
     Admin,   // Change Permissions
     Execute, // Traversal / Execution
+}
+
+impl Permission {
+    /// Stable storage form (the `acls.permission` CHECK constraint lists
+    /// exactly these values). Never derive this from `Debug`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Permission::Read => "read",
+            Permission::Write => "write",
+            Permission::Delete => "delete",
+            Permission::Admin => "admin",
+            Permission::Execute => "execute",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "read" => Some(Permission::Read),
+            "write" => Some(Permission::Write),
+            "delete" => Some(Permission::Delete),
+            "admin" => Some(Permission::Admin),
+            "execute" => Some(Permission::Execute),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -36,10 +61,21 @@ pub enum FileKind {
     CharDevice,
 }
 
+/// One node of the tree.
+///
+/// The tree itself (which names live in which directory) is owned by the
+/// metadata store's directory entries, not by this struct: use
+/// `MetadataStore::readdir` / `lookup` / `link_child` / `unlink_child` /
+/// `rename_entry`. `parent_id`, `name` and `nlink` are *derived* from those
+/// entries when the inode is loaded (for a hard-linked file they describe its
+/// first link) and are ignored by `save_inode`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Inode {
     pub id: u64,
+    /// Derived: parent of the first directory entry pointing at this inode
+    /// (0 for the root and for inodes not linked anywhere).
     pub parent_id: u64,
+    /// Derived: name of the first directory entry pointing at this inode.
     pub name: String,
     pub kind: FileKind,
     pub owner_uid: u32,
@@ -57,14 +93,13 @@ pub struct Inode {
     pub ctime: SystemTime,
     #[serde(with = "system_time_format")]
     pub crtime: SystemTime,
+    /// Derived: number of directory entries pointing at this inode (files);
+    /// directories report 1, as btrfs does, instead of 2 + subdirectories.
     pub nlink: u32,
     pub rdev: u32, // Device major/minor for special files
     pub xattrs: HashMap<String, Vec<u8>>,
     pub flags: u32,
     pub inline_pattern: Option<u8>, // Some(0) for all zeros, Some(1) for all ones (conceptually)
-    pub children: BTreeMap<String, u64>, // Only for directories
-    #[serde(default)]
-    pub visible_users: std::collections::HashMap<String, u32>,
     pub rich_metadata: Option<String>,
     #[serde(default)]
     pub storage_mode: Option<StorageMode>,
@@ -115,6 +150,9 @@ impl Inode {
         false
     }
 
+    /// Whether `uid` can see this inode from its own owner/ACL alone.
+    /// Visibility inherited from visible descendants ("ghost traversal") lives
+    /// in the metadata store: see `MetadataStore::is_visible_via_descendants`.
     pub fn is_visible(&self, uid: u32, admin_uids: &std::collections::HashSet<u32>) -> bool {
         if uid == 0 {
             return true;
@@ -142,13 +180,21 @@ impl Inode {
             }
         }
 
-        // Recursive Visibility
-        if self.visible_users.contains_key(&uid.to_string()) || self.visible_users.contains_key("*")
-        {
-            return true;
-        }
-
         false
+    }
+
+    /// Principals (uid strings, or "*") that can see this inode directly:
+    /// the owner and everyone granted Read by the ACL. This is what the
+    /// descendant-visibility index propagates up the tree.
+    pub fn direct_visible_principals(&self) -> std::collections::HashSet<String> {
+        let mut users = std::collections::HashSet::new();
+        users.insert(self.owner_uid.to_string());
+        for (user, perms) in &self.acl.entries {
+            if perms.contains(&Permission::Read) {
+                users.insert(user.clone());
+            }
+        }
+        users
     }
 
     pub fn can_read(&self, uid: u32, _admin_gid: u32) -> bool {

@@ -1693,10 +1693,75 @@ install_base_packages() {
     ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
     nodejs npm \
     build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
-    ffmpeg yt-dlp exiftool imagemagick heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
+    ffmpeg exiftool imagemagick heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
+}
+
+# yt-dlp は apt ではなく pip で入れる。apt 版はディストリのリリースに追従するだけで
+# YouTube 側の仕様変更に間に合わないため、専用 venv に入れて systemd timer で
+# 毎日 `pip install -U yt-dlp` を回す。backend は PATH 上の `yt-dlp` を起動するので
+# venv の実体を /usr/local/bin にシンボリックリンクする。
+YTDLP_VENV_DIR=/var/lib/rag-system/yt-dlp-venv
+YTDLP_UPDATE_UNIT=rag-ytdlp-update
+
+install_yt_dlp() {
+  log "Installing yt-dlp into dedicated venv via pip ($YTDLP_VENV_DIR)"
+
+  # 旧手順で入った apt 版が残っていると /usr/bin/yt-dlp が混乱の元になるので外す。
+  if dpkg -s yt-dlp >/dev/null 2>&1; then
+    log "Removing apt-installed yt-dlp (replaced by pip venv)"
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y yt-dlp >/dev/null 2>&1 || true
+  fi
+
+  if [[ ! -x "$YTDLP_VENV_DIR/bin/python" ]]; then
+    rm -rf "$YTDLP_VENV_DIR"
+    python3 -m venv "$YTDLP_VENV_DIR"
+  fi
+  "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --upgrade pip wheel setuptools
+  # [default] extras = apt 版が依存で引いていた brotli/certifi/mutagen/pycryptodomex/
+  # requests/urllib3/websockets 相当。素の yt-dlp だけだと一部サイトで劣化する。
+  "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --upgrade "yt-dlp[default]"
+  ln -snf "$YTDLP_VENV_DIR/bin/yt-dlp" /usr/local/bin/yt-dlp
+  log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) installed"
+
+  cat >"/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service" <<EOF
+[Unit]
+Description=RAG System yt-dlp self-update (pip install -U yt-dlp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# pip が失敗しても既存の yt-dlp は残る。unit は failed になるが timer は翌日また回る。
+ExecStart=${YTDLP_VENV_DIR}/bin/python -m pip install --quiet --no-cache-dir --upgrade "yt-dlp[default]"
+ExecStart=${YTDLP_VENV_DIR}/bin/yt-dlp --version
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${YTDLP_VENV_DIR}
+ProtectHome=read-only
+EOF
+
+  # 毎日早朝に更新。停止中に過ぎた分は次回起動時に追いつく (Persistent)。
+  # インストール直後は最新なので、起動直後の即時実行は入れない。
+  cat >"/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" <<EOF
+[Unit]
+Description=Daily yt-dlp self-update
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=${YTDLP_UPDATE_UNIT}.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable --now "${YTDLP_UPDATE_UNIT}.timer" >/dev/null
 }
 
 install_nvidia_cuda_toolkit() {
@@ -3771,6 +3836,7 @@ bootstrap_container() {
   (run_timed_step "Unpacking repository" unpack_repo) &
   repo_unpack_pid="$!"
   run_timed_step "Installing base packages" install_base_packages
+  run_timed_step "Installing yt-dlp (pip venv + daily update timer)" install_yt_dlp
   run_timed_step "Configuring timezone" configure_timezone
   run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then

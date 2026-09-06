@@ -8,10 +8,10 @@
 //! even across separate consumer processes.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::stores::db::Database;
 use crate::task_queue::Task;
 
 /// A task is retried this many times (lease expiry or explicit requeue)
@@ -32,62 +32,9 @@ fn now_epoch() -> i64 {
 }
 
 impl TaskQueueStore {
-    pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = Connection::open(path)?;
-        conn.execute_batch(
-            r#"
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            PRAGMA busy_timeout = 5000;
-
-            CREATE TABLE IF NOT EXISTS task_queue (
-                id TEXT PRIMARY KEY,
-                queue TEXT NOT NULL,
-                task_type TEXT NOT NULL,
-                payload TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                attempts INTEGER NOT NULL DEFAULT 0,
-                claimed_by TEXT,
-                lease_expires_at INTEGER,
-                available_at INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                last_error TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_task_queue_claim
-                ON task_queue(status, queue, available_at, created_at);
-
-            CREATE TABLE IF NOT EXISTS queue_slots (
-                group_name TEXT NOT NULL,
-                holder TEXT NOT NULL,
-                expires_at INTEGER NOT NULL,
-                slot_index INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (group_name, holder)
-            );
-            "#,
-        )?;
-        // Idempotent migrations for tables created before these columns existed.
-        let _ = conn.execute(
-            "ALTER TABLE queue_slots ADD COLUMN slot_index INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute("ALTER TABLE task_queue ADD COLUMN claimed_at INTEGER", []);
-        let _ = conn.execute("ALTER TABLE task_queue ADD COLUMN parent_id TEXT", []);
-        let _ = conn.execute(
-            "ALTER TABLE task_queue ADD COLUMN pending_children INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS task_results (
-                parent_id TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                result TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY (parent_id, kind)
-            );
-            "#,
-        )?;
+    /// Schema and PRAGMAs are owned by [`Database`].
+    pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = db.open_connection()?;
         let store = Self {
             conn: Mutex::new(conn),
         };
@@ -97,13 +44,7 @@ impl TaskQueueStore {
 
     #[cfg(test)]
     pub fn new_in_memory() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let dir = std::env::temp_dir().join(format!(
-            "task-queue-test-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(&dir)?;
-        Self::new(dir.join("queue.db"))
+        Self::new(Arc::new(Database::open_temp()?))
     }
 
     pub fn enqueue(&self, queue: &str, task: &Task) -> Result<(), rusqlite::Error> {

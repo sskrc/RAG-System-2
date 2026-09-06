@@ -81,6 +81,9 @@ const DjvuPreview = React.lazy(() => import('./Specialized/DjvuPreview'));
 const PlistPreview = React.lazy(() => import('./Code/PlistPreview'));
 const HarPreview = React.lazy(() => import('./Code/HarPreview'));
 const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
+const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
+const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
+const XschemPreview = React.lazy(() => import('./Specialized/XschemPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -251,6 +254,41 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             shareToken: c.shareToken,
             shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'vensim',
+        test: (name) => utils.isVensimModelFile(name),
+        component: VensimPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'gds',
+        test: (name) => utils.isGdsFile(name),
+        component: IcLayoutPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'xschem',
+        test: (name) => utils.isXschemFile(name),
+        component: XschemPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            parentIno: c.file?.parent_id,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath,
+            shareParentUuid: c.shareParentUuid
         })
     },
     {

@@ -2826,7 +2826,7 @@ pub async fn stream_public_photo_events(
             | PhotoEvent::SimilarityChanged { asset_id, .. } => {
                 asset_id.is_none_or(|asset_id| asset_ids.contains(&asset_id))
             }
-            PhotoEvent::ScanCompleted { .. } => true,
+            PhotoEvent::ScanCompleted { .. } | PhotoEvent::AssetsMoved { .. } => true,
         };
         if !relevant {
             return None;

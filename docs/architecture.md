@@ -64,6 +64,7 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 - **llama.cpp** (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
 ffmpeg / ffprobe / exiftool / ImageMagick / JxrDecApp / pdftotext / soffice / yt-dlp はシステムコマンドとして呼び出します。
+yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れ、`rag-ytdlp-update.timer` が毎日 `pip install -U yt-dlp` で更新します。
 
 ## リクエストの流れ
 

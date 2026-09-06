@@ -1,21 +1,8 @@
 use crate::common::inode::{Acl, Inode};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const ROOT_INODE: u64 = 1;
-
-#[derive(Serialize, Deserialize)]
-pub struct Metadata {
-    pub files: HashMap<u64, Arc<Inode>>,
-    pub next_inode: u64,
-    pub cas_registry: HashMap<String, String>, // Hash -> UUID
-    pub ref_counts: HashMap<String, u64>,      // UUID -> count
-    #[serde(default)]
-    pub shares: HashMap<String, Share>, // Token -> Share
-    #[serde(default)]
-    pub published_pages: HashMap<String, PublishedPage>, // Slug -> PublishedPage
-}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Share {
@@ -46,17 +33,11 @@ pub struct PublishedPage {
     pub expires_at: Option<u64>,
 }
 
-impl Metadata {
-    pub fn new() -> Self {
-        Self {
-            files: HashMap::new(),
-            next_inode: ROOT_INODE + 1,
-            cas_registry: HashMap::new(),
-            ref_counts: HashMap::new(),
-            shares: HashMap::new(),
-            published_pages: HashMap::new(),
-        }
-    }
+/// One name inside a directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub ino: u64,
 }
 
 /// Abstract interface for metadata storage
@@ -69,9 +50,116 @@ pub trait MetadataStore: Send + Sync {
         &self,
         uuid: &str,
     ) -> Result<Option<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>>;
+    /// Write the inode's own row (attributes, ACL, xattrs). The tree position
+    /// (`parent_id`/`name`) and `nlink` are derived fields and are not written;
+    /// use `link_child` / `unlink_child` / `rename_entry` for those.
     fn save_inode(&self, inode: Arc<Inode>)
         -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     fn remove_inode(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    // --- Directory tree -------------------------------------------------
+
+    /// Resolve `name` inside directory `parent`.
+    fn lookup(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Every entry of directory `parent`, sorted by name.
+    fn readdir(
+        &self,
+        parent: u64,
+    ) -> Result<Vec<DirEntry>, Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Add the entry `parent/name -> child` and touch the parent's
+    /// mtime/ctime. Fails if `name` already exists in `parent`.
+    fn link_child(
+        &self,
+        parent: u64,
+        name: &str,
+        child: u64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Remove the entry `parent/name`, touch the parent, and return the child
+    /// it pointed at. The child inode itself is left in place (see
+    /// `remove_inode`).
+    fn unlink_child(
+        &self,
+        parent: u64,
+        name: &str,
+    ) -> Result<Option<u64>, Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Move the entry `old_parent/old_name` to `new_parent/new_name`, touching
+    /// both parents and the moved inode's ctime. Fails if the target name
+    /// exists; callers replace by unlinking the target first.
+    fn rename_entry(
+        &self,
+        old_parent: u64,
+        old_name: &str,
+        new_parent: u64,
+        new_name: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    /// Absolute virtual path of `ino` ("/" for the root). A hard-linked file
+    /// reports its first path.
+    fn get_path(&self, ino: u64) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut parts = Vec::new();
+        let mut current = ino;
+        let mut guard = 0usize;
+        while current != ROOT_INODE {
+            let Some(inode) = self.get_inode(current)? else {
+                return Ok(None);
+            };
+            if inode.parent_id == 0 || inode.parent_id == current {
+                return Ok(None);
+            }
+            parts.push(inode.name.clone());
+            current = inode.parent_id;
+            guard += 1;
+            if guard > 4096 {
+                return Err("path resolution loop".into());
+            }
+        }
+        parts.reverse();
+        Ok(Some(if parts.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/{}", parts.join("/"))
+        }))
+    }
+
+    // --- Descendant visibility ------------------------------------------
+    //
+    // A user who may read some file deep in a tree must be able to traverse
+    // the directories above it ("ghost traversal"). The store keeps, per
+    // directory, the set of principals that can see something below it.
+
+    /// Whether `uid` may see `ino` because a descendant is directly visible
+    /// to them. Backends without a visibility index return `false`.
+    fn is_visible_via_descendants(
+        &self,
+        _ino: u64,
+        _uid: u32,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(false)
+    }
+
+    /// Recompute the descendant-visibility sets of `from` and its ancestors
+    /// after a change below `from` (create, delete, move, ACL edit). Returns
+    /// `(ino, parent_ino)` for every directory whose set changed so callers
+    /// can broadcast `AclUpdated`.
+    fn refresh_visibility(
+        &self,
+        _from: u64,
+    ) -> Result<Vec<(u64, u64)>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Vec::new())
+    }
+
+    /// Rebuild the whole descendant-visibility index from scratch.
+    fn rebuild_visibility(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        Ok(())
+    }
     fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
     fn next_inode_for_parent(
         &self,
@@ -192,24 +280,28 @@ pub trait MetadataStore: Send + Sync {
         }
         Ok(results)
     }
+    /// Inodes of every entry in `parent_ino`, in entry order, with
+    /// `parent_id`/`name` set to that entry (so hard links list correctly).
     fn get_children_metadata(
         &self,
         parent_ino: u64,
     ) -> Result<Vec<Arc<Inode>>, Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(inode) = self.get_inode(parent_ino)? {
-            let child_inos: Vec<u64> = inode.children.values().cloned().collect();
-            self.get_inodes(&child_inos)
-        } else {
-            Ok(Vec::new())
+        let entries = self.readdir(parent_ino)?;
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            if let Some(inode) = self.get_inode(entry.ino)? {
+                let mut inode = (*inode).clone();
+                inode.parent_id = parent_ino;
+                inode.name = entry.name;
+                out.push(Arc::new(inode));
+            }
         }
+        Ok(out)
     }
 
     // Recursive size calculation
     fn get_recursive_size(&self, ino: u64)
         -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
-
-    // Visibility Cache Management
-    fn clear_visibility_cache(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
     // URL Sharing
     fn create_share(&self, share: Share) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
