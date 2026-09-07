@@ -1,0 +1,74 @@
+総評
+**設計は全体として合理的です。**特に良く出来ているのは:
+
+FsEvent 駆動 + SQLite 耐久キュー — rag_event_worker.rs が単一エントリポイントになっており、リース期限切れでの再配布、親子タスク展開、既知の制約（ディレクトリ移動で path が陳腐化する）までコメントで正直に書かれている
+GPU の排他制御 — グループ単位のスロット + 「隣を unload してから自分を load」+ チャット優先クレーム（yield マーカーで実際の GPU 使用状況を見る）。ローカル GPU 1 枚を複数モデルで共有する前提に対して、必要な設計がほぼ揃っている
+tool loop — 同一シグネチャの連続失敗を 2 回で打ち切り、retryable/permanent の区別、破壊的操作を pending_operation で承認待ちにする。40 ステップ上限あり
+Python ワーカー — _INFERENCE_LOCK + asyncio.to_thread、モード別プロセス分離（フラグを間違えても他家系のモデルを載せない）、アイドルリーパー + RSS 閾値での自己再起動
+キャプションプロンプト — 「見えている事実だけ」「検索キーワード5〜10個（同義語・上位概念含む）」は検索用として的を射ている
+一方で、**推論そのものより「モデルに渡す前後のデータ量」の設計に無理があります。**重要度順に挙げます。
+
+1. チャット文脈の膨張（最重要・実質的に機能を壊している）
+prompt.rs:87 の tool_result_message は、同一チャンク本文を 1メッセージ内に約7回入れています:
+
+場所	回数
+content（context_block の body = display_text 無トリム, rag_search.rs:1648)	1
+tool_result.sources[] の source_text / display_text / search_text (prompt.rs:126)	3
+workflow_state.found_sources[] の同3フィールド (prompt.rs:171)	3
+search_text は filename: X\n + チャンク、source_text/display_text はチャンクそのもので、ほぼ同一文字列です。
+
+top_k 既定 3、チャンク 1800 文字で概算すると 1回の search_rag の tool メッセージだけで約 38,000 文字。日本語はほぼ 1 文字 1 トークンなので num_ctx の 32,768 (config.rs:74) を初回の検索で超えます。top_k=10 なら約 12 万文字。
+
+さらに workflow_state はツール呼び出しごとに毎回再送されるため、ステップ数に対して二次的に増えます（40 ステップ上限がある以上、これは効きます）。Ollama は超過分を黙って切り捨てるので、system prompt と tool 定義が先頭から落ち、ループが劣化します。
+
+修正方針: sources に渡すのは source_key / filename / path / summary / relevance だけにし、本文は content の1箇所のみ。workflow_state は差分または source_key の一覧だけにする。
+
+2. boolean 検索の候補数増幅
+rag_search.rs:508 で candidate_top_k = max(top_k*4, 80) → 80 が下限。これが search_units に top_k として渡り、rag_search.rs:251 で candidate_limit = top_k*10 = 800 になります。
+
+build_search_variants は最大 4 variant を返すので、1クエリあたり Qdrant から 800×4 = 3,200 点、複数クエリ（queries 配列）3件なら 9,600 点を with_payload: true（source_text 等が最大 12,000 文字）で取得します。数十 MB の JSON を取得・パースして、最終的に使うのは top_k 件（3〜10件）です。
+
+3. 同期 DB アクセスを async 内でループ
+rag_search.rs:301 の resolve_current_projection は候補1点ごとに get_inode_by_uuid + check_visible + get_path（同期 SQLite）を呼びます。spawn_blocking なし、メモ化なし（同一 uuid が variant ごと・ユニットごとに何度も引き直される）。上の 9,600 点と組み合わせると 1 検索で 1万回近い同期クエリが Tokio ワーカースレッドを塞ぎ、SSE ストリームやファイル配信まで巻き込みます。
+
+HashMap<uuid, Option<(name, path)>> のローカルキャッシュを入れるだけで大半が消えます。
+
+また ACL が後段フィルタなので、権限の狭いユーザーでは上位候補が全部落ちて再現率が下がります（安全側なので漏洩はありません）。Qdrant 側にテナント/ACL フィールドを持たせて事前フィルタにするのが本筋です。
+
+4. チャンク重複の退化（実測）
+rag_index_worker.rs:1008 の chunk_text は overlap_lines=3 を行の長さに関係なく保持します。3行の合計が chunk_size（1800）以上になると、オーバーラップが 100% 近くになり、1行ごとに1チャンクが生成されます。ロジックを再現して測りました:
+
+
+1行200文字: チャンク数=  5 増幅率=1.40
+1行400文字: チャンク数= 14 増幅率=2.30
+1行450文字: チャンク数= 28 増幅率=3.70   ← ここで退化
+1行900文字: チャンク数= 30 増幅率=3.87
+日本語で1段落=500文字×20段落: 増幅率=3.55
+段落1行の日本語文書、PDF/Office 抽出結果、OCR 出力、文字起こしはこの領域に普通に入ります。埋め込みコストと Qdrant 容量が 3.5〜3.9 倍、かつ近重複チャンクが検索結果を占有します（max_units_per_file=2 で部分的に緩和されてはいます）。
+
+修正は1行: オーバーラップ保持を文字数で上限を付ける（例 chunk_size/4 を超えたら打ち切る）。
+
+5. 日本語で lexical スコアが機能していない
+rag_search.rs:1409 の tokenize_query は非英数字で分割しますが、Rust の is_alphanumeric() は漢字・かな・カナすべて true です。つまり「会議の議事録の場所」は1トークンになり、lexical_score は全文一致か 0 の二値になります。Yomitoku で日本語 OCR まで積んでいるシステムで、ハイブリッド検索の lexical 側が日本語では実質死んでいます。
+
+文字 bi-gram（window(2)）を足すだけで大きく改善します。
+
+6. 検索 variant が密ベクトルには無意味
+rag_search.rs:1107 の variant は「記号を空白に置換した同じ文」で、BGE-M3 のベクトルはほぼ同一になります。それに対して variant ごとに埋め込み1回 + Qdrant 検索1回を直列で実行（rag_search.rs:264）。variant が必要なのは lexical 側だけなので、埋め込み・検索は元クエリ1回にし、lexical は variant で回すのが正しい切り分けです。埋め込みが必要な場合も embed_texts はバッチ対応なので 1 リクエストにまとめられます。
+
+7. リネームで GPU パイプライン全再実行
+filename: をチャンクの埋め込みテキストに焼き込んでいるため（rag_index_worker.rs:1141）、ファイル名変更が全チャンク再埋め込みを要求します。rag_event_worker.rs:53 はそれを承知で Upsert を積みますが、再インデックスは保存済み文字起こしを再利用しません（persist_media_transcription で書き戻しているのに読み戻す経路がない）。結果、2時間の動画をリネームすると whisper とフレームキャプションが丸ごと再実行されます。
+
+ファイル名は別ユニット（または payload のみ）にすれば、リネームは Qdrant の set_payload で済みます。
+
+8. CLIP / 顔検出にバッチがない
+photo_index_worker.rs:1143 は 1 枚ずつ base64 で HTTP を叩き、main.py:262 側もグローバルロックで1件ずつ推論します。CLIP は batch 16〜32 で GPU 効率が桁で変わるので、数万枚の写真インデックスでは大きな差になります。
+
+ただしこれは意図的なトレードオフでもあります（item 境界でチャット優先に譲る / 個別リトライ）。バッチサイズ 8〜16 程度でも譲渡の粒度は実用的なので、中間を取るのが良いと思います。
+
+9. その他
+llava:7b の日本語 — キャプションプロンプトは日本語出力を要求しますが、llava:7b の日本語生成品質は低く、索引テキストとして弱いです。qwen2.5-vl:7b などに既定を寄せる価値があります（select_caption_model の仕組み自体はモデル差し替えに対応済み）
+埋め込みサーバー失敗時に CLI へフォールバックしない — embedding_native.rs:351 は run_llama_embedding_server(...).await? で即 return。サーバーが上がっているが 500 を返す場合、せっかく用意した CLI + バックエンド多段フォールバックが使われません
+score_threshold なし — Qdrant は常に limit 件返すので、無関係な候補も必ず文脈に入ります。加点（+0.18 等、rag_search.rs:322）は手調整の定数で、dense_score が 0〜1 の中では相当大きい影響です。閾値と、可能ならリランカ（軽量 cross-encoder）を検討する余地があります
+AI_OLLAMA_NUM_CTX=auto が実は「最大値」 — 常に 32,768 を要求するので、7B 以上のモデルでは KV キャッシュの VRAM が無駄になります。名前と挙動が一致していません
+優先順位としては 1 → 4 → 3 → 5 が投資対効果で圧倒的です。1 と 4 は「モデルを変えずに品質が上がる」類で、しかも 4 は数行の修正です。手を付けるなら、この4件をこの順で追跡用の一覧ファイルにしてから1件ずつ潰す形にしましょうか。監査結果を共有用のページとして公開することもできます。

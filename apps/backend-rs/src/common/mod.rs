@@ -15,6 +15,7 @@ pub mod media_types;
 pub mod media_values;
 pub mod metadata;
 pub mod names;
+pub mod pe_icon;
 pub mod native_binaries;
 pub mod thumbnail;
 pub mod util;

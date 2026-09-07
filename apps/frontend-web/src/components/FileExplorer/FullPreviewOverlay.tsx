@@ -15,7 +15,7 @@ import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { VIEWER_REGISTRY } from './Viewers/Registry';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
-import { isKeyboardEditableTarget } from './utils/fileNavigator';
+import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 const GerberViewer = React.lazy(() => import('./Viewers/Specialized/GerberViewer'));
@@ -145,6 +145,8 @@ type TouchGestureState =
 const ROTATION_SNAP_DURATION_MS = 280;
 
 const IMAGE_ZOOM_MAX = 16;
+/** One press of `+` / `-`. Roughly a comfortable notch, not a wheel tick. */
+const IMAGE_KEY_ZOOM_STEP = 1.25;
 const IMAGE_WHEEL_ZOOM_SENSITIVITY = 0.0012;
 const IMAGE_TRACKPAD_ZOOM_SENSITIVITY = 0.004;
 const IMAGE_ZOOM_EPSILON = 0.0001;
@@ -1268,6 +1270,30 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         }
         return true;
     }, [fitZoom]);
+
+    // The zoom keys live here rather than in the overlay because the zoom state
+    // does too. Registering a second `preview` scope is enough: it is consulted
+    // just before the overlay's (same priority, mounted later) and is not
+    // exclusive, so everything the overlay owns still falls through to it.
+    const zoomScope = useShortcutScope('preview');
+
+    const zoomByStep = (direction: 1 | -1) => {
+        if (!naturalSizeRef.current) return false;
+        hasUserInteractedRef.current = true;
+        return updateZoom(zoomRef.current * (direction === 1 ? IMAGE_KEY_ZOOM_STEP : 1 / IMAGE_KEY_ZOOM_STEP), null);
+    };
+
+    useShortcuts(zoomScope, {
+        'preview.zoomIn': () => zoomByStep(1),
+        'preview.zoomOut': () => zoomByStep(-1),
+        'preview.zoomFit': () => {
+            if (!naturalSizeRef.current) return false;
+            // Also hand the image back to the auto-fit layout effect, so a later
+            // resize keeps it centred instead of preserving a stale offset.
+            hasUserInteractedRef.current = false;
+            return updateZoom(fitZoom, null);
+        },
+    });
 
     const handleWheelCapture = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
         if (isZoomIgnoredTarget(event.target)) return;
@@ -2433,68 +2459,85 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         })
     };
 
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            const isEditingTarget = isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement);
-            if (document.querySelector('[data-photo-face-action-overlay="true"]')) return;
+    // The preview owns the keyboard while it is open: the `preview` scope is
+    // exclusive, so the explorer underneath is never consulted and no longer
+    // needs a `if (fullPreviewFile) return;` guard of its own. Modals opened
+    // from inside the preview (the editor's shortcut sheet, the face-action
+    // menus) register their own `modal` scope and take it from here.
+    const previewScope = useShortcutScope('preview', { exclusive: true });
 
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                if (isCloseModalOpen) {
-                    setIsCloseModalOpen(false);
-                    return;
-                }
-                handleClose();
+    // File navigation is `whenFocused: 'controls'`, so it survives a focused
+    // player or toolbar button and only steps aside for actual typing. The
+    // players give the left / right arrows up entirely for this.
+    //
+    // The one exception the registry cannot express: a focused slider (seek
+    // bar, volume) moves by arrow key and must keep them.
+    const focusedSliderOwnsArrows = () => document.activeElement instanceof HTMLInputElement
+        && document.activeElement.type === 'range';
+
+    const stepFile = (forward: boolean) => {
+        if (forward ? !hasNext : !hasPrev) return false;
+        if (forward) handleNext();
+        else handlePrev();
+        return true;
+    };
+
+    useShortcuts(previewScope, {
+        'preview.close': () => {
+            if (isCloseModalOpen) {
+                setIsCloseModalOpen(false);
                 return;
             }
-
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
-                if (canOpenAiChat) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setIsAiChatOpen((current) => !current);
-                }
+            // Leaving a fullscreen player shouldn't also close the preview.
+            if (document.fullscreenElement) {
+                void document.exitFullscreen?.();
                 return;
             }
+            handleClose();
+        },
+        'preview.prevFile': () => stepFile(false),
+        'preview.nextFile': () => stepFile(true),
+        'preview.prev': () => !focusedSliderOwnsArrows() && stepFile(false),
+        'preview.next': () => !focusedSliderOwnsArrows() && stepFile(true),
+        // The toolbar buttons are disabled mid-flight; the keys decline to match,
+        // so holding `r` cannot stack rotate requests on the server.
+        'preview.rotateRight': () => {
+            if (!rotationEnabled || isRotating) return false;
+            void rotateBy(90);
+        },
+        'preview.rotateLeft': () => {
+            if (!rotationEnabled || isRotating) return false;
+            void rotateBy(-90);
+        },
+        'preview.toggleInfo': () => handleToggleInlineInfo(),
+        'preview.download': () => triggerDownload(),
+        'preview.togglePlay': () => {
+            if (actualFilename.toLowerCase().endsWith('.mid')) return false;
+            if (isTextFile(actualFilename)) return false;
 
-            if (e.code === 'Space') {
-                if (actualFilename.toLowerCase().endsWith('.mid')) return;
-                if (isTextFile(actualFilename)) return;
-                if (isEditingTarget) return;
+            const el = getCurrentMediaEl();
+            // Still swallow the key with no media element: the page behind the
+            // preview must not scroll.
+            if (!el) return;
 
-                e.preventDefault();
-                const el = getCurrentMediaEl();
-                if (!el) return;
-
-                if (el.paused) {
-                    el.play().catch(() => { });
-                    setSidebarMediaPlaying?.(true);
-                } else {
-                    el.pause();
-                    setSidebarMediaPlaying?.(false);
-                }
+            if (el.paused) {
+                el.play().catch(() => { });
+                setSidebarMediaPlaying?.(true);
+            } else {
+                el.pause();
+                setSidebarMediaPlaying?.(false);
             }
-
-            if (onSave && !isShareMode && (e.ctrlKey || e.metaKey) && e.key === 's') {
-                if (isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) {
-                    e.preventDefault();
-                    if (isDirty) void saveCurrentContent();
-                }
-            }
-
-            if (e.key === 'ArrowLeft') {
-                if (isEditingTarget) return;
-                if (hasPrev) handlePrev();
-            }
-            if (e.key === 'ArrowRight') {
-                if (isEditingTarget) return;
-                if (hasNext) handleNext();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown, true);
-        return () => window.removeEventListener('keydown', handleKeyDown, true);
-    }, [actualFilename, canOpenAiChat, getCurrentMediaEl, handleClose, handleNext, handlePrev, hasNext, hasPrev, isCloseModalOpen, isDirty, isShareMode, onSave, saveCurrentContent, setSidebarMediaPlaying, sidebarMediaPlaying]);
+        },
+        'preview.save': () => {
+            if (!onSave || isShareMode) return false;
+            if (!isTextFile(actualFilename) && !actualFilename.toLowerCase().endsWith('.drawio')) return false;
+            if (isDirty) void saveCurrentContent();
+        },
+        'preview.toggleAiChat': () => {
+            if (!canOpenAiChat) return false;
+            setIsAiChatOpen((current) => !current);
+        },
+    });
 
     useEffect(() => {
         const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -3154,15 +3197,32 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         }
     };
 
+    // Returns whether it acted, so the `i` shortcut can decline for files that
+    // have no inline info page rather than swallowing the key.
     const handleToggleInlineInfo = () => {
-        if (!hasInlineMediaPage || !canShowMediaInfo) return;
+        if (!hasInlineMediaPage || !canShowMediaInfo) return false;
         const nextSection = previewSectionRef.current === 'info' ? 'media' : 'info';
         previewSectionRef.current = nextSection;
         setPreviewSection(nextSection);
         scrollToSection(nextSection);
+        return true;
     };
 
     const downloadLabel = t('common.download') || 'Download';
+
+    // The toolbar offers this as a plain `<a download>`; the `d` shortcut needs
+    // the same navigation without a link to click.
+    const triggerDownload = () => {
+        if (!canDownloadContent) return false;
+        const link = document.createElement('a');
+        link.href = resolveUrl('content');
+        link.download = actualFilename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        return true;
+    };
 
     return createPortal(
         <div className="full-preview-overlay"

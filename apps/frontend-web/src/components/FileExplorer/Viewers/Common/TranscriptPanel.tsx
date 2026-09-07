@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, FileText, X } from 'lucide-react';
+import { Loader2, FileText, X, Captions } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 
@@ -18,9 +18,11 @@ type TranscriptSegment = {
 };
 
 interface TranscriptPanelProps {
+    /** Whether the scrollable transcript list is shown. */
     open: boolean;
     fileUuid: string;
-    filename: string;
+    /** Kept for API compatibility; no longer rendered in the header. */
+    filename?: string;
     currentTime: number;
     onSeek?: (seconds: number) => void;
     shareToken?: string;
@@ -29,6 +31,12 @@ interface TranscriptPanelProps {
     placement?: 'bottom' | 'right';
     onClose?: () => void;
     style?: React.CSSProperties;
+    /** Whether the current line is overlaid as a caption. Independent of `open`. */
+    subtitles?: boolean;
+    /** When provided, the list header shows a toggle for the caption overlay. */
+    onSubtitlesChange?: (enabled: boolean) => void;
+    /** Positioning for the caption overlay (bottom/zIndex etc.). */
+    subtitleStyle?: React.CSSProperties;
 }
 
 const formatTime = (seconds: number) => {
@@ -183,6 +191,25 @@ const getTranscriptActiveIndex = (segments: TranscriptSegment[], currentTime: nu
     }
 
     return segments.length - 1;
+};
+
+// Captions should disappear between lines instead of lingering until the next
+// one starts, so use the real segment window with a small lead/tail tolerance.
+const subtitleLeadSeconds = 0.15;
+const subtitleTailSeconds = 0.6;
+
+const getSubtitleActiveIndex = (segments: TranscriptSegment[], currentTime: number) => {
+    if (segments.length === 0 || !Number.isFinite(currentTime)) return -1;
+    for (let index = 0; index < segments.length; index += 1) {
+        const segment = segments[index];
+        if (currentTime < segment.start - subtitleLeadSeconds) return -1;
+        const nextSegment = segments[index + 1];
+        const tailLimit = nextSegment
+            ? Math.min(segment.end + subtitleTailSeconds, nextSegment.start)
+            : segment.end + subtitleTailSeconds;
+        if (currentTime <= Math.max(tailLimit, segment.start)) return index;
+    }
+    return -1;
 };
 
 const scrollTranscriptSegmentToUpperThird = (container: HTMLElement, element: HTMLElement) => {
@@ -347,7 +374,6 @@ const transcriptPanelBaseStyle = (
 const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     open,
     fileUuid,
-    filename,
     currentTime,
     onSeek,
     shareToken,
@@ -356,12 +382,14 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     placement = 'bottom',
     onClose,
     style,
+    subtitles = false,
+    onSubtitlesChange,
+    subtitleStyle,
 }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [segments, setSegments] = useState<TranscriptSegment[]>([]);
-    const [sourceLabel, setSourceLabel] = useState<string>('');
     const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
     const activeSegmentRef = useRef<HTMLButtonElement | null>(null);
     const previousActiveIndexRef = useRef<number>(-1);
@@ -375,7 +403,6 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         setLoading(false);
         setError(null);
         setSegments([]);
-        setSourceLabel('');
     }, [cacheKey]);
 
     useEffect(() => {
@@ -384,8 +411,10 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         }
     }, [open]);
 
+    const needsTranscript = open || subtitles;
+
     useEffect(() => {
-        if (!open || !fileUuid) return;
+        if (!needsTranscript || !fileUuid) return;
         if (loadedKeyRef.current === cacheKey) return;
 
         let cancelled = false;
@@ -399,24 +428,9 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 const allChunks = transcriptUnits.flatMap((unit) => extractTranscriptChunks(unit));
                 const orderedChunks = [...allChunks].sort((a, b) => a.start - b.start || a.end - b.end);
                 const nextSegments = groupTranscriptChunks(orderedChunks, asText(primaryUnit?.source_text));
-                const customFields = primaryUnit?.custom_fields && typeof primaryUnit.custom_fields === 'object'
-                    ? primaryUnit.custom_fields
-                    : {};
-                const model = asText(customFields.transcription_model);
-                const language = asText(customFields.transcription_language);
-                const chunkCount = asNumber(customFields.transcription_chunk_count);
-                const chunkLabel = chunkCount != null
-                    ? t('preview.transcriptChunkCount', '{{count}} chunks', { count: chunkCount })
-                    : '';
-                const headerBits = [
-                    model,
-                    language,
-                    chunkLabel,
-                ].filter(Boolean);
 
                 if (!cancelled) {
                     setSegments(nextSegments);
-                    setSourceLabel(headerBits.join(' · '));
                     loadedKeyRef.current = cacheKey;
                 }
             } catch (fetchError) {
@@ -434,7 +448,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [cacheKey, fileUuid, open, shareToken, t]);
+    }, [cacheKey, fileUuid, needsTranscript, shareToken, t]);
 
     useEffect(() => {
         if (!open || segments.length === 0) return;
@@ -464,39 +478,87 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         return getTranscriptActiveIndex(segments, currentTime);
     }, [currentTime, segments]);
 
-    if (!open) return null;
+    const subtitleSegment = useMemo(() => {
+        if (!subtitles) return null;
+        const index = getSubtitleActiveIndex(segments, currentTime);
+        return index >= 0 ? segments[index] : null;
+    }, [currentTime, subtitles, segments]);
+
+    if (!open && !subtitles) return null;
+
+    const subtitleOverlay = subtitleSegment
+        ? (
+            <div
+                aria-live="polite"
+                style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    display: 'flex',
+                    justifyContent: 'center',
+                    padding: '0 16px',
+                    pointerEvents: 'none',
+                    ...subtitleStyle,
+                }}
+            >
+                <div style={{
+                    maxWidth: 'min(760px, 100%)',
+                    padding: compact ? '6px 12px' : '8px 16px',
+                    borderRadius: '10px',
+                    background: 'rgba(0, 0, 0, 0.62)',
+                    color: '#fff',
+                    fontSize: compact ? '14px' : '17px',
+                    fontWeight: 600,
+                    lineHeight: 1.5,
+                    textAlign: 'center',
+                    textShadow: '0 1px 2px rgba(0,0,0,0.8)',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                }}>
+                    {subtitleSegment.text}
+                </div>
+            </div>
+        )
+        : null;
+
+    if (!open) return subtitleOverlay;
 
     const panelStyle = transcriptPanelBaseStyle(variant, compact, placement);
+    const headerButtonStyle: React.CSSProperties = {
+        width: '28px',
+        height: '28px',
+        borderRadius: '999px',
+        border: '1px solid rgba(255,255,255,0.12)',
+        background: 'rgba(255,255,255,0.04)',
+        color: 'var(--text-muted)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+        flexShrink: 0,
+    };
 
     return (
+        <>
+        {subtitleOverlay}
         <div style={{ ...panelStyle, ...style }}>
             <div style={{
                 display: 'flex',
-                alignItems: 'flex-start',
+                alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '12px',
             }}>
-                <div style={{ minWidth: 0 }}>
-                    <div style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        color: 'var(--text-primary)',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                    }}>
-                        <FileText size={14} />
-                        <span>{t('preview.transcript', 'Transcript')}</span>
-                    </div>
-                    <div style={{
-                        color: 'var(--text-muted)',
-                        fontSize: '11px',
-                        marginTop: '3px',
-                        lineHeight: 1.5,
-                        wordBreak: 'break-word',
-                    }}>
-                        {sourceLabel || filename}
-                    </div>
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    minWidth: 0,
+                    color: 'var(--text-primary)',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                }}>
+                    <FileText size={14} />
+                    <span>{t('preview.transcript', 'Transcript')}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                     <div style={{
@@ -512,38 +574,35 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     }}>
                         {t('preview.transcriptLineCount', '{{count}} lines', { count: segments.length })}
                     </div>
+                    {onSubtitlesChange && (
+                        <button
+                            type="button"
+                            onClick={() => onSubtitlesChange(!subtitles)}
+                            aria-pressed={subtitles}
+                            aria-label={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
+                            title={subtitles ? t('preview.transcriptSubtitleHide', 'Hide subtitles') : t('preview.transcriptSubtitleShow', 'Show subtitles')}
+                            style={{
+                                ...headerButtonStyle,
+                                color: subtitles ? 'var(--accent-primary)' : headerButtonStyle.color,
+                                borderColor: subtitles ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.12)',
+                                background: subtitles ? 'rgba(99,102,241,0.16)' : headerButtonStyle.background,
+                            }}
+                        >
+                            <Captions size={15} />
+                        </button>
+                    )}
                     {onClose && (
                         <button
                             type="button"
                             onClick={onClose}
                             aria-label={t('common.close', 'Close')}
                             title={t('common.close', 'Close')}
-                            style={{
-                                width: '28px',
-                                height: '28px',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(255,255,255,0.12)',
-                                background: 'rgba(255,255,255,0.04)',
-                                color: 'var(--text-muted)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                                flexShrink: 0,
-                            }}
+                            style={headerButtonStyle}
                         >
                             <X size={14} />
                         </button>
                     )}
                 </div>
-            </div>
-
-            <div style={{
-                color: 'var(--text-muted)',
-                fontSize: '11px',
-                lineHeight: 1.5,
-            }}>
-                {t('preview.transcriptSeekHint', 'Click a line to jump playback.')}
             </div>
 
             <div style={{
@@ -668,6 +727,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 })}
             </div>
         </div>
+        </>
     );
 };
 

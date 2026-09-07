@@ -1,32 +1,70 @@
 // Shared URL builders for viewer components.
 // Normal mode uses /api/fs, share mode goes through the public share endpoints.
+//
+// Viewers must never hardcode `/api/fs/...`: a share-link visitor is
+// unauthenticated and would get a 401. Always build URLs here (or through the
+// `useFileUrls()` hook in ShareContext, which binds the current share token).
+
+const publicShareUrl = (shareToken: string, suffix: string, fileUuid?: string, extraQuery?: string) => {
+    let url = `/api/v1/public/shares/${shareToken}/${suffix}`;
+    const uuid = fileUuid?.trim();
+    const params: string[] = [];
+    if (uuid) params.push(`uuid=${encodeURIComponent(uuid)}`);
+    if (extraQuery) params.push(extraQuery);
+    if (params.length) url += `?${params.join('&')}`;
+    return url;
+};
 
 export const buildContentUrl = (fileUuid?: string, shareToken?: string) => {
-    if (shareToken) {
-        let url = `/api/v1/public/shares/${shareToken}/content`;
-        const uuid = fileUuid?.trim();
-        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        return url;
-    }
+    if (shareToken) return publicShareUrl(shareToken, 'content', fileUuid);
     return `/api/fs/files/${fileUuid}`;
 };
 
-export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) => {
+export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) return publicShareUrl(shareToken, 'thumbnail', fileUuid);
+    return `/api/fs/files/${fileUuid}/thumbnail`;
+};
+
+/** Basic inode metadata (equivalent of /api/fs/metadata/uuid/:uuid). */
+export const buildMetadataUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) return publicShareUrl(shareToken, 'metadata', fileUuid);
+    return `/api/fs/metadata/uuid/${fileUuid}`;
+};
+
+export const buildRichMetadataUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) return publicShareUrl(shareToken, 'metadata/rich', fileUuid);
+    return `/api/fs/metadata/uuid/${fileUuid}/rich`;
+};
+
+/**
+ * Sibling listing for viewers that resolve external references (textures,
+ * includes, symbol libraries).
+ *
+ * In share mode the content endpoint returns a directory listing when the
+ * target uuid is a directory, so the parent uuid — not the parent inode — is
+ * what identifies the folder. Returns null when the caller has neither.
+ */
+export const buildChildrenUrl = (
+    parentIno?: number,
+    shareToken?: string,
+    shareParentUuid?: string
+): string | null => {
     if (shareToken) {
-        let url = `/api/v1/public/shares/${shareToken}/archive/contents`;
-        const uuid = fileUuid?.trim();
-        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        return url;
+        if (!shareParentUuid) return null;
+        return publicShareUrl(shareToken, 'content', shareParentUuid);
     }
+    if (parentIno === undefined || parentIno === null) return null;
+    return `/api/fs/metadata/${parentIno}/children`;
+};
+
+export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) return publicShareUrl(shareToken, 'archive/contents', fileUuid);
     return `/api/fs/files/${fileUuid}/archive/contents`;
 };
 
 export const buildArchiveExtractUrl = (fileUuid: string | undefined, entryPath: string, shareToken?: string) => {
     if (shareToken) {
-        let url = `/api/v1/public/shares/${shareToken}/archive/extract?path=${encodeURIComponent(entryPath)}`;
-        const uuid = fileUuid?.trim();
-        if (uuid) url += `&uuid=${encodeURIComponent(uuid)}`;
-        return url;
+        return publicShareUrl(shareToken, 'archive/extract', fileUuid, `path=${encodeURIComponent(entryPath)}`);
     }
     return `/api/fs/files/${fileUuid}/archive/extract?path=${encodeURIComponent(entryPath)}`;
 };

@@ -31,6 +31,18 @@ interface TouchFileGestureCallbacks {
     onDragStart: (fileId: number, x: number, y: number) => boolean;
     onDragMove: (x: number, y: number, target: TouchDragTarget) => void;
     onDragEnd: (target: TouchDragTarget, cancelled: boolean) => void;
+    /**
+     * Optional iOS-style horizontal row swipe. A clearly horizontal move on a
+     * tile claims the gesture before the scroll/drag decision below, so the
+     * row can trail the finger and reveal its actions. `dx` is the signed
+     * travel from where the finger went down (negative = swiped left).
+     */
+    swipe?: {
+        canSwipe: (fileId: number) => boolean;
+        onSwipeStart: (fileId: number) => void;
+        onSwipeMove: (fileId: number, dx: number) => void;
+        onSwipeEnd: (fileId: number, dx: number, cancelled: boolean) => void;
+    };
 }
 
 /** Stationary hold that enters selection mode (standard) or starts a drag (selection mode). */
@@ -41,6 +53,12 @@ const SELECTION_HOLD_MS = 500;
  */
 const DRAG_HOLD_MS = 200;
 const MOVE_TOLERANCE_PX = 12;
+/**
+ * Horizontal travel that turns a press into a row swipe. Lower than
+ * MOVE_TOLERANCE_PX so the swipe claims the gesture before the browser can
+ * commit to scrolling.
+ */
+const SWIPE_SLOP_PX = 8;
 
 type GestureState =
     /** No gesture in progress. */
@@ -52,7 +70,9 @@ type GestureState =
     /** Finger down on a tile body in selection mode: tap toggles, holding starts a drag. */
     | 'modePending'
     | 'sweep'
-    | 'drag';
+    | 'drag'
+    /** Horizontal row swipe: the row trails the finger to reveal its actions. */
+    | 'swipe';
 
 /**
  * Touch gestures for the file navigator.
@@ -219,6 +239,8 @@ export function useTouchMultiSelect(
         const cancelActiveDrag = () => {
             if (state === 'drag') {
                 callbacksRef.current.onDragEnd(dragTargetAt(lastX, lastY), true);
+            } else if (state === 'swipe' && pressFileId !== null) {
+                callbacksRef.current.swipe?.onSwipeEnd(pressFileId, lastX - startX, true);
             }
             reset();
         };
@@ -339,6 +361,23 @@ export function useTouchMultiSelect(
 
             switch (state) {
                 case 'pending': {
+                    const swipe = callbacksRef.current.swipe;
+                    // A clearly horizontal move is a row swipe: claim it
+                    // before this press can become a scroll or a drag-move.
+                    if (swipe
+                        && pressFileId !== null
+                        && event.cancelable
+                        && Math.abs(touch.clientX - startX) > SWIPE_SLOP_PX
+                        && Math.abs(touch.clientX - startX) > Math.abs(touch.clientY - startY) * 1.5
+                        && swipe.canSwipe(pressFileId)) {
+                        clearTimer();
+                        event.preventDefault();
+                        state = 'swipe';
+                        suppressClick = true;
+                        swipe.onSwipeStart(pressFileId);
+                        swipe.onSwipeMove(pressFileId, touch.clientX - startX);
+                        break;
+                    }
                     const held = event.timeStamp - pressStartedAt >= DRAG_HOLD_MS;
                     if (held) {
                         // The tile is "grabbed": keep the browser from
@@ -373,6 +412,12 @@ export function useTouchMultiSelect(
                     event.preventDefault();
                     sweepAt(touch.clientX, touch.clientY);
                     break;
+                case 'swipe':
+                    event.preventDefault();
+                    if (pressFileId !== null) {
+                        callbacksRef.current.swipe?.onSwipeMove(pressFileId, touch.clientX - startX);
+                    }
+                    break;
                 case 'drag':
                     event.preventDefault();
                     callbacksRef.current.onDragMove(
@@ -389,6 +434,8 @@ export function useTouchMultiSelect(
         const onTouchEnd = (event: TouchEvent) => {
             if (state === 'drag') {
                 callbacksRef.current.onDragEnd(dragTargetAt(lastX, lastY), false);
+            } else if (state === 'swipe' && pressFileId !== null) {
+                callbacksRef.current.swipe?.onSwipeEnd(pressFileId, lastX - startX, false);
             }
             if (suppressClick && event.cancelable) {
                 // Suppress the synthetic click that would otherwise toggle the

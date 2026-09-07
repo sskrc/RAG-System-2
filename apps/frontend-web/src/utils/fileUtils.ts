@@ -333,6 +333,14 @@ export const isVirtualDiskFile = (name: string) => {
     return ['img', 'iso', 'vhd', 'vmdk', 'vdi', 'qcow2'].includes(ext);
 };
 
+// Windows executables whose embedded icon is rendered by the thumbnail API
+// (see backend common/pe_icon.rs). Kept in sync with THUMBNAIL_EXECUTABLE_EXTENSIONS.
+export const isExecutableIconFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['exe'].includes(ext);
+};
+
 export const isBinaryFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase() || '';

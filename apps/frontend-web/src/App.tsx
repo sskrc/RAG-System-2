@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { ShortcutHelp, ShortcutProvider } from './shortcuts';
 
 const PrivateAppShell = lazy(() => import('./PrivateAppShell'));
 const SharedView = lazy(() => import('./pages/SharedView'));
@@ -62,9 +63,14 @@ function App() {
   return (
     <>
       <BrowserZoomGuard />
-      <Suspense fallback={<div className="p-6 text-muted">Loading...</div>}>
-        {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
-      </Suspense>
+      {/* Wraps both routes: the shared view runs the same explorer and preview
+          components, so it needs the same keyboard dispatch. */}
+      <ShortcutProvider>
+        <Suspense fallback={<div className="p-6 text-muted">Loading...</div>}>
+          {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
+        </Suspense>
+        <ShortcutHelp />
+      </ShortcutProvider>
     </>
   );
 }

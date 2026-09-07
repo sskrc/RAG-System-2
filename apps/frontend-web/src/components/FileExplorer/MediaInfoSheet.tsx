@@ -20,6 +20,7 @@ import {
     UserRoundX,
     X,
 } from 'lucide-react';
+import { ShortcutModalScope } from '../../shortcuts';
 import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
@@ -718,6 +719,9 @@ const FaceActionOverlay: React.FC<{
             );
         return createPortal(
             <>
+                {/* Holds the keyboard while the menu is up, so the preview
+                    overlay below does not act on Escape or the arrow keys. */}
+                <ShortcutModalScope />
                 <div
                     role="presentation"
                     onPointerDown={onClose}
@@ -725,7 +729,6 @@ const FaceActionOverlay: React.FC<{
                 />
                 <motion.div
                     role="menu"
-                    data-photo-face-action-overlay="true"
                     initial={{ opacity: 0, scale: 0.96, y: showBelow ? -4 : 4 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.96 }}
@@ -896,6 +899,7 @@ const FaceActionOverlay: React.FC<{
             boxSizing: 'border-box',
             overflow: 'hidden',
         }}>
+            <ShortcutModalScope />
             <motion.div
                 className="modal-backdrop"
                 initial={{ opacity: 0 }}
@@ -912,7 +916,6 @@ const FaceActionOverlay: React.FC<{
             />
             <motion.div
                 role="dialog"
-                data-photo-face-action-overlay="true"
                 aria-modal="true"
                 aria-label={dialogTitle}
                 initial={{ opacity: 0, scale: 0.96, y: 14 }}

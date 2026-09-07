@@ -30,7 +30,9 @@ import {
     isFileNavigatorEmptyTarget,
     isKeyboardEditableTarget,
 } from './utils/fileNavigator';
+import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
+import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
 
 import {
@@ -406,6 +408,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const sidebarVideoRef = useRef<HTMLVideoElement>(null);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
+    // Only one search box is mounted at a time (toolbar on desktop, inline on
+    // mobile), so a single ref is enough for Ctrl+F.
+    const searchInputRef = React.useRef<HTMLInputElement>(null);
     const selectionAnchorIdRef = React.useRef<number | null>(null);
     // Touch (long-press) selection mode: while active, plain taps toggle
     // membership like ctrl-click does on desktop. Ref-only — every consumer
@@ -749,6 +754,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         confirmCreateItem,
         handleDelete,
         confirmDelete,
+        deleteImmediately,
         handleDownload,
         isCreatingFolder,
         setIsCreatingFolder,
@@ -775,6 +781,18 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setLoading,
         setSelectedFiles,
         onCreateSuccess: revealCreatedFile
+    });
+
+    // Explorer-wide keys. The dispatcher skips this scope whenever something
+    // above it -- an open preview, one of the modals below -- claims the
+    // keyboard, which is what the hand-written `if (fullPreviewFile) return;`
+    // guards used to do in every listener.
+    const explorerScope = useShortcutScope('explorer');
+    // An open modal owns the keyboard. It handles Escape itself, so this scope
+    // registers no bindings -- being exclusive is the whole point.
+    useShortcutScope('modal', {
+        enabled: renamingIno !== null || deleteConfirmOpen || moveToModalOpen,
+        exclusive: true,
     });
 
     const {
@@ -897,6 +915,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     useEffect(() => clearTouchSpringTimer, [clearTouchSpringTimer]);
 
+    // iOS-style swipe-to-delete on list rows. Selection mode owns the row
+    // instead (checkbox taps and drag-moves), so the two never overlap.
+    const rowSwipe = useRowSwipeActions(viewMode === 'list' && !touchSelectionActive);
+
     useTouchMultiSelect(fileNavigatorRef, scrollContainerRef, {
         isSelectionMode: () => touchSelectionModeRef.current,
         onSweepBegin: beginTouchSelection,
@@ -904,7 +926,18 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         onDragStart: beginTouchDrag,
         onDragMove: moveTouchDrag,
         onDragEnd: endTouchDrag,
+        swipe: rowSwipe.callbacks,
     });
+
+    // The swiped row can vanish under the panel: navigation, a refresh, or the
+    // delete it just started.
+    const swipedFileId = rowSwipe.state.fileId;
+    const closeRowSwipe = rowSwipe.close;
+    useEffect(() => {
+        if (swipedFileId !== null && !files.some(file => file.id === swipedFileId)) {
+            closeRowSwipe();
+        }
+    }, [closeRowSwipe, files, swipedFileId]);
     useFileDragAutoScroll(fileNavigatorRef, scrollContainerRef);
 
     const markRecentlyUploadedIno = React.useCallback((ino: number) => {
@@ -1984,23 +2017,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         };
     });
 
-    useEffect(() => {
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented || fullPreviewFile) return;
-            if (e.code !== 'Space') return;
-            if (!selectedPreviewableFile) return;
-
-            if (isKeyboardEditableTarget(e.target) || isKeyboardEditableTarget(document.activeElement)) return;
-
-            e.preventDefault();
-            void handleDoubleClickRef.current(selectedPreviewableFile);
-        };
-
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [fullPreviewFile, selectedPreviewableFile]);
-
-
     const fetchArchiveContents = async (uuid: string) => {
         setPreviewLoading(true);
         try {
@@ -2276,7 +2292,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     React.useEffect(() => {
         const onPaste = (e: ClipboardEvent) => {
-            if (e.defaultPrevented || fullPreviewFile) return;
+            // `paste` is not a key event, so it stays on window -- but it asks
+            // the same ownership question the dispatcher answers.
+            if (e.defaultPrevented || explorerScope.isBlocked()) return;
             if (isKeyboardEditableTarget(e.target)) return;
 
             if (handleClipboardPaste(e.clipboardData)) {
@@ -2286,7 +2304,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
         window.addEventListener('paste', onPaste);
         return () => window.removeEventListener('paste', onPaste);
-    }, [fullPreviewFile, handleClipboardPaste]);
+    }, [explorerScope, handleClipboardPaste]);
 
     const focusFileNavigator = (target: EventTarget | null) => {
         if (isKeyboardEditableTarget(target)) return;
@@ -2369,8 +2387,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         currentFile: Inode | null
     ) => getSharedGridNavigationTarget(sortedFiles, fileNavigatorRef.current, direction, currentFile);
 
+    // Selection keys stay on the navigator: they only apply while the grid has
+    // focus, and they need the selection state that surrounds this handler.
+    // Running in the bubble phase, ahead of the dispatcher, means a
+    // `preventDefault` here is enough to keep a key to ourselves.
     const handleFileNavigatorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-        if (e.defaultPrevented || fullPreviewFile) return;
+        if (e.defaultPrevented || explorerScope.isBlocked()) return;
         if (isKeyboardEditableTarget(e.target)) return;
         cancelPendingSingleClick();
 
@@ -2405,11 +2427,17 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
         if (e.key === 'Delete' && selectedFiles.length > 0) {
             e.preventDefault();
-            handleDelete(selectedFiles);
+            if (e.shiftKey) {
+                void deleteImmediately(selectedFiles);
+            } else {
+                handleDelete(selectedFiles);
+            }
             return;
         }
 
-        if (e.key === 'Enter') {
+        // Plain Enter opens; Alt+Enter is the properties shortcut and belongs to
+        // the explorer-wide listener.
+        if (e.key === 'Enter' && !e.altKey) {
             const currentFile = getKeyboardCursorFile();
             if (!currentFile) return;
 
@@ -2451,7 +2479,30 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return;
         }
 
+        if (e.key === 'Home' || e.key === 'End') {
+            if (sortedFiles.length === 0) return;
+
+            e.preventDefault();
+            const target = e.key === 'Home' ? sortedFiles[0] : sortedFiles[sortedFiles.length - 1];
+
+            if (e.shiftKey) {
+                selectRangeToFile(target, getSelectionAnchorFile() ?? getKeyboardCursorFile() ?? target);
+            } else if (e.ctrlKey || e.metaKey) {
+                focusFileWithoutSelection(target);
+            } else {
+                revealFileSelection(target);
+            }
+
+            // Jumping to either end of a long listing is useless unless the
+            // scroll position follows.
+            scrollFileIntoView(target);
+            return;
+        }
+
         if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        // Alt+arrow is history/parent navigation, owned by the explorer-wide
+        // listener below - do not swallow it as a selection move.
+        if (e.altKey) return;
 
         e.preventDefault();
 
@@ -2475,6 +2526,68 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
         revealFileSelection(nextFile);
     };
+
+    const handleGoUp = () => {
+        if (pathStack.length <= 1) return;
+        const parent = pathStack[pathStack.length - 2];
+        handleNavigate(parent.id, parent.name, {
+            dirToken: parent.id <= 1 ? null : String(parent.id),
+        });
+    };
+
+    const focusSearchInput = () => {
+        const input = searchInputRef.current;
+        if (!input) return;
+        input.focus({ preventScroll: true });
+        input.select();
+    };
+
+    const startRenameFromKeyboard = () => {
+        const target = getKeyboardCursorFile();
+        if (!target) return false;
+        setRenamingIno(target.id);
+        setEditName(target.name);
+        return true;
+    };
+
+    const openDetailsFromKeyboard = () => {
+        const target = getKeyboardCursorFile();
+        if (!target) return false;
+
+        if (isMobile) {
+            openMobileDetails(target);
+            return true;
+        }
+
+        // Alt+Enter on a multi-selection shows the whole selection, matching the
+        // way the sidebar already summarises several files at once.
+        if (!selectedFiles.some(file => file.id === target.id)) {
+            selectSingleFile(target);
+        }
+        setSidebarOpen(true);
+        return true;
+    };
+
+    // Explorer-wide shortcuts. These fire even when the file grid does not hold
+    // focus, so they go through the dispatcher rather than the navigator's own
+    // `onKeyDown`. Scope precedence handles the "is something else open?"
+    // question; the handlers only describe the action.
+    useShortcuts(explorerScope, {
+        'explorer.focusSearch': () => focusSearchInput(),
+        // Ctrl+Shift+1..8 mirrors Explorer's eight layouts. This app has two, so
+        // the icon-style half maps to the grid and the list-style half to the list.
+        'explorer.viewGrid': () => setViewMode('grid'),
+        'explorer.viewList': () => setViewMode('list'),
+        'explorer.goUp': () => handleGoUp(),
+        'explorer.historyBack': () => window.history.back(),
+        'explorer.historyForward': () => window.history.forward(),
+        'explorer.details': () => openDetailsFromKeyboard(),
+        'explorer.rename': () => startRenameFromKeyboard(),
+        'explorer.quickPreview': () => {
+            if (!selectedPreviewableFile) return false;
+            void handleDoubleClickRef.current(selectedPreviewableFile);
+        },
+    });
 
     return (
         <div
@@ -2545,6 +2658,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 onCreateFolder={handleCreateFolder}
                 search={search}
                 onSearchChange={setSearch}
+                searchInputRef={searchInputRef}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
                 fileInputRef={fileInputRef}
@@ -2570,6 +2684,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             <div className="flex-1" style={{ position: 'relative' }}>
                                 <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                                 <input
+                                    ref={searchInputRef}
                                     type="text"
                                     placeholder={t('explorer.searchPlaceholder')}
                                     value={search}
@@ -2624,6 +2739,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 isMobile={isMobile}
                                 selectionActive={touchSelectionActive}
                                 touchDropTargetIno={touchDropTargetIno}
+                                swipe={rowSwipe.state}
+                                onSwipeClose={rowSwipe.close}
+                                onSwipeDelete={(file) => handleDelete([file])}
                             />
                         ) : (
                             <FileGrid

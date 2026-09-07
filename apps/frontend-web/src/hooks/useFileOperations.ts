@@ -186,6 +186,14 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const { handleDelete: handleJobDelete } = useFileUploadGlobal();
 
+    // Shift+Delete deletes straight away: there is no trash to fall back on, so
+    // the confirmation modal is the only thing being skipped here.
+    const deleteImmediately = useCallback(async (items: Inode[]) => {
+        if (items.length === 0) return;
+        await handleJobDelete(items);
+        setSelectedFiles([]);
+    }, [handleJobDelete, setSelectedFiles]);
+
     const confirmDelete = useCallback(async () => {
         setDeleteConfirmOpen(false);
         const items = itemsToDelete;
@@ -301,6 +309,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         setDeleteConfirmOpen, // Exposed for modal
         handleDelete,
         confirmDelete,
+        deleteImmediately,
 
         downloadLoading,
         handleDownload,

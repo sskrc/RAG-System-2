@@ -29,6 +29,21 @@ export interface ViewerDefinition {
     propsMapper: (common: any) => any;
 }
 
+/**
+ * Share props every viewer receives, whatever its propsMapper returns.
+ *
+ * Viewers fetch their own bytes, and a share-link visitor is unauthenticated —
+ * a viewer that never sees the token falls back to `/api/fs/...` and 401s.
+ * Handing these out centrally means a new viewer cannot forget them; the
+ * propsMapper only has to add what is specific to that viewer.
+ */
+export const resolveViewerProps = (viewer: ViewerDefinition, common: any) => ({
+    shareToken: common?.shareToken,
+    shareSubPath: common?.shareSubPath,
+    shareParentUuid: common?.shareParentUuid,
+    ...viewer.propsMapper(common),
+});
+
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
 const ThreeDPreview = React.lazy(() => import('./Specialized/ThreeDPreview'));

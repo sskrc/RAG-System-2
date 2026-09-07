@@ -45,6 +45,10 @@ pub const THUMBNAIL_3D_EXTENSIONS: &[&str] = &[
     "glb", "gltf", "obj", "fbx", "stl", "ply", "3ds", "3mf", "usdz", "dae", "x3d",
 ];
 
+/// Windows PE images whose embedded icon group (icon index 0) is rendered as
+/// the thumbnail. See `common::pe_icon`.
+pub const THUMBNAIL_EXECUTABLE_EXTENSIONS: &[&str] = &["exe"];
+
 pub const THUMBNAIL_IMAGEMAGICK_EXTENSIONS: &[&str] = &[
     "apng", "arw", "avif", "cr2", "cr3", "cur", "dng", "eps", "exr", "heic", "heif", "j2c", "j2k",
     "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm", "pnm", "ppm", "psb",
@@ -84,6 +88,7 @@ pub struct ThumbnailCapabilities {
     pub video_extensions: Vec<&'static str>,
     pub audio_extensions: Vec<&'static str>,
     pub three_d_extensions: Vec<&'static str>,
+    pub executable_extensions: Vec<&'static str>,
     pub generated_format: &'static str,
 }
 
@@ -182,6 +187,11 @@ pub fn is_thumbnail_supported_extension(extension: &str) -> bool {
         || contains_extension(PHOTO_IMAGE_EXTENSIONS, extension)
         || contains_extension(PHOTO_VIDEO_EXTENSIONS, extension)
         || contains_extension(THUMBNAIL_3D_EXTENSIONS, extension)
+        || contains_extension(THUMBNAIL_EXECUTABLE_EXTENSIONS, extension)
+}
+
+pub fn is_thumbnail_executable_extension(extension: &str) -> bool {
+    contains_extension(THUMBNAIL_EXECUTABLE_EXTENSIONS, extension)
 }
 
 pub fn is_thumbnail_video_extension(extension: &str) -> bool {
@@ -257,6 +267,7 @@ pub fn media_capabilities() -> MediaCapabilities {
             video_extensions: thumbnail_video_extensions(),
             audio_extensions: CONVERSION_AUDIO_INPUT_EXTENSIONS.to_vec(),
             three_d_extensions: THUMBNAIL_3D_EXTENSIONS.to_vec(),
+            executable_extensions: THUMBNAIL_EXECUTABLE_EXTENSIONS.to_vec(),
             generated_format: "webp",
         },
         conversion: ConversionCapabilities {

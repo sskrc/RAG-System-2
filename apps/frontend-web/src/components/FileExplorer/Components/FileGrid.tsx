@@ -2,7 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { HardDrive, Play, Image as ImageIcon, Music, FolderPlus, Check, X, FileText } from 'lucide-react';
 import type { Inode } from '../../../types';
-import { isImageFile, isVideoFile, isAudioFile, formatSize } from '../../../utils/fileUtils';
+import { isImageFile, isVideoFile, isAudioFile, isExecutableIconFile, formatSize } from '../../../utils/fileUtils';
 import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
@@ -274,6 +274,10 @@ export const FileGrid: React.FC<FileGridProps> = ({
                                     <div className="file-grid-media-badge">
                                         {isVideoFile(file.name) ? <Play size={12} fill="currentColor" /> : isAudioFile(file.name) ? <Music size={12} /> : <ImageIcon size={12} />}
                                     </div>
+                                </div>
+                            ) : isExecutableIconFile(file.name) && file.file_uuid ? (
+                                <div className="file-grid-media file-grid-media--icon">
+                                    <Thumbnail file={file} />
                                 </div>
                             ) : (
                                 <FileIcon file={file} size={40} />

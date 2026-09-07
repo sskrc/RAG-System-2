@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import i18n from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
+import ShortcutsDialog from './ShortcutsDialog';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
@@ -105,6 +106,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [smbStatus, setSmbStatus] = useState<{ enabled: boolean; username?: string; provisioned?: boolean; share?: string } | null>(null);
   const [smbModalOpen, setSmbModalOpen] = useState(false);
   const [smbCopiedAt, setSmbCopiedAt] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const isMobile = useIsMobile();
   const cardPadding = isMobile ? '16px' : '24px';
@@ -404,8 +406,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             </div>
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
-          {config.photo_explorer_enabled && (
-            <div style={{ marginTop: '18px', display: 'flex', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
+          <div style={{ marginTop: '18px', display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
+            {config.photo_explorer_enabled && (
               <button
                 type="button"
                 onClick={openPhotoSettings}
@@ -415,8 +417,17 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 <ImageIcon size={16} />
                 {t('settings.photo_index.button', '画像に対する設定')}
               </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="ui-secondary-action"
+              style={{ width: isMobile ? '100%' : 'auto', justifyContent: 'center' }}
+            >
+              <Keyboard size={16} />
+              {t('settings.shortcuts.button', 'Keyboard shortcuts')}
+            </button>
+          </div>
         </section>
 
         <section
@@ -575,6 +586,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </section>
         )}
       </div>
+
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {photoSettingsOpen && (
         <div

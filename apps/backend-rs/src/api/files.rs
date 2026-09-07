@@ -1305,6 +1305,19 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             Some(buf.into_inner())
         };
 
+        if crate::common::media_types::is_thumbnail_executable_extension(&ext_string) {
+            // Windows executables: render the embedded application icon
+            // (icon index 0) with its transparency preserved. No icon group
+            // means no thumbnail, and the client falls back to the generic icon.
+            let icon = crate::common::pe_icon::extract_primary_icon(&read_path_buf)?;
+            let icon = if icon.width() > 256 || icon.height() > 256 {
+                icon.thumbnail(256, 256)
+            } else {
+                icon
+            };
+            return crate::common::thumbnail::encode_webp_lossless_rgba(&icon);
+        }
+
         let is_video = crate::common::media_types::is_thumbnail_video_extension(&ext_string);
         let is_audio = crate::common::media_types::is_thumbnail_audio_extension(&ext_string);
         let is_3d = crate::common::media_types::is_thumbnail_3d_extension(&ext_string);

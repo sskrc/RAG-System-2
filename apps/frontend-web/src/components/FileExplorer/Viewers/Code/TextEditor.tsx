@@ -1,9 +1,17 @@
-import React, { useRef, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Editor from '@monaco-editor/react';
+import Editor, { type OnMount } from '@monaco-editor/react';
 import LatexPreview from './LatexPreview';
 import DiffPreview from './DiffPreview';
 import CollaborativeMonacoEditor, { type TextChangeMeta } from './CollaborativeMonacoEditor';
+import EditorShortcutHelp from './EditorShortcutHelp';
+import EditorLanguagePicker from './EditorLanguagePicker';
+import {
+    registerEditorShortcuts,
+    useEditorFontSize,
+    type EditorShortcutHandlers,
+    type MonacoApi,
+} from './editorShortcuts';
 import { Eye, Code, Play, ChevronRight, ChevronDown, Columns2 } from 'lucide-react';
 import { transform } from 'sucrase';
 import * as TOML from 'smol-toml';
@@ -49,9 +57,10 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const { t } = useTranslation();
     const splitContainerRef = useRef<HTMLDivElement | null>(null);
     const extension = useMemo(() => filename.split('.').pop()?.toLowerCase() || '', [filename]);
+    const fontSize = useEditorFontSize();
     const editorOptions = useMemo(() => ({
         readOnly,
-        fontSize: 14,
+        fontSize,
         minimap: { enabled: true },
         scrollBeyondLastLine: false,
         smoothScrolling: false,
@@ -68,7 +77,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             horizontalScrollbarSize: 0,
             ignoreHorizontalScrollbarInContentHeight: true,
         },
-    }), [readOnly]);
+    }), [readOnly, fontSize]);
     const viewModeKey = fileUuid || filename;
     const [viewModeState, setViewModeState] = useState<{ key: string; mode: TextEditorViewMode }>(() => ({
         key: viewModeKey,
@@ -77,6 +86,12 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const viewMode = viewModeState.key === viewModeKey ? viewModeState.mode : 'edit';
     const [splitRatio, setSplitRatio] = useState(50);
     const setViewMode = (mode: TextEditorViewMode) => setViewModeState({ key: viewModeKey, mode });
+
+    const [monacoApi, setMonacoApi] = useState<MonacoApi | null>(null);
+    const [isShortcutHelpOpen, setIsShortcutHelpOpen] = useState(false);
+    const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);
+    // Ctrl+K M only applies to the file it was invoked on, like the view mode.
+    const [languageOverride, setLanguageOverride] = useState<{ key: string; language: string } | null>(null);
     const language = useMemo(() => {
         const langMap: Record<string, string> = {
             'js': 'javascript',
@@ -246,6 +261,48 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     const isModel = isModelFile(filename);
     const hasPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isMermaid || isPlantUml || isCsv || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);
+
+    // Monaco actions are registered once per mount, so the toggles read the
+    // current view state through a ref instead of a captured closure.
+    const viewStateRef = useRef({ key: viewModeKey, mode: viewMode, hasPreview });
+    useEffect(() => {
+        viewStateRef.current = { key: viewModeKey, mode: viewMode, hasPreview };
+    }, [hasPreview, viewMode, viewModeKey]);
+
+    const toggleViewMode = useCallback((target: Exclude<TextEditorViewMode, 'edit'>) => {
+        const { key, mode, hasPreview: previewAvailable } = viewStateRef.current;
+        if (!previewAvailable) return;
+        setViewModeState({ key, mode: mode === target ? 'edit' : target });
+    }, []);
+
+    const shortcutHandlers = useMemo<EditorShortcutHandlers>(() => ({
+        togglePreview: () => toggleViewMode('preview'),
+        toggleSplit: () => toggleViewMode('split'),
+        openShortcutHelp: () => setIsShortcutHelpOpen(true),
+        openLanguagePicker: () => setIsLanguagePickerOpen(true),
+    }), [toggleViewMode]);
+
+    const shortcutLabels = useMemo(() => ({
+        togglePreview: t('editorShortcuts.keys.togglePreview', 'プレビュー表示の切り替え'),
+        toggleSplit: t('editorShortcuts.keys.toggleSplit', '分割表示の切り替え'),
+        fontZoomIn: t('editorShortcuts.keys.fontZoomIn', 'フォントを拡大'),
+        fontZoomOut: t('editorShortcuts.keys.fontZoomOut', 'フォントを縮小'),
+        fontZoomReset: t('editorShortcuts.keys.fontZoomReset', 'フォントサイズを既定に戻す'),
+        changeLanguage: t('editorShortcuts.keys.changeLanguage', '言語モードの変更'),
+        shortcutHelp: t('editorShortcuts.keys.shortcutHelp', 'ショートカット一覧を表示'),
+    }), [t]);
+
+    const disposeShortcutsRef = useRef<(() => void) | null>(null);
+    const handleEditorMount = useCallback<OnMount>((editor, monaco) => {
+        setMonacoApi(monaco);
+        disposeShortcutsRef.current?.();
+        disposeShortcutsRef.current = registerEditorShortcuts(editor, monaco, shortcutHandlers, shortcutLabels);
+    }, [shortcutHandlers, shortcutLabels]);
+
+    useEffect(() => () => {
+        disposeShortcutsRef.current?.();
+        disposeShortcutsRef.current = null;
+    }, []);
 
     const tsxPreviewContent = useMemo(() => {
         if (!isTsx) return '';
@@ -453,22 +510,27 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         return null;
     }, [isJson, isJson5, isToml, isIni, isToon, isList, isXml, isYaml, jsonData, xmlData]);
 
+    const effectiveLanguage = languageOverride?.key === viewModeKey ? languageOverride.language : language;
+
     const editorNode = useCollaborativeEditor && fileUuid ? (
         <CollaborativeMonacoEditor
             key={fileUuid}
             value={value}
             onChange={onChange}
             fileUuid={fileUuid}
-            language={language}
+            language={effectiveLanguage}
             readOnly={readOnly}
+            fontSize={fontSize}
+            onMount={handleEditorMount}
             onPeerCountChange={onPeerCountChange}
         />
     ) : (
         <Editor
             height="100%"
-            language={language}
+            language={effectiveLanguage}
             theme="vs-dark"
             value={value}
+            onMount={handleEditorMount}
             onChange={(val: string | undefined) => onChange(val || '', { source: 'local' })}
             options={editorOptions}
         />
@@ -703,6 +765,21 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                 <div className="text-editor-single-content">
                     {editorNode}
                 </div>
+            )}
+            <EditorShortcutHelp
+                isOpen={isShortcutHelpOpen}
+                onClose={() => setIsShortcutHelpOpen(false)}
+            />
+            {isLanguagePickerOpen && (
+                <EditorLanguagePicker
+                    monaco={monacoApi}
+                    currentLanguage={effectiveLanguage}
+                    onSelect={(languageId) => {
+                        setLanguageOverride({ key: viewModeKey, language: languageId });
+                        setIsLanguagePickerOpen(false);
+                    }}
+                    onClose={() => setIsLanguagePickerOpen(false)}
+                />
             )}
         </div>
     );

@@ -4,6 +4,16 @@ import { Volume2, VolumeX, Settings, Activity, Waves, Image as ImageIcon, FileTe
 import VerticalResetSlider from './VerticalResetSlider';
 import PlaybackToggleButton from './PlaybackToggleButton';
 import TranscriptPanel from '../Common/TranscriptPanel';
+import {
+    FRAME_STEP_SECONDS,
+    MEDIA_SHORTCUT_ROOT_PROPS,
+    focusMediaPlayerRoot,
+    focusMediaPlayerRootOnPress,
+    formatPlaybackRate,
+    handleMediaShortcutKey,
+    nextPlaybackRate,
+} from '../Common/mediaShortcuts';
+import { toggleFullscreenFor } from '../Common/fullscreen';
 
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
@@ -57,12 +67,18 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     const [duration, setDuration] = useState(0);
     const [volume, setVolume] = useState(1.0);
     const [isMuted, setIsMuted] = useState(false);
+    const [playbackRate, setPlaybackRate] = useState(1);
+    // Transient overlay that reports what a shortcut key just did; the rate in
+    // particular has no other on-screen control here.
+    const [shortcutHint, setShortcutHint] = useState<{ id: number; text: string } | null>(null);
 
     // EQ State
     const [showEq, setShowEq] = useState(false);
     const [eqEnabled, setEqEnabled] = useState(true);
     const [eqGains, setEqGains] = useState<number[]>(new Array(EQ_BANDS.length).fill(0));
     const [showTranscript, setShowTranscript] = useState(false);
+    // Caption overlay toggled from inside the transcript panel; independent of the panel.
+    const [showSubtitles, setShowSubtitles] = useState(false);
 
     // Visualization State
     const [visType, setVisType] = useState<'spectrum' | 'scope' | 'artwork'>('spectrum');
@@ -88,6 +104,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const meterCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const animationFrameRef = useRef<number>(0);
+    const playbackRateRef = useRef(1);
+    const shortcutHintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Peak levels for meter (dB)
     const peaksRef = useRef({ L: -100, R: -100, LTime: 0, RTime: 0 });
@@ -161,6 +179,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         };
 
         audio.src = resolveSourceUrl();
+        audio.playbackRate = playbackRateRef.current;
         audioElRef.current = audio;
 
         // 1. Initialize AudioContext
@@ -277,6 +296,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         setVisType('spectrum');
         setShowEq(false);
         setShowTranscript(false);
+        setShowSubtitles(false);
     }, [fileUuid, shareToken, shareSubPath]);
 
     useEffect(() => {
@@ -295,6 +315,16 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             }
         });
     }, [eqGains, eqEnabled]);
+
+    // --- Playback Rate ---
+    useEffect(() => {
+        playbackRateRef.current = playbackRate;
+        if (audioElRef.current) audioElRef.current.playbackRate = playbackRate;
+    }, [playbackRate]);
+
+    useEffect(() => () => {
+        if (shortcutHintTimerRef.current) clearTimeout(shortcutHintTimerRef.current);
+    }, []);
 
     // --- Volume Updates ---
     useEffect(() => {
@@ -562,6 +592,98 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         setShowTranscript(true);
     };
 
+    const flashShortcutHint = (text: string) => {
+        if (shortcutHintTimerRef.current) clearTimeout(shortcutHintTimerRef.current);
+        setShortcutHint({ id: Date.now(), text });
+        shortcutHintTimerRef.current = setTimeout(() => {
+            shortcutHintTimerRef.current = null;
+            setShortcutHint(null);
+        }, 900);
+    };
+
+    const seekTo = (seconds: number) => {
+        const el = audioElRef.current;
+        if (!el) return;
+        const maxTime = Number.isFinite(el.duration) ? el.duration : Number.POSITIVE_INFINITY;
+        const nextTime = Math.min(maxTime, Math.max(0, seconds));
+        el.currentTime = nextTime;
+        setCurrentTime(nextTime);
+    };
+
+    const seekBy = (deltaSeconds: number) => {
+        const el = audioElRef.current;
+        if (!el) return;
+        seekTo(el.currentTime + deltaSeconds);
+        flashShortcutHint(`${deltaSeconds < 0 ? '-' : '+'}${Math.round(Math.abs(deltaSeconds))}s`);
+    };
+
+    const seekToFraction = (fraction: number) => {
+        const el = audioElRef.current;
+        if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+        seekTo(el.duration * fraction);
+    };
+
+    // `,` / `.` step by a frame's worth of audio, paused, like YouTube.
+    const stepFrame = (direction: -1 | 1) => {
+        const el = audioElRef.current;
+        if (!el) return;
+        if (!el.paused) el.pause();
+        seekTo(el.currentTime + direction * FRAME_STEP_SECONDS);
+    };
+
+    const volumeHint = (level: number) => `${t('preview.volume', 'Volume')} ${Math.round(level * 100)}%`;
+
+    const adjustVolume = (delta: number) => {
+        // Step from the remembered level, so nudging up while muted unmutes at
+        // roughly where playback left off rather than at 5%.
+        const next = Math.min(1, Math.max(0, volume + delta));
+        setVolume(next);
+        setIsMuted(next === 0);
+        flashShortcutHint(next === 0 ? t('preview.mute', 'Mute') : volumeHint(next));
+    };
+
+    const toggleMute = () => {
+        const nextMuted = !isMuted;
+        setIsMuted(nextMuted);
+        flashShortcutHint(nextMuted ? t('preview.mute', 'Mute') : volumeHint(volume));
+    };
+
+    const stepPlaybackRate = (direction: -1 | 1) => {
+        const nextRate = nextPlaybackRate(playbackRate, direction);
+        if (nextRate === playbackRate) return;
+        setPlaybackRate(nextRate);
+        flashShortcutHint(formatPlaybackRate(nextRate));
+    };
+
+    const toggleSubtitleOverlay = () => {
+        const next = !showSubtitles;
+        setShowSubtitles(next);
+        flashShortcutHint(next
+            ? t('preview.transcriptSubtitleShow', 'Show subtitles')
+            : t('preview.transcriptSubtitleHide', 'Hide subtitles'));
+    };
+
+    // YouTube-compatible keys, live only while the player root holds focus.
+    const handleShortcutKey = (event: React.KeyboardEvent<HTMLDivElement>) => handleMediaShortcutKey(event, {
+        togglePlay,
+        seekBy,
+        seekToFraction,
+        stepFrame,
+        adjustVolume,
+        toggleMute,
+        // The sidebar's mini player has no room to go fullscreen.
+        toggleFullscreen: compact ? undefined : () => toggleFullscreenFor(rootRef.current),
+        toggleTranscript,
+        toggleSubtitles: toggleSubtitleOverlay,
+        stepPlaybackRate,
+    });
+
+    // Arm the shortcut keys as soon as a full-size audio preview opens.
+    useEffect(() => {
+        if (compact) return;
+        focusMediaPlayerRoot(rootRef.current);
+    }, [compact, fileUuid]);
+
     const seekSlider = (
         <input
             type="range"
@@ -581,14 +703,47 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     );
 
     return (
-        <div ref={rootRef} style={{
-            width: '100%', height: '100%',
-            background: '#0d0d14',
-            display: 'flex', flexDirection: 'column',
-            position: 'relative',
-            overflow: 'hidden',
-            minWidth: 0
-        }}>
+        <div
+            ref={rootRef}
+            {...MEDIA_SHORTCUT_ROOT_PROPS}
+            onKeyDown={handleShortcutKey}
+            onPointerDown={(event) => focusMediaPlayerRootOnPress(rootRef.current, event.target)}
+            style={{
+                width: '100%', height: '100%',
+                background: '#0d0d14',
+                display: 'flex', flexDirection: 'column',
+                position: 'relative',
+                overflow: 'hidden',
+                outline: 'none',
+                minWidth: 0
+            }}
+        >
+            {/* Shortcut feedback */}
+            {!compact && shortcutHint && (
+                <div
+                    key={shortcutHint.id}
+                    aria-live="polite"
+                    style={{
+                        position: 'absolute',
+                        top: 16,
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        padding: '6px 14px',
+                        borderRadius: 999,
+                        background: 'rgba(0, 0, 0, 0.66)',
+                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        color: '#fff',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        letterSpacing: '0.02em',
+                        whiteSpace: 'nowrap',
+                        pointerEvents: 'none',
+                        zIndex: 30
+                    }}
+                >
+                    {shortcutHint.text}
+                </div>
+            )}
             {/* Audio Element (programmatically created) */}
 
             {/* VISUALIZER AREA - Only in full mode */}
@@ -836,6 +991,11 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             </div>
                             <div style={{ fontSize: 12, color: '#888', fontFamily: 'monospace' }}>
                                 {formatTime(currentTime)} / {formatTime(duration)}
+                                {playbackRate !== 1 && (
+                                    <span style={{ color: 'var(--accent-primary)' }}>
+                                        {' · '}{formatPlaybackRate(playbackRate)}
+                                    </span>
+                                )}
                             </div>
                         </div>
                     )}
@@ -859,28 +1019,22 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
                             border: '1px solid rgba(255,255,255,0.1)',
                             borderRadius: 6,
-                            padding: isSlimTransport ? 7 : '8px 10px',
+                            padding: isSlimTransport ? 7 : 8,
                             cursor: 'pointer',
                             color: showTranscript ? 'var(--accent-primary)' : '#aaa',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: isSlimTransport ? 0 : 6,
                             flexShrink: 0
                         }}
                     >
                         <FileText size={16} />
-                        {!isSlimTransport && (
-                            <span style={{ fontSize: 11, fontWeight: 600 }}>
-                                {t('preview.transcript', 'Transcript')}
-                            </span>
-                        )}
                     </button>
                 </div>
 
                 {!isSlimTransport && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexShrink: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <button onClick={() => setIsMuted(!isMuted)} style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer' }}>
+                            <button onClick={toggleMute} style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer' }}>
                                 {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                             </button>
                             <input
@@ -929,6 +1083,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
             <TranscriptPanel
                 open={showTranscript}
+                subtitles={showSubtitles}
+                onSubtitlesChange={setShowSubtitles}
                 fileUuid={fileUuid}
                 filename={filename}
                 currentTime={currentTime}
@@ -938,6 +1094,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 compact={compact}
                 variant="audio"
                 placement="right"
+                subtitleStyle={{
+                    bottom: controlsBarHeight + 12,
+                    zIndex: 20,
+                }}
                 style={{
                     position: 'absolute',
                     top: isSlimTransport ? 12 : 72,

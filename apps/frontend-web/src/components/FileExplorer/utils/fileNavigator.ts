@@ -1,29 +1,11 @@
 import React from 'react';
 import type { Inode } from '../../../types';
+import { KEYBOARD_INTERACTIVE_SELECTOR, isKeyboardEditableTarget } from '../../../shortcuts/editableTarget';
 
-const KEYBOARD_INTERACTIVE_SELECTOR = [
-    'input',
-    'textarea',
-    'select',
-    'button',
-    'a',
-    '[role="button"]',
-    '[role="link"]',
-    '[role="textbox"]',
-    '[aria-multiline="true"]',
-    '[contenteditable]',
-    '.monaco-editor',
-    '.cm-editor',
-    '.ProseMirror',
-    '.no-preview-key-nav',
-    '.no-preview-swipe',
-].join(',');
-
-export const isKeyboardEditableTarget = (target: EventTarget | null) => {
-    if (!(target instanceof Element)) return false;
-    if (target instanceof HTMLElement && target.isContentEditable) return true;
-    return Boolean(target.closest(KEYBOARD_INTERACTIVE_SELECTOR));
-};
+// The check itself lives in `shortcuts/editableTarget.ts` so the dispatcher and
+// the navigator can never disagree about who owns a key. Re-exported here for
+// the callers that have always imported it from this module.
+export { isKeyboardEditableTarget };
 
 export const fileKey = (file: Inode) => String(file.id);
 

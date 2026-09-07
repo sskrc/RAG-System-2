@@ -3,6 +3,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../../../UserContext';
+import { EDITOR_FONT_SIZE_DEFAULT } from './editorShortcuts';
 import {
     acquireCollabSession,
     LOCAL_ORIGIN,
@@ -25,6 +26,9 @@ interface CollaborativeMonacoEditorProps {
     fileUuid: string;
     language: string;
     readOnly?: boolean;
+    fontSize?: number;
+    /** Lets the parent register its editor shortcuts on the same instance. */
+    onMount?: OnMount;
     onPeerCountChange?: (count: number) => void;
 }
 
@@ -124,6 +128,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     fileUuid,
     language,
     readOnly,
+    fontSize = EDITOR_FONT_SIZE_DEFAULT,
+    onMount,
     onPeerCountChange,
 }) => {
     const { user } = useUser();
@@ -135,7 +141,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     );
     const editorOptions = useMemo(() => ({
         readOnly,
-        fontSize: 14,
+        fontSize,
         minimap: { enabled: true },
         scrollBeyondLastLine: false,
         smoothScrolling: false,
@@ -152,7 +158,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             horizontalScrollbarSize: 0,
             ignoreHorizontalScrollbarInContentHeight: true,
         },
-    }), [readOnly]);
+    }), [readOnly, fontSize]);
 
     const sessionRef = useRef<CollabSession | null>(null);
     const editorRef = useRef<MonacoEditorInstance | null>(null);
@@ -163,10 +169,12 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
     const typedBeforeReadyRef = useRef(false);
     const onChangeRef = useRef(onChange);
     const onPeerCountChangeRef = useRef(onPeerCountChange);
+    const onMountRef = useRef(onMount);
     useEffect(() => {
         onChangeRef.current = onChange;
         onPeerCountChangeRef.current = onPeerCountChange;
-    }, [onChange, onPeerCountChange]);
+        onMountRef.current = onMount;
+    }, [onChange, onMount, onPeerCountChange]);
 
     const [status, setStatus] = useState<CollabStatus>('connecting');
     const [isReady, setIsReady] = useState(false);
@@ -447,6 +455,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         editorRef.current = editor as unknown as MonacoEditorInstance;
         monacoRef.current = monaco as unknown as MonacoApi;
         tryBindEditor();
+        onMountRef.current?.(editor, monaco);
     }, [tryBindEditor]);
 
     const handleEditorChange = useCallback((val: string | undefined) => {

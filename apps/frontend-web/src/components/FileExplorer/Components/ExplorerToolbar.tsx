@@ -15,6 +15,8 @@ interface ExplorerToolbarProps {
     onCreateFolder?: () => void;
     search: string;
     onSearchChange: (value: string) => void;
+    /** Lets Ctrl+F move focus into the search box from anywhere in the explorer. */
+    searchInputRef?: React.RefObject<HTMLInputElement | null>;
     viewMode: 'list' | 'grid';
     onViewModeChange: (mode: 'list' | 'grid') => void;
     fileInputRef?: React.RefObject<HTMLInputElement | null>;
@@ -30,7 +32,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
         onMenuClick, onBack, canBack, pathStack, onNavigate,
         onDropToFolder, touchDropTargetIno,
         onCreateFile, onCreateFolder,
-        search, onSearchChange,
+        search, onSearchChange, searchInputRef,
         viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload,
         toolbarActions,
         isMobile
@@ -439,6 +441,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     <div className="explorer-search-container" style={{ position: 'relative' }}>
                         <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                         <input
+                            ref={searchInputRef}
                             type="text"
                             placeholder={t('explorer.searchPlaceholder')}
                             value={search}

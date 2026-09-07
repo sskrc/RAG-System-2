@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
-import { isDicomFile, isEpsFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
+import { isDicomFile, isEpsFile, isExecutableIconFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
 
 interface ThumbnailProps {
     file: Inode;
@@ -58,7 +58,7 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
 
     if (error || thumbnailDisabled) {
         return (
-            <div className="thumbnail-fallback">
+            <div className={isExecutableIconFile(file.name) ? undefined : 'thumbnail-fallback'}>
                 <FileIcon file={file} size={iconSize} />
             </div>
         );

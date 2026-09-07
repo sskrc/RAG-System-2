@@ -273,6 +273,19 @@ pub fn encode_webp_lossy(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     Some(fallback.into_inner())
 }
 
+/// Lossless WebP that keeps the alpha channel. Used for icon-like sources
+/// (application icons) where flattening onto white would paint a box around
+/// the artwork on dark backgrounds.
+pub fn encode_webp_lossless_rgba(image: &DynamicImage) -> Option<Vec<u8>> {
+    let rgba = image.to_rgba8();
+    let mut buf = Cursor::new(Vec::new());
+    let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut buf);
+    DynamicImage::ImageRgba8(rgba)
+        .write_with_encoder(encoder)
+        .ok()?;
+    Some(buf.into_inner())
+}
+
 pub fn encode_thumbnail_webp_lossy(image: &DynamicImage) -> Option<Vec<u8>> {
     encode_webp_lossy(image, THUMBNAIL_WEBP_QUALITY)
 }
