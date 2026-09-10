@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Box, Loader2, RotateCcw } from 'lucide-react';
 import occtImportJs, { type OcctImportInstance, type OcctMesh } from 'occt-import-js';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface StepPreviewProps {
     fileUuid: string;
@@ -149,15 +150,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<MeshStats | null>(null);
 
-    const resolveUrl = () => {
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}`;
-    };
+    const resolveUrl = () => buildContentUrl(fileUuid, shareToken);
 
     const fitCameraToObject = (object: THREE.Object3D) => {
         const camera = cameraRef.current;

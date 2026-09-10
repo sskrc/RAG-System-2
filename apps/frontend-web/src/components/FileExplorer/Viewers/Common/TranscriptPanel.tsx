@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, FileText, X, Captions } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
+import { buildTranscriptUrl } from './fileUrls';
 
 type TranscriptChunk = {
     text: string;
@@ -65,14 +66,6 @@ const asNumber = (value: unknown): number | null => {
         return Number.isFinite(parsed) ? parsed : null;
     }
     return null;
-};
-
-const buildTranscriptUrl = (fileUuid: string, shareToken?: string) => {
-    const encodedUuid = encodeURIComponent(fileUuid);
-    if (shareToken) {
-        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/transcript?uuid=${encodedUuid}`;
-    }
-    return `/api/fs/ai/transcript/${encodedUuid}`;
 };
 
 const normalizeChunk = (chunk: unknown): TranscriptChunk | null => {

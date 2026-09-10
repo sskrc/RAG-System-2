@@ -1,16 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import 'x3dom/x3dom.css';
+import { useFileUrls } from '../Common/ShareContext';
+import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
 
 interface X3dPreviewProps {
     fileUuid: string;
     filename: string;
     compact?: boolean;
     parentIno?: number;
+    shareToken?: string;
+    shareParentUuid?: string;
 }
 
-const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, parentIno }) => {
+
+const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, parentIno, shareToken, shareParentUuid }) => {
     const { t } = useTranslation();
+    const { contentUrl, childrenUrl } = useFileUrls({ shareToken, shareParentUuid });
     const hostRef = useRef<HTMLDivElement>(null);
     const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -23,47 +29,19 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
 
         const render = async () => {
             setRenderError(null);
-            const sourceUrl = `/api/fs/files/${fileUuid}`;
+            const sourceUrl = contentUrl(fileUuid);
             console.info('[X3dPreview] start render', { fileUuid, parentIno });
-            const byName = new Map<string, string>();
-            if (parentIno) {
-                try {
-                    const res = await fetch(`/api/fs/metadata/${parentIno}/children`);
-                    if (res.ok) {
-                        const siblings = await res.json();
-                        for (const s of siblings) {
-                            if (s?.kind === 'File' && s?.file_uuid && s?.name) {
-                                byName.set(String(s.name).toLowerCase(), String(s.file_uuid));
-                            }
-                        }
-                    }
-                } catch {
-                    // best-effort
-                }
-            }
+            const byName = await fetchSiblingIndex(childrenUrl(parentIno));
 
             const resolveRef = (raw: string) => {
                 const ref = (raw || '').trim();
                 if (!ref) return raw;
                 if (/^(data:|blob:|https?:\/\/)/i.test(ref)) return ref;
-                if (ref.startsWith('/api/fs/files/')) return ref;
+                if (isResolvedAssetUrl(ref)) return ref;
 
-                const clean = ref
-                    .replace(/^['"]|['"]$/g, '')
-                    .replace(/\\/g, '/')
-                    .split('#')[0]
-                    .split('?')[0]
-                    .trim();
-                if (!clean) return ref;
-
-                const decoded = (() => {
-                    try { return decodeURIComponent(clean); } catch { return clean; }
-                })();
-                const base = decoded.split('/').pop() || decoded;
-                const candidates = [decoded, base];
-                for (const c of candidates) {
-                    const uuid = byName.get(c.toLowerCase());
-                    if (uuid) return `/api/fs/files/${uuid}`;
+                for (const candidate of referenceCandidates(ref)) {
+                    const uuid = byName.get(candidate);
+                    if (uuid) return contentUrl(uuid);
                 }
                 return ref;
             };
@@ -85,7 +63,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
                         const quoted = [...String(val).matchAll(/"([^"]+)"/g)].map((x) => x[1]);
                         const mapOne = (u: string) => {
                             const resolved = resolveRef(u);
-                            if (resolved.startsWith('/api/fs/files/')) referencedApiUrls.add(resolved);
+                            if (isResolvedAssetUrl(resolved)) referencedApiUrls.add(resolved);
                             return resolved;
                         };
                         if (quoted.length > 0) {
@@ -232,7 +210,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
             host.innerHTML = '';
             if (messageHandler) window.removeEventListener('message', messageHandler);
         };
-    }, [fileUuid, parentIno]);
+    }, [fileUuid, parentIno, contentUrl, childrenUrl]);
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#000', position: 'relative' }}>

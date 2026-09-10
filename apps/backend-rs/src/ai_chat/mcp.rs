@@ -628,12 +628,17 @@ struct McpHostState {
 
 pub(super) struct McpHost {
     state: tokio::sync::Mutex<McpHostState>,
+    /// Held for the duration of a discovery sweep. Discovery starts a child
+    /// process per configured server, so concurrent callers must queue here
+    /// instead of each starting their own sweep.
+    refresh_lock: tokio::sync::Mutex<()>,
 }
 
 impl McpHost {
     fn new() -> Self {
         Self {
             state: tokio::sync::Mutex::new(McpHostState::default()),
+            refresh_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -676,12 +681,21 @@ impl McpHost {
     }
 
     pub(super) async fn status(&self) -> Value {
-        self.refresh().await;
+        // Never discover inline: a sweep starts every configured server and
+        // lists its tools sequentially, each with a 20s timeout, so a status
+        // poll would take `20s x servers` whenever one is unreachable. Report
+        // the cached snapshot and let a background sweep refresh it.
+        // The configured set comes from the live config, so it is right even
+        // before the first sweep lands; the counts come from the snapshot.
+        let config = self.load_config();
+        if !self.cache_is_fresh(&Self::config_signature(&config)).await {
+            Self::spawn_refresh();
+        }
         let guard = self.state.lock().await;
         json!({
             "enabled": env_flag_enabled("AI_MCP_ENABLED", true),
-            "configured": !guard.last_config.is_empty(),
-            "servers": guard.last_config.keys().cloned().collect::<Vec<_>>(),
+            "configured": !config.is_empty(),
+            "servers": config.keys().cloned().collect::<Vec<_>>(),
             "tool_count": guard.tools.len(),
             "resource_count": guard.resources.values().map(|v| v.len()).sum::<usize>(),
             "resource_template_count": guard.resource_templates.values().map(|v| v.len()).sum::<usize>(),
@@ -689,7 +703,7 @@ impl McpHost {
             "root_count": root_count(),
             "capabilities": redacted_config(json!(guard.capabilities.clone())),
             "errors": guard.errors.clone(),
-            "config": redacted_config(json!(guard.last_config.clone())),
+            "config": redacted_config(json!(config.clone())),
         })
     }
 
@@ -699,24 +713,44 @@ impl McpHost {
         guard.tools.clone()
     }
 
-    async fn refresh(&self) {
-        let ttl = mcp_cache_ttl();
-        let now = Instant::now();
-        let config = self.load_config();
-        let signature = serde_json::to_string(&json!({
+    fn config_signature(config: &HashMap<String, Value>) -> String {
+        serde_json::to_string(&json!({
             "servers": config,
             "roots": load_roots(),
         }))
-        .unwrap_or_default();
-        {
-            let guard = self.state.lock().await;
-            if guard.cache_signature == signature {
-                if let Some(expires) = guard.cache_expires_at {
-                    if expires > now {
-                        return;
-                    }
-                }
-            }
+        .unwrap_or_default()
+    }
+
+    /// True when the cached snapshot still matches the configuration and has
+    /// not expired — i.e. a discovery sweep would be redundant.
+    async fn cache_is_fresh(&self, signature: &str) -> bool {
+        let guard = self.state.lock().await;
+        guard.cache_signature == signature
+            && guard
+                .cache_expires_at
+                .is_some_and(|expires| expires > Instant::now())
+    }
+
+    /// Refresh off the request path, so a slow or unreachable MCP server
+    /// delays only the next snapshot, never the caller.
+    fn spawn_refresh() {
+        let host = Self::instance();
+        tokio::spawn(async move {
+            host.refresh().await;
+        });
+    }
+
+    async fn refresh(&self) {
+        let ttl = mcp_cache_ttl();
+        let config = self.load_config();
+        let signature = Self::config_signature(&config);
+        if self.cache_is_fresh(&signature).await {
+            return;
+        }
+        let _sweep = self.refresh_lock.lock().await;
+        // Another caller may have finished a sweep while we queued for it.
+        if self.cache_is_fresh(&signature).await {
+            return;
         }
         let mut tools = Vec::new();
         let mut tool_map = HashMap::new();

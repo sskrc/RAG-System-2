@@ -143,8 +143,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             style={{
-                                background: 'rgba(16, 185, 129, 0.05)',
-                                border: '1px solid rgba(16, 185, 129, 0.2)',
+                                background: 'var(--success-soft)',
+                                border: '1px solid var(--success-border)',
                                 borderRadius: '10px',
                                 padding: '16px',
                                 display: 'flex',
@@ -153,14 +153,14 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 alignItems: 'center'
                             }}
                         >
-                            <div style={{ background: 'rgba(16, 185, 129, 0.1)', padding: '8px', borderRadius: '50%', color: '#10b981' }}>
+                            <div style={{ background: 'var(--success-soft)', padding: '8px', borderRadius: '50%', color: 'var(--success)' }}>
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
                                 <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
                                     {t('publish.created')}
                                 </p>
-                                <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>
+                                <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                                     {t('publish.readyToShare')}
                                 </p>
                             </div>
@@ -169,17 +169,17 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 display: 'flex',
                                 alignItems: 'center',
                                 background: 'rgba(0,0,0,0.2)',
-                                border: '1px solid rgba(255,255,255,0.05)',
+                                border: '1px solid var(--border-color)',
                                 borderRadius: '6px',
                                 overflow: 'hidden'
                             }}>
-                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'rgba(255,255,255,0.8)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {`${window.location.origin}/pages/${lastCreatedSlug}`}
                                 </span>
                                 <button
                                     onClick={() => copyUrl(lastCreatedSlug)}
                                     style={{
-                                        background: copying === lastCreatedSlug ? '#10b981' : 'rgba(255,255,255,0.05)',
+                                        background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
                                         color: 'white',
                                         padding: '8px 14px',
@@ -200,8 +200,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{
-                                        background: 'rgba(255,255,255,0.05)',
-                                        borderLeft: '1px solid rgba(255,255,255,0.08)',
+                                        background: 'var(--surface-hover)',
+                                        borderLeft: '1px solid var(--border-color)',
                                         color: 'white',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
@@ -359,14 +359,14 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         {(p.has_password || p.expires_at) && (
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                                                 {p.has_password && (
-                                                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(129,140,248,0.12)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                         <LockIcon size={10} />
                                                     </span>
                                                 )}
                                                 {p.expires_at && (
                                                     <span
                                                         title={formatExpiry(p.expires_at)}
-                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
+                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
                                                     >
                                                         <Calendar size={10} />
                                                         <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
@@ -384,8 +384,8 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         style={{
                                             padding: '1px 4px',
                                             borderRadius: '4px',
-                                            background: 'rgba(79, 70, 229, 0.1)',
-                                            border: '1px solid rgba(255,255,255,0.1)',
+                                            background: 'var(--accent-soft)',
+                                            border: '1px solid var(--border-color)',
                                             color: 'var(--accent-primary)',
                                             cursor: 'pointer',
                                             display: 'inline-flex',
@@ -405,9 +405,9 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         style={{
                                             padding: '1px 4px',
                                             borderRadius: '4px',
-                                            background: 'rgba(79, 70, 229, 0.1)',
-                                            border: '1px solid rgba(255,255,255,0.1)',
-                                            color: copying === p.slug ? '#10b981' : 'var(--accent-primary)',
+                                            background: 'var(--accent-soft)',
+                                            border: '1px solid var(--border-color)',
+                                            color: copying === p.slug ? 'var(--success)' : 'var(--accent-primary)',
                                             cursor: 'pointer',
                                             display: 'inline-flex',
                                             alignItems: 'center',
@@ -425,9 +425,9 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         style={{
                                             padding: '1px 4px',
                                             borderRadius: '4px',
-                                            background: 'rgba(239, 68, 68, 0.1)',
-                                            border: '1px solid rgba(239, 68, 68, 0.25)',
-                                            color: 'rgba(239, 68, 68, 0.9)',
+                                            background: 'var(--danger-soft)',
+                                            border: '1px solid var(--danger-border)',
+                                            color: 'var(--danger)',
                                             cursor: 'pointer',
                                             display: 'inline-flex',
                                             alignItems: 'center',

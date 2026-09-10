@@ -497,7 +497,7 @@ const PlacesView: React.FC<{
       style={{
         position: 'relative',
         padding: 0,
-        border: selected ? '3px solid var(--accent-color, #60a5fa)' : 'none',
+        border: selected ? '3px solid var(--accent-primary)' : 'none',
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
@@ -527,7 +527,7 @@ const PlacesView: React.FC<{
         label={t('preview.mediaInfo.video', 'Video')}
       />
       {selectionMode && (
-        <span style={{ position: 'absolute', top: 7, right: 7, zIndex: 5, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? '#2563eb' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
+        <span style={{ position: 'absolute', top: 7, right: 7, zIndex: 5, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
           {selected && <Check size={15} strokeWidth={3} />}
         </span>
       )}
@@ -536,7 +536,7 @@ const PlacesView: React.FC<{
   };
 
   const errorBanner = error ? (
-    <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+    <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
       {error}
     </div>
   ) : null;
@@ -624,7 +624,7 @@ const PlacesView: React.FC<{
                   padding: '5px 10px',
                   borderRadius: '999px',
                   background: 'rgba(11,13,22,0.82)',
-                  border: '1px solid rgba(255,255,255,0.14)',
+                  border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
                   fontSize: '11px',
                   fontWeight: 700,
@@ -652,8 +652,8 @@ const PlacesView: React.FC<{
                     gap: '2px',
                     padding: '2px',
                     borderRadius: '999px',
-                    border: '1px solid rgba(255,255,255,0.12)',
-                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid var(--border-color)',
+                    background: 'var(--surface-hover)',
                   }}
                 >
                   {GROUPING_ORDER.map((option) => {
@@ -704,7 +704,7 @@ const PlacesView: React.FC<{
                       style={{
                         position: 'relative',
                         padding: 0,
-                        border: '1px solid rgba(255,255,255,0.08)',
+                        border: '1px solid var(--border-color)',
                         borderRadius: '10px',
                         overflow: 'hidden',
                         cursor: 'pointer',
@@ -749,7 +749,7 @@ const PlacesView: React.FC<{
                         <span style={{ fontSize: '13px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {displayLabel}
                         </span>
-                        <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span style={{ fontSize: '11px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}
                           {rangeLabel ? ` · ${rangeLabel}` : ''}
                         </span>

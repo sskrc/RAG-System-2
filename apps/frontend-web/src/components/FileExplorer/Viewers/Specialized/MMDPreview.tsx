@@ -9,15 +9,20 @@ import { MMDAnimationHelper } from '../../../../libs/mmd/animation/MMDAnimationH
 import { Loader2, Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
 import axios from 'axios';
 import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
+import { useFileUrls } from '../Common/ShareContext';
+import { normalizeChildrenListing } from '../Common/siblings';
 
 interface MMDPreviewProps {
     fileUuid: string;
     filename: string;
     parentIno?: number;
+    shareToken?: string;
+    shareParentUuid?: string;
 }
 
-const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }) => {
+const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, shareToken, shareParentUuid }) => {
     const { t } = useTranslation();
+    const { contentUrl, metadataUrl, childrenUrl, isShareMode } = useFileUrls({ shareToken, shareParentUuid });
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
@@ -79,40 +84,61 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }
         const map = siblingsMapRef.current;
         map.clear();
 
+        const indexListing = (listing: unknown, currentPath: string) => {
+            const entries = normalizeChildrenListing(listing);
+            const subdirs: { ino?: number; path: string }[] = [];
+            for (const item of entries) {
+                const relativePath = currentPath ? `${currentPath}/${item.name}` : item.name;
+                if (item.fileUuid) {
+                    // Map both full relative path and filename for fallback
+                    const url = contentUrl(item.fileUuid);
+                    map.set(relativePath.toLowerCase(), url);
+                    if (!map.has(item.name.toLowerCase())) {
+                        map.set(item.name.toLowerCase(), url);
+                    }
+                } else if (item.isDir) {
+                    subdirs.push({ ino: item.ino, path: relativePath });
+                }
+            }
+            return subdirs;
+        };
+
         const fetchChildrenRecursive = async (ino: number, currentPath: string, depth: number) => {
             if (depth > 3) return; // Limit depth to prevent excessive requests
 
+            const url = childrenUrl(ino);
+            if (!url) return;
             try {
-                const res = await axios.get(`/api/fs/metadata/${ino}/children`);
-                const promises = [];
-
-                for (const item of res.data) {
-                    const relativePath = currentPath ? `${currentPath}/${item.name}` : item.name;
-
-                    if (item.file_uuid) {
-                        // Map both full relative path and filename for fallback
-                        const lowerPath = relativePath.toLowerCase();
-                        const lowerName = item.name.toLowerCase();
-
-                        map.set(lowerPath, `/api/fs/files/${item.file_uuid}`);
-                        if (!map.has(lowerName)) {
-                            map.set(lowerName, `/api/fs/files/${item.file_uuid}`);
-                        }
-                    } else if (item.kind === 'Directory' || (item.children && !item.file_uuid)) {
-                        // If it's a directory, recurse
-                        promises.push(fetchChildrenRecursive(item.id, relativePath, depth + 1));
-                    }
-                }
-                await Promise.all(promises);
+                const res = await axios.get(url);
+                const subdirs = indexListing(res.data, currentPath);
+                await Promise.all(
+                    subdirs
+                        .filter((d): d is { ino: number; path: string } => typeof d.ino === 'number')
+                        .map((d) => fetchChildrenRecursive(d.ino, d.path, depth + 1))
+                );
             } catch (e) {
                 console.warn(`Failed to load children for ino ${ino}`, e);
             }
         };
 
+        // Share links have no inode listing, so only the shared folder itself
+        // can be indexed (its children carry uuids but no inode ids).
+        if (isShareMode) {
+            const url = childrenUrl(undefined);
+            if (!url) return;
+            try {
+                const res = await axios.get(url);
+                indexListing(res.data, '');
+            } catch (e) {
+                console.warn('Failed to load shared siblings', e);
+            }
+            return;
+        }
+
         let startIno = parentIno;
         if (startIno === undefined) {
             try {
-                const metaRes = await axios.get(`/api/fs/metadata/uuid/${fileUuid}`);
+                const metaRes = await axios.get(metadataUrl(fileUuid));
                 startIno = metaRes.data.parent_id;
             } catch (e) {
                 console.warn('Failed to resolve parent ino', e);
@@ -123,7 +149,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }
         if (startIno !== undefined) {
             await fetchChildrenRecursive(startIno, '', 0);
         }
-    }, [fileUuid, parentIno]);
+    }, [fileUuid, parentIno, contentUrl, metadataUrl, childrenUrl, isShareMode]);
 
     const handleDrop = useCallback(async (e: React.DragEvent) => {
         e.preventDefault();
@@ -263,17 +289,17 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }
                 const loader = new MMDLoader();
 
                 // Texture resolver
-                loader.setResourcePath('/api/fs/files/');
+                const resourceBase = contentUrl('');
+                loader.setResourcePath(resourceBase);
                 (loader as any).manager.setURLModifier((url: string) => {
                     // MMDLoader might request relative paths like 'tex\body.png' or 'tex/body.png'
                     // Normalize backslashes to forward slashes
                     const normalizedUrl = url.replace(/\\/g, '/');
 
-                    const basePath = '/api/fs/files/';
                     let relativePath = normalizedUrl;
 
-                    if (normalizedUrl.startsWith(basePath)) {
-                        relativePath = normalizedUrl.substring(basePath.length);
+                    if (normalizedUrl.startsWith(resourceBase)) {
+                        relativePath = normalizedUrl.substring(resourceBase.length);
                     }
 
                     const lowerPath = relativePath.toLowerCase();
@@ -293,7 +319,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }
                 });
 
                 loader.load(
-                    `/api/fs/files/${fileUuid}`,
+                    contentUrl(fileUuid),
                     (mmd: THREE.SkinnedMesh) => {
                         if (isDisposed) return;
                         const mesh = mmd;
@@ -389,7 +415,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno }
             }
             if (controlsRef.current) controlsRef.current.dispose();
         };
-    }, [fileUuid]);
+    }, [fileUuid, contentUrl]);
 
     // Handle physics toggle without recreating the scene
     useEffect(() => {

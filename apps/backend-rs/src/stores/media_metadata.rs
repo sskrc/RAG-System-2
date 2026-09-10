@@ -70,17 +70,32 @@ pub struct MediaMetadataQuery {
 
 pub struct MediaMetadataStore {
     conn: Mutex<Connection>,
+    /// Reads run on their own connection so they never queue behind
+    /// the writer's mutex (see `reader`).
+    read_conn: Mutex<Connection>,
 }
 
 impl MediaMetadataStore {
+    /// Lock the read-only connection.
+    ///
+    /// In WAL mode readers never block on the writer — but only if they do
+    /// not share the writer's `Mutex`. Routing the read paths here keeps a
+    /// long write (a transcript upsert, an index result, a queue claim) from
+    /// stalling every concurrent read behind it.
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.read_conn.lock().unwrap()
+    }
+
     /// Schema and PRAGMAs are owned by [`Database`]. `media_metadata` is the
     /// RDB source of truth for file-intrinsic media metadata keyed by
     /// file_uuid; inode-derived presentation fields (filename, virtual_path)
     /// are resolved from the inode store when needed.
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let conn = db.open_connection()?;
+        let read_conn = db.open_reader()?;
         Ok(Self {
             conn: Mutex::new(conn),
+            read_conn: Mutex::new(read_conn),
         })
     }
 
@@ -190,7 +205,7 @@ impl MediaMetadataStore {
         &self,
         file_uuid: &str,
     ) -> Result<Option<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         Ok(conn
             .query_row(
                 &media_metadata_select("WHERE m.blob_id = ?1"),
@@ -240,7 +255,7 @@ impl MediaMetadataStore {
         &self,
         file_uuid: &str,
     ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let raw = conn
             .query_row(
                 "SELECT transcription_json FROM media_transcriptions WHERE blob_id = ?1",
@@ -255,7 +270,7 @@ impl MediaMetadataStore {
         &self,
         ino: u64,
     ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let raw = conn
             .query_row(
                 "SELECT transcription_json FROM media_transcriptions
@@ -332,7 +347,7 @@ impl MediaMetadataStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<MediaMetadata>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut sql = media_metadata_select("WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Loader2, Layers, Printer } from 'lucide-react';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -172,13 +173,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
 
         // Load and parse gcode
     const resolveUrl = () => {
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}`;
+        return buildContentUrl(fileUuid, shareToken);
     };
         const url = resolveUrl();
         fetch(url)

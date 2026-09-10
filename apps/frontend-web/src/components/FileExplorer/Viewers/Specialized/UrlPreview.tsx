@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, AlertCircle, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface UrlPreviewProps {
     fileUuid: string;
     filename: string;
     compact?: boolean;
+    shareToken?: string;
 }
 
-const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = false }) => {
+const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const [url, setUrl] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -19,7 +22,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         const fetchUrl = async () => {
             setLoading(true);
             try {
-                const response = await fetch(`/api/fs/files/${fileUuid}`);
+                const response = await fetch(contentUrl(fileUuid));
                 if (!response.ok) throw new Error('Failed to fetch file content');
                 const text = await response.text();
                 setRawContent(text);
@@ -55,7 +58,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         };
 
         fetchUrl();
-    }, [fileUuid]);
+    }, [fileUuid, contentUrl]);
 
     if (loading) {
         return (

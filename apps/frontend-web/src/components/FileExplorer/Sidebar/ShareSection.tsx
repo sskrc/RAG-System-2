@@ -173,8 +173,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             style={{
-                                background: 'rgba(16, 185, 129, 0.05)',
-                                border: '1px solid rgba(16, 185, 129, 0.2)',
+                                background: 'var(--success-soft)',
+                                border: '1px solid var(--success-border)',
                                 borderRadius: '10px',
                                 padding: '16px',
                                 display: 'flex',
@@ -183,14 +183,14 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 alignItems: 'center'
                             }}
                         >
-                            <div style={{ background: 'rgba(16, 185, 129, 0.1)', padding: '8px', borderRadius: '50%', color: '#10b981' }}>
+                            <div style={{ background: 'var(--success-soft)', padding: '8px', borderRadius: '50%', color: 'var(--success)' }}>
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
                                 <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
                                     {String(t('sidebar.linkCreated') || 'Link Created!')}
                                 </p>
-                                <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>
+                                <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                                     {String(t('sidebar.readyToShare') || 'Your sharing link is ready to use.')}
                                 </p>
                             </div>
@@ -200,17 +200,17 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 display: 'flex',
                                 alignItems: 'center',
                                 background: 'rgba(0,0,0,0.2)',
-                                border: '1px solid rgba(255,255,255,0.05)',
+                                border: '1px solid var(--border-color)',
                                 borderRadius: '6px',
                                 overflow: 'hidden'
                             }}>
-                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'rgba(255,255,255,0.8)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {`${window.location.origin}/share/${lastCreatedToken}`}
                                 </span>
                                 <button
                                     onClick={() => copyToClipboard(lastCreatedToken)}
                                     style={{
-                                        background: copying === lastCreatedToken ? '#10b981' : 'rgba(255,255,255,0.05)',
+                                        background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
                                         color: 'white',
                                         padding: '8px 14px',
@@ -231,8 +231,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{
-                                        background: 'rgba(255,255,255,0.05)',
-                                        borderLeft: '1px solid rgba(255,255,255,0.08)',
+                                        background: 'var(--surface-hover)',
+                                        borderLeft: '1px solid var(--border-color)',
                                         color: 'white',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
@@ -366,8 +366,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             style={{
-                                background: 'rgba(16, 185, 129, 0.05)',
-                                border: '1px solid rgba(16, 185, 129, 0.2)',
+                                background: 'var(--success-soft)',
+                                border: '1px solid var(--success-border)',
                                 borderRadius: '10px',
                                 padding: '16px',
                                 display: 'flex',
@@ -376,14 +376,14 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 alignItems: 'center'
                             }}
                         >
-                            <div style={{ background: 'rgba(16, 185, 129, 0.1)', padding: '8px', borderRadius: '50%', color: '#10b981' }}>
+                            <div style={{ background: 'var(--success-soft)', padding: '8px', borderRadius: '50%', color: 'var(--success)' }}>
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
                                 <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
                                     {String(t('sidebar.linkCreated') || 'Link Created!')}
                                 </p>
-                                <p style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)' }}>
+                                <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                                     {String(t('sidebar.readyToShare') || 'Your sharing link is ready to use.')}
                                 </p>
                             </div>
@@ -393,17 +393,17 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 display: 'flex',
                                 alignItems: 'center',
                                 background: 'rgba(0,0,0,0.2)',
-                                border: '1px solid rgba(255,255,255,0.05)',
+                                border: '1px solid var(--border-color)',
                                 borderRadius: '6px',
                                 overflow: 'hidden'
                             }}>
-                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'rgba(255,255,255,0.8)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {`${window.location.origin}/share/${lastCreatedToken}`}
                                 </span>
                                 <button
                                     onClick={() => copyToClipboard(lastCreatedToken)}
                                     style={{
-                                        background: copying === lastCreatedToken ? '#10b981' : 'rgba(255,255,255,0.05)',
+                                        background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
                                         color: 'white',
                                         padding: '8px 14px',
@@ -424,8 +424,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{
-                                        background: 'rgba(255,255,255,0.05)',
-                                        borderLeft: '1px solid rgba(255,255,255,0.08)',
+                                        background: 'var(--surface-hover)',
+                                        borderLeft: '1px solid var(--border-color)',
                                         color: 'white',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
@@ -452,7 +452,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             {(() => {
                                 const isDirectory = file.kind === 'Directory';
                                 return (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', background: 'rgba(255,255,255,0.02)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', background: 'var(--surface-color)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
                                         <LockIcon size={14} style={{ color: 'var(--accent-primary)' }} />
@@ -579,26 +579,26 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                     {(share.has_password || share.expires_at || share.allow_write || share.allow_photo_mode) && (
                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                                                             {share.has_password && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(129,140,248,0.12)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                                     <LockIcon size={10} />
                                                                 </span>
                                                             )}
                                                             {share.expires_at && (
                                                                 <span
                                                                     title={formatExpiry(share.expires_at)}
-                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
+                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
                                                                 >
                                                                     <Calendar size={10} />
                                                                     <span>{new Date(share.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
                                                                 </span>
                                                             )}
                                                             {share.allow_write && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(16,185,129,0.12)', color: '#34d399', fontSize: '10px', fontWeight: 700 }}>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--success-soft)', color: 'var(--success)', fontSize: '10px', fontWeight: 700 }}>
                                                                     <Pencil size={10} />
                                                                 </span>
                                                             )}
                                                             {share.allow_photo_mode && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(56,189,248,0.12)', color: '#38bdf8', fontSize: '10px', fontWeight: 700 }}>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(56,189,248,0.12)', color: 'var(--info)', fontSize: '10px', fontWeight: 700 }}>
                                                                     <Images size={10} />
                                                                 </span>
                                                             )}
@@ -613,8 +613,8 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                         style={{
                                                             padding: '1px 4px',
                                                             borderRadius: '4px',
-                                                            background: 'rgba(129, 140, 248, 0.1)',
-                                                            border: '1px solid rgba(255,255,255,0.1)',
+                                                            background: 'var(--accent-soft)',
+                                                            border: '1px solid var(--border-color)',
                                                             color: 'var(--accent-primary)',
                                                             cursor: 'pointer',
                                                             display: 'inline-flex',
@@ -634,9 +634,9 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                         style={{
                                                             padding: '1px 4px',
                                                             borderRadius: '4px',
-                                                            background: 'rgba(129, 140, 248, 0.1)',
-                                                            border: '1px solid rgba(255,255,255,0.1)',
-                                                            color: copying === share.token ? '#10b981' : 'var(--accent-primary)',
+                                                            background: 'var(--accent-soft)',
+                                                            border: '1px solid var(--border-color)',
+                                                            color: copying === share.token ? 'var(--success)' : 'var(--accent-primary)',
                                                             cursor: 'pointer',
                                                             display: 'inline-flex',
                                                             alignItems: 'center',
@@ -654,9 +654,9 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                         style={{
                                                             padding: '1px 4px',
                                                             borderRadius: '4px',
-                                                            background: 'rgba(239, 68, 68, 0.1)',
-                                                            border: '1px solid rgba(239, 68, 68, 0.25)',
-                                                            color: 'rgba(239, 68, 68, 0.9)',
+                                                            background: 'var(--danger-soft)',
+                                                            border: '1px solid var(--danger-border)',
+                                                            color: 'var(--danger)',
                                                             cursor: 'pointer',
                                                             display: 'inline-flex',
                                                             alignItems: 'center',

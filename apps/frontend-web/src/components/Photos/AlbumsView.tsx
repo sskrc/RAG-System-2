@@ -184,7 +184,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
       }}
     >
       <section className="glass" style={{ width: 'min(520px, 100%)', maxHeight: 'min(720px, 90vh)', display: 'flex', flexDirection: 'column', borderRadius: '12px', overflow: 'hidden' }}>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '16px', borderBottom: '1px solid var(--border-color)' }}>
           <div>
             <strong style={{ fontSize: '17px' }}>{t('photos.albums.addToAlbum', 'Add to album')}</strong>
             <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '3px' }}>
@@ -196,7 +196,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
           </button>
         </header>
 
-        <div style={{ padding: '14px', display: 'flex', gap: '8px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <div style={{ padding: '14px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)' }}>
           <input
             className="glass-input"
             value={newTitle}
@@ -219,7 +219,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
           </button>
         </div>
 
-        {error && <div style={{ margin: '12px 14px 0', color: '#fecaca', fontSize: '13px' }}>{error}</div>}
+        {error && <div style={{ margin: '12px 14px 0', color: 'var(--danger)', fontSize: '13px' }}>{error}</div>}
         <div style={{ overflowY: 'auto', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {loading && <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}><Loader2 size={20} className="animate-spin" /></div>}
           {!loading && albums.map((album) => (
@@ -234,9 +234,9 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
                 gap: '12px',
                 alignItems: 'center',
                 padding: '8px',
-                border: '1px solid rgba(255,255,255,0.08)',
+                border: '1px solid var(--border-color)',
                 borderRadius: '8px',
-                background: 'rgba(255,255,255,0.035)',
+                background: 'var(--surface-color)',
                 color: 'var(--text-primary)',
                 cursor: 'pointer',
                 textAlign: 'left',
@@ -477,7 +477,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   if (activeAlbumId != null) {
     return (
       <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
-        {error && <div style={{ color: '#fecaca', padding: '10px 12px', background: 'rgba(239,68,68,0.12)', borderRadius: '8px' }}>{error}</div>}
+        {error && <div style={{ color: 'var(--danger)', padding: '10px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
         {loading && !detail && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
         {detail && (
@@ -566,7 +566,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                     style={{
                       position: 'relative',
                       padding: 0,
-                      border: selected ? '3px solid var(--accent-color, #60a5fa)' : 'none',
+                      border: selected ? '3px solid var(--accent-primary)' : 'none',
                       overflow: 'hidden',
                       cursor: 'pointer',
                       background: '#000',
@@ -581,7 +581,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                     />
                     <VideoDurationBadge mediaType={asset.media_type} durationMs={asset.duration_ms} />
                     {selectionMode && (
-                      <span style={{ position: 'absolute', top: 7, right: 7, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? '#2563eb' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
+                      <span style={{ position: 'absolute', top: 7, right: 7, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
                         {selected && <Check size={15} strokeWidth={3} />}
                       </span>
                     )}
@@ -676,7 +676,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
         </section>
       )}
 
-      {error && <div style={{ color: '#fecaca', padding: '10px 12px', background: 'rgba(239,68,68,0.12)', borderRadius: '8px' }}>{error}</div>}
+      {error && <div style={{ color: 'var(--danger)', padding: '10px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
       {loading && albums.length === 0 && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(190px, 1fr))', gap: isMobile ? '10px' : '14px' }}>
@@ -689,8 +689,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               padding: 0,
               overflow: 'hidden',
               borderRadius: '9px',
-              border: '1px solid rgba(255,255,255,0.08)',
-              background: 'rgba(255,255,255,0.035)',
+              border: '1px solid var(--border-color)',
+              background: 'var(--surface-color)',
               color: 'var(--text-primary)',
               cursor: 'pointer',
               textAlign: 'left',

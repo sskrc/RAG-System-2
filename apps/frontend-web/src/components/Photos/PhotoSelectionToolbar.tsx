@@ -64,7 +64,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
             width: '100%',
             background: 'rgba(30, 30, 46, 0.9)',
             backdropFilter: 'blur(20px)',
-            border: '1px solid rgba(255, 255, 255, 0.15)',
+            border: '1px solid var(--border-strong)',
             borderRadius: '24px',
             padding: '10px 16px',
             display: 'flex',
@@ -77,7 +77,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
             aria-label={`${selectedCount}`}
             style={{
               paddingRight: '12px',
-              borderRight: '1px solid rgba(255,255,255,0.1)',
+              borderRight: '1px solid var(--border-color)',
               fontSize: '12px',
               fontWeight: 700,
               color: 'var(--accent-primary)',
@@ -113,14 +113,14 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
             </button>
           ))}
 
-          <div style={{ marginLeft: '4px', paddingLeft: '12px', borderLeft: '1px solid rgba(255,255,255,0.1)', height: '24px', display: 'flex', alignItems: 'center' }}>
+          <div style={{ marginLeft: '4px', paddingLeft: '12px', borderLeft: '1px solid var(--border-color)', height: '24px', display: 'flex', alignItems: 'center' }}>
             <button
               type="button"
               onClick={onClose}
               title={closeLabel}
               aria-label={closeLabel}
               style={{
-                background: 'rgba(255, 255, 255, 0.05)',
+                background: 'var(--surface-hover)',
                 border: 'none',
                 color: 'var(--text-muted)',
                 padding: '6px',

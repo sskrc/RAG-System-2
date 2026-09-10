@@ -53,8 +53,8 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                             maxWidth: '90vw',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.8)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
                         }}
                     >
@@ -63,17 +63,17 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                 width: '48px',
                                 height: '48px',
                                 borderRadius: '50%',
-                                background: 'rgba(239, 68, 68, 0.1)',
+                                background: 'var(--danger-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                color: '#ef4444'
+                                color: 'var(--danger)'
                             }}>
                                 <Trash2 size={24} />
                             </div>
 
                             <div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#fff', marginBottom: '8px' }}>
+                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
                                     {t('delete.title')}
                                 </h3>
                                 <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -100,16 +100,16 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                         padding: '10px',
                                         borderRadius: '8px',
                                         border: 'none',
-                                        background: '#ef4444',
-                                        color: '#fff',
+                                        background: 'var(--danger-solid)',
+                                        color: 'var(--on-solid)',
                                         cursor: 'pointer',
                                         fontSize: '14px',
                                         fontWeight: 500,
                                         transition: 'all 0.2s',
                                         boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.background = '#dc2626'}
-                                    onMouseLeave={(e) => e.currentTarget.style.background = '#ef4444'}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-solid)'}
+                                    onMouseLeave={(e) => e.currentTarget.style.background = 'var(--danger-solid)'}
                                 >
                                     {t('common.delete')}
                                 </button>

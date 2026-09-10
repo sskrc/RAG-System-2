@@ -22,6 +22,9 @@ const FAILED_TASK_TTL_SECONDS: i64 = 7 * 24 * 3600;
 
 pub struct TaskQueueStore {
     conn: Mutex<Connection>,
+    /// Reads run on their own connection so they never queue behind
+    /// the writer's mutex (see `reader`).
+    read_conn: Mutex<Connection>,
 }
 
 fn now_epoch() -> i64 {
@@ -32,11 +35,23 @@ fn now_epoch() -> i64 {
 }
 
 impl TaskQueueStore {
+    /// Lock the read-only connection.
+    ///
+    /// In WAL mode readers never block on the writer — but only if they do
+    /// not share the writer's `Mutex`. Routing the read paths here keeps a
+    /// long write (a transcript upsert, an index result, a queue claim) from
+    /// stalling every concurrent read behind it.
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.read_conn.lock().unwrap()
+    }
+
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let conn = db.open_connection()?;
+        let read_conn = db.open_reader()?;
         let store = Self {
             conn: Mutex::new(conn),
+            read_conn: Mutex::new(read_conn),
         };
         store.prune_failed()?;
         Ok(store)
@@ -257,7 +272,7 @@ impl TaskQueueStore {
 
     /// Results reported by a parent task's children, as (kind, result JSON).
     pub fn child_results(&self, parent_id: &str) -> Result<Vec<(String, String)>, rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut statement = conn
             .prepare("SELECT kind, result FROM task_results WHERE parent_id = ?1 ORDER BY kind")?;
         let rows = statement.query_map(params![parent_id], |row| {
@@ -359,7 +374,7 @@ impl TaskQueueStore {
 
     /// Pending + running tasks, oldest first (dashboard / SSE feed).
     pub fn list_active(&self) -> Result<Vec<Task>, rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut statement = conn.prepare(
             "SELECT payload FROM task_queue WHERE status IN ('pending', 'running', 'waiting')
              ORDER BY created_at, id",

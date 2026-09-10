@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface GeoMapPreviewProps {
     fileUuid?: string;
@@ -778,18 +779,10 @@ const buildOpenStreetMapPageUrl = (lat: number, lon: number, zoom: number) =>
     `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
 
 const resolveSourceUrl = (fileUuid?: string, shareToken?: string) => {
-    if (shareToken) {
-        let url = `/api/v1/public/shares/${shareToken}/content`;
-        const uuid = fileUuid?.trim();
-        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        return url;
-    }
-
-    if (!fileUuid) {
+    if (!shareToken && !fileUuid) {
         throw new Error('Missing file identifier');
     }
-
-    return `/api/fs/files/${fileUuid}`;
+    return buildContentUrl(fileUuid, shareToken);
 };
 
 const getFeatureLabel = (feature: GeoFeature, index: number) => feature.name || `${feature.kind} ${index + 1}`;

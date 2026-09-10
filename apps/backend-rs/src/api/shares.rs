@@ -1390,6 +1390,14 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(get_public_share_archive_extract),
         )
         .route(
+            "/api/v1/public/shares/:token/sqlite/tables",
+            get(get_public_share_sqlite_tables),
+        )
+        .route(
+            "/api/v1/public/shares/:token/sqlite/tables/:table/content",
+            get(get_public_share_sqlite_table_content),
+        )
+        .route(
             "/api/v1/public/shares/:token/rom/detect",
             get(detect_public_share_rom_type),
         )
@@ -3578,6 +3586,65 @@ pub async fn get_public_share_archive_contents(
     let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(
         crate::api::files::list_archive_contents(fake_headers, Path(uuid), State(state))
+            .await
+            .into_response(),
+    )
+}
+
+/// SQLite table listing for a shared .db/.sqlite file.
+///
+/// The share already serves the whole file through `/content`, so a viewer
+/// reading its table names discloses nothing extra; this only spares the
+/// browser from downloading and parsing the database itself. Both handlers
+/// delegate to the authenticated implementation under the share owner's
+/// identity, which is read-only and opens the file `immutable`.
+pub async fn get_public_share_sqlite_tables(
+    State(state): State<Arc<ApiState>>,
+    Path(token): Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
+    let inode = resolve_public_share_inode(
+        &state,
+        root_inode,
+        share.created_by,
+        query.get("uuid"),
+        query.get("subpath"),
+    )?;
+    let uuid = inode.file_uuid.clone().ok_or((
+        StatusCode::BAD_REQUEST,
+        "Item is a directory or missing UUID".to_string(),
+    ))?;
+    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    Ok(
+        crate::api::db::list_tables(fake_headers, Path(uuid), State(state))
+            .await
+            .into_response(),
+    )
+}
+
+pub async fn get_public_share_sqlite_table_content(
+    State(state): State<Arc<ApiState>>,
+    Path((token, table)): Path<(String, String)>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
+    let inode = resolve_public_share_inode(
+        &state,
+        root_inode,
+        share.created_by,
+        query.get("uuid"),
+        query.get("subpath"),
+    )?;
+    let uuid = inode.file_uuid.clone().ok_or((
+        StatusCode::BAD_REQUEST,
+        "Item is a directory or missing UUID".to_string(),
+    ))?;
+    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    Ok(
+        crate::api::db::get_table_data(fake_headers, Path((uuid, table)), State(state))
             .await
             .into_response(),
     )

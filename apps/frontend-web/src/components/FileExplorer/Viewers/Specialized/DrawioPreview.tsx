@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface DrawioPreviewProps {
     fileUuid: string;
@@ -45,17 +46,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
 
         const loadFileContent = async () => {
             try {
-                const resolveUrl = () => {
-                    if (shareToken) {
-                        let url = `/api/v1/public/shares/${shareToken}/content`;
-                        const uuid = fileUuid?.trim();
-                        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-                        return url;
-                    }
-                    return `/api/fs/files/${fileUuid}`;
-                };
-
-                const response = await axios.get(resolveUrl(), { responseType: 'text' });
+                const response = await axios.get(buildContentUrl(fileUuid, shareToken), { responseType: 'text' });
                 const xml = response.data;
 
                 if (iframeRef.current?.contentWindow) {
@@ -77,6 +68,9 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
         const saveFileContent = async (xml: string) => {
             try {
                 // We use the standard file update endpoint (matches FileExplorer.tsx)
+                // Write path: the registry passes readOnly={isShareMode}, so a share
+                // visitor never reaches save().
+                // eslint-disable-next-line no-restricted-syntax
                 await axios.put(`/api/fs/files/${fileUuid}`, { content: xml });
                 console.log('Draw.io file saved successfully');
                 onDirtyStateChange?.(false);

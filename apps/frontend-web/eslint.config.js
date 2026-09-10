@@ -34,4 +34,32 @@ export default defineConfig([
       'react-refresh/only-export-components': 'warn',
     },
   },
+  {
+    // A share-link visitor is unauthenticated, so any `/api/fs/...` a viewer
+    // builds itself 401s for them. Thirteen viewers shipped broken that way,
+    // and IpynbPreview stayed broken after the sweep because nothing enforced
+    // the rule that Viewers/Common/fileUrls.ts states in prose. Now it does:
+    // build URLs there (or through `useFileUrls()`), or annotate the exception.
+    files: ['src/components/FileExplorer/Viewers/**/*.{ts,tsx}'],
+    ignores: [
+      'src/components/FileExplorer/Viewers/Common/fileUrls.ts',
+      // The URL builders' own tests assert both shapes on purpose.
+      'src/components/FileExplorer/Viewers/**/__tests__/**',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Literal[value=/^\\/api\\/fs\\//]",
+          message:
+            'Do not hardcode /api/fs/ in a viewer: it 401s for share-link visitors. Use Viewers/Common/fileUrls.ts (or the useFileUrls() hook).',
+        },
+        {
+          selector: "TemplateElement[value.raw=/^\\/api\\/fs\\//]",
+          message:
+            'Do not hardcode /api/fs/ in a viewer: it 401s for share-link visitors. Use Viewers/Common/fileUrls.ts (or the useFileUrls() hook).',
+        },
+      ],
+    },
+  },
 ])

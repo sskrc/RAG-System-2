@@ -192,6 +192,7 @@ async fn oauth_callback(Query(query): Query<GoogleOAuthCallbackQuery>) -> impl I
 
     let token_response = reqwest::Client::new()
         .post(GOOGLE_TOKEN_URL)
+        .timeout(std::time::Duration::from_secs(15))
         .form(&[
             ("code", code.as_str()),
             ("client_id", pending.client_id.as_str()),

@@ -12,6 +12,12 @@ use std::time::Duration;
 
 pub const INTERNAL_TOKEN_HEADER: &str = "X-Internal-Token";
 
+/// Upper bound for one non-streaming inference call. Generation can take
+/// minutes, so this is deliberately generous — the point is only that a
+/// wedged service eventually releases the caller instead of pinning the
+/// request (and its runtime task) forever.
+pub const INFERENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// `FS_INTERNAL_API_TOKEN` from the environment, trimmed; `None` when unset
 /// or blank.
 pub fn internal_api_token_from_env() -> Option<String> {

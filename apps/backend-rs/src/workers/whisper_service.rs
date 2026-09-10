@@ -3,8 +3,11 @@
 //! Always-on HTTP API that manages a `whisper-server` child process: the
 //! model is loaded by spawning the child (POST /api/ai/load or lazily on the
 //! first request) and evicted by killing it (POST /api/ai/unload) — process
-//! exit is a hard guarantee that the memory is back. Requests are handled
-//! strictly one at a time; concurrent callers queue on the session lock.
+//! exit is a hard guarantee that the memory is back. Transcriptions are
+//! handled strictly one at a time; concurrent callers queue on the session
+//! lock. Liveness (`/api/ai/status`) must never queue there: a transcription
+//! holds the lock for its whole run, so a status poll waiting on it would
+//! hang for up to an hour and make the service look dead while it is working.
 
 use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -13,6 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
@@ -27,7 +31,18 @@ struct ServiceState {
     /// Also serves as the inference lock: held for the whole transcription,
     /// so requests run one at a time in arrival order.
     session: Mutex<Option<WhisperServerSession>>,
+    /// Mirrors `session.is_some()` so liveness polls can report whether the
+    /// model is resident without taking the inference lock.
+    loaded: AtomicBool,
     internal_token: Option<String>,
+}
+
+impl ServiceState {
+    /// Record the session state after every mutation, so `status` never has
+    /// to look inside the lock.
+    fn mark_loaded(&self, loaded: bool) {
+        self.loaded.store(loaded, Ordering::Relaxed);
+    }
 }
 
 fn check_token(state: &ServiceState, headers: &HeaderMap) -> Result<(), (StatusCode, String)> {
@@ -52,12 +67,16 @@ async fn status(
     State(state): State<Arc<ServiceState>>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     check_token(&state, &headers)?;
-    let loaded = state.session.lock().await.is_some();
+    // Lock-free by design: `try_lock` only reports whether a transcription is
+    // in flight, and `loaded` is a mirror kept outside the lock. Waiting on
+    // the lock here is what made this endpoint hang mid-transcription.
+    let busy = state.session.try_lock().is_err();
     Ok(Json(json!({
         "status": "ok",
         "mode": "whisper",
         "enabled": state.runtime.is_enabled(),
-        "loaded": loaded,
+        "loaded": state.loaded.load(Ordering::Relaxed),
+        "busy": busy,
         "model": state.runtime.model_path(),
     })))
 }
@@ -67,12 +86,19 @@ async fn load(
     State(state): State<Arc<ServiceState>>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     check_token(&state, &headers)?;
-    let mut session = state.session.lock().await;
+    // A transcription in flight already implies a resident model, so answer
+    // immediately instead of queueing behind it for the whole run.
+    let Ok(mut session) = state.session.try_lock() else {
+        return Ok(Json(json!({"status": "ok", "loaded": true, "busy": true})));
+    };
     if session.is_none() {
         *session = state.runtime.start_server().await;
     }
     let loaded = session.is_some();
-    Ok(Json(json!({"status": "ok", "loaded": loaded})))
+    state.mark_loaded(loaded);
+    Ok(Json(
+        json!({"status": "ok", "loaded": loaded, "busy": false}),
+    ))
 }
 
 async fn unload(
@@ -80,11 +106,14 @@ async fn unload(
     State(state): State<Arc<ServiceState>>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     check_token(&state, &headers)?;
+    // Unlike `load`, this one does wait for the lock: the caller (the group
+    // scheduler) needs the memory actually freed before handing the GPU over.
     let mut session = state.session.lock().await;
     if let Some(active) = session.take() {
         // Killing the child is the hard memory-eviction guarantee.
         active.shutdown().await;
     }
+    state.mark_loaded(false);
     Ok(Json(json!({"status": "ok"})))
 }
 
@@ -105,7 +134,7 @@ async fn transcribe(
     // runtime normalizes it with ffmpeg).
     let mut media_path: Option<PathBuf> = None;
     let mut suffix = ".bin".to_string();
-    while let Some(field) = multipart
+    while let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?
@@ -121,17 +150,27 @@ async fn transcribe(
                 suffix = format!(".{extension}");
             }
         }
-        let bytes = field
-            .bytes()
-            .await
-            .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
         let path = std::env::temp_dir().join(format!("whisper-svc-{}{suffix}", Uuid::new_v4()));
         let mut file = tokio::fs::File::create(&path)
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-        file.write_all(&bytes)
-            .await
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        // Chunk-by-chunk: a multi-GB video must not be buffered in memory
+        // (the body limit allows 8GB), or the RSS spike takes the host down
+        // with it.
+        loop {
+            let chunk = match field.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(error) => {
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err((StatusCode::BAD_REQUEST, error.to_string()));
+                }
+            };
+            if let Err(error) = file.write_all(&chunk).await {
+                let _ = tokio::fs::remove_file(&path).await;
+                return Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()));
+            }
+        }
         file.flush()
             .await
             .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
@@ -150,6 +189,7 @@ async fn transcribe(
     let mut session = state.session.lock().await;
     if session.is_none() {
         *session = state.runtime.start_server().await;
+        state.mark_loaded(session.is_some());
     }
     let outcome = match session.as_ref() {
         Some(active) => {
@@ -162,6 +202,7 @@ async fn transcribe(
                 // starts fresh, then fall back to the CLI for this one.
                 if let Some(active) = session.take() {
                     active.shutdown().await;
+                    state.mark_loaded(false);
                 }
             }
             result
@@ -180,6 +221,7 @@ async fn transcribe(
             );
             if let Some(active) = session.take() {
                 active.shutdown().await;
+                state.mark_loaded(false);
             }
             match state
                 .runtime
@@ -217,6 +259,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let state = Arc::new(ServiceState {
         runtime: WhisperRuntime::from_env(),
         session: Mutex::new(None),
+        loaded: AtomicBool::new(false),
         internal_token: std::env::var("FS_INTERNAL_API_TOKEN")
             .ok()
             .map(|value| value.trim().to_string())
@@ -240,4 +283,83 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     println!("Whisper service listening on {host}:{port}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn test_state() -> Arc<ServiceState> {
+        Arc::new(ServiceState {
+            runtime: WhisperRuntime::from_env(),
+            session: Mutex::new(None),
+            loaded: AtomicBool::new(true),
+            internal_token: Some("test-token".to_string()),
+        })
+    }
+
+    fn authorized_headers() -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Internal-Token", "test-token".parse().unwrap());
+        headers
+    }
+
+    async fn body_json(response: axum::response::Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .expect("body");
+        serde_json::from_slice(&bytes).expect("json body")
+    }
+
+    /// The regression this endpoint existed to fail: `status` used to take the
+    /// inference lock, so a transcription (up to an hour) made the liveness
+    /// probe hang and the service read as dead while it was working.
+    #[tokio::test]
+    async fn status_answers_while_a_transcription_holds_the_lock() {
+        let state = test_state();
+        let held = state.session.lock().await;
+
+        let response = tokio::time::timeout(
+            Duration::from_secs(1),
+            status(authorized_headers(), State(state.clone())),
+        )
+        .await
+        .expect("status must not wait on the inference lock")
+        .expect("status must succeed");
+
+        let payload = body_json(response.into_response()).await;
+        assert_eq!(payload["busy"], serde_json::json!(true));
+        assert_eq!(payload["loaded"], serde_json::json!(true));
+        drop(held);
+    }
+
+    /// `load` is a no-op while a transcription runs (the model is resident by
+    /// definition), so it reports busy instead of queueing for the whole run.
+    #[tokio::test]
+    async fn load_reports_busy_instead_of_waiting() {
+        let state = test_state();
+        let held = state.session.lock().await;
+
+        let response = tokio::time::timeout(
+            Duration::from_secs(1),
+            load(authorized_headers(), State(state.clone())),
+        )
+        .await
+        .expect("load must not wait on the inference lock")
+        .expect("load must succeed");
+
+        let payload = body_json(response.into_response()).await;
+        assert_eq!(payload["busy"], serde_json::json!(true));
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn status_rejects_a_wrong_token() {
+        let state = test_state();
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Internal-Token", "nope".parse().unwrap());
+        let error = status(headers, State(state)).await.err().expect("rejected");
+        assert_eq!(error.0, StatusCode::FORBIDDEN);
+    }
 }

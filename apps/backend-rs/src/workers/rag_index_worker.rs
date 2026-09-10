@@ -3764,7 +3764,79 @@ fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
     }
 }
 
-fn extract_pdf_text(source_path: &Path, _timeout_seconds: u64) -> DocumentTextResult {
+/// Run a text-extraction command, killing it once it outlives the configured
+/// timeout.
+///
+/// The timeouts from `RuntimeConfig` used to be accepted and then ignored, so
+/// a wedged `pdftotext`/`soffice` hung this worker indefinitely.
+fn run_extraction_command(
+    program: &str,
+    args: &[String],
+    timeout_seconds: u64,
+) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+
+    // Drain both pipes on their own threads: a full pipe buffer would block
+    // the child while we wait for it to exit.
+    let mut child_stdout = child.stdout.take();
+    let mut child_stderr = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = child_stdout.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut buffer = Vec::new();
+        if let Some(pipe) = child_stderr.as_mut() {
+            let _ = pipe.read_to_end(&mut buffer);
+        }
+        buffer
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(timeout_seconds.max(1));
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break child.wait().map_err(|error| error.to_string())?;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+
+    let stdout = stdout_reader.join().unwrap_or_default();
+    let stderr = stderr_reader.join().unwrap_or_default();
+    if timed_out {
+        return Err(format!(
+            "timed out after {}s and was killed",
+            timeout_seconds.max(1)
+        ));
+    }
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn extract_pdf_text(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     let Some(binary) = which("pdftotext") else {
         return DocumentTextResult {
             text: String::new(),
@@ -3781,7 +3853,7 @@ fn extract_pdf_text(source_path: &Path, _timeout_seconds: u64) -> DocumentTextRe
         source_path.to_string_lossy().to_string(),
         "-".to_string(),
     ];
-    let output = std::process::Command::new(binary).args(&args).output();
+    let output = run_extraction_command(&binary, &args, timeout_seconds);
     match output {
         Ok(output) if output.status.success() => DocumentTextResult {
             text: String::from_utf8_lossy(&output.stdout).trim().to_string(),
@@ -3812,7 +3884,7 @@ fn extract_pdf_text(source_path: &Path, _timeout_seconds: u64) -> DocumentTextRe
     }
 }
 
-fn extract_with_soffice(source_path: &Path, _timeout_seconds: u64) -> DocumentTextResult {
+fn extract_with_soffice(source_path: &Path, timeout_seconds: u64) -> DocumentTextResult {
     let Some(binary) = which("soffice").or_else(|| which("libreoffice")) else {
         return DocumentTextResult {
             text: String::new(),
@@ -3830,7 +3902,7 @@ fn extract_with_soffice(source_path: &Path, _timeout_seconds: u64) -> DocumentTe
         workspace.dir.to_string_lossy().to_string(),
         source_path.to_string_lossy().to_string(),
     ];
-    let output = std::process::Command::new(binary).args(&args).output();
+    let output = run_extraction_command(&binary, &args, timeout_seconds);
     let result = match output {
         Ok(output) if output.status.success() => {
             let expected_names = vec![
@@ -6251,7 +6323,28 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_media_transcript_units_from_text, chunk_text, video_frame_timestamps};
+    use super::{
+        build_media_transcript_units_from_text, chunk_text, run_extraction_command,
+        video_frame_timestamps,
+    };
+
+    /// The configured `pdf_to_text_timeout_seconds` / `soffice_timeout_seconds`
+    /// used to be accepted and ignored, so a wedged converter hung the worker
+    /// forever.
+    #[test]
+    fn extraction_command_is_killed_once_it_outlives_its_timeout() {
+        let error = run_extraction_command("sleep", &["30".to_string()], 1)
+            .expect_err("a command over its budget must fail");
+        assert!(error.contains("timed out"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn extraction_command_returns_output_within_its_timeout() {
+        let output =
+            run_extraction_command("echo", &["hello".to_string()], 10).expect("echo must succeed");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    }
 
     #[test]
     fn chunk_text_splits_oversized_single_line() {

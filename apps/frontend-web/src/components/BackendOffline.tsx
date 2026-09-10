@@ -21,8 +21,7 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
             position: 'fixed',
             top: 0,
             left: 0,
-            background: '#1a1b1e', // Fallback dark color
-            backgroundColor: 'var(--bg-color, #1a1b1e)',
+            backgroundColor: 'var(--bg-color)',
             zIndex: 9999,
             padding: '24px'
         }}>
@@ -32,21 +31,21 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                 maxWidth: '500px',
                 width: '100%',
                 textAlign: 'center',
-                border: '1px solid rgba(79, 70, 229, 0.2)', // indigo border
-                background: 'rgba(30, 32, 35, 0.8)',
-                boxShadow: '0 20px 50px -10px rgba(0, 0, 0, 0.5)',
+                border: '1px solid var(--accent-border)', // indigo border
+                background: 'var(--panel-bg)',
+                boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(12px)'
             }}>
-                <div style={{ color: '#6366f1', marginBottom: '24px' }}>
+                <div style={{ color: 'var(--accent-primary)', marginBottom: '24px' }}>
                     <RefreshCw size={64} className={loading ? 'animate-spin' : ''} style={{ margin: '0 auto', opacity: 0.8 }} />
                 </div>
-                <h2 style={{ fontSize: '26px', fontWeight: 700, marginBottom: '16px', color: '#ffffff', letterSpacing: '-0.5px' }}>
+                <h2 style={{ fontSize: '26px', fontWeight: 700, marginBottom: '16px', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
                     {t('setup.errorUserTitle')}
                 </h2>
-                <p style={{ color: 'rgba(255, 255, 255, 0.7)', marginBottom: '12px', lineHeight: 1.6, fontSize: '15px' }}>
+                <p style={{ color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.6, fontSize: '15px' }}>
                     {t('setup.errorUserDesc')}
                 </p>
-                <p style={{ color: 'rgba(255, 255, 255, 0.4)', marginBottom: '32px', fontSize: '13px' }}>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontSize: '13px' }}>
                     {t('setup.errorContactAdmin')}
                 </p>
 
@@ -69,9 +68,9 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                     <div style={{
                         marginTop: '16px',
                         paddingTop: '24px',
-                        borderTop: '1px solid rgba(255,255,255,0.05)',
+                        borderTop: '1px solid var(--border-color)',
                         fontSize: '11px',
-                        color: 'rgba(255,255,255,0.2)',
+                        color: 'var(--text-muted)',
                         textAlign: 'center'
                     }}>
                         {t('setup.errorApiDown')}: CORE_API_UNREACHABLE / 502_BAD_GATEWAY

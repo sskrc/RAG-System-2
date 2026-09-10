@@ -8,6 +8,7 @@ import { ConversionProvider, useConversion } from './contexts/ConversionContext'
 import { ImageUpscaleProvider, useImageUpscale } from './contexts/ImageUpscaleContext';
 import { FileUploadProvider, useFileUploadGlobal } from './contexts/FileUploadContext';
 import { ConfigProvider, useConfig, type ConfigLoadError } from './contexts/ConfigContext';
+import ErrorBoundary from './components/common/ErrorBoundary';
 
 const Dashboard = lazy(() => import('./components/Dashboard/Dashboard'));
 const FileExplorer = lazy(() => import('./components/FileExplorer/FileExplorer'));
@@ -235,9 +236,11 @@ const AppContent = () => {
         setIsOpen={setIsSidebarOpen}
       />
       <main className="flex-1 p-6 flex flex-col overflow-hidden app-main" style={{ minWidth: 0, minHeight: 0 }}>
-        <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
-          {renderContent()}
-        </Suspense>
+        <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
+          <Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
+            {renderContent()}
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

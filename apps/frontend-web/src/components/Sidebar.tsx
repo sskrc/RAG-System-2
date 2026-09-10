@@ -90,7 +90,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         style={{
                             position: 'fixed',
                             inset: 0,
-                            background: 'rgba(0,0,0,0.4)',
+                            background: 'var(--overlay-scrim)',
                             backdropFilter: 'blur(4px)',
                             zIndex: 900
                         }}
@@ -132,7 +132,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             padding: '10px',
                             borderRadius: '12px',
                             border: '1px solid var(--border-color)',
-                            background: 'rgba(255,255,255,0.05)',
+                            background: 'var(--surface-hover)',
                             color: 'inherit',
                             cursor: 'pointer',
                             userSelect: 'none',
@@ -143,7 +143,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             width: '32px',
                             height: '32px',
                             borderRadius: '8px',
-                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, #4f46e5, #0ea5e9)',
+                            // Decorative avatar gradients: the gold one is the admin marker and
+                            // stays gold in both themes.
+                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), #0ea5e9)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -185,9 +187,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                     padding: '6px',
                                     borderRadius: '10px',
                                     border: '1px solid var(--border-color)',
-                                    background: 'rgba(16, 16, 24, 0.96)',
+                                    background: 'var(--panel-strong)',
                                     backdropFilter: 'blur(16px)',
-                                    boxShadow: '0 16px 40px rgba(0,0,0,0.35)'
+                                    boxShadow: 'var(--shadow-md)'
                                 }}
                             >
                                 <button
@@ -206,13 +208,13 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         border: 'none',
                                         borderRadius: '8px',
                                         background: 'transparent',
-                                        color: '#fca5a5',
+                                        color: 'var(--danger)',
                                         cursor: 'pointer',
                                         fontSize: '13px',
                                         fontWeight: 600,
                                         textAlign: 'left'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(248,113,113,0.12)'}
+                                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
                                     onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                                 >
                                     <LogOut size={16} />

@@ -4,6 +4,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <!-- Declares that both schemes are handled, so the browser paints its own
+       canvas and form controls to match the device before CSS arrives, and
+       Chrome's algorithmic auto-darkening leaves the page alone. -->
+  <meta name="color-scheme" content="light dark" />
   <title>RAG-System</title>
   <link id="app-favicon-ico" rel="icon" type="image/svg+xml" href="/default-favicon.svg" />
   <link id="app-favicon-16" rel="icon" type="image/svg+xml" sizes="16x16" href="/default-favicon.svg" />
@@ -13,6 +17,31 @@
   <link id="app-favicon-192" rel="icon" type="image/svg+xml" sizes="192x192" href="/default-favicon.svg" />
   <link id="app-favicon-512" rel="icon" type="image/svg+xml" sizes="512x512" href="/default-favicon.svg" />
   <link id="app-favicon-apple" rel="apple-touch-icon" type="image/svg+xml" sizes="180x180" href="/default-favicon.svg" />
+  <!-- Stamps the theme before first paint so a light-theme user never sees a
+       flash of the dark shell while the bundle loads. Kept in sync with
+       src/theme/theme.ts (same storage key, same resolution rules). -->
+  <script>
+    (function () {
+      try {
+        var stored = window.localStorage.getItem('rag-theme');
+      } catch (e) {
+        var stored = null;
+      }
+      var theme = stored;
+      if (theme !== 'light' && theme !== 'dark') {
+        /* Ask both sides: a browser without the feature (or reporting the
+           legacy no-preference) answers false to each, and only that silence
+           may fall back to dark. Mirrors systemTheme() in src/theme/theme.ts. */
+        var ask = function (q) {
+          try { return !!(window.matchMedia && window.matchMedia(q).matches); } catch (e) { return false; }
+        };
+        theme = ask('(prefers-color-scheme: dark)') ? 'dark'
+          : ask('(prefers-color-scheme: light)') ? 'light'
+          : 'dark';
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
 </head>
 
 <body>

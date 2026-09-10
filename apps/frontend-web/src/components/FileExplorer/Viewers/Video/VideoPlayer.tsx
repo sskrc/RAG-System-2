@@ -14,6 +14,7 @@ import {
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
+import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 
 interface VideoPlayerProps {
     fileUuid: string;
@@ -163,13 +164,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         }
         if (type === 'thumbnail' && posterUrl) return posterUrl;
         if (type === 'thumbnail' && isPhysicalStorage) return '';
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/${type}`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}${type === 'thumbnail' ? '/thumbnail' : ''}`;
+        return type === 'thumbnail'
+            ? buildThumbnailUrl(fileUuid, shareToken)
+            : buildContentUrl(fileUuid, shareToken);
     };
 
     const previewContentUrl = sourceUrl?.trim() || '';

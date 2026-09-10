@@ -42,8 +42,8 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                 className="glass"
                 style={{
                     padding: '14px',
-                    background: 'linear-gradient(180deg, rgba(59, 130, 246, 0.08), rgba(16, 185, 129, 0.04))',
-                    border: '1px solid rgba(129, 140, 248, 0.22)',
+                    background: 'linear-gradient(180deg, var(--info-soft), var(--success-soft))',
+                    border: '1px solid var(--accent-border)',
                     fontSize: '13px',
                     lineHeight: '1.6',
                     color: 'var(--text-secondary)',
@@ -59,8 +59,8 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                     disabled={!canOpenFullIndex}
                     style={{
                         appearance: 'none',
-                        border: '1px solid rgba(255,255,255,0.08)',
-                        background: canOpenFullIndex ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.025)',
+                        border: '1px solid var(--border-color)',
+                        background: canOpenFullIndex ? 'var(--surface-hover)' : 'var(--surface-color)',
                         padding: '12px',
                         borderRadius: '12px',
                         color: 'inherit',
@@ -99,7 +99,7 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                         padding: '12px',
                         borderRadius: '12px',
                         background: 'rgba(0,0,0,0.18)',
-                        border: '1px solid rgba(255,255,255,0.06)',
+                        border: '1px solid var(--border-color)',
                         color: 'var(--text-primary)',
                         lineHeight: 1.7,
                         whiteSpace: 'pre-wrap',

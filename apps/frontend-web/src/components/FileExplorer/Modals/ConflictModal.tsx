@@ -51,8 +51,8 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             maxWidth: '100%',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.9)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -72,12 +72,12 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             }}>
                                 ⚠️
                             </div>
-                            <h3 style={{ fontSize: '20px', fontWeight: 700, color: '#fff', margin: 0 }}>
+                            <h3 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                                 {t('common.conflict.title')}
                             </h3>
                         </div>
 
-                        <p style={{ color: 'rgba(255, 255, 255, 0.7)', margin: 0, lineHeight: 1.6, fontSize: '15px' }}>
+                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6, fontSize: '15px' }}>
                             {t('common.conflict.message', { name: itemName })}
                         </p>
 
@@ -87,8 +87,8 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                 style={{
                                     width: '100%',
                                     padding: '12px',
-                                    background: '#f97316',
-                                    color: '#fff',
+                                    background: 'var(--warning-solid)',
+                                    color: 'var(--on-solid)',
                                     border: 'none',
                                     borderRadius: '10px',
                                     fontSize: '15px',
@@ -107,17 +107,17 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                 style={{
                                     width: '100%',
                                     padding: '12px',
-                                    background: 'rgba(255, 255, 255, 0.05)',
-                                    color: '#fff',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                                    background: 'var(--surface-hover)',
+                                    color: 'var(--text-primary)',
+                                    border: '1px solid var(--border-color)',
                                     borderRadius: '10px',
                                     fontSize: '15px',
                                     fontWeight: 600,
                                     cursor: 'pointer',
                                     transition: 'all 0.2s'
                                 }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'}
-                                onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'}
+                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-active)'}
+                                onMouseLeave={(e) => e.currentTarget.style.background = 'var(--surface-hover)'}
                             >
                                 {t('common.conflict.skip', { defaultValue: 'Skip' })}
                             </button>
@@ -130,7 +130,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     width: '100%',
                                     padding: '12px',
                                     background: 'none',
-                                    color: 'rgba(255, 255, 255, 0.5)',
+                                    color: 'var(--text-secondary)',
                                     border: 'none',
                                     borderRadius: '10px',
                                     fontSize: '14px',
@@ -138,8 +138,8 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     cursor: 'pointer',
                                     transition: 'all 0.2s'
                                 }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'rgba(255, 255, 255, 0.5)'}
+                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
+                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
                             >
                                 {t('common.conflict.cancel')}
                             </button>

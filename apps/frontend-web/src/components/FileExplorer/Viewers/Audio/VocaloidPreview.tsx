@@ -11,6 +11,7 @@ import { lyricToMorae, moraVowelFallback } from '../../../../lib/webutau/LyricCo
 import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -163,13 +164,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     useEffect(() => {
         const init = async () => {
             try {
-                // Determine fetch URL based on share mode
-                let fetchUrl = `/api/fs/files/${fileUuid}`;
-                if (shareToken) {
-                    fetchUrl = `/api/v1/public/shares/${shareToken}/content`;
-                    const uuid = fileUuid?.trim();
-                    if (uuid) fetchUrl += `?uuid=${encodeURIComponent(uuid)}`;
-                }
+                const fetchUrl = buildContentUrl(fileUuid, shareToken);
 
                 // We need to fetch the file blob first because UtaformatixService.getUfData expects a File object
                 const res = await fetch(fetchUrl);

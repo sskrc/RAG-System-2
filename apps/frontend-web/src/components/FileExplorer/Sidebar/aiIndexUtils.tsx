@@ -10,35 +10,35 @@ export type UnitTheme = {
 };
 
 export const DEFAULT_THEME: UnitTheme = {
-    border: 'rgba(148, 163, 184, 0.25)',
-    background: 'rgba(148, 163, 184, 0.08)',
-    color: '#cbd5e1',
+    border: 'var(--border-strong)',
+    background: 'var(--surface-active)',
+    color: 'var(--text-secondary)',
     accent: '#94a3b8',
 };
 
 export const UNIT_THEMES: Record<string, UnitTheme> = {
     metadata: {
-        border: 'rgba(59, 130, 246, 0.28)',
-        background: 'rgba(59, 130, 246, 0.08)',
-        color: '#93c5fd',
+        border: 'var(--info-border)',
+        background: 'var(--info-soft)',
+        color: 'var(--info)',
         accent: '#60a5fa',
     },
     image_caption: {
         border: 'rgba(168, 85, 247, 0.28)',
         background: 'rgba(168, 85, 247, 0.08)',
-        color: '#d8b4fe',
+        color: 'var(--accent-secondary)',
         accent: '#a855f7',
     },
     image_ocr: {
-        border: 'rgba(245, 158, 11, 0.28)',
-        background: 'rgba(245, 158, 11, 0.08)',
-        color: '#fcd34d',
+        border: 'var(--warning-border)',
+        background: 'var(--warning-soft)',
+        color: 'var(--warning)',
         accent: '#f59e0b',
     },
     text_chunk: {
-        border: 'rgba(16, 185, 129, 0.28)',
-        background: 'rgba(16, 185, 129, 0.08)',
-        color: '#6ee7b7',
+        border: 'var(--success-border)',
+        background: 'var(--success-soft)',
+        color: 'var(--success)',
         accent: '#10b981',
     },
 };

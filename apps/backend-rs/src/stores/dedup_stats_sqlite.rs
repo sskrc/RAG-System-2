@@ -6,6 +6,9 @@ use std::sync::{Arc, Mutex};
 
 pub struct SqliteDedupStatsStore {
     conn: Mutex<Connection>,
+    /// Reads run on their own connection so they never queue behind
+    /// the writer's mutex (see `reader`).
+    read_conn: Mutex<Connection>,
 }
 
 fn now_secs() -> i64 {
@@ -16,11 +19,23 @@ fn now_secs() -> i64 {
 }
 
 impl SqliteDedupStatsStore {
+    /// Lock the read-only connection.
+    ///
+    /// In WAL mode readers never block on the writer — but only if they do
+    /// not share the writer's `Mutex`. Routing the read paths here keeps a
+    /// long write (a transcript upsert, an index result, a queue claim) from
+    /// stalling every concurrent read behind it.
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.read_conn.lock().unwrap()
+    }
+
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn Error>> {
         let conn = db.open_connection()?;
+        let read_conn = db.open_reader()?;
         Ok(Self {
             conn: Mutex::new(conn),
+            read_conn: Mutex::new(read_conn),
         })
     }
 
@@ -100,7 +115,7 @@ impl DedupStatsStore for SqliteDedupStatsStore {
     }
 
     fn get_stats(&self) -> Result<(u64, u64, u64), Box<dyn Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
 
         let saved: u64 = conn
             .query_row(
@@ -133,7 +148,7 @@ impl DedupStatsStore for SqliteDedupStatsStore {
     }
 
     fn get_events(&self, limit: usize) -> Result<Vec<DedupEvent>, Box<dyn Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare("SELECT timestamp, path, saved_bytes, event_type FROM dedup_events ORDER BY id DESC LIMIT ?")?;
 
         let rows = stmt.query_map(params![limit as i64], |row| {

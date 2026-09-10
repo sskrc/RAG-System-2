@@ -1,21 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
-import { isDicomFile, isEpsFile, isExecutableIconFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
+import { isDicomFile, isEpsFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
 
 interface ThumbnailProps {
     file: Inode;
     size?: number | string;
+    /**
+     * Glyph size for the no-thumbnail fallback. The 40%-of-`size` default is
+     * calibrated for the grid's ~100px tiles and collapses to a few pixels at
+     * list scale, where the fallback instead has to match the plain FileIcon
+     * in the neighbouring rows.
+     */
+    fallbackIconSize?: number;
 }
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
-export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
+const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIconSize }) => {
     const [error, setError] = useState(false);
     const [shouldLoad, setShouldLoad] = useState(false);
+    const [loaded, setLoaded] = useState(false);
     const [usingPreviewFallback, setUsingPreviewFallback] = useState(false);
     const imgRef = useRef<HTMLImageElement | null>(null);
-    const iconSize = typeof size === 'number' ? Math.floor(size * 0.4) : 40;
+    const iconSize = fallbackIconSize ?? (typeof size === 'number' ? Math.floor(size * 0.4) : 40);
 
     const isPhysicalStorage = file.storage_mode === 'FileSystem';
     // Version by inode mtime so a listing refresh after an in-place file change
@@ -32,16 +40,32 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
         || isEpsFile(file.name)
         || isTorrentFile(file.name);
 
-    useEffect(() => {
+    // Reset during render, not in an effect. Doing it in the effect below left
+    // the thumbnail permanently blank whenever the previously shown file had
+    // errored: `error` unmounts the <img>, so by the time the effect ran there
+    // was no node to observe, it bailed out early, and clearing `error` in that
+    // same pass mounted the <img> without re-running the effect - no observer,
+    // so `shouldLoad` never flipped and no src was ever set. Switching files in
+    // the details sidebar (one long-lived Thumbnail, no key to remount it) hit
+    // this every time, e.g. after selecting a book, whose format has no
+    // server-side thumbnail.
+    const [loadedFor, setLoadedFor] = useState(thumbnailSrc);
+    if (loadedFor !== thumbnailSrc) {
+        setLoadedFor(thumbnailSrc);
         setError(false);
         setShouldLoad(false);
+        setLoaded(false);
         setUsingPreviewFallback(false);
+    }
+
+    // Without IntersectionObserver there is nothing to wait for, so the src is
+    // set on the first render instead of by an effect - which would only be a
+    // setState that cascades an extra render for every thumbnail on screen.
+    const lazyLoads = typeof IntersectionObserver !== 'undefined';
+
+    useEffect(() => {
         const node = imgRef.current;
-        if (!node || thumbnailDisabled) return undefined;
-        if (typeof IntersectionObserver === 'undefined') {
-            setShouldLoad(true);
-            return undefined;
-        }
+        if (!node || thumbnailDisabled || !lazyLoads) return undefined;
 
         const observer = new IntersectionObserver(
             (entries) => {
@@ -54,11 +78,13 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
         );
         observer.observe(node);
         return () => observer.disconnect();
-    }, [thumbnailDisabled, thumbnailSrc, previewFallbackSrc]);
+        // `error` is in here so the observer attaches to the <img> that mounts
+        // when a retry clears the error state.
+    }, [thumbnailDisabled, thumbnailSrc, previewFallbackSrc, error, lazyLoads]);
 
     if (error || thumbnailDisabled) {
         return (
-            <div className={isExecutableIconFile(file.name) ? undefined : 'thumbnail-fallback'}>
+            <div className="thumbnail-fallback">
                 <FileIcon file={file} size={iconSize} />
             </div>
         );
@@ -67,9 +93,14 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
     return (
         <img
             ref={imgRef}
-            src={shouldLoad ? activeSrc : undefined}
+            src={shouldLoad || !lazyLoads ? activeSrc : undefined}
             alt=""
-            className="thumbnail-image"
+            // `is-loaded` gates the paint: until the image actually has pixels
+            // the element keeps its box (so nothing reflows) but shows nothing.
+            // Lazy loading means every thumbnail starts out with no src at all,
+            // and the browser paints its own placeholder frame for that.
+            className={loaded ? 'thumbnail-image is-loaded' : 'thumbnail-image'}
+            onLoad={() => setLoaded(true)}
             onError={() => {
                 if (!usingPreviewFallback && previewFallbackSrc) {
                     setUsingPreviewFallback(true);
@@ -80,3 +111,10 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({ file, size = 100 }) => {
         />
     );
 };
+
+// Memoized: one per row/tile, and the parent lists re-render on every
+// selection or focus change.
+export const Thumbnail = React.memo(ThumbnailInner);
+Thumbnail.displayName = 'Thumbnail';
+
+export default Thumbnail;

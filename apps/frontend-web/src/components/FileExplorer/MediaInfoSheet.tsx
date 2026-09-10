@@ -449,8 +449,8 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 minHeight: '220px',
                 borderRadius: '20px',
                 overflow: 'hidden',
-                border: '1px solid rgba(255,255,255,0.08)',
-                background: 'linear-gradient(135deg, rgba(59,130,246,0.16), rgba(15,23,42,0.96))',
+                border: '1px solid var(--border-color)',
+                background: 'linear-gradient(135deg, var(--info-soft), rgba(15,23,42,0.96))',
                 boxShadow: '0 20px 40px rgba(0,0,0,0.18)',
             }}>
                 {!loadFailed && (
@@ -541,8 +541,8 @@ const PersonFaceChip: React.FC<{
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: 'rgba(255,255,255,0.08)',
-                border: '1px solid rgba(255,255,255,0.14)',
+                background: 'var(--surface-active)',
+                border: '1px solid var(--border-color)',
                 color: 'var(--text-muted)',
                 boxShadow: '0 10px 20px rgba(0,0,0,0.18)',
             }}>
@@ -679,7 +679,7 @@ const FaceActionOverlay: React.FC<{
         border: 'none',
         borderRadius: '10px',
         background: 'transparent',
-        color: danger ? '#f87171' : 'var(--text-primary)',
+        color: danger ? 'var(--danger)' : 'var(--text-primary)',
         display: 'flex',
         alignItems: 'center',
         gap: '10px',
@@ -743,7 +743,7 @@ const FaceActionOverlay: React.FC<{
                         boxSizing: 'border-box',
                         padding: '8px',
                         borderRadius: '14px',
-                        border: '1px solid rgba(255,255,255,0.14)',
+                        border: '1px solid var(--border-color)',
                         background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
                         boxShadow: '0 22px 48px rgba(0,0,0,0.42)',
                         overflowY: 'auto',
@@ -763,7 +763,7 @@ const FaceActionOverlay: React.FC<{
                             height: 34,
                             borderRadius: '50%',
                             overflow: 'hidden',
-                            background: 'rgba(255,255,255,0.08)',
+                            background: 'var(--surface-active)',
                             flex: '0 0 auto',
                         }}>
                             <DeferredThumbnailImage
@@ -910,7 +910,7 @@ const FaceActionOverlay: React.FC<{
                 style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'rgba(4,6,15,0.74)',
+                    background: 'var(--overlay-scrim)',
                     backdropFilter: 'blur(8px)',
                 }}
             />
@@ -933,7 +933,7 @@ const FaceActionOverlay: React.FC<{
                     display: 'flex',
                     flexDirection: 'column',
                     borderRadius: '18px',
-                    border: '1px solid rgba(255,255,255,0.13)',
+                    border: '1px solid var(--border-color)',
                     background: 'color-mix(in srgb, var(--surface-color) 97%, #0b1020)',
                     boxShadow: '0 28px 70px rgba(0,0,0,0.48)',
                     overflow: 'hidden',
@@ -1033,9 +1033,9 @@ const FaceActionOverlay: React.FC<{
                                     minHeight: 40,
                                     padding: '9px 13px',
                                     borderRadius: '10px',
-                                    border: '1px solid rgba(239,68,68,0.4)',
-                                    background: 'rgba(239,68,68,0.14)',
-                                    color: '#f87171',
+                                    border: '1px solid var(--danger-border)',
+                                    background: 'var(--danger-soft)',
+                                    color: 'var(--danger)',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '8px',
@@ -1134,7 +1134,7 @@ const FaceActionOverlay: React.FC<{
                                             padding: '9px',
                                             borderRadius: '12px',
                                             border: '1px solid var(--border-color)',
-                                            background: 'rgba(255,255,255,0.04)',
+                                            background: 'var(--surface-hover)',
                                             color: 'var(--text-primary)',
                                             display: 'flex',
                                             alignItems: 'center',
@@ -1151,7 +1151,7 @@ const FaceActionOverlay: React.FC<{
                                             overflow: 'hidden',
                                             display: 'grid',
                                             placeItems: 'center',
-                                            background: 'rgba(255,255,255,0.08)',
+                                            background: 'var(--surface-active)',
                                         }}>
                                             {person.representative_face_id ? (
                                                 <DeferredThumbnailImage
@@ -1189,9 +1189,9 @@ const FaceActionOverlay: React.FC<{
                                     minHeight: 42,
                                     padding: '9px 12px',
                                     borderRadius: '10px',
-                                    border: '1px solid rgba(239,68,68,0.36)',
-                                    background: 'rgba(239,68,68,0.10)',
-                                    color: '#f87171',
+                                    border: '1px solid var(--danger-border)',
+                                    background: 'var(--danger-soft)',
+                                    color: 'var(--danger)',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -1210,9 +1210,9 @@ const FaceActionOverlay: React.FC<{
                         <div style={{
                             padding: '9px 11px',
                             borderRadius: '10px',
-                            border: '1px solid rgba(239,68,68,0.34)',
-                            background: 'rgba(239,68,68,0.10)',
-                            color: '#fca5a5',
+                            border: '1px solid var(--danger-border)',
+                            background: 'var(--danger-soft)',
+                            color: 'var(--danger)',
                             fontSize: '12px',
                         }}>
                             {error}
@@ -1506,7 +1506,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         gap: '6px',
                         padding: '7px 12px',
                         borderRadius: '999px',
-                        background: 'rgba(255,255,255,0.09)',
+                        background: 'var(--surface-active)',
                         color: 'var(--text-primary)',
                         fontSize: '12px',
                         fontWeight: 700,
@@ -1523,7 +1523,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         gap: '6px',
                         padding: '7px 12px',
                         borderRadius: '999px',
-                        background: 'rgba(99,102,241,0.14)',
+                        background: 'var(--accent-soft)',
                         color: '#c7d2fe',
                         fontSize: '12px',
                         fontWeight: 700,
@@ -1559,7 +1559,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         <div className="glass" style={{
                             padding: '12px 12px 8px',
                             borderRadius: '18px',
-                            background: 'rgba(255,255,255,0.04)',
+                            background: 'var(--surface-hover)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '8px',

@@ -5,10 +5,12 @@ import { motion } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface XcfPreviewProps {
     fileUuid: string;
     filename: string;
+    shareToken?: string;
 }
 
 interface XcfLayerNode {
@@ -21,8 +23,9 @@ interface XcfLayerNode {
     xcfLayer?: any; // Reference to the actual library layer object
 }
 
-export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename }) => {
+export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [parser, setParser] = useState<XCFParser | null>(null);
@@ -42,7 +45,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename }) =>
         const fetchXcf = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(`/api/fs/files/${fileUuid}`, {
+                const response = await axios.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
                     onDownloadProgress: (progressEvent) => {
                         if (progressEvent.total) {
@@ -138,7 +141,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename }) =>
         };
 
         fetchXcf();
-    }, [fileUuid, t]);
+    }, [fileUuid, t, contentUrl]);
 
     // Fit to Screen
     useEffect(() => {

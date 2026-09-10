@@ -146,7 +146,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             maxHeight: isCompact ? 'calc(100dvh - 16px)' : 'min(92vh, 940px)',
                             background: 'linear-gradient(180deg, rgba(26, 28, 42, 0.98), rgba(16, 17, 28, 0.98))',
                             borderRadius: isCompact ? '16px' : '20px',
-                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            border: '1px solid var(--border-color)',
                             boxShadow: '0 32px 80px rgba(0, 0, 0, 0.55)',
                             overflow: 'hidden',
                             display: 'flex',
@@ -157,19 +157,19 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                     >
                         <div style={{
                             padding: isCompact ? '16px' : '20px 24px',
-                            borderBottom: '1px solid rgba(255,255,255,0.08)',
+                            borderBottom: '1px solid var(--border-color)',
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'flex-start',
                             gap: '16px',
-                            background: 'linear-gradient(90deg, rgba(99, 102, 241, 0.16), rgba(14, 165, 233, 0.08))',
+                            background: 'linear-gradient(90deg, var(--accent-soft), rgba(14, 165, 233, 0.08))',
                         }}>
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
                                 <div style={{
                                     width: isCompact ? '38px' : '42px',
                                     height: isCompact ? '38px' : '42px',
                                     borderRadius: '14px',
-                                    background: 'rgba(255,255,255,0.08)',
+                                    background: 'var(--surface-active)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -181,7 +181,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <h3 style={{ margin: 0, color: 'white', fontSize: isCompact ? '17px' : '18px', fontWeight: 700 }}>
                                         {t('upscale.title')}
                                     </h3>
-                                    <p style={{ margin: '6px 0 0', color: 'rgba(255,255,255,0.72)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.6 }}>
+                                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.6 }}>
                                         {t('upscale.subtitle')}
                                     </p>
                                 </div>
@@ -191,7 +191,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 style={{
                                     background: 'transparent',
                                     border: 'none',
-                                    color: 'rgba(255,255,255,0.55)',
+                                    color: 'var(--text-secondary)',
                                     cursor: 'pointer',
                                     padding: '4px',
                                 }}
@@ -211,8 +211,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 <div style={{
                                     padding: isCompact ? '14px' : '18px',
                                     borderRadius: isCompact ? '16px' : '18px',
-                                    border: '1px solid rgba(255,255,255,0.08)',
-                                    background: 'rgba(255,255,255,0.03)',
+                                    border: '1px solid var(--border-color)',
+                                    background: 'var(--surface-color)',
                                 }}>
                                     <div style={{
                                         display: 'flex',
@@ -224,7 +224,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             height: '72px',
                                             borderRadius: isCompact ? '14px' : '18px',
                                             overflow: 'hidden',
-                                            border: '1px solid rgba(255,255,255,0.08)',
+                                            border: '1px solid var(--border-color)',
                                             background: 'rgba(0,0,0,0.18)',
                                             flexShrink: 0,
                                         }}>
@@ -234,7 +234,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             <div style={{ color: 'white', fontSize: '15px', fontWeight: 600, wordBreak: 'break-all' }}>
                                                 {file?.name || '-'}
                                             </div>
-                                            <div style={{ color: 'rgba(255,255,255,0.62)', fontSize: '12px', marginTop: '4px' }}>
+                                            <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '4px' }}>
                                                 {file ? `${formatSize(file.size)}` : ''}
                                             </div>
                                         </div>
@@ -251,7 +251,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                         padding: '12px 14px',
                                         borderRadius: '12px',
                                         background: 'rgba(0,0,0,0.18)',
-                                        color: 'rgba(255,255,255,0.72)',
+                                        color: 'var(--text-secondary)',
                                         fontSize: '13px',
                                         lineHeight: 1.6,
                                     }}>
@@ -264,9 +264,9 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <div style={{
                                         padding: '14px 16px',
                                         borderRadius: '14px',
-                                        background: 'rgba(239, 68, 68, 0.12)',
-                                        border: '1px solid rgba(239, 68, 68, 0.24)',
-                                        color: '#fca5a5',
+                                        background: 'var(--danger-soft)',
+                                        border: '1px solid var(--danger-border)',
+                                        color: 'var(--danger)',
                                         display: 'flex',
                                         gap: '10px',
                                         alignItems: 'flex-start',
@@ -298,12 +298,12 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <div style={{
                                         minHeight: isCompact ? '220px' : '320px',
                                         borderRadius: '18px',
-                                        border: '1px solid rgba(255,255,255,0.08)',
-                                        background: 'rgba(255,255,255,0.03)',
+                                        border: '1px solid var(--border-color)',
+                                        background: 'var(--surface-color)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        color: 'rgba(255,255,255,0.72)',
+                                        color: 'var(--text-secondary)',
                                         gap: '10px',
                                     }}>
                                         <Loader2 size={18} className="animate-spin" />
@@ -328,8 +328,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                         textAlign: 'left',
                                                         width: '100%',
                                                         borderRadius: '16px',
-                                                        border: `1px solid ${selected ? 'rgba(99, 102, 241, 0.8)' : 'rgba(255,255,255,0.08)'}`,
-                                                        background: selected ? 'rgba(99, 102, 241, 0.14)' : 'rgba(255,255,255,0.03)',
+                                                        border: `1px solid ${selected ? 'var(--accent-border)' : 'var(--border-color)'}`,
+                                                        background: selected ? 'var(--accent-soft)' : 'var(--surface-color)',
                                                         padding: isCompact ? '12px 14px' : '14px 16px',
                                                         color: 'white',
                                                         cursor: 'pointer',
@@ -342,14 +342,14 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                     }}
                                                     onMouseEnter={(e) => {
                                                         if (!selected) {
-                                                            e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
-                                                            e.currentTarget.style.borderColor = 'rgba(255,255,255,0.16)';
+                                                            e.currentTarget.style.background = 'var(--surface-hover)';
+                                                            e.currentTarget.style.borderColor = 'var(--border-strong)';
                                                         }
                                                     }}
                                                     onMouseLeave={(e) => {
                                                         if (!selected) {
-                                                            e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
-                                                            e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)';
+                                                            e.currentTarget.style.background = 'var(--surface-color)';
+                                                            e.currentTarget.style.borderColor = 'var(--border-color)';
                                                         }
                                                     }}
                                                     aria-pressed={selected}
@@ -362,8 +362,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             <span style={{
                                                                 padding: '3px 8px',
                                                                 borderRadius: '999px',
-                                                                background: 'rgba(255,255,255,0.08)',
-                                                                color: 'rgba(255,255,255,0.8)',
+                                                                background: 'var(--surface-active)',
+                                                                color: 'var(--text-primary)',
                                                                 fontSize: '11px',
                                                                 lineHeight: 1.2,
                                                             }}>
@@ -376,7 +376,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             width: '40px',
                                                             height: '40px',
                                                             borderRadius: '12px',
-                                                            background: selected ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)',
+                                                            background: selected ? 'var(--surface-active)' : 'var(--surface-hover)',
                                                             display: 'flex',
                                                             alignItems: 'center',
                                                             justifyContent: 'center',
@@ -390,7 +390,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             width: '16px',
                                                             height: '16px',
                                                             borderRadius: '999px',
-                                                            border: `2px solid ${selected ? '#8b5cf6' : 'rgba(255,255,255,0.35)'}`,
+                                                            border: `2px solid ${selected ? 'var(--accent-primary)' : 'var(--border-strong)'}`,
                                                             boxShadow: selected ? 'inset 0 0 0 3px rgba(139, 92, 246, 0.65)' : 'none',
                                                         }} />
                                                     </div>
@@ -404,9 +404,9 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <div style={{
                                         padding: '18px',
                                         borderRadius: '16px',
-                                        border: '1px solid rgba(255,255,255,0.08)',
-                                        background: 'rgba(255,255,255,0.03)',
-                                        color: 'rgba(255,255,255,0.72)',
+                                        border: '1px solid var(--border-color)',
+                                        background: 'var(--surface-color)',
+                                        color: 'var(--text-secondary)',
                                         fontSize: '13px',
                                     }}>
                                         {t('upscale.errors.fetchFailed')}
@@ -417,7 +417,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
 
                         <div style={{
                             padding: isCompact ? '16px' : '20px 24px',
-                            borderTop: '1px solid rgba(255,255,255,0.08)',
+                            borderTop: '1px solid var(--border-color)',
                             display: 'flex',
                             justifyContent: 'flex-end',
                             gap: '12px',

@@ -6,6 +6,7 @@ import ViewModeTabs from '../Common/ViewModeTabs';
 import ScoreView from '../Audio/ScoreView';
 import TextEditor from '../Code/TextEditor';
 import type { ViewerProps } from '../Registry';
+import { buildContentUrl } from '../Common/fileUrls';
 
 const MidiDAWPlayer = React.lazy(() => import('../Audio/MidiDAWPlayer'));
 
@@ -95,12 +96,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
                 if (initialData) {
                     source = initialData;
                 } else {
-                    let fetchUrl = `/api/fs/files/${fileUuid}`;
-                    if (shareToken) {
-                        fetchUrl = `/api/v1/public/shares/${shareToken}/content`;
-                        const uuid = fileUuid?.trim();
-                        if (uuid) fetchUrl += `?uuid=${encodeURIComponent(uuid)}`;
-                    }
+                    const fetchUrl = buildContentUrl(fileUuid, shareToken);
 
                     const res = await fetch(fetchUrl);
                     if (!res.ok) throw new Error(`Failed to fetch MusicXML: ${res.status}`);

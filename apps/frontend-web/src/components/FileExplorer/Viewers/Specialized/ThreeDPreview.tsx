@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Loader2, Box, RotateCcw } from 'lucide-react';
+import { buildChildrenUrl, buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
+import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
 
 interface ThreeDPreviewProps {
     fileUuid: string;
@@ -140,17 +142,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         scene.add(gridHelper);
 
         // Load model
-        const resolveUrl = (uuid: string) => {
-            if (shareToken) {
-                let url = `/api/v1/public/shares/${shareToken}/content`;
-                const resolvedUuid = uuid?.trim();
-                if (resolvedUuid) {
-                    url += `?uuid=${encodeURIComponent(resolvedUuid)}`;
-                }
-                return url;
-            }
-            return `/api/fs/files/${uuid}`;
-        };
+        const resolveUrl = (uuid: string) => buildContentUrl(uuid, shareToken);
 
         const url = resolveUrl(fileUuid);
         const ext = filename.split('.').pop()?.toLowerCase() || '';
@@ -192,50 +184,18 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         const getSiblingResolver = async () => {
             if (siblingResolver) return siblingResolver;
 
-            const byName = new Map<string, string>();
-            try {
-                const metadataUrl = shareToken
-                    ? (shareParentUuid
-                        ? `/api/v1/public/shares/${shareToken}/content?uuid=${encodeURIComponent(shareParentUuid)}`
-                        : null)
-                    : parentIno ? `/api/fs/metadata/${parentIno}/children` : null;
-
-                if (metadataUrl) {
-                    const res = await fetch(metadataUrl);
-                    if (res.ok) {
-                        const siblings = await res.json();
-                        for (const s of siblings) {
-                            if (s?.kind === 'File' && s?.file_uuid && s?.name) {
-                                byName.set(String(s.name).toLowerCase(), String(s.file_uuid));
-                            }
-                        }
-                    }
-                }
-            } catch {
-                // Best-effort only
-            }
+            // The share listing reports `is_dir`, the authenticated one `kind`;
+            // normalizing both here is what makes textures resolve on a share link.
+            const byName = await fetchSiblingIndex(buildChildrenUrl(parentIno, shareToken, shareParentUuid));
 
             siblingResolver = (requested: string) => {
                 const raw = (requested || '').trim();
                 if (!raw) return requested;
                 if (/^(data:|blob:|https?:\/\/)/i.test(raw)) return requested;
-                if (raw.startsWith('/api/fs/files/')) return raw;
+                if (isResolvedAssetUrl(raw)) return raw;
 
-                const clean = raw
-                    .replace(/^['"]|['"]$/g, '')
-                    .replace(/\\/g, '/')
-                    .split('#')[0]
-                    .split('?')[0]
-                    .trim();
-                if (!clean) return requested;
-
-                const decoded = (() => {
-                    try { return decodeURIComponent(clean); } catch { return clean; }
-                })();
-                const base = decoded.split('/').pop() || decoded;
-                const candidates = [decoded, base];
-                for (const candidate of candidates) {
-                    const uuid = byName.get(candidate.toLowerCase());
+                for (const candidate of referenceCandidates(raw)) {
+                    const uuid = byName.get(candidate);
                     if (uuid) {
                         return resolveUrl(uuid);
                     }
@@ -503,38 +463,19 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             return;
                         }
 
-                        const metadataUrl = shareToken
-                            ? (shareParentUuid
-                                ? `/api/v1/public/shares/${shareToken}/content?uuid=${encodeURIComponent(shareParentUuid)}`
-                                : null)
-                            : `/api/fs/metadata/${parentIno}/children`;
-
-                        if (!metadataUrl) {
-                            loadObjOnly();
-                            return;
-                        }
-
-                        const childrenResp = await fetch(metadataUrl);
-                        if (!childrenResp.ok) {
-                            loadObjOnly();
-                            return;
-                        }
-
-                        const siblings = await childrenResp.json();
-                        const mtlEntry = mtllibRefs
-                            .map((ref) => siblings.find((s: any) =>
-                                s.kind === 'File' &&
-                                s.file_uuid &&
-                                (s.name === ref || String(s.name).toLowerCase() === ref.toLowerCase())
-                            ))
+                        const siblingsByName = await fetchSiblingIndex(
+                            buildChildrenUrl(parentIno, shareToken, shareParentUuid)
+                        );
+                        const mtlUuid = mtllibRefs
+                            .map((ref) => siblingsByName.get(ref.toLowerCase()))
                             .find(Boolean);
 
-                        if (!mtlEntry?.file_uuid) {
+                        if (!mtlUuid) {
                             loadObjOnly();
                             return;
                         }
 
-                        const mtlUrl = resolveUrl(mtlEntry.file_uuid);
+                        const mtlUrl = resolveUrl(mtlUuid);
                         const { MTLLoader } = await import('three/examples/jsm/loaders/MTLLoader.js');
                         const mtlLoader = new MTLLoader();
                         mtlLoader.load(
@@ -1056,9 +997,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             backdropFilter: 'blur(4px)',
                         }}>
                             <img
-                                src={shareToken
-                                    ? `/api/v1/public/shares/${shareToken}/thumbnail?uuid=${encodeURIComponent(fileUuid)}`
-                                    : (isPhysicalStorage ? '' : `/api/fs/files/${fileUuid}/thumbnail`)}
+                                src={shareToken || !isPhysicalStorage
+                                    ? buildThumbnailUrl(fileUuid, shareToken)
+                                    : ''}
                                 alt={filename}
                                 style={{
                                     maxWidth: '92%',

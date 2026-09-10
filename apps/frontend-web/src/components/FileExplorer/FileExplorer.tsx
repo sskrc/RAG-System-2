@@ -48,6 +48,7 @@ import {
     isMidiFile,
     isDicomFile,
     isOfficeFile,
+    isPdfFile,
     isDrawioFile,
     isPmxFile,
     isScratchFile,
@@ -70,6 +71,7 @@ import {
     isGeoMapFile
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
+import { useEventCallback } from '../../hooks/useEventCallback';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -1695,6 +1697,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             isMidiFile(file.name) ||
             isDicomFile(file.name) ||
             isOfficeFile(file.name) ||
+            isPdfFile(file.name) ||
             isDrawioFile(file.name) ||
             isPmxFile(file.name) ||
             isScratchFile(file.name) ||
@@ -2345,6 +2348,22 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setKeyboardFocusFileId(file.id);
     };
 
+    // FileGrid/FileList and their rows are memoized: they only skip re-rendering
+    // while every callback prop keeps a stable identity. The handlers above are
+    // recreated on each render of this (50-useState) component, so hand the
+    // lists these stable wrappers instead of the raw functions or inline arrows.
+    const stableFileClick = useEventCallback(handleFileClick);
+    const stableFileDoubleClick = useEventCallback(handleDoubleClick);
+    const stableFileContextMenu = useEventCallback(handleFileContextMenu);
+    const stableFileFocus = useEventCallback(focusFileWithoutSelection);
+    const stableSort = useEventCallback(handleSort);
+    const stableDropToFolder = useEventCallback((inos: any[], target: Inode) => handleBatchMove(inos, target.id));
+    const stableDropToCurrent = useEventCallback(handleDropToCurrent);
+    const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
+    const stableCancelCreateItem = useEventCallback(() => setIsCreatingFolder(false));
+    const stableSwipeDelete = useEventCallback((file: Inode) => handleDelete([file]));
+    const stableSwipeClose = useEventCallback(() => rowSwipe.close());
+
     const selectRangeToFile = (targetFile: Inode, anchorFile = getSelectionAnchorFile()) => {
         cancelPendingSingleClick();
         if (!anchorFile) {
@@ -2606,7 +2625,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         style={{
                             position: 'absolute',
                             inset: 0,
-                            background: 'rgba(59, 130, 246, 0.15)',
+                            background: 'var(--info-soft)',
                             border: '2px dashed var(--accent-primary)',
                             borderRadius: '16px',
                             display: 'flex',
@@ -2626,13 +2645,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             flexDirection: 'column',
                             alignItems: 'center',
                             gap: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)'
+                            border: '1px solid var(--border-color)'
                         }}>
                             <div style={{
                                 width: '64px',
                                 height: '64px',
                                 borderRadius: '32px',
-                                background: 'rgba(59, 130, 246, 0.2)',
+                                background: 'var(--info-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -2680,7 +2699,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     style={{ minHeight: 0 }}
                 >
                     {isMobile && (
-                        <div className="flex items-center" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'rgba(0,0,0,0.1)' }}>
+                        <div className="flex items-center" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', flexShrink: 0, background: 'var(--bar-sunken)' }}>
                             <div className="flex-1" style={{ position: 'relative' }}>
                                 <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                                 <input
@@ -2694,7 +2713,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                         border: '1px solid var(--border-color)',
                                         borderRadius: '10px',
                                         padding: '10px 12px 10px 38px',
-                                        color: 'white',
+                                        color: 'var(--text-primary)',
                                         fontSize: '14px',
                                         outline: 'none'
                                     }}
@@ -2721,27 +2740,27 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 selectedFiles={selectedFiles}
                                 focusedFileId={keyboardFocusFileId}
                                 sortConfig={sortConfig}
-                                onSort={handleSort}
-                                onFileClick={handleFileClick}
-                                onFileDoubleClick={handleDoubleClick}
-                                onFileContextMenu={handleFileContextMenu}
-                                onFileFocus={focusFileWithoutSelection}
+                                onSort={stableSort}
+                                onFileClick={stableFileClick}
+                                onFileDoubleClick={stableFileDoubleClick}
+                                onFileContextMenu={stableFileContextMenu}
+                                onFileFocus={stableFileFocus}
                                 isCreatingFolder={isCreatingFolder}
                                 createItemKind={createItemKind}
                                 newFolderName={newFolderName}
                                 setNewFolderName={setNewFolderName}
                                 newFolderInputRef={newFolderInputRef}
-                                onConfirmCreateFolder={confirmCreateItem}
-                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
-                                onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
-                                onDropToCurrent={handleDropToCurrent}
+                                onConfirmCreateFolder={stableConfirmCreateItem}
+                                onCancelCreateFolder={stableCancelCreateItem}
+                                onDropToFolder={stableDropToFolder}
+                                onDropToCurrent={stableDropToCurrent}
                                 loading={loading}
                                 isMobile={isMobile}
                                 selectionActive={touchSelectionActive}
                                 touchDropTargetIno={touchDropTargetIno}
                                 swipe={rowSwipe.state}
-                                onSwipeClose={rowSwipe.close}
-                                onSwipeDelete={(file) => handleDelete([file])}
+                                onSwipeClose={stableSwipeClose}
+                                onSwipeDelete={stableSwipeDelete}
                             />
                         ) : (
                             <FileGrid
@@ -2749,22 +2768,22 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 selectedFiles={selectedFiles}
                                 focusedFileId={keyboardFocusFileId}
                                 loading={loading}
-                                onFileClick={handleFileClick}
-                                onFileDoubleClick={handleDoubleClick}
-                                onFileContextMenu={handleFileContextMenu}
-                                onFileFocus={focusFileWithoutSelection}
-                                onDropToFolder={(inos, target) => handleBatchMove(inos, target.id)}
+                                onFileClick={stableFileClick}
+                                onFileDoubleClick={stableFileDoubleClick}
+                                onFileContextMenu={stableFileContextMenu}
+                                onFileFocus={stableFileFocus}
+                                onDropToFolder={stableDropToFolder}
                                 isCreatingFolder={isCreatingFolder}
                                 createItemKind={createItemKind}
                                 newFolderName={newFolderName}
                                 setNewFolderName={setNewFolderName}
                                 newFolderInputRef={newFolderInputRef}
-                                onConfirmCreateFolder={confirmCreateItem}
-                                onCancelCreateFolder={() => setIsCreatingFolder(false)}
+                                onConfirmCreateFolder={stableConfirmCreateItem}
+                                onCancelCreateFolder={stableCancelCreateItem}
                                 isMobile={isMobile}
                                 selectionActive={touchSelectionActive}
                                 touchDropTargetIno={touchDropTargetIno}
-                                onDropToCurrent={handleDropToCurrent}
+                                onDropToCurrent={stableDropToCurrent}
                             />
                         )}
                     </div>

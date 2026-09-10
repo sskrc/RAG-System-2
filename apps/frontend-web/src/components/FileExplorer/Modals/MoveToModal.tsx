@@ -67,13 +67,13 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         borderRadius: '8px',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
-                        background: selectedIno === dir.id ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
+                        background: selectedIno === dir.id ? 'var(--accent-soft)' : 'transparent',
                         color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)',
                         marginBottom: '2px'
                     }}
                     onMouseEnter={(e) => {
                         if (selectedIno !== dir.id) {
-                            e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
+                            e.currentTarget.style.background = 'var(--surface-hover)';
                         }
                     }}
                     onMouseLeave={(e) => {
@@ -139,8 +139,8 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                             maxWidth: '100%',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.85)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -152,7 +152,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                 <div style={{
                                     padding: '8px',
                                     borderRadius: '10px',
-                                    background: 'rgba(99, 102, 241, 0.1)',
+                                    background: 'var(--accent-soft)',
                                     color: 'var(--accent-primary)',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -160,12 +160,12 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                 }}>
                                     <Move size={20} />
                                 </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#fff' }}>{t('moveModal.title')}</h3>
+                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>{t('moveModal.title')}</h3>
                             </div>
                             <button
                                 onClick={onClose}
                                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
+                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
                                 onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                             >
                                 <X size={20} />
@@ -180,7 +180,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                 padding: '12px',
                                 borderRadius: '12px',
                                 background: 'rgba(0,0,0,0.2)',
-                                border: '1px solid rgba(255,255,255,0.05)',
+                                border: '1px solid var(--border-color)',
                                 display: 'flex',
                                 flexDirection: 'column',
                                 gap: '2px'
@@ -205,12 +205,12 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                             borderRadius: '8px',
                                             cursor: 'pointer',
                                             transition: 'all 0.2s ease',
-                                            background: selectedIno === 1 ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
+                                            background: selectedIno === 1 ? 'var(--accent-soft)' : 'transparent',
                                             color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)',
                                             marginBottom: '2px'
                                         }}
                                         onMouseEnter={(e) => {
-                                            if (selectedIno !== 1) e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
+                                            if (selectedIno !== 1) e.currentTarget.style.background = 'var(--surface-hover)';
                                         }}
                                         onMouseLeave={(e) => {
                                             if (selectedIno !== 1) e.currentTarget.style.background = 'transparent';

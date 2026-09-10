@@ -13,7 +13,46 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { VIEWER_REGISTRY } from './Viewers/Registry';
+import { VIEWER_REGISTRY, resolveViewerProps } from './Viewers/Registry';
+import {
+    IMAGE_KEY_ZOOM_STEP,
+    IMAGE_TRACKPAD_ZOOM_SENSITIVITY,
+    IMAGE_WHEEL_ZOOM_SENSITIVITY,
+    IMAGE_ZOOM_EPSILON,
+    IMAGE_ZOOM_MAX,
+    applyRotationToSize,
+    arePointsClose,
+    calculateFitZoom,
+    centerOffsetForZoom,
+    clamp,
+    clampImageOffset,
+    dataUrlToBlob,
+    getTouchById,
+    isZoomIgnoredTarget,
+    normalizeAngleDelta,
+    normalizeWheelAxisDelta,
+    normalizeWheelDelta,
+    sourceSwapScale,
+    touchAngleDeg,
+    touchCenter,
+    touchDistance,
+    type TouchGestureState,
+    type ZoomAnchor,
+    type ZoomPoint,
+    type ZoomSize,
+} from './utils/previewZoomMath';
+import {
+    OCR_LONG_PRESS_DELAY_MS,
+    OCR_LONG_PRESS_MOVE_TOLERANCE,
+    buildOcrRegions,
+    regionPriority,
+    regionStyleByKind,
+    toFiniteNumber,
+    type OcrRegion,
+    type PreviewOcrMetadata,
+} from './utils/ocrRegions';
+import ErrorBoundary from '../common/ErrorBoundary';
+import { ShareProvider } from './Viewers/Common/ShareContext';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { copyBlobToClipboard, copyTextToClipboard } from '../../utils/clipboard';
@@ -83,16 +122,6 @@ const SWIPE_IGNORED_SELECTOR = [
     '.no-preview-swipe',
 ].join(',');
 
-const asFiniteNumber = (value: unknown): number | null => {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const parsed = Number(value);
-        if (Number.isFinite(parsed)) return parsed;
-    }
-    return null;
-};
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 // Same grouping as the People chips in MediaInfoSheet: videos carry one face
 // record per sampled frame, so face actions must target every record that
@@ -105,483 +134,8 @@ const faceIdentityKey = (face: PreviewPhotoFace): string => (
             : `face:${face.id}`
 );
 
-type ZoomPoint = {
-    x: number;
-    y: number;
-};
-
-type ZoomSize = {
-    width: number;
-    height: number;
-};
-
-type ZoomAnchor = {
-    clientX: number;
-    clientY: number;
-};
-
-type ZoomTouchPoint = {
-    clientX: number;
-    clientY: number;
-    identifier: number;
-};
-
-type TouchGestureState =
-    | {
-        kind: 'pinch';
-        startDistance: number;
-        startZoom: number;
-        startAngle: number;
-        startRotation: number;
-    }
-    | {
-        kind: 'pan';
-        touchId: number;
-        startPoint: ZoomPoint;
-        startOffset: ZoomPoint;
-    }
-    | null;
-
 const ROTATION_SNAP_DURATION_MS = 280;
 
-const IMAGE_ZOOM_MAX = 16;
-/** One press of `+` / `-`. Roughly a comfortable notch, not a wheel tick. */
-const IMAGE_KEY_ZOOM_STEP = 1.25;
-const IMAGE_WHEEL_ZOOM_SENSITIVITY = 0.0012;
-const IMAGE_TRACKPAD_ZOOM_SENSITIVITY = 0.004;
-const IMAGE_ZOOM_EPSILON = 0.0001;
-
-const calculateFitZoom = (container: ZoomSize, natural: ZoomSize) => {
-    if (container.width <= 0 || container.height <= 0 || natural.width <= 0 || natural.height <= 0) {
-        return 1;
-    }
-    const fit = Math.min(container.width / natural.width, container.height / natural.height);
-    return Number.isFinite(fit) && fit > 0 ? fit : 1;
-};
-
-const centerOffsetForZoom = (container: ZoomSize, natural: ZoomSize, zoom: number): ZoomPoint => ({
-    x: (container.width - (natural.width * zoom)) / 2,
-    y: (container.height - (natural.height * zoom)) / 2,
-});
-
-const clampImageOffset = (offset: ZoomPoint, zoom: number, container: ZoomSize, natural: ZoomSize): ZoomPoint => {
-    const renderedWidth = natural.width * zoom;
-    const renderedHeight = natural.height * zoom;
-    const x = renderedWidth <= container.width
-        ? (container.width - renderedWidth) / 2
-        : clamp(offset.x, container.width - renderedWidth, 0);
-    const y = renderedHeight <= container.height
-        ? (container.height - renderedHeight) / 2
-        : clamp(offset.y, container.height - renderedHeight, 0);
-    return { x, y };
-};
-
-// The image element keeps the pixel data it originally loaded; a session rotation of
-// 90/270 degrees swaps the width/height that all layout math (fit zoom, offset
-// clamping, transforms) must use.
-const applyRotationToSize = (size: ZoomSize, rotationDegrees: number): ZoomSize => (
-    rotationDegrees % 180 === 0 ? size : { width: size.height, height: size.width }
-);
-
-const sourceSwapScale = (from: ZoomSize | null, to: ZoomSize | null) => {
-    if (!from || !to || from.width <= 0 || from.height <= 0 || to.width <= 0 || to.height <= 0) {
-        return 1;
-    }
-
-    const widthScale = from.width / to.width;
-    const heightScale = from.height / to.height;
-    if (!Number.isFinite(widthScale) || !Number.isFinite(heightScale)) {
-        return 1;
-    }
-
-    return Math.abs(widthScale - heightScale) < 0.05
-        ? widthScale
-        : (widthScale + heightScale) / 2;
-};
-
-const arePointsClose = (left: ZoomPoint, right: ZoomPoint) => (
-    Math.abs(left.x - right.x) < 0.5 && Math.abs(left.y - right.y) < 0.5
-);
-
-const dataUrlToBlob = (dataUrl: string) => {
-    const [header, base64Data] = dataUrl.split(',');
-    if (!header || !base64Data) return null;
-
-    const mimeTypeMatch = /^data:([^;]+)(;base64)?$/i.exec(header.trim());
-    const mimeType = mimeTypeMatch?.[1] || 'image/png';
-
-    try {
-        const binary = atob(base64Data);
-        const bytes = new Uint8Array(binary.length);
-        for (let index = 0; index < binary.length; index += 1) {
-            bytes[index] = binary.charCodeAt(index);
-        }
-        return new Blob([bytes], { type: mimeType });
-    } catch {
-        return null;
-    }
-};
-
-const normalizeWheelAxisDelta = (deltaMode: number, delta: number) => {
-    if (deltaMode === WheelEvent.DOM_DELTA_LINE) return delta * 24;
-    if (deltaMode === WheelEvent.DOM_DELTA_PAGE) {
-        const pageHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
-        return delta * pageHeight;
-    }
-    return delta;
-};
-
-const normalizeWheelDelta = (event: { deltaMode: number; deltaY: number }) => {
-    return normalizeWheelAxisDelta(event.deltaMode, event.deltaY);
-};
-
-const touchDistance = (first: ZoomTouchPoint, second: ZoomTouchPoint) => Math.hypot(
-    second.clientX - first.clientX,
-    second.clientY - first.clientY,
-);
-
-const touchCenter = (first: ZoomTouchPoint, second: ZoomTouchPoint): ZoomAnchor => ({
-    clientX: (first.clientX + second.clientX) / 2,
-    clientY: (first.clientY + second.clientY) / 2,
-});
-
-const touchAngleDeg = (first: ZoomTouchPoint, second: ZoomTouchPoint) => (
-    Math.atan2(second.clientY - first.clientY, second.clientX - first.clientX) * (180 / Math.PI)
-);
-
-const normalizeAngleDelta = (deg: number) => {
-    let normalized = deg % 360;
-    if (normalized > 180) normalized -= 360;
-    if (normalized < -180) normalized += 360;
-    return normalized;
-};
-
-const getTouchById = (touches: React.TouchList, touchId: number) => (
-    Array.from(touches as unknown as ArrayLike<ZoomTouchPoint>).find((touch) => touch.identifier === touchId) ?? null
-);
-
-const ZOOM_IGNORED_SELECTOR = [
-    'input',
-    'textarea',
-    'select',
-    'a',
-    'iframe',
-    '[contenteditable="true"]',
-    '.no-preview-zoom',
-].join(',');
-
-const isZoomIgnoredTarget = (target: EventTarget | null) => {
-    const element = target instanceof Element ? target : null;
-    return Boolean(element?.closest(ZOOM_IGNORED_SELECTOR));
-};
-
-type OcrCoordinateSpace = 'normalized' | 'absolute' | string;
-
-type OcrNormalizedBox = {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-};
-
-type OcrRegionKind = 'paragraph' | 'table' | 'table_cell' | 'figure' | 'word' | 'unknown';
-
-type OcrRegion = {
-    id: string;
-    kind: OcrRegionKind;
-    text: string;
-    box: OcrNormalizedBox;
-    raw?: Record<string, unknown>;
-};
-
-interface PreviewOcrMetadata {
-    coordinate_space?: OcrCoordinateSpace;
-    image_size?: {
-        width?: unknown;
-        height?: unknown;
-        [key: string]: unknown;
-    };
-    layout?: unknown;
-    text?: string;
-    warnings?: unknown;
-    [key: string]: unknown;
-}
-
-const OCR_LONG_PRESS_DELAY_MS = 560;
-const OCR_LONG_PRESS_MOVE_TOLERANCE = 20;
-
-const regionPriority: Record<OcrRegionKind, number> = {
-    word: 0,
-    table_cell: 1,
-    paragraph: 2,
-    table: 3,
-    figure: 4,
-    unknown: 5,
-};
-
-const regionStyleByKind: Record<OcrRegionKind, { border: string; background: string; text: string }> = {
-    word: {
-        border: 'rgba(250, 204, 21, 0.85)',
-        background: 'rgba(250, 204, 21, 0.12)',
-        text: '#fef3c7',
-    },
-    table_cell: {
-        border: 'rgba(244, 114, 182, 0.85)',
-        background: 'rgba(244, 114, 182, 0.12)',
-        text: '#fbcfe8',
-    },
-    paragraph: {
-        border: 'rgba(96, 165, 250, 0.85)',
-        background: 'rgba(96, 165, 250, 0.11)',
-        text: '#dbeafe',
-    },
-    table: {
-        border: 'rgba(52, 211, 153, 0.85)',
-        background: 'rgba(52, 211, 153, 0.11)',
-        text: '#d1fae5',
-    },
-    figure: {
-        border: 'rgba(251, 146, 60, 0.9)',
-        background: 'rgba(251, 146, 60, 0.12)',
-        text: '#ffedd5',
-    },
-    unknown: {
-        border: 'rgba(148, 163, 184, 0.85)',
-        background: 'rgba(148, 163, 184, 0.12)',
-        text: '#e2e8f0',
-    },
-};
-
-const toFiniteNumber = (value: unknown): number | null => {
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-    if (typeof value === 'string' && value.trim()) {
-        const parsed = Number(value);
-        if (Number.isFinite(parsed)) return parsed;
-    }
-    return null;
-};
-
-const firstMeaningfulValue = (...values: unknown[]) => {
-    for (const value of values) {
-        if (value == null) continue;
-        if (typeof value === 'string' && !value.trim()) continue;
-        if (Array.isArray(value) && value.length === 0) continue;
-        return value;
-    }
-    return undefined;
-};
-
-const normalizeRegionBox = (
-    box: unknown,
-    coordinateSpace: OcrCoordinateSpace | undefined,
-    imageWidth?: number | null,
-    imageHeight?: number | null,
-) => {
-    if (!Array.isArray(box) || box.length < 4) return null;
-    const values = box.slice(0, 4).map((value) => toFiniteNumber(value));
-    if (values.some((value) => value == null)) return null;
-    const [x1, y1, x2, y2] = values as number[];
-    const width = imageWidth && imageWidth > 0 ? imageWidth : null;
-    const height = imageHeight && imageHeight > 0 ? imageHeight : null;
-    const isAbsolute = coordinateSpace === 'absolute'
-        || ((coordinateSpace == null || coordinateSpace === '') && (
-            x1 > 1.5 || y1 > 1.5 || x2 > 1.5 || y2 > 1.5
-        ));
-
-    const normalizedLeft = isAbsolute && width ? x1 / width : x1;
-    const normalizedTop = isAbsolute && height ? y1 / height : y1;
-    const normalizedRight = isAbsolute && width ? x2 / width : x2;
-    const normalizedBottom = isAbsolute && height ? y2 / height : y2;
-
-    return {
-        left: clamp(normalizedLeft, 0, 1),
-        top: clamp(normalizedTop, 0, 1),
-        right: clamp(normalizedRight, 0, 1),
-        bottom: clamp(normalizedBottom, 0, 1),
-    };
-};
-
-const normalizePointsToBox = (
-    points: unknown,
-    coordinateSpace: OcrCoordinateSpace | undefined,
-    imageWidth?: number | null,
-    imageHeight?: number | null,
-) => {
-    if (!Array.isArray(points) || points.length === 0) return null;
-    const normalized = points
-        .map((point) => {
-            if (!Array.isArray(point) || point.length < 2) return null;
-            const x = toFiniteNumber(point[0]);
-            const y = toFiniteNumber(point[1]);
-            if (x == null || y == null) return null;
-            return normalizeRegionBox([x, y, x, y], coordinateSpace, imageWidth, imageHeight);
-        })
-        .filter((point): point is OcrNormalizedBox => Boolean(point));
-    if (normalized.length === 0) return null;
-    return normalized.slice(1).reduce<OcrNormalizedBox>((acc, point) => ({
-        left: Math.min(acc.left, point.left),
-        top: Math.min(acc.top, point.top),
-        right: Math.max(acc.right, point.right),
-        bottom: Math.max(acc.bottom, point.bottom),
-    }), normalized[0]);
-};
-
-const extractOcrText = (value: unknown): string => {
-    if (value == null) return '';
-    if (typeof value === 'string') return value.trim();
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-    if (Array.isArray(value)) {
-        return value
-            .map((item) => extractOcrText(item))
-            .filter((text) => text.length > 0)
-            .join(' ')
-            .trim();
-    }
-    if (typeof value === 'object') {
-        const record = value as Record<string, unknown>;
-        for (const key of ['contents', 'content', 'text']) {
-            const text = extractOcrText(record[key]);
-            if (text) return text;
-        }
-        const nested = [
-            extractOcrText(record.paragraphs),
-            extractOcrText(record.cells),
-            extractOcrText(record.words),
-        ].filter((text) => text.length > 0);
-        if (nested.length > 0) {
-            return nested.join(' ').trim();
-        }
-        return Object.values(record)
-            .map((item) => extractOcrText(item))
-            .filter((text) => text.length > 0)
-            .join(' ')
-            .trim();
-    }
-    return String(value).trim();
-};
-
-const extractTableText = (table: unknown) => {
-    if (!table || typeof table !== 'object') return '';
-    const record = table as Record<string, unknown>;
-    const cells = Array.isArray(record.cells) ? record.cells : [];
-    const rows = new Map<number, Array<{ col: number; text: string }>>();
-
-    cells.forEach((cell) => {
-        if (!cell || typeof cell !== 'object') return;
-        const cellRecord = cell as Record<string, unknown>;
-        const row = toFiniteNumber(cellRecord.row);
-        const col = toFiniteNumber(cellRecord.col);
-        if (row == null || col == null) return;
-        const text = extractOcrText(firstMeaningfulValue(cellRecord.contents, cellRecord.content, cellRecord.text, cellRecord));
-        if (!text) return;
-        const rowIndex = Math.max(0, Math.floor(row));
-        const colIndex = Math.max(0, Math.floor(col));
-        const entries = rows.get(rowIndex) || [];
-        entries.push({ col: colIndex, text });
-        rows.set(rowIndex, entries);
-    });
-
-    return Array.from(rows.entries())
-        .sort(([left], [right]) => left - right)
-        .map(([, entries]) => entries
-            .sort((left, right) => left.col - right.col)
-            .map((entry) => entry.text)
-            .join(' | '))
-        .filter((text) => text.length > 0)
-        .join('\n')
-        .trim();
-};
-
-const sortOcrItemEntries = (items: unknown[]) => items
-    .map((item, index) => {
-        const record = item && typeof item === 'object' ? item as Record<string, unknown> : null;
-        const order = record ? toFiniteNumber(record.order) : null;
-        const box = record?.box;
-        const points = record?.points;
-        const top = Array.isArray(box) && box.length >= 2
-            ? (toFiniteNumber(box[1]) ?? Number.POSITIVE_INFINITY)
-            : (normalizePointsToBox(points, 'normalized')?.top ?? Number.POSITIVE_INFINITY);
-        const left = Array.isArray(box) && box.length >= 1
-            ? (toFiniteNumber(box[0]) ?? Number.POSITIVE_INFINITY)
-            : (normalizePointsToBox(points, 'normalized')?.left ?? Number.POSITIVE_INFINITY);
-        return { item, index, order, top, left };
-    })
-    .sort((left, right) => {
-        if (left.order != null && right.order != null && left.order !== right.order) return left.order - right.order;
-        if (left.order != null) return -1;
-        if (right.order != null) return 1;
-        if (left.top !== right.top) return left.top - right.top;
-        if (left.left !== right.left) return left.left - right.left;
-        return left.index - right.index;
-    })
-    .map((entry) => entry.item);
-
-const buildOcrRegions = (ocrMetadata: PreviewOcrMetadata | null | undefined): OcrRegion[] => {
-    if (!ocrMetadata || !ocrMetadata.layout || typeof ocrMetadata.layout !== 'object') return [];
-
-    const layout = ocrMetadata.layout as Record<string, unknown>;
-    const coordinateSpace = ocrMetadata.coordinate_space;
-    const imageWidth = toFiniteNumber(ocrMetadata.image_size?.width);
-    const imageHeight = toFiniteNumber(ocrMetadata.image_size?.height);
-    const regions: OcrRegion[] = [];
-
-    const pushRegion = (kind: OcrRegionKind, id: string, raw: unknown, text: string, box: OcrNormalizedBox | null) => {
-        if (!box) return;
-        regions.push({ kind, id, raw: raw as Record<string, unknown>, text: text.trim(), box });
-    };
-
-    const paragraphs = Array.isArray(layout.paragraphs) ? sortOcrItemEntries(layout.paragraphs) : [];
-    paragraphs.forEach((paragraph, index) => {
-        if (!paragraph || typeof paragraph !== 'object') return;
-        const record = paragraph as Record<string, unknown>;
-        const text = extractOcrText(firstMeaningfulValue(record.contents, record.content, record.text, record));
-        const box = normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight)
-            ?? normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('paragraph', `paragraph-${index}`, record, text, box);
-    });
-
-    const tables = Array.isArray(layout.tables) ? sortOcrItemEntries(layout.tables) : [];
-    tables.forEach((table, index) => {
-        if (!table || typeof table !== 'object') return;
-        const record = table as Record<string, unknown>;
-        const text = extractTableText(record);
-        const box = normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight)
-            ?? normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('table', `table-${index}`, record, text, box);
-
-        const cells = Array.isArray(record.cells) ? sortOcrItemEntries(record.cells) : [];
-        cells.forEach((cell, cellIndex) => {
-            if (!cell || typeof cell !== 'object') return;
-            const cellRecord = cell as Record<string, unknown>;
-            const cellText = extractOcrText(firstMeaningfulValue(cellRecord.contents, cellRecord.content, cellRecord.text, cellRecord));
-            const cellBox = normalizeRegionBox(cellRecord.box, coordinateSpace, imageWidth, imageHeight)
-                ?? normalizePointsToBox(cellRecord.points, coordinateSpace, imageWidth, imageHeight);
-            pushRegion('table_cell', `table-${index}-cell-${cellIndex}`, cellRecord, cellText, cellBox);
-        });
-    });
-
-    const figures = Array.isArray(layout.figures) ? sortOcrItemEntries(layout.figures) : [];
-    figures.forEach((figure, index) => {
-        if (!figure || typeof figure !== 'object') return;
-        const record = figure as Record<string, unknown>;
-        const text = extractOcrText(firstMeaningfulValue(record.paragraphs, record.contents, record.content, record.text, record));
-        const box = normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight)
-            ?? normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('figure', `figure-${index}`, record, text, box);
-    });
-
-    const words = Array.isArray(layout.words) ? sortOcrItemEntries(layout.words) : [];
-    words.forEach((word, index) => {
-        if (!word || typeof word !== 'object') return;
-        const record = word as Record<string, unknown>;
-        const text = extractOcrText(firstMeaningfulValue(record.content, record.text, record.contents, record));
-        const box = normalizePointsToBox(record.points, coordinateSpace, imageWidth, imageHeight)
-            ?? normalizeRegionBox(record.box, coordinateSpace, imageWidth, imageHeight);
-        pushRegion('word', `word-${index}`, record, text, box);
-    });
-
-    return regions.filter((region) => region.box.right > region.box.left && region.box.bottom > region.box.top);
-};
 
 interface ZoomablePreviewImageProps {
     sourceKey: string;
@@ -1867,7 +1421,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     width: `${Math.max(0, (region.box.right - region.box.left) * 100)}%`,
                                     height: `${Math.max(0, (region.box.bottom - region.box.top) * 100)}%`,
                                     border: `1.5px solid ${isSelected ? '#fff' : kindStyle.border}`,
-                                    background: isSelected ? 'rgba(255,255,255,0.08)' : 'transparent',
+                                    background: isSelected ? 'var(--surface-active)' : 'transparent',
                                     boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px rgba(0,0,0,0.15)` : 'none',
                                     borderRadius: '8px',
                                     padding: 0,
@@ -1896,7 +1450,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         minWidth: 'min(560px, calc(100% - 24px))',
                         maxWidth: 'calc(100% - 24px)',
                         borderRadius: '18px',
-                        border: '1px solid rgba(255,255,255,0.12)',
+                        border: '1px solid var(--border-color)',
                         background: 'rgba(7, 12, 24, 0.94)',
                         boxShadow: '0 18px 44px rgba(0,0,0,0.42)',
                         color: '#fff',
@@ -1912,7 +1466,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             fontSize: '14px',
                             lineHeight: 1.45,
                             fontWeight: 600,
-                            color: selectedRegion?.kind === 'figure' || selectedRegionText ? '#fff' : 'rgba(255,255,255,0.72)',
+                            color: selectedRegion?.kind === 'figure' || selectedRegionText ? '#fff' : 'var(--text-secondary)',
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                             maxHeight: '4.35em',
@@ -1932,8 +1486,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 width: '32px',
                                 height: '32px',
                                 borderRadius: '999px',
-                                border: '1px solid rgba(255,255,255,0.12)',
-                                background: 'rgba(255,255,255,0.06)',
+                                border: '1px solid var(--border-color)',
+                                background: 'var(--surface-hover)',
                                 color: 'white',
                                 cursor: 'pointer',
                                 display: 'flex',
@@ -1959,9 +1513,9 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 style={{
                                     padding: '10px 14px',
                                     borderRadius: '999px',
-                                    border: '1px solid rgba(255,255,255,0.12)',
-                                    background: canCopySelectedRegion ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)',
-                                    color: canCopySelectedRegion ? 'white' : 'rgba(255,255,255,0.38)',
+                                    border: '1px solid var(--border-color)',
+                                    background: canCopySelectedRegion ? 'var(--surface-active)' : 'var(--surface-color)',
+                                    color: canCopySelectedRegion ? 'white' : 'var(--text-muted)',
                                     cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
                                     fontSize: '13px',
                                     fontWeight: 600,
@@ -1973,7 +1527,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         <div style={{
                             marginLeft: 'auto',
                             fontSize: '12px',
-                            color: copyState === 'failed' ? '#fca5a5' : 'rgba(255,255,255,0.72)',
+                            color: copyState === 'failed' ? 'var(--danger)' : 'var(--text-secondary)',
                             minHeight: '18px',
                         }}>
                             {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed', 'Copy failed') : '')}
@@ -2701,6 +2255,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     const finalRichMetadata = richMetadata || localRichMetadata;
+    // VIEWER_REGISTRY is a linear scan over ~60 predicates; without this memo it
+    // ran on every render of a 3,900-line component.
+    const registryViewer = React.useMemo(
+        () => VIEWER_REGISTRY.find(v => v.test(actualFilename, finalRichMetadata)) ?? null,
+        [actualFilename, finalRichMetadata]
+    );
     const finalOcrMetadata = localOcrMetadata;
     const finalPhotoDetail = actionPhotoDetail?.fileUuid === lookupPhotoFileUuid
         ? actionPhotoDetail.detail
@@ -2743,7 +2303,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         neutralPreviewUrlRef.current = photoPreviewUrl;
     }
     const imagePreviewUrl = (sessionRotatedRef.current ? neutralPreviewUrlRef.current : photoPreviewUrl) || undefined;
-    const richMetadataSize = asFiniteNumber(finalRichMetadata?.size) ?? asFiniteNumber(finalRichMetadata?.format?.size);
+    const richMetadataSize = toFiniteNumber(finalRichMetadata?.size) ?? toFiniteNumber(finalRichMetadata?.format?.size);
     useEffect(() => {
         if (finalRichMetadata?.archive_type === 'gerber') {
             setPreviewMode('gerber');
@@ -2944,8 +2504,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const handleFaceSelect = useCallback((face: PreviewPhotoFace) => {
         if (isShareMode) return;
 
-        const rawPersonId = asFiniteNumber(face.person_id);
-        const rawClusterId = asFiniteNumber(face.effective_cluster_id);
+        const rawPersonId = toFiniteNumber(face.person_id);
+        const rawClusterId = toFiniteNumber(face.effective_cluster_id);
         const personId = rawPersonId != null && Number.isSafeInteger(rawPersonId) && rawPersonId > 0
             ? rawPersonId
             : null;
@@ -3225,6 +2785,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     return createPortal(
+        // Share credentials are provided once here so viewers can build URLs
+        // via useFileUrls() instead of every propsMapper remembering to thread
+        // the token through (13 of them did not, and 401'd on share links).
+        <ShareProvider shareToken={shareToken} shareSubPath={shareSubPath} shareParentUuid={shareParentUuid}>
         <div className="full-preview-overlay"
             onClick={isPersistent ? undefined : () => {
                 handleClose();
@@ -3247,11 +2811,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     className="full-preview-nav full-preview-nav-prev"
                     onClick={(e) => { e.stopPropagation(); handlePrev(); }}
                     style={{
-                        background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', color: 'white',
+                        background: 'rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', color: 'white',
                         borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'background 0.2s',
                         backdropFilter: 'blur(4px)', flexShrink: 0
                     }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-active)'}
                     onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.5)'}
                 >
                     <ChevronLeft size={32} />
@@ -3284,7 +2848,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             overflow: 'hidden', userSelect: 'none'
                         }}
                     >
-                        <div className="full-preview-header" style={{ padding: '24px 32px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: '16px', background: 'rgba(0,0,0,0.2)' }}>
+                        <div className="full-preview-header" style={{ padding: '24px 32px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '16px', background: 'rgba(0,0,0,0.2)' }}>
                             <div className="full-preview-header-main" style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
@@ -3301,7 +2865,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         disabled={saveLoading || !isDirty}
                                         className="ui-secondary-action"
                                         style={{
-                                            background: saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'rgba(255,255,255,0.1)'),
+                                            background: saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
                                             color: saveLoading ? 'var(--text-muted)' : 'white',
                                             padding: '8px 16px', fontSize: '13px', fontWeight: 500,
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
@@ -3396,8 +2960,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         touchAction: 'pan-y',
                                     }}
                                 >
+                                    {/* Same reason as the viewer container: the photo/video canvas
+                                        stays dark so the image is judged against a neutral ground
+                                        in both themes. */}
                                     <section
                                         ref={previewMediaSectionRef}
+                                        data-theme="dark"
                                         className="full-preview-scroll-section full-preview-scroll-section--media"
                                         style={{
                                             height: '100%',
@@ -3579,13 +3147,32 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         <p>{t('preview.loadingPreview')}</p>
                                     </div>
                                 }>
-                                    <div ref={legacyMediaContainerRef} style={{ height: '100%', width: '100%', display: 'flex' }}>
+                                    {/* Pinned dark: the 85 viewers below still paint their own
+                                        hardcoded dark palettes, and a media/code canvas is
+                                        conventionally dark regardless of the app chrome. Carrying
+                                        the attribute here (index.css matches [data-theme] at any
+                                        depth) also re-points every token inside to the dark set,
+                                        so a viewer can be migrated to tokens one at a time
+                                        without looking wrong in either theme. */}
+                                    {/* The built-in viewers rendered below the registry branch
+                                        (TextEditor, VideoPlayer, ArchiveViewer, GerberViewer,
+                                        MediaInfoPanel) parse user files too. Without this the
+                                        nearest boundary was the app root, so one throw replaced
+                                        the entire app instead of just the preview pane.
+                                        Deliberately outside the dark-pinned container: the
+                                        fallback belongs to the chrome, not to the media canvas. */}
+                                    <ErrorBoundary
+                                        label={`preview:${actualFilename}`}
+                                        resetKey={actualFileUuid || actualFilename}
+                                        title={t('errors.boundary.viewerTitle')}
+                                    >
+                                    <div ref={legacyMediaContainerRef} data-theme="dark" style={{ height: '100%', width: '100%', display: 'flex', background: 'var(--bg-color)', color: 'var(--text-primary)' }}>
                                         {(() => {
                                             // 1. Registry (Dedicated Viewers) - Priority #1
-                                            const viewer = VIEWER_REGISTRY.find(v => v.test(actualFilename, finalRichMetadata));
+                                            const viewer = registryViewer;
                                             if (viewer) {
                                                 const ViewerComp = viewer.component;
-                                                const vProps = viewer.propsMapper({
+                                                const vProps = resolveViewerProps(viewer, {
                                                     actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
                                                     midiHandoff, setMidiHandoff, metadata, isShareMode, setIsDirty, registerSaveHandler,
                                                     richMetadata: finalRichMetadata,
@@ -3600,7 +3187,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 });
                                                 return (
                                                     <div style={{ width: '100%', height: '100%' }}>
-                                                        <ViewerComp {...vProps} />
+                                                        {/* Viewers parse arbitrary binaries; a throw here must not
+                                                            take down the overlay or the explorer behind it. */}
+                                                        <ErrorBoundary
+                                                            label={`viewer:${viewer.id}`}
+                                                            resetKey={`${viewer.id}:${actualFileUuid || actualFilename}`}
+                                                            title={t('errors.boundary.viewerTitle')}
+                                                        >
+                                                            <ViewerComp {...vProps} />
+                                                        </ErrorBoundary>
                                                     </div>
                                                 );
                                             }
@@ -3749,11 +3344,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     return (
                                                         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                             <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: '24px', alignItems: 'center', padding: '32px 16px' }}>
-                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', background: '#000' }}>
+                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', background: '#000' }}>
                                                                     <Thumbnail file={previewFile} size="100%" />
                                                                 </div>
-                                                                <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid rgba(255,255,255,0.05)', boxSizing: 'border-box' }}>
-                                                                    <h3 style={{ fontSize: '20px', fontWeight: 600, color: '#fff', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
+                                                                <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
+                                                                    <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
                                                                     <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
                                                                     <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '12px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
                                                                     <div style={{ marginTop: '20px' }}>
@@ -3791,11 +3386,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 return (
                                                     <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                         <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '32px', alignItems: 'center', padding: '32px 16px' }}>
-                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)' }}>
+                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)' }}>
                                                                 <Thumbnail file={previewFile} size="100%" />
                                                             </div>
-                                                            <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid rgba(255,255,255,0.05)', boxSizing: 'border-box' }}>
-                                                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: '#fff', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
+                                                            <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
+                                                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
                                                                 <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
                                                                 <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '20px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
                                                                 <div style={{ marginTop: '20px' }}>
@@ -3831,6 +3426,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             );
                                         })()}
                                     </div>
+                                    </ErrorBoundary>
                                 </React.Suspense>
                             )}
                         </div>
@@ -3852,7 +3448,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             bottom: '24px',
                             width: 'min(460px, calc(100vw - 64px))',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.12)',
+                            border: '1px solid var(--border-color)',
                             background: 'rgba(6, 10, 18, 0.96)',
                             boxShadow: '0 24px 70px rgba(0,0,0,0.45)',
                             overflow: 'hidden',
@@ -3877,8 +3473,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 width: '32px',
                                 height: '32px',
                                 borderRadius: '999px',
-                                border: '1px solid rgba(255,255,255,0.12)',
-                                background: 'rgba(255,255,255,0.06)',
+                                border: '1px solid var(--border-color)',
+                                background: 'var(--surface-hover)',
                                 color: 'white',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -3901,17 +3497,18 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     className="full-preview-nav full-preview-nav-next"
                     onClick={(e) => { e.stopPropagation(); handleNext(); }}
                     style={{
-                        background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.1)', color: 'white',
+                        background: 'rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', color: 'white',
                         borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'background 0.2s',
                         backdropFilter: 'blur(4px)', flexShrink: 0
                     }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-active)'}
                     onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.5)'}
                 >
                     <ChevronRight size={32} />
                 </button>
             ) : <div className="full-preview-nav-placeholder" style={{ width: '56px', flexShrink: 0 }} />}
-        </div>,
+        </div>
+        </ShareProvider>,
         document.body
     );
 };

@@ -683,6 +683,7 @@ pub async fn get_file_content_impl(
         "heif" => "image/heif",
         "xbm" => "image/x-xbitmap",
         "xpm" => "image/x-xpixmap",
+        "pdf" => "application/pdf",
         "txt" => "text/plain",
         "log" => "text/plain",
         "php" => "text/plain",

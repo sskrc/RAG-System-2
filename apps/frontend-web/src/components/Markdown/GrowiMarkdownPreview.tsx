@@ -18,11 +18,17 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from './growiRemarkPlugins';
 import type { AlertType } from './growiRemarkPlugins';
 import 'katex/dist/katex.min.css';
+import { useTheme } from '../../theme';
 
 type MarkdownVariant = 'light' | 'dark';
 
 interface GrowiMarkdownPreviewProps {
     content: string;
+    /**
+     * Omit to follow the app theme. Pass a value only where the surface is
+     * deliberately theme-independent (the text editor's document preview, for
+     * instance, stays light the way a printed page would).
+     */
     variant?: MarkdownVariant;
     className?: string;
     /**
@@ -566,14 +572,16 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     );
 };
 
-const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant = 'dark', className, normalizeMathDelimiters = false }) => {
+const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, variant, className, normalizeMathDelimiters = false }) => {
+    const { theme } = useTheme();
+    const resolvedVariant = variant ?? theme;
     const processedContent = useMemo(
         () => (normalizeMathDelimiters ? normalizeLlmMathDelimiters(content) : content),
         [content, normalizeMathDelimiters],
     );
 
     return (
-        <div className={`markdown-content growi-markdown growi-markdown-${variant}${className ? ` ${className}` : ''}`}>
+        <div className={`markdown-content growi-markdown growi-markdown-${resolvedVariant}${className ? ` ${className}` : ''}`}>
             <ReactMarkdown
                 remarkPlugins={[remarkDirective, remarkGrowiDirectives, remarkGfm, remarkMath, remarkEmoji, remarkGrowiAlerts, remarkGrowiWikiLinks]}
                 rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex]}
@@ -610,7 +618,7 @@ const GrowiMarkdownPreview: React.FC<GrowiMarkdownPreviewProps> = ({ content, va
                             }
 
                             return (
-                                <CodeBlock className={props.className} variant={variant}>
+                                <CodeBlock className={props.className} variant={resolvedVariant}>
                                     {props.children}
                                 </CodeBlock>
                             );

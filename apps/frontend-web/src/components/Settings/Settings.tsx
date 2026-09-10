@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Save, SlidersHorizontal, RefreshCw, Wifi, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -10,6 +10,19 @@ import EnableSmbModal from './EnableSmbModal';
 import ShortcutsDialog from './ShortcutsDialog';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import { normalizeConfig, type UnifiedConfig } from '../../types/config';
+import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
+
+const THEME_ICONS: Record<ThemePreference, typeof Monitor> = {
+  system: Monitor,
+  light: Sun,
+  dark: Moon,
+};
+
+const THEME_FALLBACK_LABELS: Record<ThemePreference, string> = {
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+};
 import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
@@ -86,6 +99,7 @@ const PhotoRuleCheckbox: React.FC<{
 
 const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
   const { t } = useTranslation();
+  const { preference, theme, setPreference } = useTheme();
   const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
@@ -367,7 +381,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   ) : null;
 
   if (loading) return <div className="p-6" style={{ color: 'var(--text-primary)' }}>{t('common.loading', 'Loading settings...')}</div>;
-  if (!config) return <div className="p-6" style={{ color: '#fca5a5' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
+  if (!config) return <div className="p-6" style={{ color: 'var(--danger)' }}>{status?.message || t('settings.load_error', 'Failed to load configuration')}</div>;
 
   return (
     <div style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
@@ -379,7 +393,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             </button>
           )}
           {onNavigate && !isMobile && (
-            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: '8px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: '8px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <ArrowLeft size={20} />
             </button>
           )}
@@ -392,12 +406,49 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: stackGap }}>
         <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Palette size={20} /> {t('settings.appearance.title', 'Appearance')}
+          </h3>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+            {t('settings.appearance.desc', 'Choose the app theme. "System" follows your OS appearance setting.')}
+          </p>
+          <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title', 'Appearance')}>
+            {THEME_PREFERENCES.map((option) => {
+              const Icon = THEME_ICONS[option];
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={preference === option}
+                  onClick={() => setPreference(option)}
+                  className={`ui-tab-btn${preference === option ? ' is-active' : ''}`}
+                >
+                  <Icon size={14} />
+                  {t(`settings.appearance.${option}`, THEME_FALLBACK_LABELS[option])}
+                </button>
+              );
+            })}
+          </div>
+          {preference === 'system' && (
+            <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
+              {t('settings.appearance.systemResolved', 'Currently following your system: {{theme}}', {
+                theme: t(`settings.appearance.${theme}`, THEME_FALLBACK_LABELS[theme]),
+              })}
+            </div>
+          )}
+          <div style={{ marginTop: '16px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            {t('settings.appearance.viewerNote', 'File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground.')}
+          </div>
+        </section>
+
+        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
           <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
           </h3>
           <div style={{ display: 'flex', gap: '12px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'ja' ? '2px solid #4f46e5' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'rgba(79, 70, 229, 0.1)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'en' ? '2px solid #4f46e5' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'rgba(79, 70, 229, 0.1)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
+            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: '10px 20px', borderRadius: '12px', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
           </div>
           <div style={{ marginTop: '24px', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between', gap: '12px', flexDirection: isMobile ? 'column' : 'row' }}>
             <div style={{ minWidth: 0 }}>
@@ -458,7 +509,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                   padding: '12px 14px',
                   borderRadius: '12px',
                   border: '1px solid var(--border-color)',
-                  background: 'rgba(255,255,255,0.05)',
+                  background: 'var(--surface-hover)',
                   color: 'var(--text-primary)',
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                   fontSize: '13px',
@@ -507,7 +558,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                     padding: '12px 14px',
                     borderRadius: '12px',
                     border: '1px solid var(--border-color)',
-                    background: 'rgba(255,255,255,0.05)',
+                    background: 'var(--surface-hover)',
                     color: 'var(--text-primary)',
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                     fontSize: '13px',
@@ -553,7 +604,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
                 <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: '8px 16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.05)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: '8px 16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
               </button>
@@ -578,7 +629,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             />
 
             {status?.type === 'success' && (
-              <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#10b981' }}>
+              <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--success)' }}>
                 <CheckCircle size={16} />
                 {status.message}
               </div>
@@ -632,7 +683,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 gap: '12px',
                 padding: '0 14px',
                 borderBottom: '1px solid var(--border-color)',
-                background: 'rgba(255,255,255,0.04)',
+                background: 'var(--surface-hover)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 700 }}>
@@ -672,7 +723,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               ) : photoSettings ? (
                 <>
                   <section style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '10px', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: '6px', padding: '4px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'rgba(255,255,255,0.03)' }}>
+                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: '6px', padding: '4px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--surface-color)' }}>
                       {(['blacklist', 'whitelist'] as PhotoIndexMode[]).map((mode) => (
                         <button
                           key={mode}
@@ -682,8 +733,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                           style={{ minHeight: '34px', justifyContent: 'center' }}
                         >
                           {mode === 'blacklist'
-                            ? <X size={16} strokeWidth={3} style={{ color: '#f87171' }} />
-                            : <Check size={16} strokeWidth={3} style={{ color: '#4ade80' }} />}
+                            ? <X size={16} strokeWidth={3} style={{ color: 'var(--danger)' }} />
+                            : <Check size={16} strokeWidth={3} style={{ color: 'var(--success)' }} />}
                           {mode === 'blacklist'
                             ? t('settings.photo_index.blacklist', 'ブラックリスト')
                             : t('settings.photo_index.whitelist', 'ホワイトリスト')}
@@ -752,7 +803,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             gap: '8px',
                             padding: '6px 10px',
                             paddingLeft: `${10 + dir.depth * 18}px`,
-                            borderBottom: '1px solid rgba(255,255,255,0.06)',
+                            borderBottom: '1px solid var(--border-color)',
                             cursor: 'pointer',
                             color: 'var(--text-primary)',
                           }}
@@ -780,13 +831,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               ) : null}
 
               {photoSettingsError && (
-                <div style={{ padding: '10px 12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+                <div style={{ padding: '10px 12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
                   {photoSettingsError}
                 </div>
               )}
             </div>
 
-            <div style={{ padding: '12px 14px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: 'rgba(255,255,255,0.03)' }}>
+            <div style={{ padding: '12px 14px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '10px', background: 'var(--surface-color)' }}>
               <button
                 type="button"
                 onClick={() => setPhotoSettingsOpen(false)}
@@ -837,7 +888,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       />
 
       {status?.type === 'error' && !user?.is_admin && (
-        <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '8px', color: '#ef4444' }}>
+        <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--danger)' }}>
           <AlertCircle size={16} />
           {status.message}
         </div>

@@ -17,7 +17,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
             style={{
                 padding: '2px 6px',
                 borderRadius: '4px',
-                background: 'rgba(129, 140, 248, 0.1)',
+                background: 'var(--accent-soft)',
                 color: 'var(--accent-primary)',
                 fontSize: '10px',
                 fontWeight: 600
@@ -39,7 +39,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                     className="glass"
                     style={{
                         padding: '4px 8px', borderRadius: '4px', cursor: 'pointer',
-                        border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)',
+                        border: '1px solid var(--border-color)', background: 'var(--surface-hover)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)'
                     }}
                     title={t('sidebar.editAcl')}
@@ -70,12 +70,12 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                 <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span>{t('sidebar.inheritParents')}:</span>
-                        <span style={{ color: file.acl?.inherit ? '#34d399' : '#f87171' }}>{file.acl?.inherit ? t('sidebar.yes') : t('sidebar.no')}</span>
+                        <span style={{ color: file.acl?.inherit ? 'var(--success)' : 'var(--danger)' }}>{file.acl?.inherit ? t('sidebar.yes') : t('sidebar.no')}</span>
                     </div>
                     {file.kind === 'Directory' && (
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>{t('sidebar.inheritOwner')}:</span>
-                            <span style={{ color: file.acl?.inherit_owner ? '#34d399' : '#f87171' }}>{file.acl?.inherit_owner ? t('sidebar.yes') : t('sidebar.no')}</span>
+                            <span style={{ color: file.acl?.inherit_owner ? 'var(--success)' : 'var(--danger)' }}>{file.acl?.inherit_owner ? t('sidebar.yes') : t('sidebar.no')}</span>
                         </div>
                     )}
                 </div>

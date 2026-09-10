@@ -57,6 +57,26 @@ export const buildChildrenUrl = (
     return `/api/fs/metadata/${parentIno}/children`;
 };
 
+/** Timestamped transcript chunks (RDB-backed; not the Qdrant text). */
+export const buildTranscriptUrl = (fileUuid: string, shareToken?: string) => {
+    const encodedUuid = encodeURIComponent(fileUuid);
+    if (shareToken) {
+        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/transcript?uuid=${encodedUuid}`;
+    }
+    return `/api/fs/ai/transcript/${encodedUuid}`;
+};
+
+export const buildSqliteTablesUrl = (fileUuid?: string, shareToken?: string) => {
+    if (shareToken) return publicShareUrl(shareToken, 'sqlite/tables', fileUuid);
+    return `/api/fs/files/${fileUuid}/sqlite/tables`;
+};
+
+export const buildSqliteTableContentUrl = (fileUuid: string | undefined, table: string, shareToken?: string) => {
+    const encoded = encodeURIComponent(table);
+    if (shareToken) return publicShareUrl(shareToken, `sqlite/tables/${encoded}/content`, fileUuid);
+    return `/api/fs/files/${fileUuid}/sqlite/tables/${encoded}/content`;
+};
+
 export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'archive/contents', fileUuid);
     return `/api/fs/files/${fileUuid}/archive/contents`;

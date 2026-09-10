@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFileUrls } from '../Common/ShareContext';
 // @ts-expect-error local JS loader has no bundled d.ts
 import { TGALoader } from '../../../../libs/mmd/loaders/TGALoader.js';
 
@@ -7,15 +8,17 @@ interface TgaPreviewProps {
     fileUuid: string;
     filename?: string;
     storageMode?: 'Object' | 'FileSystem' | 'GoogleDrive';
+    shareToken?: string;
 }
 
-const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode }) => {
+const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode, shareToken }) => {
     const { t } = useTranslation();
+    const urls = useFileUrls({ shareToken });
     const [imageUrl, setImageUrl] = useState<string | null>(null);
     const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
     const [error, setError] = useState(false);
     const [loading, setLoading] = useState(true);
-    const thumbnailUrl = useMemo(() => isPhysicalStorage ? '' : `/api/fs/files/${fileUuid}/thumbnail`, [fileUuid, isPhysicalStorage]);
+    const thumbnailUrl = useMemo(() => isPhysicalStorage ? '' : urls.thumbnailUrl(fileUuid), [fileUuid, isPhysicalStorage, urls]);
 
     useEffect(() => {
         let alive = true;
@@ -26,7 +29,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
             setError(false);
             setImageUrl(null);
             try {
-                const res = await fetch(`/api/fs/files/${fileUuid}`);
+                const res = await fetch(urls.contentUrl(fileUuid));
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const buf = await res.arrayBuffer();
 
@@ -63,7 +66,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
             alive = false;
             if (objectUrl && objectUrl.startsWith('blob:')) URL.revokeObjectURL(objectUrl);
         };
-    }, [fileUuid]);
+    }, [fileUuid, urls]);
 
     if (error) {
         return (

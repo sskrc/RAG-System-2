@@ -1,14 +1,17 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface FontPreviewProps {
     fileUuid: string;
     filename: string;
+    shareToken?: string;
 }
 
-const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename }) => {
+const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const fontUrl = `/api/fs/files/${fileUuid}`;
+    const { contentUrl } = useFileUrls({ shareToken });
+    const fontUrl = contentUrl(fileUuid);
     const fontFamily = useMemo(() => `font-preview-${fileUuid}`, [fileUuid]);
 
     const sampleText = "The quick brown fox jumps over the lazy dog.";

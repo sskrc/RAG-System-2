@@ -2160,7 +2160,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     borderRadius: '8px',
                                     overflow: 'hidden',
                                     border: '1px solid var(--border-color)',
-                                    background: 'rgba(255,255,255,0.03)',
+                                    background: 'var(--surface-color)',
                                     width: compact ? '104px' : 'min(360px, 100%)',
                                     position: 'relative',
                                 }}
@@ -2181,7 +2181,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             justifyContent: 'center',
                                             flexDirection: 'column',
                                             gap: '6px',
-                                            background: 'rgba(255,255,255,0.03)',
+                                            background: 'var(--surface-color)',
                                             color: 'var(--text-muted)',
                                         }}
                                     >
@@ -2209,7 +2209,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             style={{
                                 borderRadius: '8px',
                                 border: '1px solid var(--border-color)',
-                                background: 'rgba(255,255,255,0.03)',
+                                background: 'var(--surface-color)',
                                 padding: '8px 10px',
                                 display: 'flex',
                                 gap: '8px',
@@ -2261,9 +2261,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     width: isMobile ? '100%' : '34rem',
                     maxWidth: '100%',
                     boxSizing: 'border-box',
-                    color: 'rgba(148, 163, 184, 0.82)',
-                    background: 'rgba(148, 163, 184, 0.07)',
-                    border: '1px solid rgba(148, 163, 184, 0.14)',
+                    color: 'var(--text-primary)',
+                    background: 'var(--surface-hover)',
+                    border: '1px solid var(--border-color)',
                     borderRadius: '6px',
                     padding: '6px 8px',
                     fontSize: '12px',
@@ -2307,7 +2307,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     maxWidth: '100%',
                                     border: '1px solid var(--border-color)',
                                     borderRadius: '8px',
-                                    background: 'rgba(255,255,255,0.03)',
+                                    background: 'var(--surface-color)',
                                     padding: '10px 12px',
                                     display: 'flex',
                                     alignItems: 'flex-start',
@@ -2340,7 +2340,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             flexShrink: 0,
                                             borderRadius: '6px',
                                             overflow: 'hidden',
-                                            background: 'rgba(255,255,255,0.04)',
+                                            background: 'var(--surface-hover)',
                                             border: '1px solid var(--border-color)',
                                             display: 'flex',
                                             alignItems: 'center',
@@ -2400,8 +2400,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             display: 'flex',
                             alignItems: 'center',
                             gap: '8px',
-                            border: '1px solid rgba(251, 191, 36, 0.28)',
-                            background: 'rgba(251, 191, 36, 0.08)',
+                            border: '1px solid var(--warning-border)',
+                            background: 'var(--warning-soft)',
                             color: '#fde68a',
                             borderRadius: '8px',
                             padding: '8px 10px',
@@ -2422,7 +2422,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     alignItems: 'center',
                                     gap: '8px',
                                     border: '1px solid var(--border-color)',
-                                    background: 'rgba(255,255,255,0.03)',
+                                    background: 'var(--surface-color)',
                                     borderRadius: '8px',
                                     padding: attachment.kind === 'image' ? '6px 40px 6px 6px' : '8px 40px 8px 10px',
                                     maxWidth: '280px',
@@ -2469,7 +2469,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         right: '6px',
                                         width: '28px',
                                         height: '28px',
-                                        border: '1px solid rgba(255,255,255,0.08)',
+                                        border: '1px solid var(--border-color)',
                                         borderRadius: '999px',
                                         background: 'rgba(15, 23, 42, 0.72)',
                                         color: 'var(--text-primary)',
@@ -2513,7 +2513,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             <div
                 style={{
                     border: '1px solid var(--border-color)',
-                    background: 'rgba(255,255,255,0.025)',
+                    background: 'var(--surface-color)',
                     borderRadius: '8px',
                     padding: '14px',
                     display: 'grid',
@@ -2570,9 +2570,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         width: isMobile ? '100%' : '34rem',
                         maxWidth: '100%',
                         boxSizing: 'border-box',
-                        color: 'rgba(148, 163, 184, 0.86)',
-                        background: 'rgba(148, 163, 184, 0.06)',
-                        border: '1px solid rgba(148, 163, 184, 0.14)',
+                        color: 'var(--text-primary)',
+                        background: 'var(--surface-hover)',
+                        border: '1px solid var(--border-color)',
                         borderRadius: '8px',
                         padding: '6px 8px',
                         fontSize: '12px',
@@ -2605,14 +2605,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     style={{
                         borderRadius: '12px',
                         border: '1px solid var(--border-color)',
-                        background: 'rgba(255,255,255,0.025)',
+                        background: 'var(--surface-color)',
                         padding: '8px 10px',
                         color: 'var(--text-primary)',
                         fontSize: '14px',
                         lineHeight: 1.6,
                     }}
                 >
-                    <GrowiMarkdownPreview content={content} variant="dark" normalizeMathDelimiters />
+                    <GrowiMarkdownPreview content={content} normalizeMathDelimiters />
                 </div>
             );
         };
@@ -2670,7 +2670,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%`,
                                 height: '100%',
                                 borderRadius: '999px',
-                                background: isError ? '#f87171' : isCompleted ? '#34d399' : '#60a5fa',
+                                background: isError ? 'var(--danger-solid)' : isCompleted ? 'var(--success-solid)' : 'var(--info-solid)',
                             }}
                         />
                     </div>
@@ -2723,7 +2723,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             width: `${complete ? 100 : progress}%`,
                                             height: '100%',
                                             borderRadius: '999px',
-                                            background: failed ? '#f87171' : complete ? '#34d399' : '#60a5fa',
+                                            background: failed ? 'var(--danger-solid)' : complete ? 'var(--success-solid)' : 'var(--info-solid)',
                                             transition: 'width 0.2s ease',
                                         }}
                                     />
@@ -2752,8 +2752,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     style={{
                         marginTop: '8px',
                         borderRadius: '8px',
-                        border: '1px solid rgba(251, 191, 36, 0.3)',
-                        background: 'rgba(251, 191, 36, 0.08)',
+                        border: '1px solid var(--warning-border)',
+                        background: 'var(--warning-soft)',
                         padding: '9px',
                         color: 'var(--text-primary)',
                         display: 'flex',
@@ -2787,7 +2787,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         </div>
                     )}
                     {trace.operation_error && (
-                        <div style={{ color: '#fecaca', overflowWrap: 'anywhere' }}>{trace.operation_error}</div>
+                        <div style={{ color: 'var(--danger)', overflowWrap: 'anywhere' }}>{trace.operation_error}</div>
                     )}
                     {result?.target?.path && (
                         <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
@@ -2803,8 +2803,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '6px',
-                                    border: '1px solid rgba(52, 211, 153, 0.35)',
-                                    background: 'rgba(52, 211, 153, 0.14)',
+                                    border: '1px solid var(--success-border)',
+                                    background: 'var(--success-soft)',
                                     color: '#bbf7d0',
                                     borderRadius: '8px',
                                     padding: '6px 9px',
@@ -2823,7 +2823,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     alignItems: 'center',
                                     gap: '6px',
                                     border: '1px solid var(--border-color)',
-                                    background: 'rgba(255,255,255,0.03)',
+                                    background: 'var(--surface-color)',
                                     color: 'var(--text-muted)',
                                     borderRadius: '8px',
                                     padding: '6px 9px',
@@ -2865,15 +2865,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         flexDirection: 'column',
                                         textDecoration: 'none',
                                         color: 'inherit',
-                                        border: '1px solid rgba(148, 163, 184, 0.18)',
+                                        border: '1px solid var(--border-strong)',
                                         borderRadius: isMobile ? '8px' : '10px',
-                                        background: 'rgba(255,255,255,0.04)',
+                                        background: 'var(--surface-hover)',
                                         overflow: 'hidden',
                                         minWidth: 0,
                                         width: '100%',
                                     }}
                                 >
-                                    <div style={{ position: 'relative', aspectRatio: isMobile ? '1 / 1' : '4 / 3', background: 'rgba(255,255,255,0.03)' }}>
+                                    <div style={{ position: 'relative', aspectRatio: isMobile ? '1 / 1' : '4 / 3', background: 'var(--surface-color)' }}>
                                         {previewSource ? (
                                             <img
                                                 src={previewSource}
@@ -2953,19 +2953,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     }
                     const tone = trace.type === 'tool_error'
                         ? {
-                            border: 'rgba(248, 113, 113, 0.28)',
-                            background: 'rgba(248, 113, 113, 0.08)',
-                            color: '#fecaca',
+                            border: 'var(--danger-border)',
+                            background: 'var(--danger-soft)',
+                            color: 'var(--danger)',
                         }
                         : trace.type === 'tool_result'
                             ? {
-                                border: 'rgba(52, 211, 153, 0.28)',
-                                background: 'rgba(52, 211, 153, 0.08)',
+                                border: 'var(--success-border)',
+                                background: 'var(--success-soft)',
                                 color: '#bbf7d0',
                             }
                             : {
-                                border: 'rgba(96, 165, 250, 0.28)',
-                                background: 'rgba(96, 165, 250, 0.08)',
+                                border: 'var(--info-border)',
+                                background: 'var(--info-soft)',
                                 color: '#bfdbfe',
                             };
 
@@ -2999,7 +2999,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 <div style={{ marginTop: '4px', color: 'var(--text-primary)' }}>{trace.summary}</div>
                             )}
                             {trace.error && (
-                                <div style={{ marginTop: '4px', color: '#fecaca' }}>{trace.error}</div>
+                                <div style={{ marginTop: '4px', color: 'var(--danger)' }}>{trace.error}</div>
                             )}
                             {renderSearchImages(trace)}
                             {renderInlineProgress(trace)}
@@ -3081,7 +3081,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         alignItems: 'center',
                         gap: '6px',
                         border: '1px solid var(--border-color)',
-                        background: 'rgba(255,255,255,0.025)',
+                        background: 'var(--surface-color)',
                         color: 'var(--text-muted)',
                         borderRadius: '8px',
                         padding: '6px 8px',
@@ -3130,7 +3130,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             justifyContent: 'center',
             gap: '0',
             border: '1px solid var(--border-color)',
-            background: 'rgba(255,255,255,0.03)',
+            background: 'var(--surface-color)',
             color: 'var(--text-muted)',
             borderRadius: '999px',
             padding: '0',
@@ -3154,13 +3154,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     style={actionButtonStyle}
                     onMouseOver={(event) => {
                         event.currentTarget.style.color = 'var(--text-primary)';
-                        event.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)';
-                        event.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                        event.currentTarget.style.borderColor = 'var(--border-strong)';
+                        event.currentTarget.style.background = 'var(--surface-hover)';
                     }}
                     onMouseOut={(event) => {
                         event.currentTarget.style.color = 'var(--text-muted)';
                         event.currentTarget.style.borderColor = 'var(--border-color)';
-                        event.currentTarget.style.background = 'rgba(255,255,255,0.03)';
+                        event.currentTarget.style.background = 'var(--surface-color)';
                     }}
                 >
                     <Copy size={14} />
@@ -3173,13 +3173,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     style={actionButtonStyle}
                     onMouseOver={(event) => {
                         event.currentTarget.style.color = 'var(--text-primary)';
-                        event.currentTarget.style.borderColor = 'rgba(255,255,255,0.18)';
-                        event.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                        event.currentTarget.style.borderColor = 'var(--border-strong)';
+                        event.currentTarget.style.background = 'var(--surface-hover)';
                     }}
                     onMouseOut={(event) => {
                         event.currentTarget.style.color = 'var(--text-muted)';
                         event.currentTarget.style.borderColor = 'var(--border-color)';
-                        event.currentTarget.style.background = 'rgba(255,255,255,0.03)';
+                        event.currentTarget.style.background = 'var(--surface-color)';
                     }}
                 >
                     <Pencil size={14} />
@@ -3250,7 +3250,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             alignItems: 'center',
                             gap: '6px',
                             border: '1px solid var(--border-color)',
-                            background: guideOpen ? 'rgba(99,102,241,0.14)' : 'rgba(255,255,255,0.03)',
+                            background: guideOpen ? 'var(--accent-soft)' : 'var(--surface-color)',
                             color: 'var(--text-primary)',
                             borderRadius: '8px',
                             padding: '8px 10px',
@@ -3271,9 +3271,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '6px',
-                            border: '1px solid rgba(248, 113, 113, 0.28)',
-                            background: 'rgba(248, 113, 113, 0.08)',
-                            color: '#fecaca',
+                            border: '1px solid var(--danger-border)',
+                            background: 'var(--danger-soft)',
+                            color: 'var(--danger)',
                             borderRadius: '8px',
                             padding: isMobile ? '8px' : '8px 10px',
                             fontSize: '12px',
@@ -3295,7 +3295,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             position: 'absolute',
                             inset: '12px',
                             border: '1px dashed var(--accent-primary)',
-                            background: 'rgba(99,102,241,0.12)',
+                            background: 'var(--accent-soft)',
                             borderRadius: '12px',
                             zIndex: 5,
                             display: 'flex',
@@ -3384,7 +3384,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         maxWidth: '100%',
                                         padding: chatMessageBubblePadding,
                                         borderRadius: isMobile ? '14px' : '16px',
-                                        background: msg.role === 'assistant' ? 'rgba(255,255,255,0.02)' : 'rgba(99, 102, 241, 0.1)',
+                                        background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
                                         border: '1px solid var(--border-color)',
                                         fontSize: '14px',
                                         lineHeight: 1.6,
@@ -3399,7 +3399,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     )}
                                     {msg.role === 'assistant' && !messageHasTimelineThinking(msg) && renderThinkingStream(msg, i)}
                                     {msg.role === 'assistant' && msg.toolTrace && msg.toolTrace.length > 0 && renderToolTrace(msg.toolTrace, i)}
-                                    <GrowiMarkdownPreview content={msg.content} variant="dark" normalizeMathDelimiters />
+                                    <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters />
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
                                         <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontStyle: 'italic' }}>
@@ -3445,7 +3445,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             onClick={() => fileInputRef.current?.click()}
                             style={{
                                 padding: '12px',
-                                background: 'rgba(255,255,255,0.03)',
+                                background: 'var(--surface-color)',
                                 border: '1px solid var(--border-color)',
                                 borderRadius: '12px',
                                 color: 'var(--text-muted)',
@@ -3491,7 +3491,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 position: 'absolute',
                                 right: '8px',
                                 bottom: '8px',
-                                background: loading ? '#dc2626' : 'var(--accent-primary)',
+                                background: loading ? 'var(--danger-solid)' : 'var(--accent-primary)',
                                 border: 'none',
                                 borderRadius: '8px',
                                 padding: '8px',

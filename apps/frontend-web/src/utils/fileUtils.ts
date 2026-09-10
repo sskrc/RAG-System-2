@@ -515,15 +515,22 @@ export const isOfficeFile = (name: string) => {
         'odt', 'ods', 'odp', 'odf', 'odg', 'ott', 'ots', 'otp',
         'fodt', 'fods', 'fodp', 'pps',
         'vsd', 'vsdx', 'wpd',
-        'rtf', 'csv', 'pdf'
+        'rtf', 'csv'
     ];
     return officeExts.includes(ext);
+};
+
+// PDFs are handed to the browser's built-in PDF viewer (see PdfPreview) rather
+// than to Collabora, so they are deliberately not part of isOfficeFile().
+export const isPdfFile = (name: string) => {
+    if (!name) return false;
+    return (name.split('.').pop()?.toLowerCase() || '') === 'pdf';
 };
 
 export const isSidebarPreviewSupported = (name: string) => {
     return isImageFile(name) || is3DFile(name) || isGCodeFile(name) ||
         isAudioFile(name) || isVideoFile(name) || isMidiFile(name) ||
-        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name)
+        isTextFile(name) || isGeoMapFile(name) || isDicomFile(name) || isWasmFile(name) || isOfficeFile(name) || isPdfFile(name) || isDrawioFile(name) || isXcfFile(name) || isFontFile(name) || isPmxFile(name) || isScratchFile(name) || isIpynbFile(name) || isBinaryFile(name) || isUrlFile(name) || isXbmFile(name) || isXpmFile(name) || isModelFile(name) || isNetpbmFile(name) || isUnityFile(name) || isEpsFile(name) || isTorrentFile(name) || isEpubFile(name) || isVirtualDiskFile(name) || isComicArchiveFile(name) || isEmbeddedPreviewFile(name)
         || isMhtmlFile(name) || isMsgFile(name) || isGzipFile(name) || isEbookFile(name) || isExcalidrawFile(name) || isPlistFile(name) || isHarFile(name) || isDjvuFile(name);
 };
 
@@ -712,4 +719,21 @@ export const isXschemFile = (name: string) => {
     if (!name) return false;
     const ext = name.split('.').pop()?.toLowerCase() || '';
     return ext === 'sch' || ext === 'sym';
+};
+
+// KiCad files whose extension belongs to KiCad alone.
+export const isKicadFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['kicad_pcb', 'kicad_sch', 'kicad_sym', 'kicad_mod', 'kicad_pro', 'kicad_prl'].includes(ext);
+};
+
+// Extensions several EDA tools share (xschem / KiCad new + legacy / other
+// netlists). EdaSchematicPreview sniffs the content and picks the viewer, or
+// falls back to plain text — see isXschemFile / isKicadFile for the
+// unambiguous cases.
+export const isEdaSchematicFile = (name: string) => {
+    if (!name) return false;
+    const ext = name.split('.').pop()?.toLowerCase() || '';
+    return ['sch', 'sym', 'lib', 'net'].includes(ext);
 };

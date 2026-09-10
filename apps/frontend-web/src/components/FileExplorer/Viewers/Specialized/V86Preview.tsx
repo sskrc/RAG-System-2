@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface V86PreviewProps {
     fileUuid: string;
@@ -41,22 +42,14 @@ const V86Preview: React.FC<V86PreviewProps> = ({
     fileUuid,
     filename,
     shareToken,
-    shareSubPath,
     fileSizeBytes,
 }) => {
     const { t } = useTranslation();
 
-    const fileUrl = useMemo(() => {
-        let url = '';
-        if (shareToken) {
-            url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        } else {
-            url = `/api/fs/files/${fileUuid}`;
-        }
-        return window.location.origin + url;
-    }, [fileUuid, shareToken, shareSubPath]);
+    const fileUrl = useMemo(
+        () => window.location.origin + buildContentUrl(fileUuid, shareToken),
+        [fileUuid, shareToken]
+    );
 
     const ext = filename.split('.').pop()?.toLowerCase();
 

@@ -740,6 +740,12 @@ impl GoogleDriveClient {
     ) -> Result<Self, BoxError> {
         Ok(Self {
             http: Client::builder()
+                // This is a blocking client behind the synchronous
+                // StorageBackend trait, so every call occupies its caller's
+                // thread. Bound the connect phase too, so an unreachable
+                // endpoint fails fast instead of holding the thread for the
+                // full request budget.
+                .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(120))
                 .build()?,
             client_id,

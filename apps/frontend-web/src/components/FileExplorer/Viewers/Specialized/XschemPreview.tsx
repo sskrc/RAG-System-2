@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Loader2, Maximize2, PanelRight } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
+import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
 import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import {
@@ -23,6 +23,8 @@ interface XschemPreviewProps {
     shareSubPath?: string;
     shareParentUuid?: string;
     parentIno?: number;
+    /** Already-fetched bytes, handed over by the .sch/.sym/.lib dispatcher. */
+    initialText?: string;
     compact?: boolean;
 }
 
@@ -32,7 +34,7 @@ interface Loaded {
     raw: string;
 }
 
-const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, shareParentUuid, parentIno, compact = false }) => {
+const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, compact = false }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -74,9 +76,12 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const text = await res.text();
+                let text = initialText;
+                if (text === undefined) {
+                    const res = await fetch(buildContentUrl(fileUuid, shareToken));
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    text = await res.text();
+                }
                 if (cancelled) return;
                 if (!looksLikeXschem(text)) {
                     setNotXschem(text.slice(0, 20000));
@@ -95,9 +100,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
                 // Best-effort: pull referenced .sym files from the same directory.
                 if (!lib.missing.size) return;
-                const listUrl = shareToken
-                    ? (shareParentUuid ? `/api/v1/public/shares/${shareToken}/content?uuid=${encodeURIComponent(shareParentUuid)}` : null)
-                    : (parentIno ? `/api/fs/metadata/${parentIno}/children` : null);
+                const listUrl = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
                 if (!listUrl) return;
                 const listRes = await fetch(listUrl);
                 if (!listRes.ok || cancelled) return;
@@ -133,7 +136,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, shareParentUuid, parentIno, fit, viewRef]);
+    }, [fileUuid, shareToken, shareParentUuid, parentIno, initialText, fit, viewRef]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();

@@ -14,10 +14,10 @@ const keyChipStyle: React.CSSProperties = {
     display: 'inline-block',
     padding: '2px 7px',
     borderRadius: '6px',
-    background: 'rgba(255, 255, 255, 0.08)',
-    border: '1px solid rgba(255, 255, 255, 0.16)',
+    background: 'var(--surface-hover)',
+    border: '1px solid var(--border-strong)',
     borderBottomWidth: '2px',
-    color: '#e5e7eb',
+    color: 'var(--text-primary)',
     fontFamily: 'var(--font-mono)',
     fontSize: '11.5px',
     whiteSpace: 'nowrap',
@@ -41,7 +41,7 @@ const ShortcutHelp: React.FC = () => {
             <ShortcutModalScope onClose={close} />
             <div
                 onClick={close}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)', zIndex: 12400 }}
+                style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', backdropFilter: 'blur(4px)', zIndex: 12400 }}
             />
             <div
                 role="dialog"
@@ -59,22 +59,22 @@ const ShortcutHelp: React.FC = () => {
                     maxHeight: '86vh',
                     display: 'flex',
                     flexDirection: 'column',
-                    background: '#1e1e2e',
+                    background: 'var(--panel-bg)',
                     borderRadius: '16px',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+                    border: '1px solid var(--border-color)',
+                    boxShadow: 'var(--shadow-lg)',
                     overflow: 'hidden',
                 }}>
                     <div style={{
                         display: 'flex', alignItems: 'center', gap: '10px',
-                        padding: '16px 20px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                        padding: '16px 20px', borderBottom: '1px solid var(--border-color)',
                     }}>
-                        <Keyboard size={18} color="#93c5fd" />
+                        <Keyboard size={18} color="var(--info)" />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: '#f3f4f6', fontSize: '15px', fontWeight: 600 }}>
+                            <div style={{ color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600 }}>
                                 {t('shortcuts.title', 'キーボードショートカット')}
                             </div>
-                            <div style={{ color: '#9ca3af', fontSize: '12px', marginTop: '2px' }}>
+                            <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '2px' }}>
                                 {t('shortcuts.subtitle', '有効なキーは画面の状態で切り替わります（プレビュー中はプレビューのキーが優先）。')}
                             </div>
                         </div>
@@ -85,7 +85,7 @@ const ShortcutHelp: React.FC = () => {
                             style={{
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                 width: '30px', height: '30px', borderRadius: '8px', cursor: 'pointer',
-                                background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#d1d5db',
+                                background: 'var(--surface-color)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)',
                             }}
                         >
                             <X size={15} />
@@ -97,7 +97,7 @@ const ShortcutHelp: React.FC = () => {
                             {groups.map((group) => (
                                 <section key={group.id} style={{ breakInside: 'avoid', marginBottom: '20px' }}>
                                     <h3 style={{
-                                        margin: '0 0 8px', color: '#93c5fd', fontSize: '12px',
+                                        margin: '0 0 8px', color: 'var(--info)', fontSize: '12px',
                                         fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase',
                                     }}>
                                         {t(group.titleKey, group.fallback)}
@@ -108,13 +108,13 @@ const ShortcutHelp: React.FC = () => {
                                                 key={row.id}
                                                 style={{
                                                     display: 'flex', alignItems: 'baseline', gap: '12px',
-                                                    padding: '5px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                                                    padding: '5px 0', borderBottom: '1px solid var(--border-color)',
                                                 }}
                                             >
                                                 <dt style={{ flex: '0 0 auto' }}>
                                                     <kbd style={keyChipStyle}>{formatStrokes(row.helpKeys ?? row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: '#d1d5db', fontSize: '12.5px', lineHeight: 1.5 }}>
+                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: '12.5px', lineHeight: 1.5 }}>
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
                                             </div>
@@ -123,7 +123,7 @@ const ShortcutHelp: React.FC = () => {
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '11.5px', lineHeight: 1.6 }}>
+                        <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '11.5px', lineHeight: 1.6 }}>
                             {t('shortcuts.editorNote', 'テキストエディタを開いているときは VS Code 準拠のキーが有効です（Ctrl+K Ctrl+S で一覧）。')}
                         </p>
                     </div>

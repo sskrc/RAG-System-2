@@ -54,6 +54,7 @@ const AudioAnalysisPlayer = React.lazy(() => import('./Audio/AudioAnalysisPlayer
 const VideoPlayer = React.lazy(() => import('./Video/VideoPlayer'));
 const DicomPreview = React.lazy(() => import('./Specialized/DicomPreview'));
 const DocumentPreview = React.lazy(() => import('./Specialized/DocumentPreview'));
+const PdfPreview = React.lazy(() => import('./Specialized/PdfPreview'));
 const DrawioPreview = React.lazy(() => import('./Specialized/DrawioPreview'));
 const XcfPreview = React.lazy(() => import('./Image/XcfPreview'));
 const FontPreview = React.lazy(() => import('./Specialized/FontPreview'));
@@ -98,7 +99,8 @@ const HarPreview = React.lazy(() => import('./Code/HarPreview'));
 const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
 const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
 const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
-const XschemPreview = React.lazy(() => import('./Specialized/XschemPreview'));
+const KiCadPreview = React.lazy(() => import('./Specialized/KiCadPreview'));
+const EdaSchematicPreview = React.lazy(() => import('./Specialized/EdaSchematicPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
@@ -294,9 +296,24 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         })
     },
     {
-        id: 'xschem',
-        test: (name) => utils.isXschemFile(name),
-        component: XschemPreview,
+        id: 'kicad',
+        test: (name) => utils.isKicadFile(name),
+        component: KiCadPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            parentIno: c.file?.parent_id,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath,
+            shareParentUuid: c.shareParentUuid
+        })
+    },
+    {
+        // .sch / .sym / .lib / .net are shared by xschem, KiCad and others: the
+        // dispatcher reads the file and picks the viewer from its content.
+        id: 'eda-schematic',
+        test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
+        component: EdaSchematicPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
@@ -606,6 +623,17 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'vocaloid',
         test: (name) => utils.isVocaloidFile(name),
         component: VocaloidPreview,
+        propsMapper: (c) => ({
+            fileUuid: c.actualFileUuid,
+            filename: c.actualFilename,
+            shareToken: c.shareToken,
+            shareSubPath: c.shareSubPath
+        })
+    },
+    {
+        id: 'pdf',
+        test: (name) => utils.isPdfFile(name),
+        component: PdfPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,

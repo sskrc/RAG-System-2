@@ -7,11 +7,208 @@ import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { SWIPE_ACTION_WIDTH, type RowSwipeState } from '../utils/useRowSwipeActions';
 import { useTranslation } from 'react-i18next';
+import { useEventCallback } from '../../../hooks/useEventCallback';
 
 export interface SortConfig {
     key: string;
     direction: 'asc' | 'desc';
 }
+
+interface FileListRowProps {
+    file: Inode;
+    isSelected: boolean;
+    isFocused: boolean;
+    isDropTarget: boolean;
+    /** Pixels the row is pulled out by (iOS-style swipe reveal). */
+    reveal: number;
+    isSwiped?: boolean;
+    swipeOpen: boolean;
+    swipeDragging: boolean;
+    selectionActive?: boolean;
+    isMobile?: boolean;
+    deleteLabel: string;
+    onTap: (e: React.MouseEvent, file: Inode) => void;
+    onContextMenu: (e: React.MouseEvent, file: Inode) => void;
+    onDragStart: (e: React.DragEvent, file: Inode) => void;
+    onDragOver: (e: React.DragEvent, file: Inode) => void;
+    onDragLeave: () => void;
+    onDrop: (e: React.DragEvent, file: Inode) => void;
+    onSwipeDeleteRow: (file: Inode) => void;
+}
+
+/**
+ * One row.
+ *
+ * Memoized so a state change in FileExplorer only re-renders the rows whose
+ * own flags moved. Depends on every callback prop keeping a stable identity —
+ * hence useEventCallback in the parent rather than inline arrows.
+ */
+const FileListRow = React.memo<FileListRowProps>(({
+    file,
+    isSelected,
+    isFocused,
+    isDropTarget,
+    reveal,
+    isSwiped,
+    swipeOpen,
+    swipeDragging,
+    selectionActive,
+    isMobile,
+    deleteLabel,
+    onTap,
+    onContextMenu,
+    onDragStart,
+    onDragOver,
+    onDragLeave,
+    onDrop,
+    onSwipeDeleteRow,
+}) => {
+    // The panel is exactly as wide as the gap the row has been pulled out of,
+    // so both must move as one.
+    const swipeTransition = swipeDragging
+        ? { duration: 0 }
+        : { type: 'spring' as const, stiffness: 520, damping: 42 };
+
+    return (
+        <motion.div
+            className="file-list-swipe-wrap"
+            data-swipe-open={swipeOpen ? 'true' : undefined}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -5 }}
+        >
+            {isSwiped && (
+                <motion.div
+                    data-swipe-actions="true"
+                    className="file-list-swipe-actions"
+                    initial={{ width: 0 }}
+                    animate={{ width: reveal }}
+                    transition={swipeTransition}
+                >
+                    <button
+                        type="button"
+                        className="file-list-swipe-delete"
+                        style={{ width: SWIPE_ACTION_WIDTH }}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onSwipeDeleteRow(file);
+                        }}
+                    >
+                        <Trash2 size={18} />
+                        <span>{deleteLabel}</span>
+                    </button>
+                </motion.div>
+            )}
+            <motion.div
+                data-file-id={file.id}
+                animate={{ x: -reveal }}
+                transition={{ x: swipeTransition }}
+                onClick={(e) => onTap(e, file)}
+                onContextMenu={(e) => onContextMenu(e, file)}
+                // Selection, focus and drop states are CSS classes, not inline
+                // styles: an inline background would outrank the :hover rule,
+                // and framer must stay the only writer of `transform` here so
+                // its swipe animation has no CSS transition to fight.
+                className={[
+                    'file-list-row', 'file-list-grid-row', 'ui-list-row',
+                    isSelected && 'selected',
+                    isFocused && 'focused',
+                    isDropTarget && 'drop-target',
+                ].filter(Boolean).join(' ')}
+                draggable={!isMobile}
+                onDragStart={(e: any) => onDragStart(e, file)}
+                onDragOver={(e: any) => onDragOver(e, file)}
+                onDragLeave={onDragLeave}
+                onDrop={(e: any) => onDrop(e, file)}
+            >
+            {selectionActive && (
+                <div
+                    data-file-check
+                    style={{
+                        // Invisible hit area: everything left of the
+                        // file icon (row padding + checkbox + gap; the
+                        // icon starts at 56px on mobile) acts as the
+                        // checkbox for taps and sweep starts.
+                        position: 'absolute',
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: '56px',
+                        zIndex: 1
+                    }}
+                />
+            )}
+            <div className="file-list-cell-name" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+                <AnimatePresence initial={false}>
+                    {selectionActive && (
+                        <motion.div
+                            // marginRight compensates the flex gap while
+                            // collapsed so the row slides smoothly.
+                            initial={{ width: 0, marginRight: -12, opacity: 0, scale: 0.4 }}
+                            animate={{ width: 28, marginRight: 0, opacity: 1, scale: 1 }}
+                            exit={{ width: 0, marginRight: -12, opacity: 0, scale: 0.4 }}
+                            transition={{ duration: 0.18, ease: 'easeOut' }}
+                            style={{
+                                flexShrink: 0,
+                                // Full row height as the tap/sweep hit area.
+                                alignSelf: 'stretch',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                            }}
+                        >
+                            <div
+                                style={{
+                                    width: '20px',
+                                    height: '20px',
+                                    borderRadius: '50%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: isSelected ? 'var(--accent-primary)' : 'transparent',
+                                    border: isSelected ? '2px solid var(--accent-primary)' : '2px solid var(--border-strong)',
+                                    color: 'var(--text-on-accent)',
+                                    transition: 'all 0.15s ease',
+                                    flexShrink: 0
+                                }}
+                            >
+                                {isSelected && <Check size={13} strokeWidth={3} />}
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+                {/* Both branches occupy the same fixed slot. A bare 18px glyph
+                    next to a 24px thumbnail box used to leave the filename -
+                    and the row height - sitting at two different places
+                    depending on whether the file had a thumbnail. */}
+                {(isImageFile(file.name) || isVideoFile(file.name) || isAudioFile(file.name) || isExecutableIconFile(file.name)) && file.file_uuid ? (
+                    <div className="file-list-icon-slot file-list-icon-slot--thumb">
+                        <Thumbnail file={file} size={24} fallbackIconSize={18} />
+                        {isVideoFile(file.name) && (
+                            <div className="file-list-thumb-badge">
+                                <Play size={8} fill="currentColor" />
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="file-list-icon-slot">
+                        <FileIcon file={file} size={18} />
+                    </div>
+                )}
+                <span className="ui-text-ellipsis" style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{file.name}</span>
+            </div>
+            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{file.kind}</div>
+            <div className="file-list-cell-size" style={{ color: 'var(--text-secondary)' }}>
+                {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
+            </div>
+                <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                    {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                </div>
+            </motion.div>
+        </motion.div>
+    );
+});
+FileListRow.displayName = 'FileListRow';
 
 interface FileListProps {
     files: Inode[];
@@ -50,7 +247,7 @@ interface FileListProps {
     onSwipeDelete?: (file: Inode) => void;
 }
 
-export const FileList: React.FC<FileListProps> = ({
+const FileListInner: React.FC<FileListProps> = ({
     files, selectedFiles, sortConfig, onSort, onFileClick, onFileDoubleClick,
     onFileContextMenu,
     isCreatingFolder, createItemKind = 'folder', newFolderName, setNewFolderName, newFolderInputRef, onConfirmCreateFolder, onCancelCreateFolder,
@@ -70,8 +267,15 @@ export const FileList: React.FC<FileListProps> = ({
     const [dragOverIno, setDragOverIno] = React.useState<number | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
+    // `selectedFiles.some(...)` per row is O(files x selection); a set makes
+    // the whole pass linear.
+    const selectedIds = React.useMemo(
+        () => new Set(selectedFiles.map(f => f.id)),
+        [selectedFiles]
+    );
+    const deleteLabel = t('common.delete');
 
-    const handleFileTap = (e: React.MouseEvent, file: Inode) => {
+    const handleFileTap = useEventCallback((e: React.MouseEvent, file: Inode) => {
         onFileFocus?.(file);
         onFileClick(e, file);
         const now = e.timeStamp;
@@ -85,21 +289,30 @@ export const FileList: React.FC<FileListProps> = ({
         } else {
             lastTapRef.current = { id: file.id, time: now };
         }
-    };
+    });
 
-    const handleDragStart = (e: React.DragEvent, file: Inode) => {
+    const handleContextMenu = useEventCallback((e: React.MouseEvent, file: Inode) => {
+        onFileContextMenu?.(e, file);
+    });
+
+    const handleSwipeDeleteRow = useEventCallback((file: Inode) => {
+        onSwipeClose?.();
+        onSwipeDelete?.(file);
+    });
+
+    const handleDragStart = useEventCallback((e: React.DragEvent, file: Inode) => {
         // If dragging an item that's not selected, we just drag that item.
         // If dragging an item that IS selected, we drag all selected items.
-        const isSelected = selectedFiles.some(f => f.id === file.id);
+        const isSelected = selectedIds.has(file.id);
         const inos = isSelected ? selectedFiles.map(f => f.id) : [file.id];
 
         e.dataTransfer.setData('application/json', JSON.stringify(inos));
         e.dataTransfer.effectAllowed = 'move';
 
         // Optional: set a drag image or ghost effect
-    };
+    });
 
-    const handleDragOver = (e: React.DragEvent, target: Inode) => {
+    const handleDragOver = useEventCallback((e: React.DragEvent, target: Inode) => {
         if (target.kind === 'Directory') {
             e.preventDefault();
             if (dragOverIno !== target.id) {
@@ -113,17 +326,17 @@ export const FileList: React.FC<FileListProps> = ({
                 }, 600);
             }
         }
-    };
+    });
 
-    const handleDragLeave = () => {
+    const handleDragLeave = useEventCallback(() => {
         setDragOverIno(null);
         if (springLoadTimerRef.current) {
             clearTimeout(springLoadTimerRef.current);
             springLoadTimerRef.current = null;
         }
-    };
+    });
 
-    const handleDrop = (e: React.DragEvent, target: Inode) => {
+    const handleDrop = useEventCallback((e: React.DragEvent, target: Inode) => {
         e.preventDefault();
         setDragOverIno(null);
         if (springLoadTimerRef.current) {
@@ -146,7 +359,7 @@ export const FileList: React.FC<FileListProps> = ({
                 console.error("Drop failed:", err);
             }
         }
-    };
+    });
 
     // Internal drags only — OS file drags keep bubbling to the upload zone.
     const isInternalDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('application/json');
@@ -181,7 +394,7 @@ export const FileList: React.FC<FileListProps> = ({
                 padding: '12px 24px',
                 borderBottom: '1px solid var(--border-color)',
                 userSelect: 'none',
-                background: 'rgba(0,0,0,0.2)'
+                background: 'var(--bar-sunken)'
             }}>
                 {['name', 'kind', 'size', 'mtime'].map((key) => (
                     <div
@@ -225,8 +438,8 @@ export const FileList: React.FC<FileListProps> = ({
                             className="file-list-row file-list-grid-row"
                             style={{
                                 padding: '10px 24px',
-                                borderBottom: '1px solid rgba(255,255,255,0.02)',
-                                background: 'rgba(255,255,255,0.02)'
+                                borderBottom: '1px solid var(--border-hairline)',
+                                background: 'var(--surface-hover)'
                             }}
                         >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', gridColumn: '1 / -1' }}>
@@ -247,19 +460,19 @@ export const FileList: React.FC<FileListProps> = ({
                                                 if (e.key === 'Escape') onCancelCreateFolder?.();
                                             }}
                                             style={{
-                                                background: 'var(--surface-color)',
+                                                background: 'var(--bg-elevated)',
                                                 border: '1px solid var(--accent-primary)',
                                                 borderRadius: '4px',
-                                                color: 'white',
+                                                color: 'var(--text-primary)',
                                                 padding: '2px 8px',
                                                 fontSize: '13px',
                                                 outline: 'none'
                                             }}
                                         />
-                                        <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: '#4ade80' }}>
+                                        <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--success)' }}>
                                             <Check size={14} />
                                         </button>
-                                        <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: '#f87171' }}>
+                                        <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--danger)' }}>
                                             <X size={14} />
                                         </button>
                                     </div>
@@ -267,185 +480,29 @@ export const FileList: React.FC<FileListProps> = ({
                             </div>
                         </motion.div>
                     )}
-                    {files.map((file) => {
-                        const isFocused = focusedFileId === file.id;
-                        const isSelected = selectedFiles.some(f => f.id === file.id);
-                        const isDropTarget = dragOverIno === file.id || touchDropTargetIno === file.id;
-                        const isSwiped = swipe?.fileId === file.id;
-                        const reveal = isSwiped ? swipe.reveal : 0;
-                        // The panel is exactly as wide as the gap the row has
-                        // been pulled out of, so both must move as one.
-                        const swipeTransition = swipe?.dragging
-                            ? { duration: 0 }
-                            : { type: 'spring' as const, stiffness: 520, damping: 42 };
-                        return (
-                            <motion.div
-                                key={file.id}
-                                className="file-list-swipe-wrap"
-                                data-swipe-open={isSwiped && swipe?.open ? 'true' : undefined}
-                                initial={{ opacity: 0, y: 5 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -5 }}
-                            >
-                                {isSwiped && (
-                                    <motion.div
-                                        data-swipe-actions="true"
-                                        className="file-list-swipe-actions"
-                                        initial={{ width: 0 }}
-                                        animate={{ width: reveal }}
-                                        transition={swipeTransition}
-                                    >
-                                        <button
-                                            type="button"
-                                            className="file-list-swipe-delete"
-                                            style={{ width: SWIPE_ACTION_WIDTH }}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                onSwipeClose?.();
-                                                onSwipeDelete?.(file);
-                                            }}
-                                        >
-                                            <Trash2 size={18} />
-                                            <span>{t('common.delete')}</span>
-                                        </button>
-                                    </motion.div>
-                                )}
-                                <motion.div
-                                    data-file-id={file.id}
-                                    animate={{ x: -reveal }}
-                                    transition={{ x: swipeTransition }}
-                                    whileHover={{ background: 'rgba(255,255,255,0.02)' }}
-                                    onClick={(e) => handleFileTap(e, file)}
-                                    onContextMenu={(e) => onFileContextMenu?.(e, file)}
-                                    className={`file-list-row file-list-grid-row ui-list-row ${isSelected ? 'selected' : ''}`}
-                                    draggable={!isMobile}
-                                    onDragStart={(e: any) => handleDragStart(e, file)}
-                                    onDragOver={(e: any) => handleDragOver(e, file)}
-                                    onDragLeave={handleDragLeave}
-                                    onDrop={(e: any) => handleDrop(e, file)}
-                                    style={{
-                                        padding: '10px 24px',
-                                        cursor: 'pointer',
-                                        background: isDropTarget || isSelected
-                                            ? 'rgba(129, 140, 248, 0.15)'
-                                            : 'rgba(255, 255, 255, 0)',
-                                        outline: isDropTarget
-                                            ? '2px dashed var(--accent-primary)'
-                                            : (isFocused ? '2px solid rgba(255,255,255,0.35)' : 'none'),
-                                        outlineOffset: '-2px',
-                                        boxShadow: isFocused ? 'inset 0 0 0 1px rgba(255,255,255,0.16)' : 'none',
-                                        borderLeft: isSelected ? '4px solid var(--accent-primary)' : '4px solid transparent',
-                                        overflow: 'hidden',
-                                        userSelect: 'none',
-                                        position: 'relative',
-                                        // Not `all`: the swipe animates transform
-                                        // through framer, which a CSS transition
-                                        // on the same property would fight.
-                                        transition: 'background 0.2s ease, outline 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease'
-                                    }}
-                                >
-                                {selectionActive && (
-                                    <div
-                                        data-file-check
-                                        style={{
-                                            // Invisible hit area: everything left of the
-                                            // file icon (row padding + checkbox + gap; the
-                                            // icon starts at 56px on mobile) acts as the
-                                            // checkbox for taps and sweep starts.
-                                            position: 'absolute',
-                                            left: 0,
-                                            top: 0,
-                                            bottom: 0,
-                                            width: '56px',
-                                            zIndex: 1
-                                        }}
-                                    />
-                                )}
-                                <div className="file-list-cell-name" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                                    <AnimatePresence initial={false}>
-                                        {selectionActive && (
-                                            <motion.div
-                                                // marginRight compensates the flex gap while
-                                                // collapsed so the row slides smoothly.
-                                                initial={{ width: 0, marginRight: -12, opacity: 0, scale: 0.4 }}
-                                                animate={{ width: 28, marginRight: 0, opacity: 1, scale: 1 }}
-                                                exit={{ width: 0, marginRight: -12, opacity: 0, scale: 0.4 }}
-                                                transition={{ duration: 0.18, ease: 'easeOut' }}
-                                                style={{
-                                                    flexShrink: 0,
-                                                    // Full row height as the tap/sweep hit area.
-                                                    alignSelf: 'stretch',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center'
-                                                }}
-                                            >
-                                                <div
-                                                    style={{
-                                                        width: '20px',
-                                                        height: '20px',
-                                                        borderRadius: '50%',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        background: isSelected ? 'var(--accent-primary)' : 'transparent',
-                                                        border: isSelected ? '2px solid var(--accent-primary)' : '2px solid rgba(255,255,255,0.45)',
-                                                        color: 'white',
-                                                        transition: 'all 0.15s ease',
-                                                        flexShrink: 0
-                                                    }}
-                                                >
-                                                    {isSelected && <Check size={13} strokeWidth={3} />}
-                                                </div>
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
-                                    <div style={{ flexShrink: 0 }}>
-                                        {(isImageFile(file.name) || isVideoFile(file.name) || isAudioFile(file.name) || isExecutableIconFile(file.name)) && file.file_uuid ? (
-                                            <div style={{
-                                                width: '24px',
-                                                height: '24px',
-                                                borderRadius: '4px',
-                                                overflow: 'hidden',
-                                                position: 'relative',
-                                                background: 'var(--surface-color)',
-                                                border: '1px solid var(--border-color)',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center'
-                                            }}>
-                                                <Thumbnail file={file} size={24} />
-                                                {isVideoFile(file.name) && (
-                                                    <div style={{
-                                                        position: 'absolute',
-                                                        inset: 0,
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        background: 'rgba(0,0,0,0.2)',
-                                                        color: '#fff'
-                                                    }}>
-                                                        <Play size={8} fill="currentColor" />
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <FileIcon file={file} size={18} />
-                                        )}
-                                    </div>
-                                    <span className="ui-text-ellipsis" style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{file.name}</span>
-                                </div>
-                                <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{file.kind}</div>
-                                <div className="file-list-cell-size" style={{ color: 'var(--text-secondary)' }}>
-                                    {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
-                                </div>
-                                    <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                                        {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-                                    </div>
-                                </motion.div>
-                            </motion.div>
-                        );
-                    })}
+                    {files.map((file) => (
+                        <FileListRow
+                            key={file.id}
+                            file={file}
+                            isSelected={selectedIds.has(file.id)}
+                            isFocused={focusedFileId === file.id}
+                            isDropTarget={dragOverIno === file.id || touchDropTargetIno === file.id}
+                            reveal={swipe?.fileId === file.id ? swipe.reveal : 0}
+                            swipeOpen={swipe?.fileId === file.id && Boolean(swipe?.open)}
+                            swipeDragging={Boolean(swipe?.dragging)}
+                            isSwiped={swipe?.fileId === file.id}
+                            selectionActive={selectionActive}
+                            isMobile={isMobile}
+                            deleteLabel={deleteLabel}
+                            onTap={handleFileTap}
+                            onContextMenu={handleContextMenu}
+                            onDragStart={handleDragStart}
+                            onDragOver={handleDragOver}
+                            onDragLeave={handleDragLeave}
+                            onDrop={handleDrop}
+                            onSwipeDeleteRow={handleSwipeDeleteRow}
+                        />
+                    ))}
                     {files.length === 0 && !loading && (
                         <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
                             <div style={{ marginBottom: '12px', opacity: 0.3 }}><HardDrive size={48} style={{ margin: '0 auto' }} /></div>
@@ -457,5 +514,8 @@ export const FileList: React.FC<FileListProps> = ({
         </div>
     );
 };
+
+export const FileList = React.memo(FileListInner);
+FileList.displayName = 'FileList';
 
 export default FileList;

@@ -4,6 +4,7 @@ import axios from 'axios';
 import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface BinaryPreviewProps {
     fileUuid: string;
@@ -247,13 +248,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
     const [hexViewportHeight, setHexViewportHeight] = useState(0);
     const canShowDisasm = useMemo(() => isLikelyExecutableBinary(filename, binaryData), [filename, binaryData]);
     const sourceUrl = useMemo(() => {
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}`;
+        return buildContentUrl(fileUuid, shareToken);
     }, [fileUuid, shareToken, shareSubPath]);
     const currentIsWasm = useMemo(() => {
         return !!binaryData && binaryData.length >= 4 &&

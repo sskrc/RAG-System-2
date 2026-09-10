@@ -1,4 +1,5 @@
-import { File, Folder, FileCode, Terminal, FileJson, Database, FileImage, FileVideo, FileAudio, FileText, FileArchive, Binary, Gamepad2, Box, Printer, Stethoscope, FileSpreadsheet, Presentation, Workflow, Type, Brain, Magnet, BookOpen } from 'lucide-react';
+import React from 'react';
+import { File, Folder, FileCode, Terminal, FileJson, Database, FileImage, FileVideo, FileAudio, FileText, FileArchive, Binary, Gamepad2, Blocks, Box, Printer, Stethoscope, FileSpreadsheet, Presentation, Workflow, Type, Brain, Magnet, BookOpen } from 'lucide-react';
 import { isImageFile, isVideoFile, isAudioFile, isRomFile, is3DFile, isGCodeFile, isDicomFile, isDrawioFile, isMmdFile, isScratchFile, isFontFile, isModelFile, isNetpbmFile, isEpsFile, isTorrentFile, isCadFile, isEpubFile } from '../../../utils/fileUtils';
 import type { Inode } from '../../../types';
 
@@ -23,7 +24,7 @@ const UTAFORMATIX_ICON_MAP: Record<string, string> = {
     'tssln': 'voisona.png',
 };
 
-export const FileIcon: React.FC<FileIconProps> = ({ file, size = 18 }) => {
+const FileIconInner: React.FC<FileIconProps> = ({ file, size = 18 }) => {
     if (!file?.name) return <File size={size} />;
     if (file.kind === 'Directory') return <Folder size={size} style={{ color: 'var(--accent-primary)' }} />;
 
@@ -100,8 +101,10 @@ export const FileIcon: React.FC<FileIconProps> = ({ file, size = 18 }) => {
         return <Box size={size} style={iconStyle('#2dd4bf')} />; // Teal for MMD
     }
 
+    // Block programming, not a console title: Gamepad2 read as "a game" and
+    // lumped Scratch projects in with the emulator ROMs above.
     if (isScratchFile(file.name)) {
-        return <Gamepad2 size={size} style={iconStyle('#f59e0b')} />; // Orange for Scratch
+        return <Blocks size={size} style={iconStyle('#f59e0b')} />; // Scratch orange
     }
 
     // G-Code
@@ -147,3 +150,8 @@ export const FileIcon: React.FC<FileIconProps> = ({ file, size = 18 }) => {
     // Fallback
     return <File size={size} style={iconStyle('var(--text-secondary)')} />;
 };
+
+export const FileIcon = React.memo(FileIconInner);
+FileIcon.displayName = 'FileIcon';
+
+export default FileIcon;

@@ -39,6 +39,11 @@ pub struct ServiceHealth {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// True while an ai-worker style service is occupied by an inference.
+    /// It is healthy, just busy — the distinction the dashboard needs so a
+    /// long transcription does not read as an outage.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
 }
 
 enum Probe {
@@ -72,6 +77,7 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
         latency_ms: None,
         error: Some(error),
         version: None,
+        busy: None,
     }
 }
 
@@ -107,18 +113,26 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
     let latency_ms = started.elapsed().as_millis() as u64;
     match response {
         Ok(resp) if resp.status().is_success() => {
+            // Only the JSON status probes have a body worth reading; the
+            // plain HTTP checks answer with HTML/XML.
+            let payload = match target.probe {
+                Probe::HttpOk(_) => None,
+                _ => resp.json::<serde_json::Value>().await.ok(),
+            };
             let version = match target.probe {
-                Probe::OllamaVersion => resp
-                    .json::<serde_json::Value>()
-                    .await
-                    .ok()
-                    .and_then(|payload| {
-                        payload
-                            .get("version")
-                            .and_then(serde_json::Value::as_str)
-                            .map(|value| value.trim().to_string())
-                    })
+                Probe::OllamaVersion => payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("version"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(|value| value.trim().to_string())
                     .filter(|value| !value.is_empty()),
+                _ => None,
+            };
+            let busy = match target.probe {
+                Probe::AiWorkerStatus => payload
+                    .as_ref()
+                    .and_then(|payload| payload.get("busy"))
+                    .and_then(serde_json::Value::as_bool),
                 _ => None,
             };
             ServiceHealth {
@@ -132,6 +146,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
                 latency_ms: Some(latency_ms),
                 error: None,
                 version,
+                busy,
             }
         }
         Ok(resp) => ServiceHealth {
@@ -241,6 +256,7 @@ pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl Into
         latency_ms: None,
         error: None,
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
+        busy: None,
     }];
     services.extend(futures::future::join_all(probes).await);
     Json(serde_json::json!({ "services": services }))

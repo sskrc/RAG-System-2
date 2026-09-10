@@ -868,8 +868,16 @@ async fn qdrant_query_points(
     post_qdrant(state, &search_url, &search_body).await
 }
 
+/// Qdrant answers vector searches in milliseconds; anything near this bound
+/// means the service is wedged, and a search must never hang a chat request.
+const QDRANT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 async fn post_qdrant(state: &Arc<ApiState>, url: &str, body: &Value) -> Result<Vec<Value>, String> {
-    let mut request = state.ai_client.post(url).json(body);
+    let mut request = state
+        .ai_client
+        .post(url)
+        .json(body)
+        .timeout(QDRANT_REQUEST_TIMEOUT);
     if let Some(api_key) = qdrant_api_key() {
         request = request.header("api-key", api_key);
     }

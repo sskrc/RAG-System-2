@@ -54,6 +54,9 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                     throw new Error(`Failed to issue share WOPI token: ${response.status}`);
                 }
             } else {
+                // The share branch above uses the public wopi-token route; this is
+                // the private counterpart.
+                // eslint-disable-next-line no-restricted-syntax
                 const response = await fetch(`/api/fs/wopi/token/${encodeURIComponent(fileUuid)}`, {
                     credentials: 'include',
                 });

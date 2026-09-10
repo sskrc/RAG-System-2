@@ -6,6 +6,8 @@ import {
     buildContentUrl,
     buildMetadataUrl,
     buildRichMetadataUrl,
+    buildSqliteTableContentUrl,
+    buildSqliteTablesUrl,
     buildThumbnailUrl,
 } from './fileUrls';
 
@@ -70,6 +72,9 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
         richMetadataUrl: (fileUuid?: string) => buildRichMetadataUrl(fileUuid, shareToken),
         childrenUrl: (parentIno?: number, parentUuid?: string) =>
             buildChildrenUrl(parentIno, shareToken, parentUuid ?? shareParentUuid),
+        sqliteTablesUrl: (fileUuid?: string) => buildSqliteTablesUrl(fileUuid, shareToken),
+        sqliteTableContentUrl: (fileUuid: string | undefined, table: string) =>
+            buildSqliteTableContentUrl(fileUuid, table, shareToken),
         archiveListUrl: (fileUuid?: string) => buildArchiveListUrl(fileUuid, shareToken),
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),

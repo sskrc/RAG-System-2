@@ -109,7 +109,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                         style={{
                             cursor: 'pointer',
                             color: i === pathStack.length - 1 ? 'var(--text-secondary)' : 'var(--text-muted)',
-                            background: (dragOverIno === p.id || touchDropTargetIno === p.id) ? 'rgba(129, 140, 248, 0.2)' : 'transparent',
+                            background: (dragOverIno === p.id || touchDropTargetIno === p.id) ? 'var(--accent-soft)' : 'transparent',
                             padding: '2px 6px',
                             borderRadius: '4px',
                             display: 'block',

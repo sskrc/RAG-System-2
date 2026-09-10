@@ -88,7 +88,8 @@
         "saveFailed": "ファイルの保存に失敗しました。権限を確認してください。",
         "dropToUploadTo": "{{name}} にドロップしてアップロード",
         "contextMenuLabel": "{{name}}の操作",
-        "contextMenuRename": "名前の変更"
+        "contextMenuRename": "名前の変更",
+        "breadcrumbs": "現在のフォルダパス"
     },
     "sidebar": {
         "infoTitle": "情報",
@@ -249,6 +250,7 @@
         "mute": "ミュート",
         "unmute": "ミュート解除",
         "downloadFile": "ファイルをダウンロード",
+        "openInNewTab": "新しいタブで開く",
         "contentLoadFailed": "編集用コンテンツの読み込みに失敗しました。",
         "dicomHint": "左クリック: ウィンドウ調整 | 右クリック: ズーム | 中クリック: 移動",
         "unsavedChangesTitle": "未保存の変更",
@@ -559,7 +561,8 @@
             "enable": "有効",
             "vocaloidLoading": "VOCALOID プレビューを準備中...",
             "synthesizing": "歌声を合成中...",
-            "tracks": "トラック"
+            "tracks": "トラック",
+            "seekPosition": "シーク位置"
         },
         "comic": {
             "noPages": "アーカイブ内に画像が見つかりませんでした",
@@ -640,10 +643,16 @@
         "ai": {
             "legacyFormat": "この .ai ファイルは PDF 互換データを含んでいないため表示できません"
         },
+        "pdf": {
+            "noBuiltInViewer": "このブラウザは PDF の埋め込み表示に対応していません"
+        },
         "playlist": {
             "parseError": "プレイリストを解析できませんでした",
             "stats": "{{count}} トラック ({{playable}} 再生可能)",
-            "empty": "トラックが見つかりませんでした"
+            "empty": "トラックが見つかりませんでした",
+            "hlsSegments": "セグメント参照 {{count}} 件(同じフォルダ内のファイルを解決して再生します)",
+            "hlsStream": "HLS ストリーム",
+            "hlsUnsupported": "このブラウザは HLS 再生に対応していません"
         },
         "scratch": {
             "editor": "エディター",
@@ -718,6 +727,101 @@
             "toggleCustomHint": "クリックでカスタムグラフに追加/削除",
             "variablesHint": "● をクリックするとカスタムグラフに追加。名前クリックで図の中心に表示。"
         },
+        "kicad": {
+            "notKicad": "KiCad 形式として解釈できないため、テキストとして表示しています",
+            "notKicadBinary": "KiCad 形式ではないバイナリファイルのため表示できません",
+            "notEda": "対応する EDA 形式 (KiCad / xschem) ではないため、テキストとして表示しています",
+            "notEdaBinary": "対応する EDA 形式 (KiCad / xschem) ではないバイナリファイルのため表示できません",
+            "kind_pcb": "基板",
+            "kind_sch": "回路図",
+            "kind_symlib": "シンボルライブラリ",
+            "kind_footprint": "フットプリント",
+            "kind_netlist": "ネットリスト",
+            "kind_project": "プロジェクト設定",
+            "sheetNotFound": "同じフォルダに {{name}} が見つかりません",
+            "sheetHint": "シートをクリックすると同じフォルダのファイルを開きます。",
+            "backToBoard": "基板全体へ戻る",
+            "selection": "選択中",
+            "layers": "レイヤ",
+            "show_tracks": "配線・図形",
+            "show_pads": "パッド",
+            "show_zones": "ゾーン (ベタ)",
+            "show_text": "文字",
+            "show_holes": "穴を抜く",
+            "sch_frame": "用紙枠",
+            "sch_fields": "リファレンス・値",
+            "sch_allFields": "その他のフィールド",
+            "sch_hidden": "隠しピン",
+            "nets": "ネット",
+            "net": "ネット",
+            "components": "部品",
+            "footprints": "フットプリント",
+            "symbols": "シンボル",
+            "sheets": "シート",
+            "searchNet": "ネット名で検索",
+            "searchPart": "リファレンス / 値 / 名前で検索",
+            "clearHighlight": "強調を解除",
+            "unnamedNet": "(無名)",
+            "missingSymbols": "未解決のシンボル",
+            "missingSymbolsNote": "次のシンボルがライブラリに無いため代替の枠で描画しています:",
+            "noSymbols": "シンボルが含まれていません",
+            "unit": "ユニット",
+            "footprintCount": "部品 {{count}}",
+            "padCount": "パッド {{count}}",
+            "trackCount": "配線 {{count}}",
+            "componentCount": "素子 {{count}}",
+            "wireCount": "ワイヤ {{count}}",
+            "pad": "パッド",
+            "via": "ビア",
+            "track": "配線",
+            "label": "ラベル",
+            "sheet": "シート",
+            "symbol": "シンボル",
+            "value": "値",
+            "reference": "リファレンス",
+            "footprint": "フットプリント",
+            "shape": "形状",
+            "size": "サイズ",
+            "drill": "穴径",
+            "layer": "レイヤ",
+            "width": "幅",
+            "length": "長さ",
+            "pins": "ピン数",
+            "pads": "パッド数",
+            "units": "ユニット数",
+            "power": "電源シンボル",
+            "aliasOf": "別名元",
+            "pinFunction": "ピン機能",
+            "description": "説明",
+            "tags": "タグ",
+            "attributes": "属性",
+            "model3d": "3D モデル",
+            "title": "タイトル",
+            "rev": "リビジョン",
+            "company": "会社",
+            "date": "日付",
+            "paper": "用紙",
+            "format": "形式",
+            "labels": "ラベル数",
+            "junctions": "ジャンクション数",
+            "generator": "生成ツール",
+            "boardSize": "外形サイズ",
+            "copperLayers": "銅箔層数",
+            "thickness": "板厚",
+            "tracks": "配線数",
+            "vias": "ビア数",
+            "zones": "ゾーン数",
+            "nodes": "接続ノード",
+            "source": "ソース",
+            "tool": "ツール",
+            "designRules": "デザインルール",
+            "netClasses": "ネットクラス",
+            "textVariables": "テキスト変数",
+            "name": "名前",
+            "clearance": "クリアランス",
+            "trackWidth": "配線幅",
+            "viaSize": "ビア径 / 穴径"
+        },
         "ic": {
             "layout": "Layout",
             "threeD": "3D",
@@ -764,6 +868,69 @@
             "missingSymbols": "シンボル",
             "missingSymbolsNote": "次の .sym が同じフォルダに無いため代替シンボルで描画しています:",
             "notXschem": "xschem 形式ではないため、テキストとして表示しています"
+        },
+        "loadingOriginal": "オリジナルを読み込み中",
+        "ebook": {
+            "nextPage": "次のページ",
+            "prevPage": "前のページ"
+        },
+        "excalidraw": {
+            "invalid": "Excalidraw シーンではありません",
+            "parseError": "シーンを読み込めませんでした"
+        },
+        "gzip": {
+            "binaryInner": "解凍後のファイルはバイナリです ({{size}})",
+            "decompressing": "解凍中…",
+            "downloadDecompressed": "解凍済みファイルをダウンロード",
+            "error": "解凍に失敗しました"
+        },
+        "har": {
+            "empty": "エントリがありません",
+            "invalid": "HAR ログが見つかりませんでした",
+            "method": "メソッド",
+            "name": "名前",
+            "requestCount": "{{count}} リクエスト",
+            "requestHeaders": "リクエストヘッダー",
+            "responseHeaders": "レスポンスヘッダー",
+            "size": "サイズ",
+            "status": "ステータス",
+            "time": "時間",
+            "type": "種類",
+            "waterfall": "ウォーターフォール"
+        },
+        "mediaInfoPanel": {
+            "analyzing": "メディア情報を解析中…",
+            "bitDepth": "ビット深度",
+            "bitrate": "ビットレート",
+            "channels": "チャンネル数",
+            "codec": "コーデック",
+            "colorSpace": "色空間",
+            "duration": "長さ",
+            "format": "フォーマット",
+            "frameRate": "フレームレート",
+            "height": "高さ",
+            "language": "言語",
+            "profile": "プロファイル",
+            "samplingRate": "サンプリングレート",
+            "title": "タイトル",
+            "title2": "メディア情報",
+            "width": "幅",
+            "writingApp": "作成アプリ"
+        },
+        "mhtml": {
+            "noHtml": "HTML パートが見つかりませんでした",
+            "parseError": "MHTML を解析できませんでした"
+        },
+        "mpegts": {
+            "unsupported": "このブラウザは MSE 再生に対応していません"
+        },
+        "msg": {
+            "parseError": "メッセージを解析できませんでした"
+        },
+        "plist": {
+            "binaryFormat": "バイナリ形式",
+            "parseError": "plist を解析できませんでした",
+            "xmlFormat": "XML 形式"
         }
     },
     "photos": {
@@ -1295,7 +1462,8 @@
             "face": "顔検出",
             "clip": "画像埋め込み (CLIP)",
             "whisper": "文字起こし (Whisper)",
-            "embedding": "RAG埋め込み (llama.cpp)"
+            "embedding": "RAG埋め込み (llama.cpp)",
+            "busy": "処理中"
         },
         "benchmarks": {
             "title": "ベンチマーク",
@@ -1360,6 +1528,7 @@
         }
     },
     "chat": {
+        "assistantLabel": "アシスタント",
         "title": "AI アシスタント",
         "subtitle": "AI ランタイム",
         "placeholder": "AIがファイルを検索",
@@ -1682,6 +1851,15 @@
                 "playbackRate": "再生速度を下げる / 上げる",
                 "turnPage": "ページを送る (綴じ方向に追従)"
             }
+        },
+        "appearance": {
+            "title": "外観",
+            "desc": "アプリのテーマを選びます。「システム」はOSの外観設定に追従します。",
+            "system": "システム",
+            "light": "ライト",
+            "dark": "ダーク",
+            "systemResolved": "現在システム設定に追従中: {{theme}}",
+            "viewerNote": "ファイルプレビュー(画像・動画・3D・コード)は、素材を中立な背景で見るため常にダーク表示です。"
         }
     },
     "setup": {
@@ -2020,6 +2198,19 @@
             "previewToggleInfo": "メディア情報の開閉",
             "previewDownload": "ダウンロード",
             "playerTranscript": "文字起こしパネルの開閉"
+        }
+    },
+    "errors": {
+        "boundary": {
+            "title": "ここで問題が発生しました",
+            "body": "この部分の表示が停止しました。他の画面に影響はありません。やり直すか、別のファイルを開いてください。",
+            "viewerTitle": "このファイルは表示できませんでした",
+            "retry": "やり直す",
+            "reload": "再読み込み",
+            "showDetails": "詳細を表示",
+            "hideDetails": "詳細を閉じる",
+            "staleBundleTitle": "アプリが更新されました",
+            "staleBundleBody": "このタブを開いている間に新しいバージョンが配信されたため、一部を読み込めませんでした。再読み込みしてください。"
         }
     }
 }

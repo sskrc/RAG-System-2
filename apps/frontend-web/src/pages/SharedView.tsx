@@ -674,13 +674,13 @@ const SharedView: React.FC = () => {
                     background: 'var(--surface-color)',
                     backdropFilter: 'var(--glass-blur)',
                     border: '1px solid var(--border-color)',
-                    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)'
+                    boxShadow: 'var(--shadow-lg)'
                 }}>
                     <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-primary)' }} />
                     <div style={{
                         fontSize: '18px',
                         fontWeight: 500,
-                        color: 'rgba(255, 255, 255, 0.8)',
+                        color: 'var(--text-primary)',
                         letterSpacing: '0.5px'
                     }}>
                         {t('shared.loading')}
@@ -694,11 +694,11 @@ const SharedView: React.FC = () => {
         const text = getUiText(t);
         return (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100vw', background: 'var(--bg-color)', color: 'var(--text-primary)', padding: '24px' }}>
-                <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid rgba(239, 68, 68, 0.2)', boxShadow: '0 20px 40px rgba(0,0,0,0.4)' }}>
-                    <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-                        <AlertCircle size={40} style={{ color: '#ef4444' }} />
+                <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--danger-border)', boxShadow: 'var(--shadow-lg)' }}>
+                    <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
+                        <AlertCircle size={40} style={{ color: 'var(--danger)' }} />
                     </div>
-                    <h1 style={{ fontSize: '28px', fontWeight: 800, marginBottom: '16px', color: '#ef4444' }}>{text.error.title}</h1>
+                    <h1 style={{ fontSize: '28px', fontWeight: 800, marginBottom: '16px', color: 'var(--danger)' }}>{text.error.title}</h1>
                     <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.6, marginBottom: '8px' }}>{text.error.subtitle}</p>
                     <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{error}</p>
                 </div>
@@ -716,8 +716,8 @@ const SharedView: React.FC = () => {
                     margin: 0,
                     width: '100vw',
                     height: 'var(--app-viewport-height)',
-                    background: '#0f1115',
-                    color: '#e5e7eb',
+                    background: 'var(--bg-color)',
+                    color: 'var(--text-primary)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -731,8 +731,8 @@ const SharedView: React.FC = () => {
                     animate={{ opacity: 1, y: 0 }}
                     style={{
                         width: 'min(92vw, 420px)',
-                        background: 'rgba(255,255,255,0.04)',
-                        border: '1px solid rgba(255,255,255,0.12)',
+                        background: 'var(--surface-hover)',
+                        border: '1px solid var(--border-color)',
                         borderRadius: '14px',
                         padding: '18px'
                     }}
@@ -741,7 +741,7 @@ const SharedView: React.FC = () => {
                         <Lock size={16} />
                         {text.title}
                     </div>
-                    <div style={{ color: '#94a3b8', fontSize: '12px', marginBottom: '12px' }}>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginBottom: '12px' }}>
                         {text.subtitle}
                     </div>
                     <form onSubmit={handleVerify} style={{ display: 'flex', gap: '8px' }}>
@@ -752,9 +752,9 @@ const SharedView: React.FC = () => {
                             placeholder={text.placeholder}
                             style={{
                                 flex: 1,
-                                background: '#0b0d11',
-                                color: '#fff',
-                                border: '1px solid rgba(255,255,255,0.16)',
+                                background: 'var(--bg-inset)',
+                                color: 'var(--text-primary)',
+                                border: '1px solid var(--border-strong)',
                                 borderRadius: '8px',
                                 padding: '9px 10px',
                                 fontSize: '13px'
@@ -765,8 +765,8 @@ const SharedView: React.FC = () => {
                             type="submit"
                             disabled={verifying}
                             style={{
-                                background: '#4f46e5',
-                                color: '#fff',
+                                background: 'var(--accent-solid)',
+                                color: 'var(--on-solid)',
                                 border: 'none',
                                 borderRadius: '8px',
                                 padding: '9px 12px',
@@ -778,7 +778,7 @@ const SharedView: React.FC = () => {
                             {verifying ? text.verifying : text.unlock}
                         </button>
                     </form>
-                    <div style={{ marginTop: '10px', color: '#fda4af', fontSize: '12px', minHeight: '16px' }}>
+                    <div style={{ marginTop: '10px', color: 'var(--danger)', fontSize: '12px', minHeight: '16px' }}>
                         {verifyError}
                     </div>
                 </motion.div>
@@ -834,8 +834,8 @@ const SharedView: React.FC = () => {
                     style={{
                         flexShrink: 0,
                         padding: isMobile ? '12px 12px 0' : '16px 24px 0',
-                        borderBottom: '1px solid rgba(255,255,255,0.08)',
-                        background: 'rgba(5,6,10,0.88)',
+                        borderBottom: '1px solid var(--border-color)',
+                        background: 'var(--panel-bg)',
                         backdropFilter: 'blur(18px)',
                         display: 'flex',
                         flexDirection: 'column',
@@ -866,7 +866,7 @@ const SharedView: React.FC = () => {
                             scrollbarWidth: 'none',
                             minWidth: 0,
                             paddingBottom: '10px',
-                            borderBottom: '1px solid rgba(255,255,255,0.08)'
+                            borderBottom: '1px solid var(--border-color)'
                         }}
                     >
                         {sharedPages.map((page, index) => {
@@ -884,7 +884,7 @@ const SharedView: React.FC = () => {
                                         borderTopLeftRadius: '12px',
                                         borderTopRightRadius: '12px',
                                         padding: isMobile ? '11px 14px' : '12px 16px',
-                                        background: isActive ? 'rgba(99, 102, 241, 0.14)' : 'transparent',
+                                        background: isActive ? 'var(--accent-soft)' : 'transparent',
                                         color: isActive ? 'white' : 'var(--text-muted)',
                                         fontSize: '13px',
                                         fontWeight: 700,
@@ -912,7 +912,7 @@ const SharedView: React.FC = () => {
                         overflowY: 'hidden',
                         scrollSnapType: 'x mandatory',
                         WebkitOverflowScrolling: 'touch',
-                        background: '#0a0a0f'
+                        background: 'var(--bg-color)'
                     }}
                 >
                     <section
@@ -933,7 +933,7 @@ const SharedView: React.FC = () => {
                                     width: 'min(80vw, 860px)',
                                     height: 'min(80vw, 860px)',
                                     transform: 'translateX(-50%)',
-                                    background: 'radial-gradient(circle, rgba(99, 102, 241, 0.16), rgba(99, 102, 241, 0.04) 35%, transparent 68%)',
+                                    background: 'radial-gradient(circle, var(--accent-soft), var(--accent-soft) 35%, transparent 68%)',
                                     filter: 'blur(12px)',
                                     pointerEvents: 'none',
                                     opacity: 0.85
@@ -956,7 +956,7 @@ const SharedView: React.FC = () => {
                             >
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '14px' : '18px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
-                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'rgba(99, 102, 241, 0.10)', borderRadius: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(99, 102, 241, 0.18)', boxShadow: '0 16px 28px -12px rgba(99, 102, 241, 0.18)', flexShrink: 0 }}>
+                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'var(--accent-soft)', borderRadius: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
                                         </div>
                                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -976,18 +976,18 @@ const SharedView: React.FC = () => {
                                     </p>
 
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                                        <span style={{ background: 'rgba(99, 102, 241, 0.1)', color: 'var(--accent-primary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}>
+                                        <span style={{ background: 'var(--accent-soft)', color: 'var(--accent-primary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}>
                                             {formatSize(info?.size || 0)}
                                         </span>
                                         {info?.mtime && (
-                                            <span style={{ background: 'rgba(255,255,255,0.05)', color: 'var(--text-muted)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px' }}>
+                                            <span style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px' }}>
                                                 {new Date(info.mtime * 1000).toLocaleDateString()}
                                             </span>
                                         )}
                                         {info?.expires_at && (
                                             <span
                                                 title={new Date(info.expires_at * 1000).toLocaleString()}
-                                                style={{ background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
+                                                style={{ background: 'var(--surface-active)', color: 'var(--text-secondary)', padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600 }}
                                             >
                                                 {t('shared.expires')}: {new Date(info.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                             </span>
@@ -999,7 +999,7 @@ const SharedView: React.FC = () => {
                                     <button
                                         onClick={handleDownload}
                                         className="ui-btn"
-                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 800, borderRadius: '18px', background: 'var(--accent-primary)', color: 'white', boxShadow: '0 18px 34px rgba(99, 102, 241, 0.24)', border: 'none' }}
+                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 800, borderRadius: '18px', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
@@ -1054,14 +1054,14 @@ const SharedView: React.FC = () => {
                                             title={ui.actions.downloadSelected}
                                             style={{
                                                 padding: isMobile ? '8px' : '8px 10px',
-                                                border: '1px solid rgba(255,255,255,0.1)',
+                                                border: '1px solid var(--border-color)',
                                                 borderRadius: '8px',
                                                 color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                 cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 gap: '8px',
-                                                background: 'rgba(255,255,255,0.05)',
+                                                background: 'var(--surface-hover)',
                                                 opacity: selectedFiles.length > 0 ? 1 : 0.55,
                                                 whiteSpace: 'nowrap'
                                             }}
@@ -1085,14 +1085,14 @@ const SharedView: React.FC = () => {
                                                     title={ui.actions.rename}
                                                     style={{
                                                         padding: isMobile ? '8px' : '8px 10px',
-                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                        border: '1px solid var(--border-color)',
                                                         borderRadius: '8px',
                                                         color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length === 1 ? 'pointer' : 'not-allowed',
                                                         display: 'flex',
                                                         alignItems: 'center',
                                                         gap: '8px',
-                                                        background: 'rgba(255,255,255,0.05)',
+                                                        background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length === 1 ? 1 : 0.55,
                                                         whiteSpace: 'nowrap'
                                                     }}
@@ -1109,14 +1109,14 @@ const SharedView: React.FC = () => {
                                                     title={ui.actions.delete}
                                                     style={{
                                                         padding: isMobile ? '8px' : '8px 10px',
-                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                        border: '1px solid var(--border-color)',
                                                         borderRadius: '8px',
                                                         color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
                                                         cursor: selectedFiles.length > 0 ? 'pointer' : 'not-allowed',
                                                         display: 'flex',
                                                         alignItems: 'center',
                                                         gap: '8px',
-                                                        background: 'rgba(255,255,255,0.05)',
+                                                        background: 'var(--surface-hover)',
                                                         opacity: selectedFiles.length > 0 ? 1 : 0.55,
                                                         whiteSpace: 'nowrap'
                                                     }}
@@ -1144,16 +1144,16 @@ const SharedView: React.FC = () => {
                                     style={{
                                         position: 'absolute',
                                         inset: isMobile ? '64px 12px 12px' : '72px 24px 24px',
-                                        border: '2px dashed rgba(99,102,241,0.8)',
+                                        border: '2px dashed var(--accent-border)',
                                         borderRadius: '12px',
-                                        background: 'rgba(15,23,42,0.72)',
-                                        color: 'white',
+                                        background: 'var(--accent-soft)',
+                                        color: 'var(--text-primary)',
                                         zIndex: 20,
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         pointerEvents: 'none',
-                                        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)',
+                                        boxShadow: 'inset 0 0 0 1px var(--border-color)',
                                     }}
                                 >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontWeight: 700 }}>
@@ -1280,7 +1280,7 @@ const SharedView: React.FC = () => {
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '20px 12px' : '40px' }}>
-            <div style={{ width: '100%', maxWidth: '800px', background: 'rgba(255,255,255,0.02)', borderRadius: '24px', padding: isMobile ? '12px' : '16px', border: '1px solid rgba(255,255,255,0.05)', boxShadow: '0 30px 60px rgba(0,0,0,0.5)', overflow: 'hidden' }}>
+            <div style={{ width: '100%', maxWidth: '800px', background: 'var(--surface-color)', borderRadius: '24px', padding: isMobile ? '12px' : '16px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}>
                 {info?.mime_type?.startsWith('image/') ? (
                     <img
                         src={rootPreviewUrl || rootContentUrl}

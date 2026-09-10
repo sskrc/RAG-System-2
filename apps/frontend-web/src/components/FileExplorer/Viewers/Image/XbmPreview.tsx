@@ -2,13 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { ZoomIn, ZoomOut, RefreshCw, Maximize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface XbmPreviewProps {
     fileUuid: string;
+    shareToken?: string;
 }
 
-export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid }) => {
+export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [loading, setLoading] = useState(true);
@@ -71,7 +74,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid }) => {
         const fetchXbm = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(`/api/fs/files/${fileUuid}`, {
+                const response = await axios.get(contentUrl(fileUuid), {
                     responseType: 'text'
                 });
 
@@ -136,7 +139,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid }) => {
         };
 
         fetchXbm();
-    }, [fileUuid, t]);
+    }, [fileUuid, t, contentUrl]);
 
     const handleMouseDown = (e: React.MouseEvent) => {
         if (e.button === 0) {

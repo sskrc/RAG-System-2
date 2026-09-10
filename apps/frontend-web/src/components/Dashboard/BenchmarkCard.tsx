@@ -31,27 +31,27 @@ const getServicePalette = (state: ServiceState) => {
         case 'warning':
             return {
                 accent: '#fbbf24',
-                background: 'rgba(251, 191, 36, 0.08)',
-                border: 'rgba(251, 191, 36, 0.24)',
+                background: 'var(--warning-soft)',
+                border: 'var(--warning-border)',
             };
         case 'not_monitored':
             return {
                 accent: '#94a3b8',
-                background: 'rgba(148, 163, 184, 0.06)',
-                border: 'rgba(148, 163, 184, 0.2)',
+                background: 'var(--surface-hover)',
+                border: 'var(--border-strong)',
             };
         case 'not_configured':
             return {
                 accent: '#94a3b8',
-                background: 'rgba(148, 163, 184, 0.08)',
-                border: 'rgba(148, 163, 184, 0.18)',
+                background: 'var(--surface-active)',
+                border: 'var(--border-strong)',
             };
         case 'down':
         default:
             return {
                 accent: '#f87171',
-                background: 'rgba(248, 113, 113, 0.08)',
-                border: 'rgba(248, 113, 113, 0.24)',
+                background: 'var(--danger-soft)',
+                border: 'var(--danger-border)',
             };
     }
 };
@@ -104,8 +104,8 @@ const getBenchmarkDevicePalette = (value: string) => {
 
     return {
         accent: '#93c5fd',
-        background: 'rgba(59, 130, 246, 0.10)',
-        border: 'rgba(59, 130, 246, 0.24)',
+        background: 'var(--info-soft)',
+        border: 'var(--info-border)',
     };
 };
 
@@ -209,7 +209,7 @@ const BenchmarkCard: React.FC<{
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span style={{
                         fontSize: '11px',
-                        background: 'rgba(255,255,255,0.04)',
+                        background: 'var(--surface-hover)',
                         color: 'var(--text-secondary)',
                         padding: '2px 8px',
                         borderRadius: '10px',
@@ -246,7 +246,7 @@ const BenchmarkCard: React.FC<{
                             style={{
                                 padding: isMobile ? '12px' : '12px 14px',
                                 borderRadius: isMobile ? '14px' : '12px',
-                                background: 'rgba(255,255,255,0.02)',
+                                background: 'var(--surface-color)',
                                 border: `1px solid ${palette.border}`,
                                 display: 'flex',
                                 flexDirection: 'column',
@@ -325,7 +325,7 @@ const BenchmarkCard: React.FC<{
                             {item.error && (
                                 <div style={{
                                     fontSize: '11px',
-                                    color: '#f87171',
+                                    color: 'var(--danger)',
                                     lineHeight: 1.5,
                                     wordBreak: 'break-word',
                                 }}>
@@ -348,9 +348,9 @@ const BenchmarkCard: React.FC<{
                                             fontSize: '10px',
                                             fontWeight: 700,
                                             letterSpacing: '0.04em',
-                                            color: '#cbd5e1',
-                                            background: 'rgba(255,255,255,0.04)',
-                                            border: '1px solid rgba(255,255,255,0.08)',
+                                            color: 'var(--text-secondary)',
+                                            background: 'var(--surface-hover)',
+                                            border: '1px solid var(--border-color)',
                                             borderRadius: '999px',
                                             padding: '4px 8px',
                                             whiteSpace: 'nowrap',
@@ -367,9 +367,9 @@ const BenchmarkCard: React.FC<{
                                         fontSize: '10px',
                                         fontWeight: 700,
                                         letterSpacing: '0.04em',
-                                        color: '#cbd5e1',
-                                        background: 'rgba(255,255,255,0.04)',
-                                        border: '1px solid rgba(255,255,255,0.08)',
+                                        color: 'var(--text-secondary)',
+                                        background: 'var(--surface-hover)',
+                                        border: '1px solid var(--border-color)',
                                         borderRadius: '999px',
                                         padding: '4px 8px',
                                         whiteSpace: 'nowrap',
@@ -383,9 +383,9 @@ const BenchmarkCard: React.FC<{
                                         fontSize: '10px',
                                         fontWeight: 700,
                                         letterSpacing: '0.04em',
-                                        color: '#cbd5e1',
-                                        background: 'rgba(255,255,255,0.04)',
-                                        border: '1px solid rgba(255,255,255,0.08)',
+                                        color: 'var(--text-secondary)',
+                                        background: 'var(--surface-hover)',
+                                        border: '1px solid var(--border-color)',
                                         borderRadius: '999px',
                                         padding: '4px 8px',
                                         whiteSpace: 'nowrap',
@@ -423,7 +423,7 @@ const BenchmarkCard: React.FC<{
                                                         cursor: 'help',
                                                         background: active
                                                             ? color
-                                                            : 'rgba(255, 255, 255, 0.12)',
+                                                            : 'var(--surface-active)',
                                                         boxShadow: active
                                                             ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
                                                             : 'none',

@@ -1,10 +1,16 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
 
 type CreateItemKind = 'folder' | 'file';
+
+/** Directories first, then case-insensitive name order. */
+const sortInodes = (items: Inode[]): Inode[] => [...items].sort((a, b) => {
+    if (a.kind === b.kind) return a.name.localeCompare(b.name);
+    return a.kind === 'Directory' ? -1 : 1;
+});
 
 const createRenameConflictError = (message: string) => {
     const error = new Error(message) as Error & { code?: string };
@@ -32,6 +38,17 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const [downloadLoading, setDownloadLoading] = useState(false);
     const activeEventSourceRef = useRef<EventSource | null>(null);
+    const flushHandleRef = useRef<number | null>(null);
+
+    const cancelPendingFlush = useCallback(() => {
+        if (flushHandleRef.current !== null) {
+            cancelAnimationFrame(flushHandleRef.current);
+            flushHandleRef.current = null;
+        }
+    }, []);
+
+    // Stop a frame callback from firing into an unmounted component.
+    useEffect(() => cancelPendingFlush, [cancelPendingFlush]);
 
     const [conflictInfo, setConflictInfo] = useState<{
         name: string;
@@ -46,6 +63,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         if (activeEventSourceRef.current) {
             activeEventSourceRef.current.close();
         }
+        cancelPendingFlush();
 
         if (!silent) {
             setLoading(true);
@@ -56,19 +74,24 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         const eventSource = new EventSource(`/api/fs/metadata/${ino}/children/events`, { withCredentials: true });
         activeEventSourceRef.current = eventSource;
 
-        const updateState = () => {
-            const sorted = [...receivedItems].sort((a, b) => {
-                if (a.kind === b.kind) return a.name.localeCompare(b.name);
-                return a.kind === 'Directory' ? -1 : 1;
-            });
-            setFiles(sorted);
+        // The stream delivers one entry per message. Sorting and re-rendering
+        // per entry is O(N^2 log N) — a 5,000-file folder froze the tab. Batch
+        // instead: coalesce arrivals into a single flush per animation frame.
+        const flush = () => {
+            flushHandleRef.current = null;
+            setFiles(sortInodes(receivedItems));
+        };
+
+        const scheduleFlush = () => {
+            if (flushHandleRef.current !== null) return;
+            flushHandleRef.current = requestAnimationFrame(flush);
         };
 
         eventSource.onmessage = (e) => {
             try {
                 const data = JSON.parse(e.data);
                 receivedItems.push(data);
-                updateState();
+                scheduleFlush();
             } catch (err) {
                 console.error('Failed to parse SSE item:', err);
             }
@@ -79,6 +102,9 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             if (activeEventSourceRef.current === eventSource) {
                 activeEventSourceRef.current = null;
             }
+            // Render whatever the last frame did not pick up.
+            cancelPendingFlush();
+            setFiles(sortInodes(receivedItems));
             if (!silent) setLoading(false);
         });
 
@@ -88,9 +114,11 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             if (activeEventSourceRef.current === eventSource) {
                 activeEventSourceRef.current = null;
             }
-            
+            cancelPendingFlush();
+
             // If we already have items, maybe it just finished without 'end' or failed halfway
             if (receivedItems.length > 0) {
+                setFiles(sortInodes(receivedItems));
                 if (!silent) setLoading(false);
                 return;
             }
@@ -98,17 +126,13 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             // Fallback to JSON
             try {
                 const resp = await axios.get(`/api/fs/metadata/${ino}/children`);
-                const sorted = resp.data.sort((a: Inode, b: Inode) => {
-                    if (a.kind === b.kind) return a.name.localeCompare(b.name);
-                    return a.kind === 'Directory' ? -1 : 1;
-                });
-                setFiles(sorted);
+                setFiles(sortInodes(resp.data));
             } catch (jsonErr) {
                 console.error('Failed to fetch files (JSON fallback):', jsonErr);
             }
             if (!silent) setLoading(false);
         };
-    }, [setLoading, setFiles]);
+    }, [cancelPendingFlush, setLoading, setFiles]);
 
     const getDefaultCreateName = useCallback((kind: CreateItemKind) => (
         kind === 'file' ? t('hooks.newFileDefault') : t('hooks.newFolderDefault')

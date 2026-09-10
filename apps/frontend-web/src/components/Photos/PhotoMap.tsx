@@ -22,6 +22,9 @@ interface ClusterBucket {
   items: PhotoGeoAsset[];
 }
 
+/* Self-contained dark map skin. The tile pane is darkened with a CSS filter, so
+   the controls and markers below keep fixed light-on-dark colors in both themes;
+   themed tokens would put dark text on these permanently dark chips. */
 const PHOTO_MAP_STYLES = `
 .photo-map-container { width: 100%; height: 100%; background: #0b0d16; outline: none; }
 .photo-map-container .leaflet-tile-pane { filter: brightness(0.78) saturate(0.72) contrast(1.02); }

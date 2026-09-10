@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface NetronPreviewProps {
     fileUuid: string;
@@ -28,17 +29,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
     // and the model URL we want it to load via the ?url= parameter
     const netronBaseUrl = '/netron/index.html';
 
-    const resolveModelUrl = () => {
-        let url = '';
-        if (shareToken) {
-            url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        } else {
-            url = `/api/fs/files/${fileUuid}`;
-        }
-        return window.location.origin + url;
-    };
+    const resolveModelUrl = () => window.location.origin + buildContentUrl(fileUuid, shareToken);
 
     const modelUrl = resolveModelUrl();
     const resolvedIdentifier = filename || `${fileUuid}`;

@@ -6,10 +6,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface PsdPreviewProps {
     fileUuid: string;
     filename: string;
+    shareToken?: string;
 }
 
 interface LayerNode extends Layer {
@@ -23,8 +25,9 @@ interface LayerNode extends Layer {
     buffer?: HTMLCanvasElement;
 }
 
-export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename }) => {
+export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [psdData, setPsdData] = useState<Psd | null>(null);
@@ -60,7 +63,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename }) =>
         const fetchPsd = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(`/api/fs/files/${fileUuid}`, {
+                const response = await axios.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
                     onDownloadProgress: (progressEvent) => {
                         if (progressEvent.total) {
@@ -144,7 +147,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename }) =>
         };
 
         fetchPsd();
-    }, [fileUuid, t, clearRenderBuffers]);
+    }, [fileUuid, t, clearRenderBuffers, contentUrl]);
 
     // 初期表示設定 (Fit to Screen)
     useEffect(() => {

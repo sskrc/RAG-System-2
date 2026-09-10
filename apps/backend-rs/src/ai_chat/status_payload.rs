@@ -342,13 +342,11 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
                 .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
         }
     };
-    let ollama = probe_ollama(state, &base_url).await;
     let qdrant_base_url = std::env::var("QDRANT_URL")
         .ok()
         .map(|value| value.trim().trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_QDRANT_URL.to_string());
-    let qdrant = probe_qdrant(state, &qdrant_base_url).await;
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
     let endpoints = crate::common::config::resolve_ai_endpoints(
@@ -360,7 +358,14 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         .map(|endpoint| endpoint.url.clone())
         .or_else(|| crate::common::config::default_service_url("yomitoku"))
         .unwrap_or_default();
-    let ai_worker = probe_ai_worker(state, &ai_worker_base_url).await;
+    // All three probes carry their own 2s timeout; run them concurrently so
+    // the endpoint's worst case stays one timeout instead of their sum. The
+    // dashboard gives this call 2s in total.
+    let (ollama, qdrant, ai_worker) = tokio::join!(
+        probe_ollama(state, &base_url),
+        probe_qdrant(state, &qdrant_base_url),
+        probe_ai_worker(state, &ai_worker_base_url),
+    );
     let benchmarks = state
         .startup_benchmarks
         .read()

@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import en from '../en/translation.json';
+import ja from '../ja/translation.json';
+
+/**
+ * i18n key coverage, enforced instead of documented.
+ *
+ * `errors.boundary.*` shipped without any entry here, and because those calls
+ * pass no fallback i18next rendered the raw key: the error screen said
+ * "errors.boundary.title". A one-off audit script would have caught it once;
+ * this catches it on every `pnpm test`.
+ */
+
+const SRC = join(fileURLToPath(new URL('../../', import.meta.url)));
+
+/** Every `t('some.key'...)` with a literal key. Template literals are dynamic and skipped. */
+const KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.-]+)\1/g;
+
+const collectSourceFiles = (dir: string, out: string[] = []) => {
+    for (const entry of readdirSync(dir)) {
+        const path = join(dir, entry);
+        if (statSync(path).isDirectory()) {
+            // The catalogs themselves, and the vendored libraries, hold no t() calls.
+            if (entry === 'locales' || entry === 'lib' || entry === 'libs') continue;
+            collectSourceFiles(path, out);
+        } else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) {
+            out.push(path);
+        }
+    }
+    return out;
+};
+
+const usedKeys = () => {
+    const keys = new Map<string, string>();
+    for (const file of collectSourceFiles(SRC)) {
+        const source = readFileSync(file, 'utf-8');
+        for (const match of source.matchAll(KEY_CALL)) {
+            if (!keys.has(match[2])) keys.set(match[2], file.slice(SRC.length));
+        }
+    }
+    return keys;
+};
+
+/** Flattened paths, including the intermediate objects (`returnObjects: true` reads those). */
+const flatten = (value: unknown, prefix = '', out = new Set<string>()) => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+            const path = prefix ? `${prefix}.${key}` : key;
+            out.add(path);
+            flatten(child, path, out);
+        }
+    }
+    return out;
+};
+
+const EN = flatten(en);
+const JA = flatten(ja);
+
+describe('translation catalogs', () => {
+    it('define every key the source resolves statically', () => {
+        const missing: string[] = [];
+        for (const [key, file] of usedKeys()) {
+            const gaps = [!EN.has(key) && 'en', !JA.has(key) && 'ja'].filter(Boolean);
+            if (gaps.length) missing.push(`${key} (missing in ${gaps.join(', ')}) — ${file}`);
+        }
+        expect(missing).toEqual([]);
+    });
+
+    it('keeps en and ja in sync', () => {
+        expect([...EN].filter((key) => !JA.has(key)).sort()).toEqual([]);
+        expect([...JA].filter((key) => !EN.has(key)).sort()).toEqual([]);
+    });
+
+    it('resolves the error boundary strings, which have no inline fallback', () => {
+        for (const key of [
+            'errors.boundary.title',
+            'errors.boundary.body',
+            'errors.boundary.viewerTitle',
+            'errors.boundary.retry',
+            'errors.boundary.reload',
+            'errors.boundary.showDetails',
+            'errors.boundary.hideDetails',
+            'errors.boundary.staleBundleTitle',
+            'errors.boundary.staleBundleBody',
+        ]) {
+            expect(EN.has(key), `${key} missing in en`).toBe(true);
+            expect(JA.has(key), `${key} missing in ja`).toBe(true);
+        }
+    });
+});

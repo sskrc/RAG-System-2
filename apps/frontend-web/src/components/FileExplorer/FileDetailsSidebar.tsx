@@ -153,7 +153,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             )}
                             <button
                                 onClick={() => onDelete(selectedFiles)}
-                                style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 4 }}
+                                style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
                             >
                                 <Trash2 size={18} />
                             </button>
@@ -200,7 +200,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             <button
                                 onClick={() => onDelete(selectedFiles)}
                                 title={t('sidebar.deleteSelected')}
-                                style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 4 }}
+                                style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
                             >
                                 <Trash2 size={18} />
                             </button>
@@ -227,17 +227,24 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                     return (
                         <>
                             <div style={{ textAlign: 'center' }}>
+                                {/* No plate behind this: Thumbnail shows a plain
+                                    glyph for anything without a thumbnail, and a
+                                    tinted rounded box around a glyph reads as an
+                                    empty picture frame. The box stays as a fixed
+                                    slot so the heading below it does not move,
+                                    and the fallback glyph is sized to fill it
+                                    rather than take the grid-calibrated 40%. */}
                                 <div style={{
                                     width: '64px',
                                     height: '64px',
-                                    borderRadius: '16px',
-                                    background: 'var(--surface-color)',
+                                    borderRadius: '8px',
+                                    overflow: 'hidden',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                     margin: '0 auto 16px'
                                 }}>
-                                    <Thumbnail file={selectedFile} size={64} />
+                                    <Thumbnail file={selectedFile} size={64} fallbackIconSize={48} />
                                 </div>
                                 <h4 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '4px', wordBreak: 'break-all', userSelect: 'none' }}>{selectedFile.name}</h4>
                                 <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>{selectedFile.kind} • {formatSize(selectedFile.size)}</p>
@@ -248,7 +255,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         className="glass"
                                         style={{
                                             padding: '8px 16px',
-                                            border: '1px solid rgba(255,255,255,0.1)',
+                                            border: '1px solid var(--border-color)',
                                             borderRadius: '8px',
                                             color: downloadLoading ? 'var(--text-muted)' : 'var(--text-primary)',
                                             fontSize: '13px',
@@ -258,18 +265,18 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                             alignItems: 'center',
                                             gap: '8px',
                                             transition: 'all 0.2s ease',
-                                            background: 'rgba(255,255,255,0.05)'
+                                            background: 'var(--surface-hover)'
                                         }}
                                         onMouseEnter={(e) => {
                                             if (!downloadLoading) {
-                                                e.currentTarget.style.background = 'rgba(255,255,255,0.1)';
-                                                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)';
+                                                e.currentTarget.style.background = 'var(--surface-active)';
+                                                e.currentTarget.style.borderColor = 'var(--border-strong)';
                                             }
                                         }}
                                         onMouseLeave={(e) => {
                                             if (!downloadLoading) {
-                                                e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
-                                                e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
+                                                e.currentTarget.style.background = 'var(--surface-hover)';
+                                                e.currentTarget.style.borderColor = 'var(--border-color)';
                                             }
                                         }}
                                     >
@@ -292,7 +299,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                     onClick={() => setMidiOptionsOpen(p => !p)}
                                                     style={{
                                                         background: 'transparent',
-                                                        border: '1px solid rgba(255,255,255,0.08)',
+                                                        border: '1px solid var(--border-color)',
                                                         borderRadius: '6px',
                                                         color: 'var(--text-muted)',
                                                         cursor: 'pointer',
@@ -302,8 +309,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                         transition: 'all 0.2s ease',
                                                         marginLeft: '4px'
                                                     }}
-                                                    onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.15)'; }}
-                                                    onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.08)'; }}
+                                                    onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.borderColor = 'var(--text-muted)'; }}
+                                                    onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'var(--text-muted)'; }}
                                                     title={t('sidebar.otherOptions')}
                                                 >
                                                     <MoreVertical size={16} />
@@ -316,8 +323,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             top: '100%',
                                                             right: 0,
                                                             marginTop: '4px',
-                                                            background: '#1e1e2e',
-                                                            border: '1px solid rgba(255,255,255,0.12)',
+                                                            background: 'var(--bg-elevated)',
+                                                            border: '1px solid var(--border-color)',
                                                             borderRadius: '8px',
                                                             padding: '4px',
                                                             zIndex: 100,
@@ -349,7 +356,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         gap: '8px',
                                                                         transition: 'background 0.15s ease'
                                                                     }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     {splitLoading ? (
@@ -379,7 +386,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         gap: '8px',
                                                                         transition: 'background 0.15s ease'
                                                                     }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Music size={14} />
@@ -408,7 +415,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         gap: '8px',
                                                                         transition: 'background 0.15s ease'
                                                                     }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Film size={14} />
@@ -437,7 +444,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     gap: '8px',
                                                                     transition: 'background 0.15s ease'
                                                                 }}
-                                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                             >
                                                                 <Sparkles size={14} />
@@ -466,7 +473,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         gap: '8px',
                                                                         transition: 'background 0.15s ease'
                                                                     }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Gamepad2 size={14} />
@@ -494,7 +501,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         gap: '8px',
                                                                         transition: 'background 0.15s ease'
                                                                     }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.06)'; }}
+                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
                                                                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Globe size={14} />
@@ -647,7 +654,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                 if (metadataLoading) {
                                     return (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '12px', padding: '10px' }}>
                                                 <RotateCcw size={14} className="animate-spin" />
                                                 <span>{t('sidebar.loadingMetadata')}</span>
@@ -659,7 +666,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 if (!hasAny) return null;
 
                                 return (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                                         {title && <MetadataItem icon={<Music size={14} />} label={t('sidebar.richMetadata.title')} value={title} compact variant="row" />}
                                         {artist && <MetadataItem icon={<User size={14} />} label={t('sidebar.richMetadata.artist')} value={artist} compact variant="row" />}
                                         {album && <MetadataItem icon={<Box size={14} />} label={t('sidebar.richMetadata.album')} value={album} compact variant="row" />}
@@ -736,14 +743,14 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     {(p.has_password || p.expires_at) && (
                                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                                                                             {p.has_password && (
-                                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(129,140,248,0.12)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                                                     <LockIcon size={10} />
                                                                                 </span>
                                                                             )}
                                                                             {p.expires_at && (
                                                                                 <span
                                                                                     title={new Date(p.expires_at * 1000).toLocaleString()}
-                                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
+                                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
                                                                                 >
                                                                                     <Calendar size={10} />
                                                                                     <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
@@ -761,8 +768,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     style={{
                                                                         padding: '1px 4px',
                                                                         borderRadius: '4px',
-                                                                        background: 'rgba(79, 70, 229, 0.1)',
-                                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                                        background: 'var(--accent-soft)',
+                                                                        border: '1px solid var(--border-color)',
                                                                         color: 'var(--accent-primary)',
                                                                         cursor: 'pointer',
                                                                         display: 'inline-flex',
@@ -782,8 +789,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     style={{
                                                                         padding: '1px 4px',
                                                                         borderRadius: '4px',
-                                                                        background: 'rgba(79, 70, 229, 0.1)',
-                                                                        border: '1px solid rgba(255,255,255,0.1)',
+                                                                        background: 'var(--accent-soft)',
+                                                                        border: '1px solid var(--border-color)',
                                                                         color: 'var(--accent-primary)',
                                                                         cursor: 'pointer',
                                                                         display: 'inline-flex',
@@ -805,9 +812,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     style={{
                                                                         padding: '1px 4px',
                                                                         borderRadius: '4px',
-                                                                        background: 'rgba(239, 68, 68, 0.1)',
-                                                                        border: '1px solid rgba(239, 68, 68, 0.25)',
-                                                                        color: 'rgba(239, 68, 68, 0.9)',
+                                                                        background: 'var(--danger-soft)',
+                                                                        border: '1px solid var(--danger-border)',
+                                                                        color: 'var(--danger)',
                                                                         cursor: 'pointer',
                                                                         display: 'inline-flex',
                                                                         alignItems: 'center',
@@ -887,7 +894,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 className="glass"
                                 style={{
                                     padding: '8px 16px',
-                                    border: '1px solid rgba(255,255,255,0.1)',
+                                    border: '1px solid var(--border-color)',
                                     borderRadius: '8px',
                                     color: downloadLoading ? 'var(--text-muted)' : 'var(--text-primary)',
                                     fontSize: '13px',
@@ -898,18 +905,18 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     gap: '8px',
                                     margin: '0 auto',
                                     transition: 'all 0.2s ease',
-                                    background: 'rgba(255,255,255,0.05)'
+                                    background: 'var(--surface-hover)'
                                 }}
                                 onMouseEnter={(e) => {
                                     if (!downloadLoading) {
-                                        e.currentTarget.style.background = 'rgba(255,255,255,0.1)';
-                                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.2)';
+                                        e.currentTarget.style.background = 'var(--surface-active)';
+                                        e.currentTarget.style.borderColor = 'var(--border-strong)';
                                     }
                                 }}
                                 onMouseLeave={(e) => {
                                     if (!downloadLoading) {
-                                        e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
-                                        e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)';
+                                        e.currentTarget.style.background = 'var(--surface-hover)';
+                                        e.currentTarget.style.borderColor = 'var(--border-color)';
                                     }
                                 }}
                             >
@@ -927,7 +934,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     className="glass"
                                     style={{
                                         padding: '8px 16px',
-                                        border: '1px solid rgba(99, 102, 241, 0.25)',
+                                        border: '1px solid var(--accent-border)',
                                         borderRadius: '8px',
                                         color: 'var(--text-primary)',
                                         fontSize: '13px',
@@ -938,15 +945,15 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         gap: '8px',
                                         margin: '12px auto 0',
                                         transition: 'all 0.2s ease',
-                                        background: 'rgba(99, 102, 241, 0.12)'
+                                        background: 'var(--accent-soft)'
                                     }}
                                     onMouseEnter={(e) => {
-                                        e.currentTarget.style.background = 'rgba(99, 102, 241, 0.18)';
-                                        e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.4)';
+                                        e.currentTarget.style.background = 'var(--accent-soft)';
+                                        e.currentTarget.style.borderColor = 'var(--accent-border)';
                                     }}
                                     onMouseLeave={(e) => {
-                                        e.currentTarget.style.background = 'rgba(99, 102, 241, 0.12)';
-                                        e.currentTarget.style.borderColor = 'rgba(99, 102, 241, 0.25)';
+                                        e.currentTarget.style.background = 'var(--accent-soft)';
+                                        e.currentTarget.style.borderColor = 'var(--accent-border)';
                                     }}
                                 >
                                     <Film size={16} />
@@ -955,13 +962,24 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             )}
                         </div>
 
-                        <div className="glass" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <div className="glass" style={{ padding: '16px', background: 'var(--surface-color)' }}>
                             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '12px' }}>{t('sidebar.selectedItems')}</p>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
                                 {selectedFiles.slice(0, 5).map(f => (
                                     <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
-                                        <div style={{ width: 14 }}>
-                                            <Thumbnail file={f} size={14} />
+                                        {/* Needs an explicit height: .thumbnail-image
+                                            is height:100%, so against an auto-height
+                                            parent the image collapsed to nothing. And
+                                            40% of 14px is a 5px glyph, i.e. invisible. */}
+                                        <div style={{
+                                            width: 14,
+                                            height: 14,
+                                            flexShrink: 0,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center'
+                                        }}>
+                                            <Thumbnail file={f} size={14} fallbackIconSize={14} />
                                         </div>
                                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
                                     </div>

@@ -79,7 +79,7 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                     justifyContent: 'space-between',
                     gap: '10px',
                     padding: compact ? '3px 0' : '5px 0',
-                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    borderBottom: '1px solid var(--border-color)',
                     userSelect: 'none'
                 }}
             >

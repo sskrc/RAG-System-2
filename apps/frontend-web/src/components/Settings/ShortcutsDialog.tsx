@@ -109,7 +109,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 padding: '3px 7px',
                 borderRadius: '6px',
                 border: '1px solid var(--border-color)',
-                background: 'rgba(255, 255, 255, 0.06)',
+                background: 'var(--surface-hover)',
                 boxShadow: 'inset 0 -1px 0 rgba(0, 0, 0, 0.25)',
                 fontSize: '12px',
                 fontFamily: 'inherit',
@@ -170,7 +170,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                         gap: '12px',
                         padding: '0 14px',
                         borderBottom: '1px solid var(--border-color)',
-                        background: 'rgba(255,255,255,0.04)',
+                        background: 'var(--surface-hover)',
                         flexShrink: 0,
                     }}
                 >
@@ -234,7 +234,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                         justifyContent: 'space-between',
                                         gap: '16px',
                                         padding: '7px 0',
-                                        borderTop: index === 0 ? 'none' : '1px solid rgba(255,255,255,0.05)',
+                                        borderTop: index === 0 ? 'none' : '1px solid var(--border-color)',
                                         flexDirection: isMobile ? 'column' : 'row',
                                     }}
                                 >

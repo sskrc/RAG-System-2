@@ -197,6 +197,9 @@ fn llama_embedding_http_client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(5))
             .pool_idle_timeout(std::time::Duration::from_secs(60))
+            // A batch of long texts is legitimately slow, but without an
+            // upper bound a wedged llama-server stalls the caller forever.
+            .timeout(std::time::Duration::from_secs(300))
             .build()
             .expect("failed to build llama embedding HTTP client")
     })

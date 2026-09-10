@@ -2,6 +2,7 @@ import React from 'react';
 import Editor from '@monaco-editor/react';
 import { useTranslation } from 'react-i18next';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface IpynbCell {
     cell_type: 'markdown' | 'code' | 'raw';
@@ -20,10 +21,13 @@ interface IpynbData {
 interface IpynbPreviewProps {
     fileUuid: string;
     filename: string;
+    shareToken?: string;
+    shareSubPath?: string;
 }
 
-const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid }) => {
+const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, shareSubPath }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken, shareSubPath });
     const [data, setData] = React.useState<IpynbData | null>(null);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState<string | null>(null);
@@ -31,7 +35,7 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid }) => {
     React.useEffect(() => {
         const fetchContent = async () => {
             try {
-                const response = await fetch(`/api/fs/files/${fileUuid}`);
+                const response = await fetch(contentUrl(fileUuid));
                 if (!response.ok) throw new Error('Failed to fetch notebook content');
                 const json = await response.json();
                 setData(json);
@@ -42,7 +46,7 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid }) => {
             }
         };
         fetchContent();
-    }, [fileUuid]);
+    }, [contentUrl, fileUuid]);
 
     if (loading) {
         return (

@@ -1,15 +1,25 @@
 @import "./widgets.css";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+/* No webfont @import: this ships as a self-hosted product and often runs on a
+   LAN with no route to fonts.googleapis.com, where the request just stalls and
+   blocks first paint. Inter is still preferred when the machine has it; the
+   rest of the stack are the system UI faces it was chosen to resemble. */
+
+/* ---------------------------------------------------------------------------
+   Design tokens.
+
+   Non-color tokens live on :root. Every color is defined twice - once for each
+   theme - and NEVER only inside an attribute block, so a token always resolves.
+   `[data-theme]` is matched at any depth (not just :root) on purpose: a subtree
+   can pin itself to one theme by carrying the attribute, which is how the file
+   viewers stay dark while the app chrome follows the user's choice.
+
+   ThemeProvider resolves the "system" preference in JS and always stamps an
+   explicit data-theme on <html>, so CSS never has to guess. The bare :root
+   values below are the dark palette, which is what a no-JS first paint gets.
+   --------------------------------------------------------------------------- */
 
 :root {
-  --bg-color: #05060a;
-  --surface-color: rgba(255, 255, 255, 0.03);
-  --border-color: rgba(255, 255, 255, 0.1);
-  --accent-primary: #818cf8;
-  --accent-secondary: #c084fc;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
   --glass-blur: blur(16px);
   --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -25,6 +35,145 @@
   --app-viewport-width: 100vw;
   --app-viewport-top: 0px;
   --app-viewport-left: 0px;
+}
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces, from the page floor upward */
+  --bg-color: #05060a;
+  --bg-elevated: #0d0f16;
+  --bg-raised: #161923;
+  --bg-inset: #03040a;
+  --surface-color: rgba(255, 255, 255, 0.03);
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.1);
+  --overlay-scrim: rgba(4, 6, 15, 0.72);
+  --code-bg: #1e1e2e;
+
+  /* Translucent chrome that sits over the app with a backdrop blur: modal
+     panels, bottom sheets. Kept translucent (not --bg-elevated) so the glass
+     effect survives the theme switch. */
+  --panel-bg: rgba(20, 20, 30, 0.85);
+  --panel-strong: rgba(21, 24, 35, 0.96);
+  /* Selected pill inside a segmented control. Needs its own value: a plain
+     surface tint reads as almost nothing against --bg-inset in either theme. */
+  --segment-active: rgba(255, 255, 255, 0.16);
+  --sheet-top: rgba(21, 24, 35, 0.98);
+  --sheet-bottom: rgba(13, 16, 24, 0.98);
+
+  --border-color: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  /* Separator between rows of a dense list. Deliberately far weaker than
+     --border-color: drawn once per row, full strength reads as banding rather
+     than as structure. */
+  --border-hairline: rgba(255, 255, 255, 0.05);
+  /* Inner ring on the row/card holding keyboard focus. */
+  --focus-ring: rgba(255, 255, 255, 0.16);
+  /* Bar pinned above a scrolling list (column headers, table heads). */
+  --bar-sunken: rgba(0, 0, 0, 0.28);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-on-accent: #ffffff;
+
+  --accent-primary: #818cf8;
+  --accent-secondary: #c084fc;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --accent-border: rgba(129, 140, 248, 0.4);
+
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.35);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --success-border: rgba(52, 211, 153, 0.35);
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.14);
+  --info-border: rgba(96, 165, 250, 0.35);
+
+  /* Solid fills. Kept dark enough for white text in BOTH themes, because a
+     filled button cannot borrow the page background the way tinted status
+     text can. --on-solid is the label color that goes on any of them. */
+  --accent-solid: #6366f1;
+  --danger-solid: #ef4444;
+  --warning-solid: #d97706;
+  --success-solid: #10b981;
+  --info-solid: #3b82f6;
+  --on-solid: #ffffff;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg-color: #f6f7fb;
+  --bg-elevated: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-inset: #eceef4;
+  /* Elevation in a light theme runs UP toward white, not down toward grey: a
+     card tinted darker than the page reads as a hole punched in it. So the
+     resting fill whitens, while the pointer states stay darkening tints -
+     which is what a hover has to do to register on top of a white card. */
+  --surface-color: rgba(255, 255, 255, 0.72);
+  --surface-hover: rgba(15, 23, 42, 0.06);
+  --surface-active: rgba(15, 23, 42, 0.1);
+  --overlay-scrim: rgba(15, 23, 42, 0.4);
+  --code-bg: #f1f3f9;
+
+  --panel-bg: rgba(255, 255, 255, 0.9);
+  --panel-strong: rgba(255, 255, 255, 0.97);
+  --segment-active: #ffffff;
+  --sheet-top: rgba(255, 255, 255, 0.98);
+  --sheet-bottom: rgba(246, 247, 251, 0.98);
+
+  --border-color: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.26);
+  --border-hairline: rgba(15, 23, 42, 0.07);
+  --focus-ring: rgba(15, 23, 42, 0.22);
+  --bar-sunken: rgba(15, 23, 42, 0.04);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #5b6473;
+  --text-on-accent: #ffffff;
+
+  --accent-primary: #4f46e5;
+  --accent-secondary: #9333ea;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-border: rgba(79, 70, 229, 0.32);
+
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --danger-border: rgba(220, 38, 38, 0.3);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.1);
+  --warning-border: rgba(180, 83, 9, 0.3);
+  --success: #047857;
+  --success-soft: rgba(4, 120, 87, 0.1);
+  --success-border: rgba(4, 120, 87, 0.3);
+  --info: #1d4ed8;
+  --info-soft: rgba(29, 78, 216, 0.1);
+  --info-border: rgba(29, 78, 216, 0.3);
+
+  --accent-solid: #4f46e5;
+  --danger-solid: #dc2626;
+  --warning-solid: #b45309;
+  --success-solid: #047857;
+  --info-solid: #2563eb;
+  --on-solid: #ffffff;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
 }
 
 @supports (height: 100dvh) {
@@ -168,7 +317,7 @@ html {
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Inter var', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif;
   background-color: var(--bg-color);
   color: var(--text-primary);
   overflow: hidden;
@@ -253,23 +402,23 @@ body {
 
 .file-context-menu-item:hover,
 .file-context-menu-item:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--surface-active);
   outline: none;
 }
 
 .file-context-menu-item-danger {
-  color: #fca5a5;
+  color: var(--danger);
 }
 
 .file-context-menu-item-danger:hover,
 .file-context-menu-item-danger:focus-visible {
-  background: rgba(248, 113, 113, 0.12);
+  background: var(--danger-soft);
 }
 
 .file-context-menu-item-separated {
   margin-top: 5px;
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--border-color);
   border-radius: 0 0 8px 8px;
 }
 
@@ -508,7 +657,7 @@ body {
   border: none;
   border-radius: 8px;
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--text-on-accent);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -516,7 +665,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 12px var(--accent-border);
   transition: var(--transition-smooth);
 }
 
@@ -542,8 +691,8 @@ body {
 .ui-secondary-action {
   padding: 10px 20px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  background: var(--surface-hover);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
@@ -556,7 +705,7 @@ body {
 }
 
 .ui-secondary-action:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-active);
 }
 
 .ui-secondary-action:disabled {
@@ -587,7 +736,7 @@ body {
 .ui-list-row {
   font-size: 13px;
   align-items: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid var(--border-hairline);
   border-radius: 8px;
   user-select: none;
   -webkit-user-select: none;
@@ -647,6 +796,64 @@ body {
   background: #b91c1c;
 }
 
+/* Toolbar dropdown items. The class was already on every menu button but had
+   no rule behind it, so the menus had no pointer feedback at all. */
+.menu-item-hover {
+  background: transparent;
+  transition: background 0.14s ease;
+}
+
+.menu-item-hover:hover {
+  background: var(--surface-hover);
+}
+
+/* Row chrome lives here rather than in inline styles so hover and selection
+   can be ordinary CSS state. An inline background always outranks a :hover
+   rule, which is why the row used to animate its own hover colour - and why
+   that hover silently became a no-op once the resting fill was the same
+   token. The resting row is transparent: at list density a fill per row turns
+   the list into a stack of chips. */
+.file-list-row {
+  padding: 10px 24px;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+  /* Held even while unselected, so selecting a row does not shove its
+     contents sideways. */
+  border-left: 4px solid transparent;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+/* Touch devices report no hover, and applying it there strands the tint on
+   the last row tapped. */
+@media (hover: hover) {
+  .file-list-row:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.file-list-row.focused {
+  outline: 2px solid var(--border-strong);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+
+/* Same specificity as :hover, so order decides: a selected row keeps its
+   accent tint under the pointer. */
+.file-list-row.selected {
+  background: var(--accent-soft);
+  border-left-color: var(--accent-primary);
+}
+
+/* After .focused: while a drag hovers a folder, the drop outline owns the
+   row's edge. */
+.file-list-row.drop-target {
+  background: var(--accent-soft);
+  outline: 2px dashed var(--accent-primary);
+  outline-offset: -2px;
+}
+
 .file-list-panel {
   min-width: 0;
   container-name: file-list;
@@ -668,8 +875,55 @@ body {
   white-space: nowrap;
 }
 
+/* Lines the header up with the filenames below it. Row: 4px selection border
+   + 24px icon slot + the name cell's 12px flex gap = 40px past the padding.
+   Header: 1px of .glass border, so 40 - 1. */
 .file-list-header-column-name {
-  padding-left: 30px;
+  padding-left: 39px;
+}
+
+/* Fixed slot every row's leading graphic sits in, thumbnail or glyph alike,
+   so the filename column and the row height do not move depending on whether
+   a file happens to have a thumbnail. */
+.file-list-icon-slot {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* No frame and no fill, in either state: at 24px a border competes with the
+   picture inside it, and Thumbnail swaps its <img> for a plain glyph whenever
+   a file has no cover art or its thumbnail was never generated - which left
+   the frame standing on its own as an empty box. Rounded corners and the clip
+   stay, for the image and for the badge over it. */
+.file-list-icon-slot--thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+/* Play/media marker over a list thumbnail. Sits on the image, so it stays
+   theme-independent. */
+.file-list-thumb-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.2);
+  color: #fff;
+}
+
+/* A play marker belongs on a still frame. With no thumbnail there is nothing
+   for it to sit on - the fallback glyph for a video is already a film icon -
+   and while one is still loading this scrim covers the whole slot, so it would
+   be the dark square that shows before the picture arrives. `.is-loaded` is
+   only ever on the <img>, and only once it has pixels. */
+.file-list-icon-slot--thumb:not(:has(.thumbnail-image.is-loaded)) .file-list-thumb-badge {
+  display: none;
 }
 
 .file-list-header-column-size {
@@ -716,7 +970,7 @@ body {
 .ui-tab-group {
   display: flex;
   margin-left: auto;
-  background: #333;
+  background: var(--bg-inset);
   border-radius: 4px;
   padding: 2px;
 }
@@ -730,13 +984,14 @@ body {
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: #aaa;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
 .ui-tab-btn.is-active {
-  background: #505050;
-  color: #fff;
+  background: var(--segment-active);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
 }
 
 .ui-tab-btn {
@@ -759,14 +1014,14 @@ body {
   border: none;
   border-radius: 50%;
   background: var(--accent-primary);
-  color: #fff;
+  color: var(--text-on-accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
   aspect-ratio: 1 / 1;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 12px var(--accent-border);
   transition: var(--transition-smooth);
 }
 
@@ -819,7 +1074,7 @@ body {
 .file-grid-card {
   padding: 16px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--surface-color);
   border: 1px solid var(--border-color);
   cursor: pointer;
   display: flex;
@@ -836,19 +1091,19 @@ body {
 }
 
 .file-grid-card.is-selected {
-  background: rgba(129, 140, 248, 0.2);
+  background: var(--accent-soft);
   border: 1px solid var(--accent-primary);
 }
 
 .file-grid-card.is-dragover {
-  background: rgba(129, 140, 248, 0.15);
+  background: var(--accent-soft);
   border: 2px dashed var(--accent-primary);
 }
 
 .file-grid-preview {
   width: 100%;
   aspect-ratio: 4 / 3;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-inset);
   border-radius: 8px;
   display: flex;
   align-items: center;
@@ -930,16 +1185,26 @@ body {
   margin: 0 auto;
 }
 
-/* Thumbnails */
-.thumbnail-fallback {
-  opacity: 0.5;
-}
+/* Thumbnails.
 
+   `.thumbnail-fallback` carries no dimming: wherever Thumbnail falls back to a
+   glyph it sits right next to plain FileIcons of the same size - other rows of
+   a list, other tiles of the grid - and a half-transparent one of those does
+   not read as "no preview available", it reads as a disabled item. */
 .thumbnail-image {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+/* Thumbnails load lazily, so on first paint every one of them is an <img> with
+   no src yet - and the browser draws its own placeholder frame for that, which
+   is the box that used to flash across the list on every refresh. `visibility`
+   rather than `display` keeps the element's box, so nothing reflows when the
+   picture arrives; it also still intersects, so lazy loading keeps working. */
+.thumbnail-image:not(.is-loaded) {
+  visibility: hidden;
 }
 
 /* Scrollbar */
@@ -987,7 +1252,7 @@ body {
     height: var(--app-viewport-height);
     border-radius: 0 !important;
     transform: translateX(-100%);
-    box-shadow: 20px 0 50px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--shadow-lg);
   }
 
   .sidebar-drawer.open {
@@ -1153,9 +1418,9 @@ body {
   max-height: min(72vh, 720px);
   overflow: hidden;
   border-radius: 28px;
-  background: rgba(12, 14, 18, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 -24px 60px rgba(0, 0, 0, 0.55);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-lg);
 }
 
 .media-info-inline {
@@ -1184,12 +1449,12 @@ body {
 }
 
 .media-info-person-chip:not(:disabled):hover {
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--surface-active) !important;
   transform: translateY(-1px);
 }
 
 .media-info-person-chip:not(:disabled):active {
-  background: rgba(99, 102, 241, 0.16) !important;
+  background: var(--accent-soft) !important;
   transform: scale(0.97);
 }
 
@@ -1200,8 +1465,8 @@ body {
 
 .full-preview-card--inline-media {
   border-radius: 0;
-  background: rgba(6, 8, 12, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
 }
 
 .full-preview-scroll-page {
@@ -1224,7 +1489,7 @@ body {
 }
 
 .full-preview-scroll-section--media {
-  background: radial-gradient(circle at top, rgba(255, 255, 255, 0.03), transparent 42%);
+  background: radial-gradient(circle at top, var(--surface-color), transparent 42%);
 }
 
 .full-preview-scroll-section--info {
@@ -1287,14 +1552,14 @@ body {
 
 .markdown-content code {
   font-family: var(--font-mono);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-active);
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 0.9em;
 }
 
 .markdown-content pre {
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--code-bg);
   padding: 12px;
   border-radius: 8px;
   overflow-x: auto;
@@ -2444,12 +2709,12 @@ textarea::-webkit-scrollbar-track {
 }
 
 textarea::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-active);
   border-radius: 10px;
 }
 
 textarea::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--surface-active);
 }
 
 /* Sidebar media: show play/pause button on hover */
@@ -2464,7 +2729,7 @@ textarea::-webkit-scrollbar-thumb:hover {
 .job-monitor-btn-cancel {
   padding: 2px;
   border-radius: 4px;
-  color: rgba(255, 255, 255, 0.3);
+  color: var(--text-muted);
   border: none;
   background: transparent;
   cursor: pointer;
@@ -2475,8 +2740,8 @@ textarea::-webkit-scrollbar-thumb:hover {
 }
 
 .job-monitor-btn-cancel:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fca5a5;
+  background: var(--surface-active);
+  color: var(--danger);
 }
 
 .ai-tool-progress-track {
@@ -2484,7 +2749,7 @@ textarea::-webkit-scrollbar-thumb:hover {
   height: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--surface-active);
 }
 
 .ai-tool-progress-bar.is-indeterminate {
@@ -2524,7 +2789,7 @@ textarea::-webkit-scrollbar-thumb:hover {
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: var(--surface-active);
   transition: .3s;
   border: 1px solid var(--border-color);
 }
@@ -2566,15 +2831,15 @@ input:checked+.slider:before {
   padding: 12px;
   border-radius: 10px;
   border: 1px solid var(--border-color);
-  background: rgba(255, 255, 255, 0.05);
-  color: white;
+  background: var(--surface-hover);
+  color: var(--text-primary);
   transition: var(--transition-smooth);
 }
 
 .glass-input:focus {
   outline: none;
   border-color: var(--accent-primary) !important;
-  box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.1);
+  box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
 .photo-picker-option,
@@ -2584,7 +2849,7 @@ input:checked+.slider:before {
 
 .photo-picker-option:hover,
 .photo-calendar-day:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08) !important;
+  background: var(--surface-active) !important;
 }
 
 .glass-button {
@@ -2611,7 +2876,7 @@ input:checked+.slider:before {
 }
 
 .preview-layer-tree-row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-hover);
   transform: translateX(4px);
 }
 

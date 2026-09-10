@@ -305,6 +305,7 @@ pub(super) async fn ollama_chat_once(
             .ai_client
             .post(ollama_url(&cfg.base_url, "/api/chat"))
             .json(&body)
+            .timeout(crate::common::http::INFERENCE_REQUEST_TIMEOUT)
             .send()
             .await
             .map_err(|e| e.to_string())?;

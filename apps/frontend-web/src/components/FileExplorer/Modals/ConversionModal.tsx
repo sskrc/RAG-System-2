@@ -128,9 +128,9 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
                             style={{
                                 width: '500px',
-                                background: '#1e1e2e',
+                                background: 'var(--bg-elevated)',
                                 borderRadius: '16px',
-                                border: '1px solid rgba(255, 255, 255, 0.1)',
+                                border: '1px solid var(--border-color)',
                                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                                 overflow: 'hidden',
                                 display: 'flex',
@@ -139,13 +139,13 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             }}
                             onClick={e => e.stopPropagation()}
                         >
-                            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <h3 style={{ margin: 0, color: 'white', fontSize: '16px' }}>{t('conversion.title')}</h3>
-                                <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer' }}><X size={20} /></button>
+                                <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
                             </div>
 
                             <div style={{ padding: '24px' }}>
-                                <div style={{ marginBottom: '20px', color: 'rgba(255,255,255,0.7)', fontSize: '13px' }}>
+                                <div style={{ marginBottom: '20px', color: 'var(--text-secondary)', fontSize: '13px' }}>
                                     {t('conversion.convertingCount', { count: files.length })}
                                     <div style={{ marginTop: '8px', maxHeight: '100px', overflowY: 'auto', background: 'rgba(0,0,0,0.2)', padding: '8px', borderRadius: '8px' }}>
                                         {files.map(f => (
@@ -157,13 +157,13 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 </div>
 
                                 {error ? (
-                                    <div style={{ padding: '12px', background: 'rgba(239, 68, 68, 0.1)', color: '#fca5a5', borderRadius: '8px', display: 'flex', gap: '8px', fontSize: '13px' }}>
+                                    <div style={{ padding: '12px', background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: '8px', display: 'flex', gap: '8px', fontSize: '13px' }}>
                                         <AlertTriangle size={16} /> {error}
                                     </div>
                                 ) : (
                                     <>
                                         <div style={{ marginBottom: '16px' }}>
-                                            <label style={{ display: 'block', color: 'rgba(255,255,255,0.7)', fontSize: '12px', marginBottom: '6px' }}>{t('conversion.targetFormat')}</label>
+                                            <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: '12px', marginBottom: '6px' }}>{t('conversion.targetFormat')}</label>
                                             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                                 {mediaType && capabilities?.formats[mediaType]?.map((fmt: string) => (
                                                     <button
@@ -172,8 +172,8 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                         style={{
                                                             padding: '8px 16px',
                                                             borderRadius: '8px',
-                                                            border: `1px solid ${targetFormat === fmt ? '#6366f1' : 'rgba(255,255,255,0.1)'}`,
-                                                            background: targetFormat === fmt ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255,255,255,0.05)',
+                                                            border: `1px solid ${targetFormat === fmt ? 'var(--accent-primary)' : 'var(--border-color)'}`,
+                                                            background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)',
                                                             color: 'white',
                                                             cursor: 'pointer',
                                                             fontSize: '13px'
@@ -186,7 +186,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                         </div>
 
                                         <div style={{ marginBottom: '16px' }}>
-                                            <label style={{ display: 'block', color: 'rgba(255,255,255,0.7)', fontSize: '12px', marginBottom: '6px' }}>{t('conversion.quality')}</label>
+                                            <label style={{ display: 'block', color: 'var(--text-secondary)', fontSize: '12px', marginBottom: '6px' }}>{t('conversion.quality')}</label>
                                             <select
                                                 value={quality}
                                                 onChange={(e) => setQuality(e.target.value)}
@@ -195,7 +195,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                     padding: '10px',
                                                     borderRadius: '8px',
                                                     background: '#0f0f16',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
+                                                    border: '1px solid var(--border-color)',
                                                     color: 'white'
                                                 }}
                                             >
@@ -209,7 +209,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 )}
                             </div>
 
-                            <div style={{ padding: '20px 24px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+                            <div style={{ padding: '20px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
                                 <button onClick={onClose} className="ui-secondary-action" style={{ padding: '8px 16px', borderRadius: '6px' }}>{t('conversion.buttons.cancel')}</button>
                                 <button
                                     onClick={() => handleStart(false)}

@@ -1072,7 +1072,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             height: 28,
             borderRadius: '6px',
             background: 'rgba(0,0,0,0.58)',
-            border: '1px solid rgba(255,255,255,0.18)',
+            border: '1px solid var(--border-strong)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1958,7 +1958,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       </div>
 
       {error && (
-        <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.25)' }}>
+        <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
           {error}
         </div>
       )}
@@ -1990,7 +1990,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
       }}
       style={{
         padding: 0,
-        border: selected ? '3px solid var(--accent-color, #60a5fa)' : 'none',
+        border: selected ? '3px solid var(--accent-primary)' : 'none',
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
@@ -2034,7 +2034,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: selected ? '#2563eb' : 'rgba(0,0,0,0.62)',
+              background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)',
               border: '2px solid #fff',
               color: '#fff',
             }}
@@ -2064,9 +2064,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
           minWidth: 0,
           minHeight: '72px',
           padding: '10px',
-          border: '1px solid rgba(255,255,255,0.08)',
+          border: '1px solid var(--border-color)',
           borderRadius: '8px',
-          background: 'rgba(255,255,255,0.04)',
+          background: 'var(--surface-hover)',
           color: 'var(--text-primary)',
           cursor: 'pointer',
           display: 'flex',
@@ -2170,8 +2170,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
               fontSize: '11px',
               fontWeight: 800,
               cursor: 'pointer',
-              border: aiSearch ? '1px solid rgba(129,140,248,0.9)' : '1px solid var(--border-color)',
-              background: aiSearch ? 'rgba(129,140,248,0.22)' : 'rgba(255,255,255,0.04)',
+              border: aiSearch ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
+              background: aiSearch ? 'var(--accent-soft)' : 'var(--surface-hover)',
               color: 'var(--text-primary)',
             }}
           >
@@ -2207,7 +2207,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: 'rgba(255,255,255,0.08)',
+                  background: 'var(--surface-active)',
                   color: 'var(--text-muted)',
                 }}
               >
@@ -2245,7 +2245,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                 overflowY: 'auto',
                 borderRadius: '8px',
                 padding: '6px',
-                border: '1px solid rgba(255,255,255,0.14)',
+                border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
                 boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
                 backdropFilter: 'blur(18px)',
@@ -2263,7 +2263,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                         minHeight: '34px',
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
                         borderRadius: '6px',
-                        background: personMatch === mode ? 'rgba(59,130,246,0.18)' : 'rgba(255,255,255,0.03)',
+                        background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
                         fontSize: '11px',
@@ -2298,7 +2298,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                       padding: '7px 9px',
                       border: 'none',
                       borderRadius: '6px',
-                      background: selected ? 'rgba(129,140,248,0.18)' : 'transparent',
+                      background: selected ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       textAlign: 'left',
@@ -2314,7 +2314,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          background: 'rgba(255,255,255,0.08)',
+                          background: 'var(--surface-active)',
                           color: 'var(--text-muted)',
                         }}
                       >
@@ -2377,7 +2377,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                 overflowY: 'auto',
                 borderRadius: '8px',
                 padding: '6px',
-                border: '1px solid rgba(255,255,255,0.14)',
+                border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
                 boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
                 backdropFilter: 'blur(18px)',
@@ -2450,8 +2450,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
             gap: '8px',
             cursor: 'pointer',
             textAlign: 'left',
-            border: gpsBounds ? '1px solid rgba(129,140,248,0.9)' : undefined,
-            background: gpsBounds ? 'rgba(129,140,248,0.16)' : undefined,
+            border: gpsBounds ? '1px solid var(--accent-primary)' : undefined,
+            background: gpsBounds ? 'var(--accent-soft)' : undefined,
             color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
           }}
         >
@@ -2560,8 +2560,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = '/
                         style={{
                           padding: '12px 14px',
                           borderRadius: '12px',
-                          border: '1px solid rgba(255,255,255,0.08)',
-                          background: 'rgba(255,255,255,0.05)',
+                          border: '1px solid var(--border-color)',
+                          background: 'var(--surface-hover)',
                           color: 'var(--text-primary)',
                           fontSize: '14px',
                           fontWeight: 700,
@@ -3072,7 +3072,7 @@ const PhotoDatePicker: React.FC<{
             zIndex: 120,
             width: 'min(280px, calc(100vw - 32px))',
             borderRadius: '8px',
-            border: '1px solid rgba(255,255,255,0.14)',
+            border: '1px solid var(--border-color)',
             background: 'rgba(11, 13, 22, 0.97)',
             boxShadow: '0 20px 46px rgba(0,0,0,0.42)',
             backdropFilter: 'blur(18px)',
@@ -3087,7 +3087,7 @@ const PhotoDatePicker: React.FC<{
               className="glass"
               aria-label={t('photos.calendar.previous', 'Previous')}
               title={t('photos.calendar.previous', 'Previous')}
-              style={{ height: '32px', border: '1px solid rgba(255,255,255,0.10)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronLeft size={16} />
             </button>
@@ -3121,7 +3121,7 @@ const PhotoDatePicker: React.FC<{
               className="glass"
               aria-label={t('photos.calendar.next', 'Next')}
               title={t('photos.calendar.next', 'Next')}
-              style={{ height: '32px', border: '1px solid rgba(255,255,255,0.10)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: '7px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronRight size={16} />
             </button>
@@ -3153,13 +3153,13 @@ const PhotoDatePicker: React.FC<{
                       style={{
                         height: '32px',
                         border: selected
-                          ? '1px solid rgba(129,140,248,0.95)'
+                          ? '1px solid var(--accent-primary)'
                           : today
-                            ? '1px solid rgba(255,255,255,0.35)'
+                            ? '1px solid var(--border-strong)'
                             : '1px solid transparent',
                         borderRadius: '7px',
-                        background: selected ? 'rgba(129,140,248,0.28)' : 'transparent',
-                        color: disabled ? 'rgba(255,255,255,0.22)' : inMonth ? 'var(--text-primary)' : 'rgba(255,255,255,0.36)',
+                        background: selected ? 'var(--accent-soft)' : 'transparent',
+                        color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         fontSize: '12px',
                         fontWeight: selected ? 800 : 600,
@@ -3191,12 +3191,12 @@ const PhotoDatePicker: React.FC<{
                     style={{
                       height: '40px',
                       border: selectedMonth
-                        ? '1px solid rgba(129,140,248,0.95)'
+                        ? '1px solid var(--accent-primary)'
                         : current
-                          ? '1px solid rgba(255,255,255,0.35)'
+                          ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
                       borderRadius: '7px',
-                      background: selectedMonth ? 'rgba(129,140,248,0.28)' : 'transparent',
+                      background: selectedMonth ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       fontSize: '12px',
@@ -3226,12 +3226,12 @@ const PhotoDatePicker: React.FC<{
                     style={{
                       height: '40px',
                       border: selectedYear
-                        ? '1px solid rgba(129,140,248,0.95)'
+                        ? '1px solid var(--accent-primary)'
                         : current
-                          ? '1px solid rgba(255,255,255,0.35)'
+                          ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
                       borderRadius: '7px',
-                      background: selectedYear ? 'rgba(129,140,248,0.28)' : 'transparent',
+                      background: selectedYear ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       fontSize: '12px',
@@ -3312,7 +3312,7 @@ const DuplicateDeleteModal: React.FC<{
             style={{
               position: 'fixed',
               inset: 0,
-              background: 'rgba(4, 6, 15, 0.72)',
+              background: 'var(--overlay-scrim)',
               backdropFilter: 'blur(10px)',
               zIndex: 9999,
             }}
@@ -3340,9 +3340,9 @@ const DuplicateDeleteModal: React.FC<{
                 width: '100%',
                 maxWidth: '1040px',
                 maxHeight: '90vh',
-                background: 'linear-gradient(180deg, rgba(21, 24, 35, 0.98), rgba(13, 16, 24, 0.98))',
+                background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
                 borderRadius: '16px',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
+                border: '1px solid var(--border-color)',
                 boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
                 overflow: 'hidden',
                 display: 'flex',
@@ -3352,7 +3352,7 @@ const DuplicateDeleteModal: React.FC<{
               <div
                 style={{
                   padding: isMobile ? '16px' : '18px 22px',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderBottom: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
@@ -3363,7 +3363,7 @@ const DuplicateDeleteModal: React.FC<{
                   <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'white' }}>
                     {t('photos.duplicates.title', '重複削除')}
                   </h3>
-                  <div style={{ marginTop: '4px', color: 'rgba(255,255,255,0.58)', fontSize: '12px' }}>
+                  <div style={{ marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
                     {t('photos.duplicates.subtitle', { count: items.length, defaultValue: '{{count}}枚のうち残す画像を選択' })}
                   </div>
                 </div>
@@ -3373,7 +3373,7 @@ const DuplicateDeleteModal: React.FC<{
                   style={{
                     background: 'transparent',
                     border: 'none',
-                    color: 'rgba(255, 255, 255, 0.55)',
+                    color: 'var(--text-secondary)',
                     cursor: deleting ? 'wait' : 'pointer',
                     padding: '4px',
                     flex: '0 0 auto',
@@ -3397,8 +3397,8 @@ const DuplicateDeleteModal: React.FC<{
                         onClick={() => onToggleKeep(asset.id)}
                         disabled={deleting}
                         style={{
-                          border: selected ? '1px solid rgba(96, 165, 250, 0.75)' : '1px solid rgba(255,255,255,0.10)',
-                          background: selected ? 'rgba(59, 130, 246, 0.16)' : 'rgba(255,255,255,0.05)',
+                          border: selected ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
+                          background: selected ? 'var(--info-soft)' : 'var(--surface-hover)',
                           borderRadius: '8px',
                           padding: '8px',
                           color: 'white',
@@ -3416,7 +3416,7 @@ const DuplicateDeleteModal: React.FC<{
                           <SmartThumbnailImage
                             src={galleryThumbnailUrl(asset)}
                             alt=""
-                            fallback={<ImageIcon size={24} style={{ color: 'rgba(255,255,255,0.42)' }} />}
+                            fallback={<ImageIcon size={24} style={{ color: 'var(--text-muted)' }} />}
                             style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                           />
                           <VideoDurationBadge
@@ -3432,8 +3432,8 @@ const DuplicateDeleteModal: React.FC<{
                               width: 22,
                               height: 22,
                               borderRadius: '6px',
-                              border: selected ? '1px solid rgba(147,197,253,0.95)' : '1px solid rgba(255,255,255,0.55)',
-                              background: selected ? 'rgba(37, 99, 235, 0.92)' : 'rgba(0,0,0,0.52)',
+                              border: selected ? '1px solid rgba(147,197,253,0.95)' : '1px solid var(--border-strong)',
+                              background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.52)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -3446,7 +3446,7 @@ const DuplicateDeleteModal: React.FC<{
                           <div style={{ fontSize: '12px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {asset.filename}
                           </div>
-                          <div style={{ marginTop: '3px', color: 'rgba(255,255,255,0.52)', fontSize: '11px' }}>
+                          <div style={{ marginTop: '3px', color: 'var(--text-secondary)', fontSize: '11px' }}>
                             {selected ? t('photos.duplicates.keep', '保持') : t('photos.duplicates.delete', '削除')}
                           </div>
                         </div>
@@ -3459,7 +3459,7 @@ const DuplicateDeleteModal: React.FC<{
               <div
                 style={{
                   padding: isMobile ? '14px' : '16px 22px',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderTop: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
@@ -3467,7 +3467,7 @@ const DuplicateDeleteModal: React.FC<{
                   flexWrap: 'wrap',
                 }}
               >
-                <span style={{ color: 'rgba(255,255,255,0.62)', fontSize: '12px' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '12px' }}>
                   {t('photos.duplicates.deleteCount', { count: deleteCount, defaultValue: '{{count}}枚を削除' })}
                 </span>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -3516,7 +3516,7 @@ const FaceThumbnailAvatar: React.FC<{
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(255,255,255,0.08)',
+        background: 'var(--surface-active)',
         border: '1px solid var(--border-color)',
         color: 'var(--text-muted)',
       }}
@@ -3608,7 +3608,7 @@ const PersonMergeModal: React.FC<{
             style={{
               position: 'fixed',
               inset: 0,
-              background: 'rgba(4, 6, 15, 0.72)',
+              background: 'var(--overlay-scrim)',
               backdropFilter: 'blur(10px)',
               zIndex: 9999,
             }}
@@ -3636,9 +3636,9 @@ const PersonMergeModal: React.FC<{
                 width: '100%',
                 maxWidth: '980px',
                 maxHeight: '90vh',
-                background: 'linear-gradient(180deg, rgba(21, 24, 35, 0.98), rgba(13, 16, 24, 0.98))',
+                background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
                 borderRadius: '18px',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
+                border: '1px solid var(--border-color)',
                 boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
                 overflow: 'hidden',
                 display: 'flex',
@@ -3648,12 +3648,12 @@ const PersonMergeModal: React.FC<{
               <div
                 style={{
                   padding: '20px 24px',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderBottom: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: '12px',
-                  background: 'rgba(255, 255, 255, 0.02)',
+                  background: 'var(--surface-color)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
@@ -3662,7 +3662,7 @@ const PersonMergeModal: React.FC<{
                       width: '36px',
                       height: '36px',
                       borderRadius: '10px',
-                      background: 'linear-gradient(135deg, #7c3aed, #2563eb)',
+                      background: 'linear-gradient(135deg, #7c3aed, var(--info-solid))',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -3676,7 +3676,7 @@ const PersonMergeModal: React.FC<{
                     <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'white' }}>
                       {t('photos.personView.mergeWindowTitle', 'Merge into existing person')}
                     </h3>
-                    <div style={{ marginTop: '3px', fontSize: '12px', color: 'rgba(255, 255, 255, 0.55)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ marginTop: '3px', fontSize: '12px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {t('photos.personView.mergeWindowSubtitle', {
                         name: currentPersonName || t('photos.unknown.face', 'Unknown face'),
                         defaultValue: 'Choose a person to merge {{name}} into',
@@ -3689,7 +3689,7 @@ const PersonMergeModal: React.FC<{
                   style={{
                     background: 'transparent',
                     border: 'none',
-                    color: 'rgba(255, 255, 255, 0.55)',
+                    color: 'var(--text-secondary)',
                     cursor: 'pointer',
                     padding: '4px',
                     flex: '0 0 auto',
@@ -3701,9 +3701,9 @@ const PersonMergeModal: React.FC<{
                 </button>
               </div>
 
-              <div style={{ padding: '20px 24px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+              <div style={{ padding: '20px 24px 0', borderBottom: '1px solid var(--border-color)' }}>
                 <div style={{ position: 'relative', marginBottom: '18px' }}>
-                  <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.38)' }} />
+                  <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                   <input
                     value={search}
                     onChange={(e) => onSearchChange(e.target.value)}
@@ -3711,8 +3711,8 @@ const PersonMergeModal: React.FC<{
                     placeholder={t('photos.personView.mergeSearch', 'Search people')}
                     style={{
                       paddingLeft: '36px',
-                      background: 'rgba(255, 255, 255, 0.04)',
-                      borderColor: 'rgba(255, 255, 255, 0.10)',
+                      background: 'var(--surface-hover)',
+                      borderColor: 'var(--border-color)',
                       color: 'white',
                     }}
                   />
@@ -3731,8 +3731,8 @@ const PersonMergeModal: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '10px',
-                      color: 'rgba(255,255,255,0.55)',
-                      border: '1px dashed rgba(255,255,255,0.14)',
+                      color: 'var(--text-secondary)',
+                      border: '1px dashed var(--border-color)',
                     }}
                   >
                     <Users size={32} />
@@ -3751,8 +3751,8 @@ const PersonMergeModal: React.FC<{
                           onClick={() => void onMerge(person)}
                           disabled={busyTargetId !== null}
                           style={{
-                            border: busy ? '1px solid rgba(96, 165, 250, 0.65)' : '1px solid rgba(255,255,255,0.10)',
-                            background: busy ? 'rgba(59, 130, 246, 0.16)' : 'rgba(255,255,255,0.05)',
+                            border: busy ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
+                            background: busy ? 'var(--info-soft)' : 'var(--surface-hover)',
                             borderRadius: '16px',
                             padding: '16px 14px',
                             cursor: busyTargetId !== null ? 'wait' : 'pointer',
@@ -3774,11 +3774,11 @@ const PersonMergeModal: React.FC<{
                             <div style={{ fontSize: '14px', fontWeight: 800, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {personName || '\u00a0'}
                             </div>
-                            <div style={{ marginTop: '5px', fontSize: '11px', color: 'rgba(255,255,255,0.55)' }}>
+                            <div style={{ marginTop: '5px', fontSize: '11px', color: 'var(--text-secondary)' }}>
                               {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
                             </div>
                           </div>
-                          {busy && <Loader2 size={16} className="animate-spin" style={{ color: 'rgba(255,255,255,0.75)' }} />}
+                          {busy && <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-secondary)' }} />}
                         </button>
                       );
                     })}

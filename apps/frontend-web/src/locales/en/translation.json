@@ -88,7 +88,8 @@
         "saveFailed": "Failed to save file. Check permissions.",
         "dropToUploadTo": "Drop to upload to {{name}}",
         "contextMenuLabel": "Actions for {{name}}",
-        "contextMenuRename": "Rename"
+        "contextMenuRename": "Rename",
+        "breadcrumbs": "Current folder path"
     },
     "sidebar": {
         "infoTitle": "Info & Permissions",
@@ -249,6 +250,7 @@
         "mute": "Mute",
         "unmute": "Unmute",
         "downloadFile": "Download File",
+        "openInNewTab": "Open in New Tab",
         "contentLoadFailed": "Failed to load content for editing.",
         "dicomHint": "Left: Window/Level | Right: Zoom | Middle: Pan",
         "unsavedChangesTitle": "Unsaved Changes",
@@ -559,7 +561,8 @@
             "enable": "Enable",
             "vocaloidLoading": "Preparing VOCALOID preview...",
             "synthesizing": "Synthesizing...",
-            "tracks": "Tracks"
+            "tracks": "Tracks",
+            "seekPosition": "Seek position"
         },
         "comic": {
             "noPages": "No images were found inside the archive",
@@ -640,10 +643,16 @@
         "ai": {
             "legacyFormat": "This .ai file does not contain PDF-compatible data and cannot be displayed"
         },
+        "pdf": {
+            "noBuiltInViewer": "This browser cannot display PDFs inline."
+        },
         "playlist": {
             "parseError": "Failed to parse the playlist",
             "stats": "{{count}} tracks ({{playable}} playable)",
-            "empty": "No tracks were found"
+            "empty": "No tracks were found",
+            "hlsSegments": "{{count}} segment references (resolved against files in the same folder)",
+            "hlsStream": "HLS stream",
+            "hlsUnsupported": "This browser does not support HLS playback"
         },
         "scratch": {
             "editor": "Editor",
@@ -718,6 +727,101 @@
             "toggleCustomHint": "Click to add/remove from the custom graph",
             "variablesHint": "Click ● to add to the custom graph. Click a name to center it in the diagram."
         },
+        "kicad": {
+            "notKicad": "Not readable as a KiCad file — showing it as text",
+            "notKicadBinary": "Binary file that is not a KiCad format, so there is nothing to show",
+            "notEda": "Not a supported EDA format (KiCad / xschem) — showing it as text",
+            "notEdaBinary": "Binary file that is not a supported EDA format (KiCad / xschem)",
+            "kind_pcb": "Board",
+            "kind_sch": "Schematic",
+            "kind_symlib": "Symbol library",
+            "kind_footprint": "Footprint",
+            "kind_netlist": "Netlist",
+            "kind_project": "Project settings",
+            "sheetNotFound": "{{name}} is not in the same folder",
+            "sheetHint": "Click a sheet to open that file from the same folder.",
+            "backToBoard": "Back to board",
+            "selection": "Selection",
+            "layers": "Layers",
+            "show_tracks": "Tracks & graphics",
+            "show_pads": "Pads",
+            "show_zones": "Zones",
+            "show_text": "Text",
+            "show_holes": "Punch holes",
+            "sch_frame": "Page frame",
+            "sch_fields": "Reference & value",
+            "sch_allFields": "Other fields",
+            "sch_hidden": "Hidden pins",
+            "nets": "Nets",
+            "net": "Net",
+            "components": "Components",
+            "footprints": "Footprints",
+            "symbols": "Symbols",
+            "sheets": "Sheets",
+            "searchNet": "Search net name",
+            "searchPart": "Search reference / value / name",
+            "clearHighlight": "Clear highlight",
+            "unnamedNet": "(unnamed)",
+            "missingSymbols": "Unresolved symbols",
+            "missingSymbolsNote": "These symbols are missing from the library, so a placeholder box is drawn instead:",
+            "noSymbols": "No symbols in this library",
+            "unit": "Unit",
+            "footprintCount": "Parts {{count}}",
+            "padCount": "Pads {{count}}",
+            "trackCount": "Tracks {{count}}",
+            "componentCount": "Components {{count}}",
+            "wireCount": "Wires {{count}}",
+            "pad": "Pad",
+            "via": "Via",
+            "track": "Track",
+            "label": "Label",
+            "sheet": "Sheet",
+            "symbol": "Symbol",
+            "value": "Value",
+            "reference": "Reference",
+            "footprint": "Footprint",
+            "shape": "Shape",
+            "size": "Size",
+            "drill": "Drill",
+            "layer": "Layer",
+            "width": "Width",
+            "length": "Length",
+            "pins": "Pins",
+            "pads": "Pads",
+            "units": "Units",
+            "power": "Power symbol",
+            "aliasOf": "Alias of",
+            "pinFunction": "Pin function",
+            "description": "Description",
+            "tags": "Tags",
+            "attributes": "Attributes",
+            "model3d": "3D model",
+            "title": "Title",
+            "rev": "Revision",
+            "company": "Company",
+            "date": "Date",
+            "paper": "Paper",
+            "format": "Format",
+            "labels": "Labels",
+            "junctions": "Junctions",
+            "generator": "Generator",
+            "boardSize": "Board size",
+            "copperLayers": "Copper layers",
+            "thickness": "Thickness",
+            "tracks": "Tracks",
+            "vias": "Vias",
+            "zones": "Zones",
+            "nodes": "Nodes",
+            "source": "Source",
+            "tool": "Tool",
+            "designRules": "Design rules",
+            "netClasses": "Net classes",
+            "textVariables": "Text variables",
+            "name": "Name",
+            "clearance": "Clearance",
+            "trackWidth": "Track width",
+            "viaSize": "Via / drill"
+        },
         "ic": {
             "layout": "Layout",
             "threeD": "3D",
@@ -764,6 +868,69 @@
             "missingSymbols": "Symbols",
             "missingSymbolsNote": "These .sym files are not in the same folder, so fallback symbols are drawn:",
             "notXschem": "Not an xschem file; showing as text"
+        },
+        "loadingOriginal": "Loading original",
+        "ebook": {
+            "nextPage": "Next page",
+            "prevPage": "Previous page"
+        },
+        "excalidraw": {
+            "invalid": "Not an Excalidraw scene",
+            "parseError": "Could not load the scene"
+        },
+        "gzip": {
+            "binaryInner": "The decompressed file is binary ({{size}})",
+            "decompressing": "Decompressing…",
+            "downloadDecompressed": "Download decompressed file",
+            "error": "Decompression failed"
+        },
+        "har": {
+            "empty": "No entries",
+            "invalid": "No HAR log found",
+            "method": "Method",
+            "name": "Name",
+            "requestCount": "{{count}} requests",
+            "requestHeaders": "Request headers",
+            "responseHeaders": "Response headers",
+            "size": "Size",
+            "status": "Status",
+            "time": "Time",
+            "type": "Type",
+            "waterfall": "Waterfall"
+        },
+        "mediaInfoPanel": {
+            "analyzing": "Analyzing media info…",
+            "bitDepth": "Bit depth",
+            "bitrate": "Bitrate",
+            "channels": "Channels",
+            "codec": "Codec",
+            "colorSpace": "Color space",
+            "duration": "Duration",
+            "format": "Format",
+            "frameRate": "Frame rate",
+            "height": "Height",
+            "language": "Language",
+            "profile": "Profile",
+            "samplingRate": "Sampling rate",
+            "title": "Title",
+            "title2": "Media info",
+            "width": "Width",
+            "writingApp": "Writing app"
+        },
+        "mhtml": {
+            "noHtml": "No HTML part found",
+            "parseError": "Could not parse the MHTML file"
+        },
+        "mpegts": {
+            "unsupported": "This browser does not support MSE playback"
+        },
+        "msg": {
+            "parseError": "Could not parse the message"
+        },
+        "plist": {
+            "binaryFormat": "Binary format",
+            "parseError": "Could not parse the plist",
+            "xmlFormat": "XML format"
         }
     },
     "photos": {
@@ -1295,7 +1462,8 @@
             "face": "Face Detection",
             "clip": "Image Embedding (CLIP)",
             "whisper": "Transcription (Whisper)",
-            "embedding": "RAG Embedding (llama.cpp)"
+            "embedding": "RAG Embedding (llama.cpp)",
+            "busy": "Busy"
         },
         "benchmarks": {
             "title": "Benchmarks",
@@ -1360,6 +1528,7 @@
         }
     },
     "chat": {
+        "assistantLabel": "Assistant",
         "title": "AI Assistant",
         "subtitle": "AI Runtime",
         "placeholder": "Ask anything about your files...",
@@ -1682,6 +1851,15 @@
                 "playbackRate": "Decrease / increase the playback speed",
                 "turnPage": "Turn the page (follows the reading direction)"
             }
+        },
+        "appearance": {
+            "title": "Appearance",
+            "desc": "Choose the app theme. \"System\" follows your OS appearance setting.",
+            "system": "System",
+            "light": "Light",
+            "dark": "Dark",
+            "systemResolved": "Currently following your system: {{theme}}",
+            "viewerNote": "File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground."
         }
     },
     "setup": {
@@ -2020,6 +2198,19 @@
             "previewToggleInfo": "Toggle the media info panel",
             "previewDownload": "Download",
             "playerTranscript": "Toggle the transcript panel"
+        }
+    },
+    "errors": {
+        "boundary": {
+            "title": "Something went wrong here",
+            "body": "This part of the page stopped working. The rest of the app is unaffected — try again, or pick a different file.",
+            "viewerTitle": "This file could not be displayed",
+            "retry": "Try again",
+            "reload": "Reload",
+            "showDetails": "Show details",
+            "hideDetails": "Hide details",
+            "staleBundleTitle": "The app was updated",
+            "staleBundleBody": "A newer version was deployed while this tab was open, so part of it could not be loaded. Reload to pick up the new version."
         }
     }
 }

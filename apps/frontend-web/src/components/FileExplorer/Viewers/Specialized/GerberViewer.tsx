@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 // @ts-ignore
 import gerberToSvg from 'gerber-to-svg';
 import { sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
+import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
 
 interface GerberViewerProps {
     fileUuid: string;
@@ -79,16 +80,11 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
         return (richMetadata?.gerber_files || []) as string[];
     }, [richMetadata]);
 
-    const resolveUrl = (entryPath: string, type: 'extract' | 'list' = 'extract') => {
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/archive/${type === 'extract' ? 'extract' : 'contents'}?uuid=${encodeURIComponent(fileUuid)}`;
-            if (type === 'extract') {
-                url += `&entry=${encodeURIComponent(entryPath)}`;
-            }
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}/archive/${type === 'extract' ? 'extract' : 'contents'}?path=${encodeURIComponent(entryPath)}`;
-    };
+    const resolveUrl = (entryPath: string, type: 'extract' | 'list' = 'extract') => (
+        type === 'extract'
+            ? buildArchiveExtractUrl(fileUuid, entryPath, shareToken)
+            : buildArchiveListUrl(fileUuid, shareToken)
+    );
 
     useEffect(() => {
         const loadLayers = async () => {

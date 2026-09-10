@@ -140,30 +140,30 @@ const getServicePalette = (state: ServiceState) => {
         case 'warning':
             return {
                 accent: '#fbbf24',
-                background: 'rgba(251, 191, 36, 0.08)',
-                border: 'rgba(251, 191, 36, 0.24)',
+                background: 'var(--warning-soft)',
+                border: 'var(--warning-border)',
                 glow: '0 0 0 1px rgba(251, 191, 36, 0.16), 0 12px 24px rgba(251, 191, 36, 0.06)',
             };
         case 'not_monitored':
             return {
                 accent: '#94a3b8',
-                background: 'rgba(148, 163, 184, 0.06)',
-                border: 'rgba(148, 163, 184, 0.2)',
+                background: 'var(--surface-hover)',
+                border: 'var(--border-strong)',
                 glow: 'none',
             };
         case 'not_configured':
             return {
                 accent: '#94a3b8',
-                background: 'rgba(148, 163, 184, 0.08)',
-                border: 'rgba(148, 163, 184, 0.18)',
+                background: 'var(--surface-active)',
+                border: 'var(--border-strong)',
                 glow: 'none',
             };
         case 'down':
         default:
             return {
                 accent: '#f87171',
-                background: 'rgba(248, 113, 113, 0.08)',
-                border: 'rgba(248, 113, 113, 0.24)',
+                background: 'var(--danger-soft)',
+                border: 'var(--danger-border)',
                 glow: '0 0 0 1px rgba(248, 113, 113, 0.16), 0 12px 24px rgba(248, 113, 113, 0.08)',
             };
     }
@@ -256,6 +256,9 @@ interface ServiceHealthItem {
     latency_ms?: number;
     error?: string;
     version?: string;
+    // An AI service occupied by an inference: healthy, but not free. Without
+    // this a long transcription used to read as an outage.
+    busy?: boolean;
 }
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
@@ -431,8 +434,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             }
         };
 
-        const fetchVolatileStats = async () => {
-            // Check AI Status
+        // Every poll below carries its own timeout and they are independent,
+        // so they run concurrently: one slow endpoint must not delay the rest
+        // of the dashboard behind it.
+        const fetchAiStatus = async () => {
             try {
                 const resp = await axios.get('/api/fs/ai/status', { timeout: 2000 });
                 setStatus(resp.data);
@@ -489,8 +494,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 setStatus(null);
             }
 
-            // All backend services (registry-driven; the backend probes every
-            // configured service, so additions show up here automatically)
+        };
+
+        const fetchServiceHealth = async () => {
+            // Registry-driven: the backend probes every configured service,
+            // so additions show up here automatically.
             try {
                 const resp = await axios.get('/api/fs/system/services', { timeout: 6000 });
                 const services = Array.isArray(resp.data?.services) ? resp.data.services : [];
@@ -500,7 +508,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 setMonitoredServices(null);
             }
 
-            // Check System Stats (RAM/CPU)
+        };
+
+        const fetchSystemStats = async () => {
             try {
                 const resp = await axios.get('/api/fs/system/stats', { timeout: 2000 });
                 setSystemStats(resp.data);
@@ -510,7 +520,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 setServiceStatus(prev => ({ ...prev, rust: false }));
             }
 
-            // Check Office Status
+        };
+
+        const fetchOfficeStatus = async () => {
             try {
                 const officeResp = await axios.get('/api/fs/system/office-status', { timeout: 3000 });
                 setServiceStatus(prev => ({
@@ -525,6 +537,15 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     officeError: err instanceof Error ? err.message : String(err)
                 }));
             }
+        };
+
+        const fetchVolatileStats = async () => {
+            await Promise.allSettled([
+                fetchAiStatus(),
+                fetchServiceHealth(),
+                fetchSystemStats(),
+                fetchOfficeStatus(),
+            ]);
         };
 
         const fetchHeavyStats = async () => {
@@ -550,10 +571,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     }, []);
 
     const mainStats = [
-        { label: t('dashboard.stats.systemStatus'), value: serviceStatus.rust ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: serviceStatus.rust ? '#4ade80' : '#f87171' },
-        { label: t('dashboard.stats.aiHardware'), value: aiHardwareDevice || t('dashboard.stats.cpuMode'), icon: Server, color: aiHardwareDevice && (aiHardwareDevice.startsWith('cuda') || aiHardwareDevice === 'hip' || aiHardwareDevice === 'vulkan') ? '#fbbf24' : aiHardwareDevice === 'remote' ? '#60a5fa' : '#818cf8' },
-        { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: '#c084fc' },
-        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc: any, p: any) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: '#fbbf24' },
+        { label: t('dashboard.stats.systemStatus'), value: serviceStatus.rust ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: serviceStatus.rust ? 'var(--success)' : 'var(--danger)' },
+        { label: t('dashboard.stats.aiHardware'), value: aiHardwareDevice || t('dashboard.stats.cpuMode'), icon: Server, color: aiHardwareDevice && (aiHardwareDevice.startsWith('cuda') || aiHardwareDevice === 'hip' || aiHardwareDevice === 'vulkan') ? 'var(--warning)' : aiHardwareDevice === 'remote' ? 'var(--info)' : 'var(--accent-primary)' },
+        { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: 'var(--accent-secondary)' },
+        { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc: any, p: any) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
     ];
 
     const describeRuntime = (entry?: { provider?: string; model?: string; device?: string }) => {
@@ -765,6 +786,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 chips: [
                     formatVersionTag(item.version),
                     typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
+                    item.busy === true ? t('dashboard.services.busy') : undefined,
                     item.kind === 'ai' ? item.group : undefined,
                 ].filter(Boolean) as string[],
                 important: item.kind === 'ai',
@@ -850,10 +872,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         borderRadius: isRoot ? '18px' : '14px',
                         border: isRoot ? '1px solid rgba(56, 189, 248, 0.28)' : `1px solid ${palette.border}`,
                         background: isRoot
-                            ? 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%)'
+                            ? 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, var(--surface-color) 100%)'
                             : node.important
                                 ? `${palette.background}`
-                                : 'rgba(255,255,255,0.03)',
+                                : 'var(--surface-color)',
                         boxShadow: isRoot
                             ? '0 18px 40px rgba(14, 116, 144, 0.10)'
                             : node.important
@@ -888,9 +910,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         <span style={{
                                             fontSize: '10px',
                                             fontWeight: 700,
-                                            color: '#cbd5e1',
-                                            background: 'rgba(148, 163, 184, 0.12)',
-                                            border: '1px solid rgba(148, 163, 184, 0.18)',
+                                            color: 'var(--text-secondary)',
+                                            background: 'var(--surface-active)',
+                                            border: '1px solid var(--border-strong)',
                                             borderRadius: '999px',
                                             padding: '3px 7px',
                                             letterSpacing: '0.04em',
@@ -907,7 +929,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     wordBreak: 'break-word',
                                 }}>
                                     {subtitle}
-                                    {node.error && <span style={{ color: '#f87171', marginLeft: '8px' }}>[{node.error}]</span>}
+                                    {node.error && <span style={{ color: 'var(--danger)', marginLeft: '8px' }}>[{node.error}]</span>}
                                 </div>
                             </div>
                         </div>
@@ -942,9 +964,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             fontSize: '10px',
                                             fontWeight: 700,
                                             letterSpacing: '0.04em',
-                                            color: '#cbd5e1',
-                                            background: 'rgba(255,255,255,0.04)',
-                                            border: '1px solid rgba(255,255,255,0.08)',
+                                            color: 'var(--text-secondary)',
+                                            background: 'var(--surface-hover)',
+                                            border: '1px solid var(--border-color)',
                                             borderRadius: '999px',
                                             padding: '4px 8px',
                                             whiteSpace: 'nowrap',
@@ -965,7 +987,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         gap: '10px',
                         marginLeft: depth === 0 ? '18px' : '16px',
                         paddingLeft: '16px',
-                        borderLeft: '1px solid rgba(148, 163, 184, 0.18)',
+                        borderLeft: '1px solid var(--border-strong)',
                     }}>
                         {node.children!.map((child) => renderTopologyNode(child, depth + 1))}
                     </div>
@@ -1024,7 +1046,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             width: '48px',
                             height: '48px',
                             borderRadius: '12px',
-                            background: 'rgba(255,255,255,0.02)',
+                            background: 'var(--surface-color)',
                             color: stat.color,
                             border: '1px solid var(--border-color)',
                             flexShrink: 0
@@ -1063,7 +1085,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
                                     <div key={groupIdx} className="glass" style={{
                                         padding: '16px',
-                                        background: 'rgba(255,255,255,0.01)',
+                                        background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
                                         borderRadius: '12px'
                                     }}>
@@ -1108,16 +1130,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                         display: 'flex',
                                                                         alignItems: 'center',
                                                                         gap: '4px',
-                                                                        background: 'rgba(251, 191, 36, 0.1)',
-                                                                        color: '#fbbf24',
+                                                                        background: 'var(--warning-soft)',
+                                                                        color: 'var(--warning)',
                                                                         padding: '2px 6px',
                                                                         borderRadius: '4px',
                                                                         fontSize: '10px',
                                                                         fontWeight: 700,
                                                                         textTransform: 'uppercase',
-                                                                        border: '1px solid rgba(251, 191, 36, 0.2)'
+                                                                        border: '1px solid var(--warning-border)'
                                                                     }}>
-                                                                        <Zap size={10} fill="#fbbf24" />
+                                                                        <Zap size={10} fill="var(--warning)" />
                                                                         {t('dashboard.storagePool.fastest')}
                                                                     </div>
                                                                 )}
@@ -1129,14 +1151,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                        <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden', marginBottom: '12px' }}>
+                                                        <div style={{ height: '6px', background: 'var(--surface-hover)', borderRadius: '3px', overflow: 'hidden', marginBottom: '12px' }}>
                                                             <motion.div
                                                                 initial={{ width: 0 }}
                                                                 animate={{ width: `${usagePercent}%` }}
                                                                 transition={{ type: 'spring', stiffness: 50, damping: 15 }}
                                                                 style={{
                                                                     height: '100%',
-                                                                    background: usagePercent > 90 ? '#f87171' : usagePercent > 70 ? '#fbbf24' : 'var(--accent-primary)',
+                                                                    background: usagePercent > 90 ? 'var(--danger-solid)' : usagePercent > 70 ? 'var(--warning-solid)' : 'var(--accent-primary)',
                                                                     borderRadius: '3px'
                                                                 }}
                                                             />
@@ -1147,7 +1169,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 display: 'grid',
                                                                 gridTemplateColumns: 'repeat(2, 1fr)',
                                                                 gap: '8px',
-                                                                background: 'rgba(255,255,255,0.02)',
+                                                                background: 'var(--surface-color)',
                                                                 padding: '8px',
                                                                 borderRadius: '8px',
                                                                 border: '1px solid var(--border-color)'
@@ -1193,9 +1215,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 marginTop: '24px',
                                                 padding: '16px',
                                                 paddingTop: '32px',
-                                                background: 'rgba(59, 130, 246, 0.03)',
+                                                background: 'var(--info-soft)',
                                                 borderRadius: '12px',
-                                                border: '1px solid rgba(59, 130, 246, 0.15)',
+                                                border: '1px solid var(--info-border)',
                                                 position: 'relative',
                                                 overflow: 'hidden'
                                             }}>
@@ -1224,8 +1246,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
                                                             {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 400 }}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: '11px', color: '#f87171', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: '#f87171' }} />
+                                                        <div style={{ fontSize: '11px', color: 'var(--danger)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadRead.toFixed(1)}%
                                                         </div>
                                                     </div>
@@ -1234,8 +1256,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
                                                             {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 400 }}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: '11px', color: '#f87171', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: '#f87171' }} />
+                                                        <div style={{ fontSize: '11px', color: 'var(--danger)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                            <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadWrite.toFixed(1)}%
                                                         </div>
                                                     </div>
@@ -1244,7 +1266,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 <div style={{
                                                     marginTop: '12px',
                                                     paddingTop: '12px',
-                                                    borderTop: '1px solid rgba(255,255,255,0.05)',
+                                                    borderTop: '1px solid var(--border-color)',
                                                     fontSize: '11px',
                                                     color: 'var(--text-muted)',
                                                     display: 'flex',
@@ -1323,8 +1345,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 key={q.queue}
                                                 style={{
                                                     padding: '12px',
-                                                    background: state === 'running' ? 'rgba(74, 222, 128, 0.04)' : 'rgba(255,255,255,0.02)',
-                                                    border: `1px solid ${state === 'running' ? 'rgba(74, 222, 128, 0.35)' : state === 'paused' || state === 'waitingGpu' ? 'rgba(251, 191, 36, 0.3)' : 'var(--border-color)'}`,
+                                                    background: state === 'running' ? 'rgba(74, 222, 128, 0.04)' : 'var(--surface-color)',
+                                                    border: `1px solid ${state === 'running' ? 'rgba(74, 222, 128, 0.35)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
                                                     borderRadius: '12px',
                                                     display: 'flex',
                                                     flexDirection: 'column',
@@ -1348,11 +1370,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 {mySlots.length > 0 && (
                                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                                         {mySlots.map((slot) => (
-                                                            <div key={slot.holder} style={{ fontSize: '10px', color: slot.yielded ? '#fbbf24' : 'var(--text-muted)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                            <div key={slot.holder} style={{ fontSize: '10px', color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                                                                 <span style={{
                                                                     padding: '1px 6px', borderRadius: '8px', fontWeight: 600,
-                                                                    background: slot.yielded ? 'rgba(251, 191, 36, 0.15)' : 'rgba(74, 222, 128, 0.15)',
-                                                                    color: slot.yielded ? '#fbbf24' : '#4ade80',
+                                                                    background: slot.yielded ? 'var(--warning-soft)' : 'rgba(74, 222, 128, 0.15)',
+                                                                    color: slot.yielded ? 'var(--warning)' : 'var(--success)',
                                                                 }}>
                                                                     {slot.group}
                                                                 </span>
@@ -1363,13 +1385,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 )}
 
                                                 <div style={{ display: 'flex', gap: '10px', fontSize: '11px', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: '#fbbf24', fontWeight: 600 }}>{q.pending + q.deferred}</span></span>
-                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: '#4ade80', fontWeight: 600 }}>{q.running}</span></span>
+                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{q.pending + q.deferred}</span></span>
+                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: 'var(--success)', fontWeight: 600 }}>{q.running}</span></span>
                                                     {(q.waiting || 0) > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: '#93c5fd', fontWeight: 600 }}>{q.waiting}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: 'var(--info)', fontWeight: 600 }}>{q.waiting}</span></span>
                                                     )}
                                                     {q.failed > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: '#f87171', fontWeight: 600 }}>{q.failed}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{q.failed}</span></span>
                                                     )}
                                                     {q.oldest_pending_seconds !== null && q.oldest_pending_seconds !== undefined && (q.pending + q.deferred) > 0 && (
                                                         <span>{t('dashboard.queueMonitor.oldestWait')}: {formatQueueDuration(q.oldest_pending_seconds)}</span>
@@ -1388,7 +1410,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 style={{ padding: '7px 9px', background: 'rgba(74, 222, 128, 0.06)', border: '1px solid rgba(74, 222, 128, 0.18)', borderRadius: '8px' }}
                                                             >
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                                                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: '#4ade80', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
+                                                                    <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--success-solid)', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
                                                                     <span title={queueTaskTarget(task.payload)} style={{ fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
@@ -1406,10 +1428,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0 }}
                                                                 animate={{ opacity: 1 }}
                                                                 exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                                                                style={{ padding: '6px 9px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '8px', opacity: 0.7 }}
+                                                                style={{ padding: '6px 9px', background: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px', opacity: 0.7 }}
                                                             >
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                                                                    <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: '#fbbf24', flexShrink: 0 }}></span>
+                                                                    <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--warning-solid)', flexShrink: 0 }}></span>
                                                                     <span title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
@@ -1418,12 +1440,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         ))}
                                                     </AnimatePresence>
                                                     {failed.map((task) => (
-                                                        <div key={task.id} style={{ padding: '6px 9px', background: 'rgba(248, 113, 113, 0.06)', border: '1px solid rgba(248, 113, 113, 0.25)', borderRadius: '8px' }}>
+                                                        <div key={task.id} style={{ padding: '6px 9px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: '8px' }}>
                                                             <div title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                                                 {queueTaskTarget(task.payload)}
                                                             </div>
                                                             {task.last_error && (
-                                                                <div title={task.last_error} style={{ fontSize: '9px', color: '#f87171', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                <div title={task.last_error} style={{ fontSize: '9px', color: 'var(--danger)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                                                     {task.last_error}
                                                                 </div>
                                                             )}
@@ -1493,11 +1515,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                         <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
                             <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>{t('dashboard.overview.ragModels')}</div>
-                            <div style={{ padding: '10px', background: 'rgba(255,255,255,0.02)', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
-                                <div><span style={{ color: '#fbbf24', fontWeight: 600 }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
+                            <div style={{ padding: '10px', background: 'var(--surface-color)', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
+                                <div><span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
                                 <div style={{ marginTop: '4px' }}>{describeRuntime(status?.models?.caption)}</div>
-                                <div style={{ marginTop: '4px' }}><span style={{ color: '#818cf8', fontWeight: 600 }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
-                                <div style={{ marginTop: '4px' }}><span style={{ color: '#34d399', fontWeight: 600 }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
+                                <div style={{ marginTop: '4px' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
+                                <div style={{ marginTop: '4px' }}><span style={{ color: 'var(--success)', fontWeight: 600 }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
                                 <div style={{ marginTop: '4px' }}><span style={{ color: '#fb7185', fontWeight: 600 }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
                             </div>
                         </div>
@@ -1513,7 +1535,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                 <span style={{
                                     fontSize: '11px',
-                                    background: 'rgba(255,255,255,0.04)',
+                                    background: 'var(--surface-hover)',
                                     color: 'var(--text-secondary)',
                                     padding: '2px 8px',
                                     borderRadius: '10px',
@@ -1548,7 +1570,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         style={{
                                             padding: '12px 14px',
                                             borderRadius: '12px',
-                                            background: 'rgba(255,255,255,0.02)',
+                                            background: 'var(--surface-color)',
                                             border: `1px solid ${palette.border}`,
                                         }}
                                     >
@@ -1563,9 +1585,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             fontSize: '10px',
                                                             fontWeight: 700,
                                                             letterSpacing: '0.04em',
-                                                            color: '#cbd5e1',
-                                                            background: 'rgba(148, 163, 184, 0.12)',
-                                                            border: '1px solid rgba(148, 163, 184, 0.18)',
+                                                            color: 'var(--text-secondary)',
+                                                            background: 'var(--surface-active)',
+                                                            border: '1px solid var(--border-strong)',
                                                             borderRadius: '999px',
                                                             padding: '3px 7px',
                                                         }}>
@@ -1587,7 +1609,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 {item.error && (
                                                     <div style={{
                                                         fontSize: '11px',
-                                                        color: '#f87171',
+                                                        color: 'var(--danger)',
                                                         marginTop: '5px',
                                                         lineHeight: 1.5,
                                                         wordBreak: 'break-word',
@@ -1624,9 +1646,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             fontSize: '10px',
                                                             fontWeight: 700,
                                                             letterSpacing: '0.04em',
-                                                            color: '#cbd5e1',
-                                                            background: 'rgba(255,255,255,0.04)',
-                                                            border: '1px solid rgba(255,255,255,0.08)',
+                                                            color: 'var(--text-secondary)',
+                                                            background: 'var(--surface-hover)',
+                                                            border: '1px solid var(--border-color)',
                                                             borderRadius: '999px',
                                                             padding: '4px 8px',
                                                             whiteSpace: 'nowrap',
@@ -1639,9 +1661,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             fontSize: '10px',
                                                             fontWeight: 700,
                                                             letterSpacing: '0.04em',
-                                                            color: '#cbd5e1',
-                                                            background: 'rgba(255,255,255,0.04)',
-                                                            border: '1px solid rgba(255,255,255,0.08)',
+                                                            color: 'var(--text-secondary)',
+                                                            background: 'var(--surface-hover)',
+                                                            border: '1px solid var(--border-color)',
                                                             borderRadius: '999px',
                                                             padding: '4px 8px',
                                                             whiteSpace: 'nowrap',
@@ -1677,7 +1699,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                                     : '0',
                                                                             background: active
                                                                                 ? color
-                                                                                : 'rgba(255, 255, 255, 0.12)',
+                                                                                : 'var(--surface-active)',
                                                                             boxShadow: active
                                                                                 ? `0 0 0 1px ${color}33, 0 0 10px ${color}22`
                                                                                 : 'none',
@@ -1726,7 +1748,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>{t('dashboard.published.empty')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesError && publishedPages.length === 0 && (
-                                <p style={{ color: '#f87171', fontSize: '12px' }}>{publishedPagesError}</p>
+                                <p style={{ color: 'var(--danger)', fontSize: '12px' }}>{publishedPagesError}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPages.map((p) => {
                                 const url = `/pages/${p.slug}`;
@@ -1737,7 +1759,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         alignItems: 'center',
                                         padding: '10px 12px',
                                         borderRadius: '10px',
-                                        background: 'rgba(255,255,255,0.02)',
+                                        background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
                                         gap: '10px'
                                     }}>
@@ -1748,12 +1770,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             {(p.has_password || p.expires_at) && (
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
                                                     {p.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(129,140,248,0.12)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {p.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 5px', borderRadius: '4px', background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
                                                             <Calendar size={10} />
                                                             {new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1769,8 +1791,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(79, 70, 229, 0.1)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
+                                                    background: 'var(--accent-soft)',
+                                                    border: '1px solid var(--border-color)',
                                                     color: 'var(--accent-primary)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
@@ -1790,9 +1812,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(79, 70, 229, 0.1)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
-                                                    color: copiedSlug === p.slug ? '#10b981' : 'var(--accent-primary)',
+                                                    background: 'var(--accent-soft)',
+                                                    border: '1px solid var(--border-color)',
+                                                    color: copiedSlug === p.slug ? 'var(--success)' : 'var(--accent-primary)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
@@ -1810,9 +1832,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(239, 68, 68, 0.1)',
-                                                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                                                    color: 'rgba(239, 68, 68, 0.9)',
+                                                    background: 'var(--danger-soft)',
+                                                    border: '1px solid var(--danger-border)',
+                                                    color: 'var(--danger)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
@@ -1859,7 +1881,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>{t('dashboard.shares.empty', 'No shared links')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesError && shares.length === 0 && (
-                                <p style={{ color: '#f87171', fontSize: '12px' }}>{sharesError}</p>
+                                <p style={{ color: 'var(--danger)', fontSize: '12px' }}>{sharesError}</p>
                             )}
                             {config?.allow_sharing !== false && shares.map((s) => {
                                 const shortToken = (s.token || '').substring(0, 10).toUpperCase();
@@ -1870,7 +1892,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         alignItems: 'center',
                                         padding: '10px 12px',
                                         borderRadius: '10px',
-                                        background: 'rgba(255,255,255,0.02)',
+                                        background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
                                         gap: '10px'
                                     }}>
@@ -1884,12 +1906,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             {(s.has_password || s.expires_at) && (
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
                                                     {s.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'rgba(129,140,248,0.12)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {s.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 5px', borderRadius: '4px', background: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
                                                             <Calendar size={10} />
                                                             {new Date(s.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1905,8 +1927,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(79, 70, 229, 0.1)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
+                                                    background: 'var(--accent-soft)',
+                                                    border: '1px solid var(--border-color)',
                                                     color: 'var(--accent-primary)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
@@ -1926,9 +1948,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(79, 70, 229, 0.1)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
-                                                    color: copiedToken === s.token ? '#10b981' : 'var(--accent-primary)',
+                                                    background: 'var(--accent-soft)',
+                                                    border: '1px solid var(--border-color)',
+                                                    color: copiedToken === s.token ? 'var(--success)' : 'var(--accent-primary)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
@@ -1946,9 +1968,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 style={{
                                                     padding: '1px 4px',
                                                     borderRadius: '4px',
-                                                    background: 'rgba(239, 68, 68, 0.1)',
-                                                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                                                    color: 'rgba(239, 68, 68, 0.9)',
+                                                    background: 'var(--danger-soft)',
+                                                    border: '1px solid var(--danger-border)',
+                                                    color: 'var(--danger)',
                                                     cursor: 'pointer',
                                                     display: 'inline-flex',
                                                     alignItems: 'center',

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import JSZip from 'jszip';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, List, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -493,7 +494,7 @@ const renderChapterHtml = async (
     return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 };
 
-const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToken, shareSubPath, compact = false }) => {
+const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
     const { t } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const zipRef = useRef<JSZip | null>(null);
@@ -507,15 +508,10 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     const [tocOpen, setTocOpen] = useState(!compact);
     const [pendingHash, setPendingHash] = useState<string | null>(null);
 
-    const contentUrl = useMemo(() => {
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/content`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}`;
-    }, [fileUuid, shareToken, shareSubPath]);
+    const contentUrl = useMemo(
+        () => buildContentUrl(fileUuid, shareToken),
+        [fileUuid, shareToken]
+    );
 
     useEffect(() => {
         let cancelled = false;

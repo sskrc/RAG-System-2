@@ -47,10 +47,10 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                             maxWidth: '100%',
                             padding: '32px',
                             borderRadius: '20px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.9)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                            color: '#fff'
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--bg-elevated)',
+                            boxShadow: 'var(--shadow-lg)',
+                            color: 'var(--text-primary)'
                         }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center', textAlign: 'center' }}>
@@ -58,7 +58,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                 width: '56px',
                                 height: '56px',
                                 borderRadius: '16px',
-                                background: 'rgba(99, 102, 241, 0.1)',
+                                background: 'var(--accent-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -86,7 +86,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                         borderRadius: '12px',
                                         border: 'none',
                                         background: 'var(--accent-primary)',
-                                        color: '#fff',
+                                        color: 'var(--on-solid)',
                                         cursor: 'pointer',
                                         fontSize: '15px',
                                         fontWeight: 600,
@@ -111,9 +111,9 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                             flex: 1,
                                             padding: '12px',
                                             borderRadius: '12px',
-                                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                                            background: 'rgba(239, 68, 68, 0.05)',
-                                            color: '#ef4444',
+                                            border: '1px solid var(--danger-border)',
+                                            background: 'var(--danger-soft)',
+                                            color: 'var(--danger)',
                                             cursor: 'pointer',
                                             fontSize: '14px',
                                             fontWeight: 500,
@@ -123,8 +123,8 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                             gap: '8px',
                                             transition: 'all 0.2s'
                                         }}
-                                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.05)'}
+                                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
                                     >
                                         <LogOut size={16} />
                                         {t('preview.discardAndClose') || 'Discard Changes'}
@@ -136,8 +136,8 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                             flex: 1,
                                             padding: '12px',
                                             borderRadius: '12px',
-                                            border: '1px solid rgba(255,255,255,0.1)',
-                                            background: 'rgba(255,255,255,0.05)',
+                                            border: '1px solid var(--border-color)',
+                                            background: 'var(--surface-hover)',
                                             color: 'var(--text-primary)',
                                             cursor: 'pointer',
                                             fontSize: '14px',
@@ -148,8 +148,8 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                             gap: '8px',
                                             transition: 'all 0.2s'
                                         }}
-                                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+                                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-active)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.background = 'var(--surface-hover)'}
                                     >
                                         <X size={16} />
                                         {t('common.cancel') || 'Cancel'}

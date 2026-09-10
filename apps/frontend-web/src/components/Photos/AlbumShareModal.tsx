@@ -179,11 +179,11 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           flexDirection: 'column',
           overflow: 'hidden',
           borderRadius: '14px',
-          border: '1px solid rgba(255,255,255,0.12)',
+          border: '1px solid var(--border-color)',
         }}
       >
-        <header style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-          <span style={{ width: 38, height: 38, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)', background: 'rgba(99,102,241,0.14)', flexShrink: 0 }}>
+        <header style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px', borderBottom: '1px solid var(--border-color)' }}>
+          <span style={{ width: 38, height: 38, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)', background: 'var(--accent-soft)', flexShrink: 0 }}>
             <Link2 size={20} />
           </span>
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -216,7 +216,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           </div>
 
           {createOpen && (
-            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '14px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.09)', background: 'rgba(255,255,255,0.025)' }}>
+            <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '14px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '13px', fontWeight: 600 }}>
                 <Lock size={15} color="var(--accent-primary)" />
                 {t('sidebar.passwordProtection', 'Password protection')}
@@ -277,7 +277,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           )}
 
           {error && (
-            <div style={{ padding: '10px 12px', borderRadius: '8px', color: '#fecaca', background: 'rgba(239,68,68,0.12)' }}>
+            <div style={{ padding: '10px 12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)' }}>
               {error}
             </div>
           )}
@@ -304,8 +304,8 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                 gap: '10px',
                 padding: '11px 12px',
                 borderRadius: '9px',
-                border: '1px solid rgba(255,255,255,0.08)',
-                background: 'rgba(255,255,255,0.025)',
+                border: '1px solid var(--border-color)',
+                background: 'var(--surface-color)',
               }}
             >
               <div style={{ minWidth: 0 }}>
@@ -347,7 +347,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                   className="ui-secondary-action"
                   onClick={() => setDeleteToken(share.token)}
                   aria-label={t('sidebar.deleteShare', 'Delete share')}
-                  style={{ padding: '7px', color: '#f87171' }}
+                  style={{ padding: '7px', color: 'var(--danger)' }}
                 >
                   <Trash2 size={15} />
                 </button>

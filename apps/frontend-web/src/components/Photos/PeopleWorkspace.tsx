@@ -153,9 +153,9 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
           margin: isMobile ? '0 12px' : 0,
           padding: '11px 13px',
           borderRadius: '10px',
-          color: '#fecaca',
-          background: 'rgba(239,68,68,0.12)',
-          border: '1px solid rgba(239,68,68,0.25)',
+          color: 'var(--danger)',
+          background: 'var(--danger-soft)',
+          border: '1px solid var(--danger-border)',
         }}>
           {workspaceError}
         </div>
@@ -968,7 +968,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           overflow: 'hidden',
           background: dropTarget
             ? 'color-mix(in srgb, var(--accent-primary) 22%, var(--surface-color))'
-            : 'rgba(148,163,184,0.08)',
+            : 'var(--surface-active)',
           border: dropTarget
             ? '1px solid color-mix(in srgb, var(--accent-primary) 60%, var(--border-color))'
             : '1px solid var(--border-color)',
@@ -1232,8 +1232,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             justifyContent: 'center',
             padding: '16px',
             background: dragVisual?.outsideFolder
-              ? 'rgba(4, 6, 15, 0.82)'
-              : 'rgba(4, 6, 15, 0.72)',
+              ? 'var(--overlay-scrim)'
+              : 'var(--overlay-scrim)',
             backdropFilter: 'blur(10px)',
             WebkitBackdropFilter: 'blur(10px)',
             transition: 'background 150ms ease',
@@ -1249,11 +1249,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',
-              background: 'linear-gradient(180deg, rgba(21, 24, 35, 0.98), rgba(13, 16, 24, 0.98))',
+              background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
               borderRadius: isMobile ? '16px' : '18px',
               border: dragVisual?.outsideFolder
                 ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)'
-                : '1px solid rgba(255, 255, 255, 0.12)',
+                : '1px solid var(--border-color)',
               boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
               transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)',
               transition: 'border 150ms ease, transform 150ms ease',
@@ -1265,8 +1265,8 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               justifyContent: 'space-between',
               gap: '12px',
               padding: isMobile ? '15px 16px' : '18px 22px',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-              background: 'rgba(255, 255, 255, 0.02)',
+              borderBottom: '1px solid var(--border-color)',
+              background: 'var(--surface-color)',
               color: 'white',
             }}>
               <div style={{
@@ -1293,12 +1293,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     height: 32,
                     padding: 0,
                     borderRadius: '9px',
-                    border: '1px solid rgba(255,255,255,0.10)',
+                    border: '1px solid var(--border-color)',
                     display: 'grid',
                     placeItems: 'center',
                     flex: '0 0 auto',
-                    background: 'rgba(255,255,255,0.04)',
-                    color: 'rgba(255,255,255,0.78)',
+                    background: 'var(--surface-hover)',
+                    color: 'var(--text-secondary)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.5 : 1,
                   }}
@@ -1353,7 +1353,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           border: '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)',
                           outline: 'none',
                           color: 'white',
-                          background: 'rgba(255,255,255,0.08)',
+                          background: 'var(--surface-active)',
                           fontSize: '15px',
                           fontWeight: 800,
                         }}
@@ -1369,7 +1369,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           height: 30,
                           padding: 0,
                           borderRadius: '8px',
-                          border: '1px solid rgba(255,255,255,0.12)',
+                          border: '1px solid var(--border-color)',
                           display: 'grid',
                           placeItems: 'center',
                           color: 'white',
@@ -1392,11 +1392,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           height: 30,
                           padding: 0,
                           borderRadius: '8px',
-                          border: '1px solid rgba(255,255,255,0.12)',
+                          border: '1px solid var(--border-color)',
                           display: 'grid',
                           placeItems: 'center',
-                          color: 'rgba(255,255,255,0.68)',
-                          background: 'rgba(255,255,255,0.05)',
+                          color: 'var(--text-secondary)',
+                          background: 'var(--surface-hover)',
                           cursor: busy ? 'default' : 'pointer',
                           flex: '0 0 auto',
                         }}
@@ -1437,7 +1437,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                             border: 'none',
                             display: 'grid',
                             placeItems: 'center',
-                            color: 'rgba(255,255,255,0.62)',
+                            color: 'var(--text-secondary)',
                             background: 'transparent',
                             cursor: busy ? 'default' : 'pointer',
                             flex: '0 0 auto',
@@ -1451,7 +1451,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   <span style={{
                     display: 'block',
                     marginTop: '3px',
-                    color: 'rgba(255,255,255,0.55)',
+                    color: 'var(--text-secondary)',
                     fontSize: '11px',
                   }}>
                     {t('photos.peopleWorkspace.groups.memberCount', '{{count}} people', {
@@ -1477,13 +1477,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                       height: 32,
                       padding: '0 9px',
                       borderRadius: '9px',
-                      border: '1px solid rgba(239,68,68,0.3)',
+                      border: '1px solid var(--danger-border)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       gap: '5px',
-                      background: 'rgba(239,68,68,0.08)',
-                      color: '#fca5a5',
+                      background: 'var(--danger-soft)',
+                      color: 'var(--danger)',
                       cursor: busy ? 'default' : 'pointer',
                       opacity: busy ? 0.5 : 1,
                       fontSize: '11px',
@@ -1508,7 +1508,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     display: 'grid',
                     placeItems: 'center',
                     background: 'transparent',
-                    color: 'rgba(255,255,255,0.55)',
+                    color: 'var(--text-secondary)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.5 : 1,
                   }}
@@ -1541,7 +1541,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   minHeight: isMobile ? 270 : 320,
                   display: 'grid',
                   placeItems: 'center',
-                  color: 'rgba(255,255,255,0.55)',
+                  color: 'var(--text-secondary)',
                   textAlign: 'center',
                 }}>
                   <span style={{ display: 'grid', justifyItems: 'center', gap: '10px' }}>
@@ -1562,7 +1562,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               borderRadius: '10px',
               color: 'white',
               background: 'color-mix(in srgb, var(--accent-primary) 88%, #111827)',
-              border: '1px solid rgba(255,255,255,0.18)',
+              border: '1px solid var(--border-strong)',
               boxShadow: '0 16px 34px rgba(0,0,0,0.35)',
               fontSize: '12px',
               fontWeight: 800,
@@ -1594,7 +1594,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             padding: '20px',
-            background: 'rgba(4, 6, 15, 0.78)',
+            background: 'var(--overlay-scrim)',
             backdropFilter: 'blur(8px)',
             WebkitBackdropFilter: 'blur(8px)',
           }}
@@ -1606,7 +1606,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               maxWidth: '420px',
               padding: isMobile ? '24px 20px 20px' : '28px 26px 24px',
               borderRadius: '18px',
-              border: '1px solid rgba(255,255,255,0.12)',
+              border: '1px solid var(--border-color)',
               background: 'rgba(20, 22, 32, 0.96)',
               boxShadow: '0 28px 60px rgba(0,0,0,0.52)',
               color: 'white',
@@ -1625,9 +1625,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                 borderRadius: '16px',
                 display: 'grid',
                 placeItems: 'center',
-                color: '#f87171',
-                background: 'rgba(239,68,68,0.12)',
-                border: '1px solid rgba(239,68,68,0.22)',
+                color: 'var(--danger)',
+                background: 'var(--danger-soft)',
+                border: '1px solid var(--danger-border)',
               }}>
                 <Trash2 size={24} />
               </span>
@@ -1646,7 +1646,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   id="people-group-delete-description"
                   style={{
                     margin: '9px 0 0',
-                    color: 'rgba(255,255,255,0.66)',
+                    color: 'var(--text-secondary)',
                     fontSize: '13px',
                     lineHeight: 1.65,
                   }}
@@ -1687,13 +1687,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     minHeight: 40,
                     padding: '10px 12px',
                     borderRadius: '10px',
-                    border: '1px solid rgba(248,113,113,0.38)',
+                    border: '1px solid var(--danger-border)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '7px',
                     color: 'white',
-                    background: '#dc2626',
+                    background: 'var(--danger-solid)',
                     boxShadow: '0 6px 18px rgba(220,38,38,0.28)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.6 : 1,
@@ -1723,7 +1723,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             padding: '8px',
             borderRadius: '14px',
             border: '1px solid color-mix(in srgb, var(--accent-primary) 62%, white)',
-            background: 'rgba(21, 24, 35, 0.96)',
+            background: 'var(--panel-strong)',
             boxShadow: '0 18px 42px rgba(0,0,0,0.35)',
             color: 'white',
             pointerEvents: 'none',
@@ -1969,8 +1969,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 flex: 1,
                 padding: '9px 10px',
                 borderRadius: '10px',
-                border: selected ? '1px solid rgba(99,102,241,0.75)' : '1px solid transparent',
-                background: selected ? 'rgba(99,102,241,0.14)' : 'rgba(148,163,184,0.06)',
+                border: selected ? '1px solid var(--accent-border)' : '1px solid transparent',
+                background: selected ? 'var(--accent-soft)' : 'var(--surface-hover)',
                 color: 'var(--text-primary)',
                 cursor: 'pointer',
                 display: 'flex',
@@ -2056,7 +2056,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               minHeight: 180,
               borderRadius: '12px',
               border: '1px dashed var(--border-color)',
-              background: 'rgba(148,163,184,0.04)',
+              background: 'var(--surface-hover)',
               color: 'var(--text-muted)',
               cursor: canEdit ? 'pointer' : 'default',
               display: 'grid',
@@ -2126,9 +2126,9 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                     style={{
                       padding: '8px 10px',
                       borderRadius: '9px',
-                      border: '1px solid rgba(239,68,68,0.3)',
-                      background: 'rgba(239,68,68,0.08)',
-                      color: '#fca5a5',
+                      border: '1px solid var(--danger-border)',
+                      background: 'var(--danger-soft)',
+                      color: 'var(--danger)',
                       cursor: 'pointer',
                     }}
                   >
@@ -2171,8 +2171,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       style={{
                         padding: '7px 9px',
                         borderRadius: '999px',
-                        border: checked ? '1px solid rgba(99,102,241,0.75)' : '1px solid var(--border-color)',
-                        background: checked ? 'rgba(99,102,241,0.14)' : 'rgba(148,163,184,0.05)',
+                        border: checked ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
+                        background: checked ? 'var(--accent-soft)' : 'var(--surface-hover)',
                         color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         fontSize: '11px',
@@ -2209,8 +2209,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                       key={person.id}
                       style={{
                         borderRadius: '10px',
-                        border: member ? '1px solid rgba(99,102,241,0.6)' : '1px solid var(--border-color)',
-                        background: member ? 'rgba(99,102,241,0.10)' : 'rgba(148,163,184,0.04)',
+                        border: member ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
+                        background: member ? 'var(--accent-soft)' : 'var(--surface-hover)',
                         padding: '8px',
                       }}
                     >
@@ -2415,8 +2415,8 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                   flex: isMobile ? '0 0 210px' : '0 0 auto',
                   padding: '8px',
                   borderRadius: '11px',
-                  border: active ? '1px solid rgba(99,102,241,0.75)' : '1px solid var(--border-color)',
-                  background: active ? 'rgba(99,102,241,0.14)' : 'rgba(148,163,184,0.04)',
+                  border: active ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
+                  background: active ? 'var(--accent-soft)' : 'var(--surface-hover)',
                   color: 'var(--text-primary)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -2430,7 +2430,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                     ? `${apiBasePath}/faces/${cluster.representative_face_id}/thumbnail`
                     : ''}
                   alt=""
-                  style={{ width: 42, height: 42, borderRadius: '12px', objectFit: 'cover', background: 'rgba(148,163,184,0.12)' }}
+                  style={{ width: 42, height: 42, borderRadius: '12px', objectFit: 'cover', background: 'var(--surface-active)' }}
                 />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <strong style={{ display: 'block', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -2506,8 +2506,8 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                         padding: 0,
                         borderRadius: '13px',
                         overflow: 'hidden',
-                        border: selected ? '3px solid #818cf8' : '1px solid var(--border-color)',
-                        background: 'rgba(148,163,184,0.08)',
+                        border: selected ? '3px solid var(--accent-primary)' : '1px solid var(--border-color)',
+                        background: 'var(--surface-active)',
                         cursor: 'pointer',
                       }}
                     >
@@ -2526,8 +2526,8 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                         borderRadius: '999px',
                         display: 'grid',
                         placeItems: 'center',
-                        background: selected ? '#6366f1' : 'rgba(0,0,0,0.55)',
-                        border: '1px solid rgba(255,255,255,0.55)',
+                        background: selected ? 'var(--accent-solid)' : 'rgba(0,0,0,0.55)',
+                        border: '1px solid var(--border-strong)',
                         color: 'white',
                       }}>
                         {selected && <Check size={13} />}
@@ -2555,9 +2555,9 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                   minHeight: 42,
                   padding: '8px 12px',
                   borderRadius: '10px',
-                  border: '1px solid rgba(239,68,68,0.32)',
-                  background: 'rgba(239,68,68,0.10)',
-                  color: '#fca5a5',
+                  border: '1px solid var(--danger-border)',
+                  background: 'var(--danger-soft)',
+                  color: 'var(--danger)',
                   cursor: selectedIds.length ? 'pointer' : 'not-allowed',
                   display: 'inline-flex',
                   alignItems: 'center',

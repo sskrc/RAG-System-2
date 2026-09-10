@@ -100,7 +100,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                 className="glass"
                 style={{
                     width: '90%', maxWidth: '600px',
-                    background: '#0a0a0f', border: '1px solid rgba(255,255,255,0.1)',
+                    background: 'var(--bg-color)', border: '1px solid var(--border-color)',
                     borderRadius: '16px', padding: '24px',
                     display: 'flex', flexDirection: 'column', gap: '20px'
                 }}
@@ -162,7 +162,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     )}
 
                     {isAdmin && (
-                        <div style={{ display: 'flex', gap: '12px', padding: '12px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ display: 'flex', gap: '12px', padding: '12px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                             <div style={{ flex: 1 }}>
                                 <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerUid')}</label>
                                 <input
@@ -191,7 +191,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     {entries.map(entry => (
                         <div key={entry.uid} style={{
                             padding: '12px', borderRadius: '8px',
-                            background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)'
+                            background: 'var(--surface-color)', border: '1px solid var(--border-color)'
                         }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', alignItems: 'center' }}>
                                 <span style={{ fontWeight: 600, color: 'var(--accent-primary)', fontSize: '14px' }}>
@@ -199,7 +199,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                 </span>
                                 <button
                                     onClick={() => removeEntry(entry.uid)}
-                                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 4 }}
+                                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
                                     title={t('acl.removeUser')}
                                 >
                                     <Trash2 size={16} />
@@ -210,9 +210,9 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                     <label key={perm} style={{
                                         display: 'flex', alignItems: 'center', gap: '6px',
                                         fontSize: '12px', color: 'var(--text-secondary)',
-                                        background: entry.permissions.includes(perm) ? 'rgba(99, 102, 241, 0.1)' : 'transparent',
+                                        background: entry.permissions.includes(perm) ? 'var(--accent-soft)' : 'transparent',
                                         padding: '4px 8px', borderRadius: '4px',
-                                        border: entry.permissions.includes(perm) ? '1px solid rgba(99, 102, 241, 0.3)' : '1px solid var(--border-color)',
+                                        border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                                         cursor: 'pointer', transition: 'all 0.2s'
                                     }}>
                                         <input
@@ -243,7 +243,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             onChange={e => setNewUid(e.target.value)}
                             style={{
                                 padding: '10px 14px', borderRadius: '8px',
-                                background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+                                background: 'var(--surface-hover)', border: '1px solid var(--border-color)',
                                 color: 'white', outline: 'none', fontSize: '13px', width: '100%'
                             }}
                         />
@@ -263,7 +263,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         onClick={onClose}
                         style={{
                             padding: '10px 24px', borderRadius: '8px',
-                            background: 'transparent', border: '1px solid rgba(255,255,255,0.1)',
+                            background: 'transparent', border: '1px solid var(--border-color)',
                             color: 'var(--text-secondary)', cursor: 'pointer'
                         }}
                     >

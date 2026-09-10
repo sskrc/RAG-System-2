@@ -69,8 +69,8 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                             boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.85)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -84,7 +84,7 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                                     width: '40px',
                                     height: '40px',
                                     borderRadius: '10px',
-                                    background: 'rgba(99, 102, 241, 0.1)',
+                                    background: 'var(--accent-soft)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -92,14 +92,14 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                                 }}>
                                     <Globe size={20} />
                                 </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#fff' }}>
+                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                     {t('publish.title')}
                                 </h3>
                             </div>
                             <button
                                 onClick={onClose}
                                 style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
+                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
                                 onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                             >
                                 <X size={20} />

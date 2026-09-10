@@ -75,7 +75,7 @@ const JobMonitoringWidget: React.FC = () => {
                     {activeCount > 0 ? (
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : (
-                        <Check size={16} color="#4ade80" />
+                        <Check size={16} color="var(--success)" />
                     )}
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                         <span style={{ fontSize: '13px', fontWeight: 600, color: 'white' }}>
@@ -90,7 +90,7 @@ const JobMonitoringWidget: React.FC = () => {
                         )}
                     </div>
                 </div>
-                {expanded ? <ChevronDown size={16} color="rgba(255,255,255,0.5)" /> : <ChevronUp size={16} color="rgba(255,255,255,0.5)" />}
+                {expanded ? <ChevronDown size={16} color="var(--text-secondary)" /> : <ChevronUp size={16} color="var(--text-secondary)" />}
             </div>
 
             <AnimatePresence>
@@ -124,22 +124,22 @@ const JobMonitoringWidget: React.FC = () => {
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
                                                 {job.type === 'upload' ? (
-                                                    <FileCode size={12} color="rgba(255,255,255,0.5)" />
+                                                    <FileCode size={12} color="var(--text-secondary)" />
                                                 ) : job.type === 'delete' ? (
-                                                    <Trash2 size={12} color="#fca5a5" />
+                                                    <Trash2 size={12} color="var(--danger)" />
                                                 ) : job.type === 'upscale' ? (
-                                                    <Sparkles size={12} color="rgba(168, 85, 247, 0.7)" />
+                                                    <Sparkles size={12} color="var(--accent-secondary)" />
                                                 ) : (
-                                                    <FileVideo size={12} color="rgba(129, 140, 248, 0.5)" />
+                                                    <FileVideo size={12} color="var(--accent-primary)" />
                                                 )}
-                                                <span style={{ color: isCancelled ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.8)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                <span style={{ color: isCancelled ? 'var(--text-muted)' : 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                                     {job.name}
                                                 </span>
                                             </div>
                                             {job.type === 'upscale' && upscaleDetail && (
                                                 <div style={{
                                                     paddingLeft: '20px',
-                                                    color: 'rgba(255,255,255,0.46)',
+                                                    color: 'var(--text-secondary)',
                                                     fontSize: '11px',
                                                     lineHeight: 1.35,
                                                     whiteSpace: 'nowrap',
@@ -152,13 +152,13 @@ const JobMonitoringWidget: React.FC = () => {
                                         </div>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: '12px' }}>
                                             {isError ? (
-                                                <AlertCircle size={14} color="#fca5a5" />
+                                                <AlertCircle size={14} color="var(--danger)" />
                                             ) : isDone ? (
-                                                <Check size={14} color="#4ade80" />
+                                                <Check size={14} color="var(--success)" />
                                             ) : isCancelled ? (
-                                                <span style={{ fontSize: '10px', color: 'rgba(255,255,255,0.3)' }}>{t('jobs.cancelled')}</span>
+                                                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{t('jobs.cancelled')}</span>
                                             ) : (
-                                                <span style={{ color: 'rgba(255,255,255,0.5)', minWidth: '30px', textAlign: 'right' }}>
+                                                <span style={{ color: 'var(--text-secondary)', minWidth: '30px', textAlign: 'right' }}>
                                                     {Math.round(job.progress)}%
                                                 </span>
                                             )}
@@ -183,7 +183,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <div className="job-monitor-footer">
                             <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
                                 {activeCount > 0 && (
-                                    <button className="job-monitor-btn-clear" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1, backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#fca5a5' }}>
+                                    <button className="job-monitor-btn-clear" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1, backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
                                         {t('jobs.cancelAll', { defaultValue: 'Cancel All' })}
                                     </button>
                                 )}

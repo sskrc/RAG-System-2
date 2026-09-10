@@ -19,13 +19,16 @@ if (typeof window !== 'undefined') {
 
 // @ts-ignore
 import WebTorrent from 'webtorrent/dist/webtorrent.min.js';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface TorrentPreviewProps {
     fileUuid: string;
+    shareToken?: string;
 }
 
-const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid }) => {
+const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const [torrent, setTorrent] = useState<WebTorrent.Torrent | null>(null);
     const [metadata, setMetadata] = useState<{
         name: string;
@@ -51,7 +54,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid }) => {
         clientRef.current = client;
         let disposed = false;
 
-        const torrentUrl = `/api/fs/files/${fileUuid}`;
+        const torrentUrl = contentUrl(fileUuid);
         const onTorrentReady = (t: any) => {
             if (disposed) return;
             setTorrent(t);
@@ -116,7 +119,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid }) => {
             disposed = true;
             client.destroy();
         };
-    }, [fileUuid]);
+    }, [fileUuid, contentUrl]);
 
     const toggleDownload = () => {
         if (!torrent) return;

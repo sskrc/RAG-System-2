@@ -367,14 +367,29 @@ pub struct PhotoAlbum {
 
 pub struct PhotoStore {
     conn: Mutex<Connection>,
+    /// Reads run on their own connection so they never queue behind
+    /// the writer's mutex (see `reader`).
+    read_conn: Mutex<Connection>,
 }
 
 impl PhotoStore {
+    /// Lock the read-only connection.
+    ///
+    /// In WAL mode readers never block on the writer — but only if they do
+    /// not share the writer's `Mutex`. Routing the read paths here keeps a
+    /// long write (a transcript upsert, an index result, a queue claim) from
+    /// stalling every concurrent read behind it.
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.read_conn.lock().unwrap()
+    }
+
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let conn = db.open_connection()?;
+        let read_conn = db.open_reader()?;
         Ok(Self {
             conn: Mutex::new(conn),
+            read_conn: Mutex::new(read_conn),
         })
     }
 
@@ -405,7 +420,7 @@ impl PhotoStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoAlbum>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             r#"
             SELECT
@@ -447,7 +462,7 @@ impl PhotoStore {
         album_id: i64,
         owner_uid: u32,
     ) -> Result<Option<PhotoAlbum>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         load_album(&conn, album_id, owner_uid).map_err(Into::into)
     }
 
@@ -646,7 +661,7 @@ impl PhotoStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let sql = format!(
             r#"
             SELECT {}
@@ -679,7 +694,7 @@ impl PhotoStore {
         album_id: i64,
         owner_uid: u32,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             r#"
             SELECT i.asset_id
@@ -699,7 +714,7 @@ impl PhotoStore {
     pub fn list_geocode_metadata(
         &self,
     ) -> Result<Vec<PhotoGeocodeMetadata>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT cache_key, place_label, full_address, postal_code FROM photo_geocode_cache",
         )?;
@@ -719,7 +734,7 @@ impl PhotoStore {
     pub fn list_place_geocode_candidates(
         &self,
     ) -> Result<Vec<(f64, f64)>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT DISTINCT a.gps_lat, a.gps_lon
              FROM photo_asset_view a
@@ -781,7 +796,7 @@ impl PhotoStore {
     pub fn list_all_assets(
         &self,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(asset_select_sql("ORDER BY id ASC").as_str())?;
         let assets = stmt
             .query_map([], map_asset)?
@@ -793,7 +808,7 @@ impl PhotoStore {
         &self,
         uid: u32,
     ) -> Result<PhotoUserIndexSettings, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let row = conn
             .query_row(
                 "SELECT mode, updated_at FROM photo_user_index_settings WHERE uid = ?1",
@@ -998,7 +1013,7 @@ impl PhotoStore {
         &self,
         id: i64,
     ) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let asset = conn
             .query_row(
                 asset_select_sql("WHERE ino = ?1").as_str(),
@@ -1013,7 +1028,7 @@ impl PhotoStore {
         &self,
         file_uuid: &str,
     ) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let asset = conn
             .query_row(
                 asset_select_sql("WHERE file_uuid = ?1").as_str(),
@@ -1028,7 +1043,7 @@ impl PhotoStore {
         &self,
         file_uuid: &str,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             asset_select_sql(
                 "WHERE file_uuid = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
@@ -1045,7 +1060,7 @@ impl PhotoStore {
         &self,
         ino: u64,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             asset_select_sql(
                 "WHERE ino = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
@@ -1069,7 +1084,7 @@ impl PhotoStore {
         if dir.is_empty() {
             return Ok(0);
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM photo_assets a
              JOIN inode_paths p ON p.ino = a.ino
@@ -1336,7 +1351,7 @@ impl PhotoStore {
         &self,
         query: PhotoAssetQuery,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut sql = asset_select_sql("WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
 
@@ -1544,7 +1559,7 @@ impl PhotoStore {
         &self,
         index_uid: Option<u32>,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut sql = asset_select_sql("WHERE 1 = 1");
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
         if let Some(uid) = index_uid {
@@ -1563,7 +1578,7 @@ impl PhotoStore {
         &self,
         asset_id: i64,
     ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             asset_face_select_sql(
                 "WHERE f.asset_id = ?1 ORDER BY COALESCE(f.frame_ms, 0), f.id ASC",
@@ -1582,7 +1597,7 @@ impl PhotoStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(
             asset_face_select_sql(
                 r#"
@@ -1607,7 +1622,7 @@ impl PhotoStore {
         &self,
         face_id: i64,
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let face = conn
             .query_row(
                 asset_face_select_sql("WHERE f.id = ?1").as_str(),
@@ -1623,7 +1638,7 @@ impl PhotoStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt = conn.prepare(face_cluster_select_sql("WHERE c.status != 'hidden' ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ?1 OFFSET ?2").as_str())?;
         let clusters = stmt
             .query_map(
@@ -1638,7 +1653,7 @@ impl PhotoStore {
         &self,
         cluster_id: i64,
     ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let cluster = conn
             .query_row(
                 face_cluster_select_sql("WHERE c.id = ?1").as_str(),
@@ -1652,7 +1667,7 @@ impl PhotoStore {
     pub fn list_people(
         &self,
     ) -> Result<Vec<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt =
             conn.prepare("SELECT id FROM photo_people ORDER BY display_name COLLATE NOCASE ASC")?;
         let ids = stmt
@@ -1670,7 +1685,7 @@ impl PhotoStore {
     pub fn list_person_groups(
         &self,
     ) -> Result<Vec<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let mut stmt =
             conn.prepare("SELECT id FROM photo_person_groups ORDER BY updated_at DESC, id ASC")?;
         let ids = stmt
@@ -1999,7 +2014,7 @@ impl PhotoStore {
         if needle.is_empty() {
             return Ok(Vec::new());
         }
-        let conn = self.conn.lock().unwrap();
+        let conn = self.reader();
         let pattern = like_pattern(&needle);
         let mut stmt = conn.prepare(
             r#"

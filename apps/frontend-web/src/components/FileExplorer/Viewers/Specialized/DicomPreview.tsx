@@ -3,6 +3,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
+import { buildContentUrl } from '../Common/fileUrls';
 
 interface DicomPreviewProps {
     fileUuid: string;
@@ -12,16 +13,7 @@ interface DicomPreviewProps {
     shareSubPath?: string;
 }
 
-const buildFileUrl = (fileUuid: string, shareToken?: string) => {
-    if (shareToken) {
-        let url = `/api/v1/public/shares/${shareToken}/content`;
-        const uuid = fileUuid?.trim();
-        if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-        return url;
-    }
-
-    return `/api/fs/files/${fileUuid}`;
-};
+const buildFileUrl = (fileUuid: string, shareToken?: string) => buildContentUrl(fileUuid, shareToken);
 
 const getDwvErrorMessage = (event: unknown) => {
     if (event && typeof event === 'object') {

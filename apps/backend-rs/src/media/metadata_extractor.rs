@@ -1,6 +1,41 @@
 use serde_json::Value;
 use std::path::Path;
-use std::process::Command;
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::process::Command;
+
+/// Upper bound for one probe. ffprobe/exiftool can wedge on a truncated file
+/// or a slow storage pool; without a bound the task hangs forever.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Run a metadata probe as an async child process, killing it if it wedges.
+///
+/// These were synchronous `std::process::Command::output()` calls inside an
+/// `async fn`, which pinned a tokio worker thread — there are only as many as
+/// CPU cores — for the whole probe. A handful of slow files (or a busy host,
+/// e.g. while whisper transcribes) was enough to starve the runtime and stall
+/// every endpoint, liveness checks included.
+async fn run_probe(program: &str, args: &[&str]) -> Option<std::process::Output> {
+    let child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    match tokio::time::timeout(PROBE_TIMEOUT, child.wait_with_output()).await {
+        Ok(result) => result.ok(),
+        // Dropping the child kills it (kill_on_drop).
+        Err(_) => {
+            eprintln!(
+                "metadata extractor: {program} exceeded {}s; killed",
+                PROBE_TIMEOUT.as_secs()
+            );
+            None
+        }
+    }
+}
 
 const FFPROBE_METADATA_EXTENSIONS: &[&str] = &[
     "264", "265", "3g2", "3gp", "3gpp", "aa", "aac", "aax", "ac3", "aif", "aifc", "aiff", "alac",
@@ -25,8 +60,9 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 1. Media (Audio/Video) via ffprobe
     if FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str()) {
-        if let Ok(output) = Command::new("ffprobe")
-            .args([
+        if let Some(output) = run_probe(
+            "ffprobe",
+            &[
                 "-v",
                 "quiet",
                 "-print_format",
@@ -34,8 +70,9 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
                 "-show_format",
                 "-show_streams",
                 path.to_str().unwrap_or_default(),
-            ])
-            .output()
+            ],
+        )
+        .await
         {
             if output.status.success() {
                 if let Ok(json) = serde_json::from_slice::<Value>(&output.stdout) {
@@ -47,9 +84,8 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 2. Images via exiftool
     if EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-        if let Ok(output) = Command::new("exiftool")
-            .args(["-j", path.to_str().unwrap_or_default()])
-            .output()
+        if let Some(output) =
+            run_probe("exiftool", &["-j", path.to_str().unwrap_or_default()]).await
         {
             if output.status.success() {
                 if let Ok(json_arr) = serde_json::from_slice::<Vec<Value>>(&output.stdout) {
@@ -63,40 +99,52 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
 
     // 3. Archives (ZIP) for Gerber or other custom zip-based formats
     if ext == "zip" {
-        if let Ok(file) = std::fs::File::open(path) {
-            if let Ok(mut archive) = zip::ZipArchive::new(file) {
-                let mut gerber_files = Vec::new();
-                let mut has_gbr = false;
+        // Scanning every entry is synchronous file I/O, so it belongs on the
+        // blocking pool rather than a runtime worker thread.
+        let path = path.to_path_buf();
+        return tokio::task::spawn_blocking(move || scan_zip_for_gerber(&path))
+            .await
+            .ok()
+            .flatten();
+    }
 
-                let gerber_exts = [
-                    "gbr", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gkp", "gm1", "gm2", "gm3",
-                    "gm4", "gm5", "gm6", "gm7", "gm8", "gm9", "gm10", "gm11", "gm12", "gm13",
-                    "gm14", "gm15", "gm16", "drl", "xln", "txt", "pcbdoc",
-                ];
+    None
+}
 
-                for i in 0..archive.len() {
-                    if let Ok(entry) = archive.by_index(i) {
-                        let name = entry.name().to_lowercase();
-                        if let Some(ext) = name.split('.').last() {
-                            if gerber_exts.contains(&ext) {
-                                gerber_files.push(entry.name().to_string());
-                                if ext != "txt" && ext != "pcbdoc" {
-                                    has_gbr = true;
-                                }
+fn scan_zip_for_gerber(path: &Path) -> Option<String> {
+    if let Ok(file) = std::fs::File::open(path) {
+        if let Ok(mut archive) = zip::ZipArchive::new(file) {
+            let mut gerber_files = Vec::new();
+            let mut has_gbr = false;
+
+            let gerber_exts = [
+                "gbr", "gtl", "gbl", "gts", "gbs", "gto", "gbo", "gkp", "gm1", "gm2", "gm3", "gm4",
+                "gm5", "gm6", "gm7", "gm8", "gm9", "gm10", "gm11", "gm12", "gm13", "gm14", "gm15",
+                "gm16", "drl", "xln", "txt", "pcbdoc",
+            ];
+
+            for i in 0..archive.len() {
+                if let Ok(entry) = archive.by_index(i) {
+                    let name = entry.name().to_lowercase();
+                    if let Some(ext) = name.split('.').last() {
+                        if gerber_exts.contains(&ext) {
+                            gerber_files.push(entry.name().to_string());
+                            if ext != "txt" && ext != "pcbdoc" {
+                                has_gbr = true;
                             }
                         }
                     }
                 }
+            }
 
-                if has_gbr {
-                    return Some(
-                        serde_json::json!({
-                            "archive_type": "gerber",
-                            "gerber_files": gerber_files
-                        })
-                        .to_string(),
-                    );
-                }
+            if has_gbr {
+                return Some(
+                    serde_json::json!({
+                        "archive_type": "gerber",
+                        "gerber_files": gerber_files
+                    })
+                    .to_string(),
+                );
             }
         }
     }

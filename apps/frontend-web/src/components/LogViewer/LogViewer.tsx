@@ -221,9 +221,9 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     display: 'grid',
                                     gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
                                     padding: '12px 16px',
-                                    background: 'rgba(255, 255, 255, 0)',
+                                    background: 'var(--surface-color)',
                                 }}
-                                whileHover={{ background: 'rgba(255,255,255,0.02)' }}
+                                whileHover={{ background: 'var(--surface-color)' }}
                             >
                                 <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     <Clock size={12} />
@@ -254,7 +254,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <div style={{ textAlign: 'right' }}>
                                     <span style={{
                                         fontSize: '11px',
-                                        color: log.status === 0 ? '#4ade80' : '#f87171'
+                                        color: log.status === 0 ? 'var(--success)' : 'var(--danger)'
                                     }}>
                                         ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}
                                     </span>

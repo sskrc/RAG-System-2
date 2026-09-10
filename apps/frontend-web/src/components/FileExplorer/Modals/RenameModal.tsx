@@ -110,8 +110,8 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.8)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
                         }}
                     >
@@ -121,7 +121,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                     width: '40px',
                                     height: '40px',
                                     borderRadius: '10px',
-                                    background: 'rgba(129, 140, 248, 0.1)',
+                                    background: 'var(--accent-soft)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -129,7 +129,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                 }}>
                                     <Edit2 size={20} />
                                 </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#fff' }}>
+                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                     {t('common.rename')}
                                 </h3>
                             </div>
@@ -154,7 +154,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                             borderRadius: '8px',
                                             padding: '12px 16px',
                                             fontSize: '14px',
-                                            borderColor: errorState ? 'rgba(248, 113, 113, 0.45)' : undefined,
+                                            borderColor: errorState ? 'var(--danger-border)' : undefined,
                                             boxShadow: errorState ? '0 0 0 1px rgba(248, 113, 113, 0.16)' : undefined,
                                         }}
                                         onFocus={(e) => {
@@ -182,26 +182,26 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                                     gap: '12px',
                                                     padding: '12px 14px',
                                                     borderRadius: '12px',
-                                                    border: '1px solid rgba(248, 113, 113, 0.28)',
+                                                    border: '1px solid var(--danger-border)',
                                                     background: 'rgba(127, 29, 29, 0.18)',
-                                                    color: '#fecaca',
+                                                    color: 'var(--danger)',
                                                 }}
                                             >
                                                 <div style={{
                                                     width: '28px',
                                                     height: '28px',
                                                     borderRadius: '999px',
-                                                    background: 'rgba(248, 113, 113, 0.16)',
+                                                    background: 'var(--danger-soft)',
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     justifyContent: 'center',
                                                     flexShrink: 0,
-                                                    color: '#fecaca',
+                                                    color: 'var(--danger)',
                                                 }}>
                                                     <AlertTriangle size={16} />
                                                 </div>
                                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#fff', marginBottom: '4px' }}>
+                                                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                                         {errorState.kind === 'conflict'
                                                             ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
                                                             : t('common.error')}
@@ -210,7 +210,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                                         {errorState.message}
                                                     </div>
                                                     {errorState.kind === 'conflict' && (
-                                                        <div style={{ marginTop: '6px', fontSize: '12px', lineHeight: 1.5, color: '#fecaca' }}>
+                                                        <div style={{ marginTop: '6px', fontSize: '12px', lineHeight: 1.5, color: 'var(--danger)' }}>
                                                             {t('shared.actions.renameConflict.hint', {
                                                                 defaultValue: 'Choose a different name and try again.',
                                                             })}

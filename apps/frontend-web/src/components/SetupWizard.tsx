@@ -77,11 +77,11 @@ const SetupWizard: React.FC = () => {
   if (success) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100%', padding: '24px', background: 'var(--bg-color)' }}>
-        <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid rgba(16, 185, 129, 0.2)', boxShadow: '0 20px 40px rgba(0,0,0,0.4)' }}>
-          <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(16, 185, 129, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
-            <Save size={40} style={{ color: '#10b981' }} />
+        <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--success-border)', boxShadow: 'var(--shadow-lg)' }}>
+          <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--success-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
+            <Save size={40} style={{ color: 'var(--success)' }} />
           </div>
-          <h2 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '16px', color: '#10b981' }}>{t('setup.completeTitle')}</h2>
+          <h2 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '16px', color: 'var(--success)' }}>{t('setup.completeTitle')}</h2>
           <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.6, marginBottom: '8px' }}>{t('setup.completeMessage')}</p>
           <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('setup.redirectMessage')}</p>
         </div>

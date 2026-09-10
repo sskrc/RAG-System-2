@@ -36,6 +36,9 @@ const countPointsInBounds = (points: GeoPoint[], bounds: L.LatLngBounds) => {
   return count;
 };
 
+/* Self-contained dark map skin. The tile pane is darkened with a CSS filter, so
+   the controls and markers below keep fixed light-on-dark colors in both themes;
+   themed tokens would put dark text on these permanently dark chips. */
 const MAP_PICKER_STYLES = `
 .photo-map-picker { width: 100%; height: 100%; background: #0b0d16; outline: none; }
 .photo-map-picker .leaflet-tile-pane { filter: brightness(0.78) saturate(0.72) contrast(1.02); }
@@ -119,7 +122,7 @@ const MapAreaPicker: React.FC<{
         [bounds.max_lat, bounds.max_lon > bounds.min_lon ? bounds.max_lon : bounds.max_lon + 360],
       );
       L.rectangle(rect, {
-        color: '#818cf8',
+        color: 'var(--accent-primary)',
         weight: 2,
         dashArray: '6 4',
         fillOpacity: 0.08,
@@ -177,7 +180,7 @@ const MapAreaPicker: React.FC<{
         style={{
           position: 'fixed',
           inset: 0,
-          background: 'rgba(4, 6, 15, 0.72)',
+          background: 'var(--overlay-scrim)',
           backdropFilter: 'blur(10px)',
           zIndex: 9999,
         }}
@@ -201,9 +204,9 @@ const MapAreaPicker: React.FC<{
             width: '100%',
             maxWidth: '880px',
             maxHeight: '90vh',
-            background: 'linear-gradient(180deg, rgba(21, 24, 35, 0.98), rgba(13, 16, 24, 0.98))',
+            background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
             borderRadius: '16px',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
+            border: '1px solid var(--border-color)',
             boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
             overflow: 'hidden',
             display: 'flex',
@@ -214,7 +217,7 @@ const MapAreaPicker: React.FC<{
           <div
             style={{
               padding: isMobile ? '14px 16px' : '16px 20px',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
@@ -226,7 +229,7 @@ const MapAreaPicker: React.FC<{
                 <MapPin size={16} />
                 {t('photos.mapFilter.title', 'Select map area')}
               </h3>
-              <div style={{ marginTop: '4px', color: 'rgba(255,255,255,0.58)', fontSize: '12px' }}>
+              <div style={{ marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
                 {t('photos.mapFilter.hint', 'Pan and zoom the map, then apply the visible area.')}
               </div>
             </div>
@@ -235,7 +238,7 @@ const MapAreaPicker: React.FC<{
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: 'rgba(255, 255, 255, 0.55)',
+                color: 'var(--text-secondary)',
                 cursor: 'pointer',
                 padding: '4px',
                 flex: '0 0 auto',
@@ -258,6 +261,8 @@ const MapAreaPicker: React.FC<{
                   zIndex: 1000,
                   padding: '6px 11px',
                   borderRadius: '999px',
+                  // A dark pill floating over the map tiles, not over a themed
+                  // surface, so its colors stay fixed in both themes.
                   background: 'rgba(11,13,22,0.85)',
                   border: '1px solid rgba(255,255,255,0.16)',
                   color: '#fff',
@@ -278,7 +283,7 @@ const MapAreaPicker: React.FC<{
           <div
             style={{
               padding: isMobile ? '12px 16px' : '14px 20px',
-              borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+              borderTop: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',

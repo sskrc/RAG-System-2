@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, ExternalLink, ListMusic, Loader2, Music, Pause, Play } from 'lucide-react';
-import { buildContentUrl } from '../Common/fileUrls';
+import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
@@ -318,9 +318,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     // Sibling files, for resolving playlist entries to playable URLs
     useEffect(() => {
         let cancelled = false;
-        const url = shareToken
-            ? (shareParentUuid ? `/api/v1/public/shares/${shareToken}/content?uuid=${encodeURIComponent(shareParentUuid)}` : null)
-            : (parentIno ? `/api/fs/metadata/${parentIno}/children` : null);
+        const url = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
         if (!url) return;
 
         (async () => {

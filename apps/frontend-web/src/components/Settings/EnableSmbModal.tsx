@@ -100,8 +100,8 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                             boxSizing: 'border-box',
                             padding: '24px',
                             borderRadius: '16px',
-                            border: '1px solid rgba(255,255,255,0.1)',
-                            background: 'rgba(20, 20, 30, 0.8)',
+                            border: '1px solid var(--border-color)',
+                            background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             overflowY: 'auto',
                         }}
@@ -112,7 +112,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                                     width: '40px',
                                     height: '40px',
                                     borderRadius: '10px',
-                                    background: 'rgba(129, 140, 248, 0.1)',
+                                    background: 'var(--accent-soft)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -120,7 +120,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                                 }}>
                                     <HardDrive size={20} />
                                 </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#fff' }}>
+                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
                                     {t('settings.smb.modal_title', 'SMBアクセスを有効化')}
                                 </h3>
                             </div>
@@ -164,7 +164,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                                 />
 
                                 {error && (
-                                    <div style={{ fontSize: '13px', color: '#f87171' }}>{error}</div>
+                                    <div style={{ fontSize: '13px', color: 'var(--danger)' }}>{error}</div>
                                 )}
 
                                 <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>

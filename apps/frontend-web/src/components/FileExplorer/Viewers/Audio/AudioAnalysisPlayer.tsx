@@ -14,6 +14,7 @@ import {
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor } from '../Common/fullscreen';
+import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
@@ -153,13 +154,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
     const resolveThumbnailUrl = () => {
         if (isPhysicalStorage) return '';
-        if (shareToken) {
-            let url = `/api/v1/public/shares/${shareToken}/thumbnail`;
-            const uuid = fileUuid?.trim();
-            if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-            return url;
-        }
-        return `/api/fs/files/${fileUuid}/thumbnail`;
+        return buildThumbnailUrl(fileUuid, shareToken);
     };
 
     // --- Initialization ---
@@ -168,17 +163,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         const audio = new Audio();
         audio.crossOrigin = "anonymous";
 
-        const resolveSourceUrl = () => {
-            if (shareToken) {
-                let url = `/api/v1/public/shares/${shareToken}/content`;
-                const uuid = fileUuid?.trim();
-                if (uuid) url += `?uuid=${encodeURIComponent(uuid)}`;
-                return url;
-            }
-            return `/api/fs/files/${fileUuid}`;
-        };
-
-        audio.src = resolveSourceUrl();
+        audio.src = buildContentUrl(fileUuid, shareToken);
         audio.playbackRate = playbackRateRef.current;
         audioElRef.current = audio;
 

@@ -116,6 +116,9 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
         setSaveError(null);
         try {
             const bytes = await requestProjectBytes();
+            // Write path: the registry passes readOnly={isShareMode}, so a share
+            // visitor never reaches save().
+            // eslint-disable-next-line no-restricted-syntax
             const res = await fetch(`/api/fs/files/${fileUuid}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/octet-stream' },

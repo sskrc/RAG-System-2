@@ -2,13 +2,16 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import axios from 'axios';
 import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useFileUrls } from '../Common/ShareContext';
 
 interface XpmPreviewProps {
     fileUuid: string;
+    shareToken?: string;
 }
 
-export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid }) => {
+export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
+    const { contentUrl } = useFileUrls({ shareToken });
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [loading, setLoading] = useState(true);
@@ -168,7 +171,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid }) => {
 
     useEffect(() => {
         setLoading(true);
-        axios.get(`/api/fs/files/${fileUuid}`, { responseType: 'text' })
+        axios.get(contentUrl(fileUuid), { responseType: 'text' })
             .then(res => {
                 try {
                     const parsed = parseXpm(res.data);
@@ -184,7 +187,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid }) => {
                 setError(t('common.errorLoadingFile'));
                 setLoading(false);
             });
-    }, [fileUuid, t]);
+    }, [fileUuid, t, contentUrl]);
 
     useEffect(() => {
         if (xpmData) {
