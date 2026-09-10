@@ -196,6 +196,33 @@ export function effectsOf(n: SNode): TextEffects {
     return r;
 }
 
+/**
+ * KiCad text variables.
+ *
+ * `${REFERENCE}`, `${TITLE}` and friends are stored unexpanded in the file and
+ * resolved when the text is drawn. `look` returns the value for an upper-cased
+ * name, or undefined to leave the reference as written — which is what KiCad
+ * itself shows for a variable it cannot resolve (a user-defined one lives in
+ * the `.kicad_pro`, which the viewer does not have when it opens a board).
+ */
+export function expandVars(text: string, look: (name: string) => string | undefined): string {
+    if (!text.includes('${')) return text;
+    let out = text;
+    // A value may itself hold a variable; bounded so a self-reference cannot spin.
+    for (let pass = 0; pass < 4; pass++) {
+        let hit = false;
+        const next = out.replace(/\$\{([^{}]*)\}/g, (m, name: string) => {
+            const v = look(name.trim().toUpperCase());
+            if (v === undefined) return m;
+            hit = true;
+            return v;
+        });
+        out = next;
+        if (!hit) break;
+    }
+    return out;
+}
+
 export interface Arc {
     cx: number;
     cy: number;

@@ -6,8 +6,8 @@
 // same path here.
 
 import {
-    AT, arc3, arcCSA, bbAdd, bbNew, bbOk, baseName, effectsOf, fillOf, formatSexpr, hasAtom, isL, kid, kids,
-    layerList, layerOf, N, N1, parseSexpr, ptsOf, rot, S1, strokeW, XY,
+    AT, arc3, arcCSA, bbAdd, bbNew, bbOk, baseName, effectsOf, expandVars, fillOf, formatSexpr, hasAtom,
+    isL, kid, kids, layerList, layerOf, N, N1, parseSexpr, ptsOf, rot, S1, strokeW, XY,
     type Arc, type BB, type SNode,
 } from './kicadSexpr';
 import { textBB } from './kicadText';
@@ -137,14 +137,28 @@ export interface PcbDoc {
     isFp?: boolean;
 }
 
-/** Board layer numbers decide colour and order: inner layers can be renamed freely. */
+/** File format version that renumbered the layer ids (KiCad 9.0). */
+const NEW_LAYER_IDS = 20241229;
+
+/**
+ * Stack position of a copper layer: 0 = F.Cu, 31 = B.Cu, 1..30 = inner, top down.
+ *
+ * KiCad 9.0 renumbered the ids in `(layers …)` — B.Cu moved from 31 to 2 and
+ * inner copper became 4, 6, 8 … — so the raw id means different things in
+ * different files and cannot decide colour or painting order on its own. The
+ * canonical name is authoritative (renaming a layer in KiCad only sets its
+ * user name, the `In3.Cu` stays), and the id is the fallback, normalised to
+ * the old numbering when the file uses the new one.
+ */
 function cuIndex(P: PcbDoc, name: string): number | undefined {
-    const o = P.ordOf.get(name);
-    if (o !== undefined && Number.isFinite(o)) return o;
     if (name === 'F.Cu') return 0;
     if (name === 'B.Cu') return 31;
     const m = /^In(\d+)\.Cu$/.exec(name);
-    return m ? +m[1] : undefined;
+    if (m) return +m[1];
+    const o = P.ordOf.get(name);
+    if (o === undefined || !Number.isFinite(o)) return undefined;
+    if (P.version < NEW_LAYER_IDS) return o;
+    return o === 0 ? 0 : o === 2 ? 31 : Math.max(1, o / 2 - 1);
 }
 
 function boardRank(P: PcbDoc, name: string): number {
@@ -183,7 +197,7 @@ function expandLayers(P: PcbDoc, list: string[]): string[] {
     return out.filter((x, i, a) => a.indexOf(x) === i);
 }
 
-interface Tf { x: number; y: number; rot: number; ref: string; name?: string }
+interface Tf { x: number; y: number; rot: number; ref: string; value?: string; name?: string }
 
 export function parsePCB(src: string, fname: string): PcbDoc {
     const T = parseSexpr(src);
@@ -230,6 +244,31 @@ export function parsePCB(src: string, fname: string): PcbDoc {
     }
     if (!P.cu.length) P.cu = ['F.Cu', 'B.Cu'];
 
+    // KiCad 10.0 dropped net codes: pads, tracks, vias and zones name their net
+    // directly — `(net "GND")` — and the board carries no net table any more.
+    // Names are interned into synthetic codes so highlighting, the net list and
+    // hit-testing keep working on numbers regardless of the file format.
+    const synthetic = new Map<string, number>();
+    function netRef(n: SNode | null | undefined): number {
+        if (!n || n[1] === undefined || isL(n[1])) return 0;
+        const raw = String(n[1]);
+        if (/^-?\d+$/.test(raw)) {
+            const code = parseInt(raw, 10);
+            // The board's net table and every pad both spell out the name, so a
+            // board written without a table still ends up with named nets.
+            if (!P.nets.get(code)) P.nets.set(code, n[2] === undefined ? '' : String(n[2]));
+            return code;
+        }
+        if (!raw) return 0;
+        let code = synthetic.get(raw);
+        if (code === undefined) {
+            code = synthetic.size + 1;
+            synthetic.set(raw, code);
+            P.nets.set(code, raw);
+        }
+        return code;
+    }
+
     function lay(name: string | null | undefined): LayerBucket | null {
         if (!name) return null;
         let L = P.byLayer.get(name);
@@ -266,6 +305,34 @@ export function parsePCB(src: string, fname: string): PcbDoc {
         const ls = kid(n, 'layers');
         if (ls) return expandLayers(P, layerList(n));
         return ['Dwgs.User'];
+    }
+
+    /**
+     * One KiCad text variable. Board-wide names resolve everywhere; the
+     * footprint ones only inside a footprint. Anything else stays as written —
+     * user-defined variables live in the `.kicad_pro`, which is a separate file.
+     */
+    function varOf(name: string, tf: Tf | null, layer: string | undefined): string | undefined {
+        switch (name) {
+            case 'TITLE': return P.title.title ?? '';
+            case 'REVISION': return P.title.rev ?? '';
+            case 'ISSUE_DATE': return P.title.date ?? '';
+            case 'COMPANY': return P.title.company ?? '';
+            case 'PAPER': return P.page;
+            case 'FILENAME': return P.name;
+            case 'PROJECTNAME': return P.name.replace(/\.[^.]*$/, '');
+            case 'LAYER': return layer ?? '';
+        }
+        const c = /^COMMENT([1-9])$/.exec(name);
+        if (c) return P.title.comments?.[+c[1] - 1] ?? '';
+        if (!tf) return undefined;
+        switch (name) {
+            case 'REFERENCE': return tf.ref;
+            case 'VALUE': return tf.value ?? '';
+            case 'FOOTPRINT_NAME': return (tf.name ?? '').replace(/^[^:]*:/, '');
+            case 'FOOTPRINT_LIBRARY': return (tf.name ?? '').includes(':') ? (tf.name ?? '').split(':')[0] : '';
+        }
+        return undefined;
     }
 
     /** `gr_*` and `fp_*` graphics share one path. */
@@ -355,18 +422,22 @@ export function parsePCB(src: string, fname: string): PcbDoc {
                 push(ly => addLine(ly, a[0], a[1], x, y, w0));
                 prev = [x, y];
             }
-        } else if (k === 'gr_text' || k === 'fp_text' || k === 'gr_text_box' || k === 'fp_text_box') {
-            const isFp = k[0] === 'f';
-            const txt = String((k === 'fp_text' ? n[2] : n[1]) ?? '');
+        } else if (k === 'gr_text' || k === 'fp_text' || k === 'gr_text_box' || k === 'fp_text_box'
+            || k === 'property') {
+            // KiCad 8.0 replaced `(fp_text reference "R1" …)` with a positioned
+            // `(property "Reference" "R1" …)`; both are drawn the same way.
+            const named = k === 'fp_text' || k === 'property';
+            const isFp = k[0] === 'f' || k === 'property';
             const ef = effectsOf(n);
             if (ef.hide) return;
+            const txt = expandVars(String((named ? n[2] : n[1]) ?? ''), name => varOf(name, tf, lyrs[0]));
             const at = AT(n);
             const p = TF(tf, at[0], at[1]);
             const ang = at[3] ? at[2] : (tf ? tf.rot : 0);
             const Tx: PcbText = {
                 t: txt, x: p[0], y: p[1], h: ef.h, w: ef.w, rot: ang, mirror: ef.mirror,
                 hj: ef.hj, vj: ef.vj, bold: ef.bold, italic: ef.italic,
-                kind: isFp ? String(n[1] ?? 'user') : 'gr', ref: tf ? tf.ref : '',
+                kind: isFp ? String(n[1] ?? 'user').toLowerCase() : 'gr', ref: tf ? tf.ref : '',
             };
             const bbT = textBB(txt, p[0], p[1], ef.h, ef.w, Tx);
             mark(bbT[0], bbT[1], true); mark(bbT[2], bbT[3], true);
@@ -416,7 +487,7 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             const off = XY(dr, 'offset') || [0, 0];
             if (Number.isFinite(d1)) drill = { w: d1, h: d2, oval, off: off as [number, number] };
         }
-        const net = kid(n, 'net');
+        const netCode = netRef(kid(n, 'net'));
         // The `(drill … (offset x y))` offset shifts the pad shape relative to the hole.
         const off: [number, number] = drill ? drill.off : [0, 0];
         const pad: Pad = {
@@ -424,8 +495,8 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             x: p[0], y: p[1], rot: prot, w: sz[0], h: sz[1], drill, off,
             rr: N1(n, 'roundrect_rratio', 0.25),
             layers: expandLayers(P, layerList(n)),
-            net: net ? parseInt(String(net[1]), 10) : 0,
-            netName: net ? String(net[2] ?? '') : '',
+            net: netCode,
+            netName: P.nets.get(netCode) ?? '',
             fp: fp ? fp.ref : '', fpName: fp ? fp.name : '',
             pinfn: S1(n, 'pinfunction', ''), pintype: S1(n, 'pintype', ''),
             i: P.pads.length, bb: [0, 0, 0, 0],
@@ -473,7 +544,7 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             if (pr[1] === 'Reference') fp.ref = String(pr[2] ?? '');
             else if (pr[1] === 'Value') fp.value = String(pr[2] ?? '');
         }
-        const tf: Tf = { x: at[0], y: at[1], rot: at[2], ref: fp.ref, name: fp.name };
+        const tf: Tf = { x: at[0], y: at[1], rot: at[2], ref: fp.ref, value: fp.value, name: fp.name };
         bbAdd(fp.bb, at[0], at[1]);
         for (let i = 1; i < n.length; i++) {
             const c = n[i];
@@ -481,7 +552,9 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             const k = String(c[0]);
             if (k === 'pad') parsePad(c, tf, fp);
             else if (/^(fp_|gr_|dimension$|target$)/.test(k)) shape(c, tf, fp.bb);
-            else if (k === 'property' && isL(c[3])) { /* KiCad 9 field: not drawn */ }
+            // A property with a position is a drawn field (Reference, Value and
+            // any user field placed on the board); one without is metadata.
+            else if (k === 'property' && kid(c, 'at')) shape(c, tf, fp.bb);
             else if (k === 'zone') parseZone(c, tf);
         }
         P.fps.push(fp);
@@ -490,11 +563,11 @@ export function parsePCB(src: string, fname: string): PcbDoc {
     }
 
     function parseZone(n: SNode, tf: Tf | null): void {
-        const net = kid(n, 'net'), nn = kid(n, 'net_name');
+        const zoneNet = netRef(kid(n, 'net')), nn = kid(n, 'net_name');
         const lys = kid(n, 'layers') ? expandLayers(P, layerList(n)) : (layerOf(n) ? [layerOf(n) as string] : []);
         const z: Zone = {
-            net: net ? parseInt(String(net[1]), 10) : 0,
-            netName: nn ? String(nn[1] ?? '') : '',
+            net: zoneNet,
+            netName: nn ? String(nn[1] ?? '') : (P.nets.get(zoneNet) ?? ''),
             layers: lys, keepout: !!kid(n, 'keepout'),
             outline: ptsOf(kid(n, 'polygon')), fills: [], name: S1(n, 'name', ''), i: P.zones.length,
         };
@@ -529,13 +602,13 @@ export function parsePCB(src: string, fname: string): PcbDoc {
         if (!isL(n)) continue;
         const k = String(n[0]);
         if (k === 'net') {
-            P.nets.set(parseInt(String(n[1]), 10), String(n[2] ?? ''));
+            netRef(n);
         } else if (k === 'module' || k === 'footprint') {
             parseFP(n);
         } else if (k === 'segment' || k === 'arc') {
             const ly = layerOf(n) || 'F.Cu';
             const w = N1(n, 'width', strokeW(n, 0.2));
-            const net = N1(n, 'net', 0);
+            const net = netRef(kid(n, 'net'));
             const s = XY(n, 'start'), e = XY(n, 'end'), m = XY(n, 'mid');
             if (!s || !e) continue;
             if (m) {
@@ -564,7 +637,7 @@ export function parsePCB(src: string, fname: string): PcbDoc {
             if (net) P.netUse.set(net, (P.netUse.get(net) || 0) + 1);
         } else if (k === 'via') {
             const at = AT(n), size = N1(n, 'size', 0.8), drill = N1(n, 'drill', 0.4);
-            const net = N1(n, 'net', 0), lys = expandLayers(P, layerList(n));
+            const net = netRef(kid(n, 'net')), lys = expandLayers(P, layerList(n));
             const type = hasAtom(n, 'micro') ? 'micro' : hasAtom(n, 'blind') ? 'blind' : 'through';
             const via: Via = { x: at[0], y: at[1], size, drill, layers: lys, net, type, i: P.vias.length };
             P.vias.push(via);

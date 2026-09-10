@@ -286,3 +286,126 @@ describe('parseProject', () => {
         expect(P.textVars).toEqual([['PROJECT', 'Demo']]);
     });
 });
+
+// Everything below covers the file format changes KiCad made after the
+// hand-written fixtures above were captured: footprint fields became
+// positioned `property` nodes (8.0), the layer ids were renumbered (9.0) and
+// net codes gave way to plain net names (10.0).
+
+const allTexts = (P: ReturnType<typeof parsePCB>) => [...P.byLayer.values()].flatMap(L => L.texts);
+
+describe('KiCad 8+ footprint fields', () => {
+    const P = parsePCB(read('kicad9.kicad_pcb'), 'kicad9.kicad_pcb');
+    const texts = allTexts(P);
+
+    it('draws the reference and value stored as positioned properties', () => {
+        expect(texts.find(t => t.t === 'R1')?.kind).toBe('reference');
+        expect(texts.find(t => t.t === '10k')?.kind).toBe('value');
+        expect(P.byLayer.get('F.SilkS')?.texts.map(t => t.t)).toContain('R1');
+        expect(P.byLayer.get('F.Fab')?.texts.map(t => t.t)).toContain('10k');
+    });
+
+    it('places the field at the footprint, not at the origin', () => {
+        const ref = texts.find(t => t.t === 'R1');
+        expect(ref?.x).toBeCloseTo(10);
+        expect(ref?.y).toBeCloseTo(13);
+    });
+
+    it('skips a hidden property and one with no position', () => {
+        expect(texts.some(t => t.kind === 'datasheet')).toBe(false);
+        expect(texts.some(t => t.t === 'Resistor')).toBe(false);
+    });
+
+    it('still reports the reference and value on the footprint itself', () => {
+        expect(P.fps[0].ref).toBe('R1');
+        expect(P.fps[0].value).toBe('10k');
+    });
+});
+
+describe('KiCad 8+ standalone footprint', () => {
+    const P = parseFootprintFile(read('kicad9.kicad_mod'), 'kicad9.kicad_mod');
+    const texts = allTexts(P).map(t => t.t);
+
+    it('draws the fields and resolves the placeholder against them', () => {
+        expect(texts).toContain('REF**');
+        expect(texts).toContain('LED_0805');
+        expect(texts.filter(t => t === 'REF**')).toHaveLength(2);
+    });
+
+    it('survives the round trip through the library tab', () => {
+        const again = footprintBoard(parseSexpr(read('kicad9.kicad_mod')), 'again.kicad_mod');
+        expect(allTexts(again).map(t => t.t).sort()).toEqual(texts.sort());
+    });
+});
+
+describe('text variables', () => {
+    const P = parsePCB(read('kicad9.kicad_pcb'), 'kicad9.kicad_pcb');
+    const texts = allTexts(P).map(t => t.t);
+
+    it('resolves the footprint scope', () => {
+        expect(texts).toContain('R1 10k R_0805');
+    });
+
+    it('resolves the title block and the layer the text sits on', () => {
+        expect(texts).toContain('Modern Board rev C on F.SilkS');
+    });
+
+    it('leaves a variable it cannot know as written', () => {
+        const one = parsePCB(
+            '(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal))'
+            + ' (gr_text "${MY_VAR}" (at 1 1) (layer "F.Cu")))', 'x.kicad_pcb');
+        expect(allTexts(one)[0].t).toBe('${MY_VAR}');
+    });
+});
+
+describe('KiCad 9 layer renumbering', () => {
+    const P = parsePCB(read('kicad9.kicad_pcb'), 'kicad9.kicad_pcb');
+    const at = (n: string) => P.order.indexOf(n);
+
+    it('paints copper bottom-up whichever ids the file uses', () => {
+        expect(at('B.Cu')).toBeLessThan(at('In2.Cu'));
+        expect(at('In2.Cu')).toBeLessThan(at('In1.Cu'));
+        expect(at('In1.Cu')).toBeLessThan(at('F.Cu'));
+    });
+
+    it('colours a copper layer by its name, not by its id', () => {
+        const stack = (ids: [number, number, number, number]) =>
+            `(kicad_pcb (version 20241229) (layers (${ids[0]} "F.Cu" signal) (${ids[1]} "In1.Cu" signal)`
+            + ` (${ids[2]} "In2.Cu" signal) (${ids[3]} "B.Cu" signal))`
+            + ' (segment (start 0 0) (end 1 0) (width 0.2) (layer "In1.Cu") (net 0))'
+            + ' (segment (start 0 1) (end 1 1) (width 0.2) (layer "In2.Cu") (net 0)))';
+        const modern = parsePCB(stack([0, 4, 6, 2]), 'm.kicad_pcb');
+        const legacy = parsePCB(stack([0, 1, 2, 31]).replace('20241229', '20240108'), 'l.kicad_pcb');
+        for (const n of ['F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu']) {
+            expect(modern.colorOf.get(n)).toBe(legacy.colorOf.get(n));
+        }
+        expect(modern.order).toEqual(legacy.order);
+    });
+});
+
+describe('KiCad 10 named nets', () => {
+    const P = parsePCB(read('kicad10.kicad_pcb'), 'kicad10.kicad_pcb');
+    const codeOf = (name: string) => [...P.nets].find(([, n]) => n === name)?.[0];
+
+    it('builds a net table from the names alone', () => {
+        expect([...P.nets.values()].sort()).toEqual(['+3V3', 'GND']);
+    });
+
+    it('gives every use of one name the same code', () => {
+        const gnd = codeOf('GND');
+        expect(gnd).toBeGreaterThan(0);
+        expect(P.pads.find(p => p.num === '1')?.net).toBe(gnd);
+        expect(P.tracks[0].net).toBe(gnd);
+        expect(P.zones[0].net).toBe(gnd);
+        expect(P.vias[0].net).toBe(codeOf('+3V3'));
+    });
+
+    it('names the net of the item under the cursor', () => {
+        const hit = pcbHit(P, new Map([['F.Cu', true]]), 5, 10, 0.5);
+        expect(hit).toMatchObject({ kind: 'track', netName: 'GND' });
+    });
+
+    it('counts each net for the side panel', () => {
+        expect(P.netUse.get(codeOf('GND')!)).toBeGreaterThanOrEqual(3);
+    });
+});

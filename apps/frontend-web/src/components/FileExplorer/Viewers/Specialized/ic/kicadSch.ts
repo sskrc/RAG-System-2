@@ -3,8 +3,8 @@
 // (millimetres, y down) so a single renderer covers them.
 
 import {
-    AT, baseName, bbAdd, bbNew, bbOk, effectsOf, hasAtom, isL, kid, kids, MIL, N, N1, parseSexpr,
-    ptsOf, S1, words, XY, type BB, type SNode,
+    AT, baseName, bbAdd, bbNew, bbOk, effectsOf, expandVars, hasAtom, isL, kid, kids, MIL, N, N1,
+    parseSexpr, ptsOf, S1, words, XY, type BB, type SNode,
 } from './kicadSexpr';
 import { parseSymSexpr, symAdd, symBB, symFind, type KiSymbol, type SymbolIndex } from './kicadSym';
 
@@ -255,6 +255,24 @@ export function symXform(deg: number, mirror: string): [number, number, number, 
     return m;
 }
 
+/**
+ * Sheet-wide KiCad text variables. Symbol fields add their own on top; see
+ * `expandVars` for what an unresolved name does.
+ */
+function schVar(D: SchDoc, name: string): string | undefined {
+    switch (name) {
+        case 'TITLE': return D.title.title ?? '';
+        case 'REVISION': return D.title.rev ?? '';
+        case 'ISSUE_DATE': return D.title.date ?? '';
+        case 'COMPANY': return D.title.company ?? '';
+        case 'PAPER': return D.paper.name;
+        case 'FILENAME': return D.name;
+        case 'PROJECTNAME': return D.name.replace(/\.[^.]*$/, '');
+    }
+    const c = /^COMMENT([1-9])$/.exec(name);
+    return c ? (D.title.comments?.[+c[1] - 1] ?? '') : undefined;
+}
+
 export function parseSchSexpr(root: SNode, fname: string, index: SymbolIndex): SchDoc {
     const D = newDoc(baseName(fname), 'sexpr');
     D.version = N1(root, 'version', 0);
@@ -328,7 +346,7 @@ export function parseSchSexpr(root: SNode, fname: string, index: SymbolIndex): S
         } else if (k === 'text' || k === 'text_box') {
             const at = AT(n), ef = effectsOf(n);
             D.texts.push({
-                t: String(n[1] ?? ''), x: at[0], y: at[1], rot: at[2], h: ef.h,
+                t: expandVars(String(n[1] ?? ''), v => schVar(D, v)), x: at[0], y: at[1], rot: at[2], h: ef.h,
                 hj: k === 'text_box' ? 'L' : ef.hj, vj: k === 'text_box' ? 'T' : ef.vj,
                 italic: ef.italic, bold: ef.bold,
             });
@@ -353,6 +371,16 @@ export function parseSchSexpr(root: SNode, fname: string, index: SymbolIndex): S
                 };
                 if (idx === 0) c.ref = f.t; else if (idx === 1) c.val = f.t;
                 c.fields.push(f);
+            }
+            // Only now are `${REFERENCE}` and `${VALUE}` known: fields are
+            // written in file order, and Reference is not always the first.
+            const fieldOf = (n0: number) => c.fields.find(x => x.n === n0)?.t ?? '';
+            for (const f of c.fields) {
+                f.t = expandVars(f.t, v => v === 'REFERENCE' ? c.ref
+                    : v === 'VALUE' ? c.val
+                        : v === 'FOOTPRINT' ? fieldOf(2)
+                            : v === 'DATASHEET' ? fieldOf(3)
+                                : schVar(D, v));
             }
             c.i = D.comps.length;
             D.comps.push(c);
