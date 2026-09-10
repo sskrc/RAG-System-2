@@ -562,7 +562,8 @@
             "vocaloidLoading": "Preparing VOCALOID preview...",
             "synthesizing": "Synthesizing...",
             "tracks": "Tracks",
-            "seekPosition": "Seek position"
+            "seekPosition": "Seek position",
+            "soundfontFallbackDetail": "Playing back with the built-in synth voices instead. The instruments will not sound as intended."
         },
         "comic": {
             "noPages": "No images were found inside the archive",
@@ -730,8 +731,8 @@
         "kicad": {
             "notKicad": "Not readable as a KiCad file — showing it as text",
             "notKicadBinary": "Binary file that is not a KiCad format, so there is nothing to show",
-            "notEda": "Not a supported EDA format (KiCad / xschem) — showing it as text",
-            "notEdaBinary": "Binary file that is not a supported EDA format (KiCad / xschem)",
+            "notEda": "Not a supported EDA format (KiCad / EAGLE / xschem) — showing it as text",
+            "notEdaBinary": "Binary file that is not a supported EDA format (KiCad / EAGLE / xschem)",
             "kind_pcb": "Board",
             "kind_sch": "Schematic",
             "kind_symlib": "Symbol library",
@@ -820,7 +821,9 @@
             "name": "Name",
             "clearance": "Clearance",
             "trackWidth": "Track width",
-            "viaSize": "Via / drill"
+            "viaSize": "Via / drill",
+            "sheetNumber": "Sheet {{n}}",
+            "kind_library": "Library"
         },
         "ic": {
             "layout": "Layout",
@@ -931,6 +934,9 @@
             "binaryFormat": "Binary format",
             "parseError": "Could not parse the plist",
             "xmlFormat": "XML format"
+        },
+        "textEditor": {
+            "tsxRuntimeUnavailable": "Could not load the preview runtime (React). If reloading the page does not help, contact your administrator."
         }
     },
     "photos": {
@@ -1860,6 +1866,23 @@
             "dark": "Dark",
             "systemResolved": "Currently following your system: {{theme}}",
             "viewerNote": "File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground."
+        },
+        "externalServices": {
+            "title": "External services",
+            "description": "A few viewers reach hosts outside this system. Turn this off on a closed network: the viewers then say so instead of waiting on a host they cannot reach.",
+            "enabled": "Allow viewers to contact external hosts",
+            "enabledDesc": "Applies to every host below, including ones on your own network.",
+            "drawioUrl": "draw.io embed editor",
+            "drawioUrlDesc": "Used to open .drawio diagrams. Point this at a self-hosted draw.io to keep editing offline.",
+            "plantumlUrl": "PlantUML server",
+            "plantumlUrlDesc": "Renders PlantUML blocks in Markdown. The encoded diagram is appended to this URL.",
+            "mapTileUrl": "Map tile template",
+            "mapTileUrlDesc": "Raster tiles for the photo map and GPX/GeoJSON previews. Supports {z}, {x} and {y}.",
+            "mapTileAttribution": "Map attribution",
+            "mapTileAttributionDesc": "Credit line the tile provider requires. HTML is allowed.",
+            "soundfontUrl": "Instrument data (WebAudioFont)",
+            "soundfontUrlDesc": "Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.",
+            "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected."
         }
     },
     "setup": {
@@ -2212,5 +2235,16 @@
             "staleBundleTitle": "The app was updated",
             "staleBundleBody": "A newer version was deployed while this tab was open, so part of it could not be loaded. Reload to pick up the new version."
         }
+    },
+    "externalServices": {
+        "services": {
+            "drawio": "the draw.io embed editor",
+            "plantuml": "a PlantUML rendering server",
+            "mapTiles": "the map tile provider",
+            "soundfont": "the instrument data host (WebAudioFont)"
+        },
+        "unavailableTitle": "Cannot reach {{service}}",
+        "disabledBody": "This feature needs a host outside this system, and your administrator has turned external service access off.",
+        "unconfiguredBody": "No URL is configured for the external service this feature uses. Set one under \"External services\" in Settings."
     }
 }

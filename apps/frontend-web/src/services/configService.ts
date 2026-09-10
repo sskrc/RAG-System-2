@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { api, apiClient } from '../lib/api';
 import {
   defaultUnifiedConfig,
   defaultShellConfig,
@@ -28,22 +28,22 @@ export const uploadFavicon = async (file: File, mode: 'bootstrap' | 'runtime'): 
   const formData = new FormData();
   formData.append('file', file);
 
-  const endpoint = mode === 'bootstrap' ? '/api/setup/favicon' : '/api/fs/config/favicon';
-  const { data } = await axios.post(endpoint, formData);
+  const endpoint = mode === 'bootstrap' ? api.setup('favicon') : api.fs('config/favicon');
+  const { data } = await apiClient.post(endpoint, formData);
   return data;
 };
 
 export const startGoogleDriveOAuth = async (
   payload: GoogleDriveOAuthStartRequest
 ): Promise<GoogleDriveOAuthStartResponse> => {
-  const { data } = await axios.post('/api/google-drive/oauth/start', payload);
+  const { data } = await apiClient.post(api.googleDriveOAuthStart(), payload);
   return data;
 };
 
 export const getSetupDefaults = async (lang: string): Promise<UnifiedConfig> => {
   const base = defaultUnifiedConfig(lang);
   try {
-    const { data } = await axios.get('/api/setup/defaults');
+    const { data } = await apiClient.get(api.setup('defaults'));
     const parsedBackends = parseBackendsMaybeString(data?.backends);
     return normalizeConfig(
       {
@@ -59,7 +59,7 @@ export const getSetupDefaults = async (lang: string): Promise<UnifiedConfig> => 
 
 export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiDown: boolean }> => {
   try {
-    await axios.get('/api/setup/status');
+    await apiClient.get(api.setup('status'));
     return { setupRequired: true, apiDown: false };
   } catch (error: unknown) {
     const e = error as { response?: { status?: number } };
@@ -79,20 +79,20 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
     db_connection: b.backend_type === 'object' ? b.db_connection || 'metadata.db' : b.db_connection,
   }));
 
-  await axios.post('/api/setup', {
+  await apiClient.post(api.setup(), {
     ...config,
     backends: JSON.stringify(processedBackends),
   });
 };
 
 export const getRuntimeConfig = async (lang: string): Promise<UnifiedConfig> => {
-  const response = await axios.get('/api/fs/config');
+  const response = await apiClient.get(api.fs('config'));
   return normalizeConfig(response.data, lang);
 };
 
 export const getShellConfig = async (lang: string): Promise<ShellConfig> => {
   try {
-    const response = await axios.get('/api/v1/public/config/shell');
+    const response = await apiClient.get(api.public('config/shell'));
     return normalizeShellConfig(response.data, lang);
   } catch {
     return defaultShellConfig(lang);
@@ -105,7 +105,7 @@ export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> =>
     db_connection: b.backend_type === 'object' ? b.db_connection || 'metadata.db' : b.db_connection,
   }));
 
-  await axios.patch('/api/fs/config', {
+  await apiClient.patch(api.fs('config'), {
     ...config,
     backends: processedBackends,
   });

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Loader2, Layers, Printer } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface GCodeViewerProps {
     fileUuid: string;
@@ -176,9 +177,8 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         return buildContentUrl(fileUuid, shareToken);
     };
         const url = resolveUrl();
-        fetch(url)
+        apiFetch(url)
             .then(r => {
-                if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 return r.text();
             })
             .then(text => {

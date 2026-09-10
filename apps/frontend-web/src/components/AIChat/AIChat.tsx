@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import axios from 'axios';
+import { api, apiClient, apiFetch, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Send, Square, Bot, User, Sparkles, Loader2, FileText, X, ExternalLink, Menu, Code2, ChevronDown, ChevronUp, Info, Paperclip, AlertTriangle, Check, Trash2, Image as ImageIcon, Copy, Pencil } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -16,135 +16,50 @@ import type { Inode } from '../../types';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { clearChatHistory, loadChatHistory, saveChatHistory } from '../../utils/chatHistoryStorage';
 
-interface ChatAttachment {
-    id: string;
-    kind: 'image' | 'text' | 'document';
-    name: string;
-    mime: string;
-    size: number;
-    content?: string;
-    dataUrl?: string;
-    previewUrl?: string;
-    truncated?: boolean;
-}
-
-type ChatAttachmentPayload =
-    | {
-        kind: 'image' | 'document';
-        name: string;
-        mime: string;
-        size: number;
-        data: string;
-    }
-    | {
-        kind: 'text';
-        name: string;
-        mime: string;
-        size: number;
-        content: string;
-        truncated: boolean;
-    };
-
-interface PresentedFileItem {
-    path: string;
-    filename: string;
-    uuid?: string;
-    kind?: string;
-    size?: number;
-    note?: string;
-    mime?: string;
-    is_dir?: boolean;
-}
-
-interface Message {
-    role: 'user' | 'assistant';
-    content: string;
-    thinking?: string;
-    image?: string; // Base64 data URI of the image
-    attachments?: ChatAttachment[];
-    presentedFiles?: PresentedFileItem[];
-    sources?: SourceItem[];
-    toolTrace?: ToolTraceItem[];
-    context?: string;
-    rawDetails?: Record<string, unknown>;
-    isStreaming?: boolean;
-    statusStage?: string;
-}
-
-type ChatHistoryEntry = {
-    role: 'user' | 'assistant' | 'system';
-    content: string;
-};
-
-interface SourceItem {
-    source_key?: string;
-    filename: string;
-    uuid: string;
-    path?: string | null;
-    unit_index?: number | null;
-    unit_type?: string | null;
-    search_role?: string | null;
-    display_role_ja?: string | null;
-    caption_provider?: string | null;
-    caption_model?: string | null;
-    caption_device?: string | null;
-    ocr_provider?: string | null;
-    ocr_device?: string | null;
-    score?: number;
-    dense_score?: number;
-    lexical_score?: number;
-    relevance?: number;
-    match_reason?: string | null;
-    search_variant?: string | null;
-    query_kind?: string | null;
-}
-
-interface ToolTraceItem {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error';
-    tool: string;
-    call_id?: string;
-    step?: number;
-    label?: string;
-    detail?: string;
-    content?: string;
-    summary?: string;
-    error?: string;
-    duration_ms?: number;
-    source_count?: number;
-    file_count?: number;
-    unit_count?: number;
-    mode?: string;
-    job_id?: string;
-    source_uuid?: string;
-    source_path?: string;
-    source_label?: string;
-    model_id?: string;
-    scale?: number;
-    output_filename?: string;
-    target_format?: string;
-    save_to_storage?: boolean;
-    status_url?: string;
-    download_url?: string;
-    download_ready?: boolean;
-    jobs?: Array<Record<string, any>>;
-    uploaded?: Array<Record<string, any>>;
-    uploaded_count?: number;
-    pending_operation?: Record<string, any>;
-    operation_result?: Record<string, any>;
-    operation_status?: 'pending' | 'executing' | 'executed' | 'rejected' | 'error';
-    operation_error?: string;
-    operation_summary?: string;
-    images?: SearchImageItem[];
-}
-
-interface SearchImageItem {
-    title?: string;
-    image_url: string;
-    thumbnail_url: string;
-    page_url?: string;
-    engine?: string;
-    category?: string;
-}
+import type {
+    ChatAttachment,
+    ChatAttachmentPayload,
+    ChatHistoryEntry,
+    Message,
+    PresentedFileItem,
+    SearchImageItem,
+    ToolTraceItem,
+} from './chatTypes';
+import {
+    DOCUMENT_ATTACHMENT_EXTENSIONS,
+    IMAGE_ATTACHMENT_EXTENSIONS,
+    MAX_BINARY_ATTACHMENT_BYTES,
+    MAX_IMAGE_ATTACHMENTS,
+    MAX_PERSISTED_HISTORY_CHARS,
+    MAX_TEXT_ATTACHMENT_BYTES,
+    MAX_TOTAL_BINARY_ATTACHMENT_BYTES,
+    MAX_TOTAL_TEXT_ATTACHMENT_BYTES,
+    TEXT_ATTACHMENT_EXTENSIONS,
+    attachmentIdForFile,
+    fileExtension,
+    formatBytes,
+    looksLikeText,
+    mimeForFile,
+    readAsDataUrl,
+    restoreAttachmentForEditing,
+    revokeAttachmentPreviewUrl,
+} from './chatAttachments';
+import {
+    buildPersistedChatHistory,
+    hydratePersistedMessage,
+} from './chatHistoryPersistence';
+import type {
+    PersistedChatHistory,
+    PersistedChatMessage,
+} from './chatHistoryPersistence';
+import {
+    mergePresentedFiles,
+    mergeSources,
+    messageHasTimelineActivity,
+    messageHasTimelineThinking,
+    presentedFileToInode,
+    resolvePresentedFileInode,
+} from './chatMessages';
 
 interface ChatInterfaceProps {
     onMenuClick?: () => void;
@@ -152,565 +67,6 @@ interface ChatInterfaceProps {
     selectedFileUuid?: string;
     autoFocus?: boolean;
 }
-
-const TEXT_ATTACHMENT_EXTENSIONS = new Set([
-    'txt', 'md', 'markdown', 'json', 'jsonl', 'csv', 'tsv', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf',
-    'log', 'xml', 'html', 'htm', 'css', 'js', 'jsx', 'ts', 'tsx', 'py', 'rs', 'go', 'java', 'c', 'cc',
-    'cpp', 'h', 'hpp', 'cs', 'rb', 'php', 'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd', 'sql',
-    'diff', 'patch', 'tex', 'svg'
-]);
-const IMAGE_ATTACHMENT_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
-const DOCUMENT_ATTACHMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'odt', 'ods', 'odp', 'rtf']);
-const MIME_BY_EXTENSION: Record<string, string> = {
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    webp: 'image/webp',
-    gif: 'image/gif',
-    bmp: 'image/bmp',
-    tif: 'image/tiff',
-    tiff: 'image/tiff',
-    heic: 'image/heic',
-    heif: 'image/heif',
-    pdf: 'application/pdf',
-    doc: 'application/msword',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ppt: 'application/vnd.ms-powerpoint',
-    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    xls: 'application/vnd.ms-excel',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    odt: 'application/vnd.oasis.opendocument.text',
-    ods: 'application/vnd.oasis.opendocument.spreadsheet',
-    odp: 'application/vnd.oasis.opendocument.presentation',
-    rtf: 'application/rtf',
-};
-
-const MAX_TEXT_ATTACHMENT_BYTES = 512 * 1024;
-const MAX_TOTAL_TEXT_ATTACHMENT_BYTES = 1024 * 1024;
-const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
-const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
-const MAX_IMAGE_ATTACHMENTS = 4;
-// History persistence caps sized for IndexedDB (browser-local, never on the
-// wire). A single attachment data URL stays well below this thanks to the
-// upload caps above; the whole-history cap sheds oldest messages first.
-const MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS = 20 * 1024 * 1024;
-const MAX_PERSISTED_HISTORY_CHARS = 64 * 1024 * 1024;
-
-const formatBytes = (bytes: number) => {
-    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB'];
-    let value = bytes;
-    let index = 0;
-    while (value >= 1024 && index < units.length - 1) {
-        value /= 1024;
-        index += 1;
-    }
-    return index === 0 ? `${Math.round(value)} ${units[index]}` : `${value.toFixed(1)} ${units[index]}`;
-};
-
-const fileExtension = (name: string) => {
-    const part = name.split('.').pop();
-    return part && part !== name ? part.toLowerCase() : '';
-};
-
-const mimeForFile = (file: File, ext = fileExtension(file.name)) => file.type || MIME_BY_EXTENSION[ext] || 'application/octet-stream';
-
-const safeRandomId = () => {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
-        return cryptoApi.randomUUID();
-    }
-    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
-        const values = new Uint32Array(4);
-        cryptoApi.getRandomValues(values);
-        return Array.from(values, (value) => value.toString(16).padStart(8, '0')).join('');
-    }
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-};
-
-const attachmentIdForFile = (file: File) => `${file.name}-${file.size}-${file.lastModified}-${safeRandomId()}`;
-
-const revokeAttachmentPreviewUrl = (previewUrl?: string) => {
-    if (!previewUrl || !previewUrl.startsWith('blob:')) return;
-    try {
-        URL.revokeObjectURL(previewUrl);
-    } catch {
-        // Ignore invalid or already-revoked blob URLs.
-    }
-};
-
-const arrayBufferToBase64 = (buffer: ArrayBuffer) => {
-    const bytes = new Uint8Array(buffer);
-    const chunkSize = 0x8000;
-    let binary = '';
-    for (let index = 0; index < bytes.length; index += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
-    }
-    return btoa(binary);
-};
-
-const looksLikeText = (text: string) => {
-    if (text.includes('\u0000')) return false;
-    const sample = text.slice(0, 4096);
-    if (!sample) return true;
-    const suspicious = [...sample].filter((ch) => {
-        const code = ch.charCodeAt(0);
-        return code < 9 || (code > 13 && code < 32);
-    }).length;
-    return suspicious / sample.length < 0.02;
-};
-
-const readAsDataUrlWithFileReader = (file: File) => new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
-    reader.readAsDataURL(file);
-});
-
-const readAsDataUrl = async (file: File, mime: string) => {
-    try {
-        const value = await readAsDataUrlWithFileReader(file);
-        if (value.startsWith('data:')) return value;
-    } catch {
-        // Fall through to arrayBuffer; some OS-provided screenshot files fail FileReader sporadically.
-    }
-    const buffer = await file.arrayBuffer();
-    return `data:${mime || 'application/octet-stream'};base64,${arrayBufferToBase64(buffer)}`;
-};
-
-const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
-    const base = {
-        id: attachment.id || safeRandomId(),
-        kind: attachment.kind,
-        name: attachment.name || 'Attachment',
-        mime: attachment.mime || 'application/octet-stream',
-        size: typeof attachment.size === 'number' ? attachment.size : 0,
-        truncated: attachment.truncated,
-    };
-
-    if (attachment.kind === 'text') {
-        if (typeof attachment.content !== 'string') return null;
-        return {
-            ...base,
-            content: attachment.content,
-        };
-    }
-
-    if (typeof attachment.dataUrl !== 'string' || !attachment.dataUrl.startsWith('data:')) {
-        return null;
-    }
-
-    return {
-        ...base,
-        dataUrl: attachment.dataUrl,
-        previewUrl: attachment.kind === 'image'
-            ? attachment.previewUrl || attachment.dataUrl
-            : attachment.previewUrl,
-    };
-};
-
-type PersistedChatAttachment = {
-    id?: string;
-    kind: 'image' | 'text' | 'document';
-    name: string;
-    mime: string;
-    size: number;
-    content?: string;
-    dataUrl?: string;
-    truncated?: boolean;
-};
-
-type PersistedPresentedFileItem = PresentedFileItem;
-
-type PersistedHistoryJobItem = {
-    job_id?: string;
-    id?: string;
-    source_path?: string;
-    source_label?: string;
-    target_format?: string;
-    save_to_storage?: boolean;
-};
-
-type PersistedOperationPreview = {
-    summary?: string;
-    warning?: string;
-};
-
-type PersistedPendingOperation = {
-    kind?: string;
-    arguments?: Record<string, unknown>;
-    target?: {
-        path?: string;
-    };
-    preview?: PersistedOperationPreview;
-};
-
-type PersistedOperationResult = {
-    target?: {
-        path?: string;
-    };
-};
-
-type PersistedSearchImageItem = {
-    title?: string;
-    image_url: string;
-    thumbnail_url: string;
-    page_url?: string;
-    engine?: string;
-    category?: string;
-};
-
-type PersistedToolTraceItem = {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error';
-    tool: string;
-    call_id?: string;
-    step?: number;
-    label?: string;
-    detail?: string;
-    content?: string;
-    summary?: string;
-    error?: string;
-    duration_ms?: number;
-    source_count?: number;
-    file_count?: number;
-    unit_count?: number;
-    mode?: string;
-    job_id?: string;
-    source_uuid?: string;
-    source_path?: string;
-    source_label?: string;
-    model_id?: string;
-    scale?: number;
-    output_filename?: string;
-    target_format?: string;
-    save_to_storage?: boolean;
-    status_url?: string;
-    download_url?: string;
-    download_ready?: boolean;
-    jobs?: PersistedHistoryJobItem[];
-    uploaded_count?: number;
-    pending_operation?: PersistedPendingOperation;
-    operation_result?: PersistedOperationResult;
-    operation_status?: ToolTraceItem['operation_status'];
-    operation_error?: string;
-    operation_summary?: string;
-    images?: PersistedSearchImageItem[];
-};
-
-type PersistedChatMessage = {
-    role: Message['role'];
-    content: string;
-    thinking?: string;
-    context?: string;
-    attachments?: PersistedChatAttachment[];
-    presentedFiles?: PersistedPresentedFileItem[];
-    toolTrace?: PersistedToolTraceItem[];
-    isStreaming?: boolean;
-};
-
-type PersistedChatHistory = {
-    version: 1;
-    messages: PersistedChatMessage[];
-};
-
-const truncatePersistedText = (value: unknown, maxLength: number) => {
-    if (typeof value !== 'string' || maxLength <= 0) return undefined;
-    return value.length > maxLength ? value.slice(0, maxLength) : value;
-};
-
-const persistHistoryText = (value: unknown, aggressive: boolean, maxLength: number) => {
-    if (typeof value !== 'string') return undefined;
-    return aggressive ? truncatePersistedText(value, maxLength) : value;
-};
-
-const sanitizeHistoryJob = (job: Record<string, any>, aggressive: boolean): PersistedHistoryJobItem => ({
-    job_id: persistHistoryText(job.job_id ?? job.id, aggressive, 128),
-    id: persistHistoryText(job.id, aggressive, 128),
-    source_path: persistHistoryText(job.source_path ?? job.source, aggressive, 256),
-    source_label: persistHistoryText(job.source_label ?? job.source_path, aggressive, 256),
-    target_format: persistHistoryText(job.target_format, aggressive, 64),
-    save_to_storage: typeof job.save_to_storage === 'boolean' ? job.save_to_storage : undefined,
-});
-
-const sanitizeHistoryPendingArguments = (operation: Record<string, any>, aggressive: boolean): Record<string, unknown> | undefined => {
-    const kind = String(operation.kind || '');
-    if (!kind.startsWith('yt_dlp') && kind !== 'ffmpeg_convert' && kind !== 'image_upscale') return undefined;
-
-    const rawArguments = operation.arguments && typeof operation.arguments === 'object'
-        ? operation.arguments as Record<string, any>
-        : undefined;
-    if (!rawArguments) return undefined;
-
-    const sanitized: Record<string, unknown> = {};
-    Object.entries(rawArguments).forEach(([key, value]) => {
-        if (typeof value === 'string') {
-            sanitized[key] = persistHistoryText(value, aggressive, 512);
-            return;
-        }
-        if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
-            sanitized[key] = value;
-            return;
-        }
-        if (Array.isArray(value)) {
-            const items = value
-                .slice(0, aggressive ? 6 : 12)
-                .map((item) => {
-                    if (typeof item === 'string') return persistHistoryText(item, aggressive, 512);
-                    if (typeof item === 'number' || typeof item === 'boolean' || item === null) return item;
-                    return undefined;
-                })
-                .filter((item) => item !== undefined);
-            if (items.length > 0) sanitized[key] = items;
-            return;
-        }
-        if (value && typeof value === 'object') {
-            const nested: Record<string, unknown> = {};
-            Object.entries(value as Record<string, any>).forEach(([nestedKey, nestedValue]) => {
-                if (typeof nestedValue === 'string') {
-                    nested[nestedKey] = persistHistoryText(nestedValue, aggressive, 256);
-                    return;
-                }
-                if (typeof nestedValue === 'number' || typeof nestedValue === 'boolean' || nestedValue === null) {
-                    nested[nestedKey] = nestedValue;
-                }
-            });
-            if (Object.keys(nested).length > 0) sanitized[key] = nested;
-        }
-    });
-
-    return Object.keys(sanitized).length > 0 ? sanitized : undefined;
-};
-
-const sanitizeHistoryOperation = (operation: Record<string, any> | undefined, aggressive: boolean): PersistedPendingOperation | undefined => {
-    if (!operation || typeof operation !== 'object') return undefined;
-    const target = operation.target && typeof operation.target === 'object' ? operation.target as Record<string, any> : undefined;
-    const preview = operation.preview && typeof operation.preview === 'object' ? operation.preview as Record<string, any> : undefined;
-    const targetPath = persistHistoryText(target?.path, aggressive, 512);
-    const summary = persistHistoryText(preview?.summary, aggressive, 512);
-    const warning = persistHistoryText(preview?.warning, aggressive, 512);
-    const argumentsValue = sanitizeHistoryPendingArguments(operation, aggressive);
-    return {
-        kind: persistHistoryText(operation.kind, aggressive, 64),
-        ...(argumentsValue ? { arguments: argumentsValue } : {}),
-        ...(targetPath ? { target: { path: targetPath } } : {}),
-        ...((summary || warning) ? { preview: { summary, warning } } : {}),
-    };
-};
-
-const sanitizeHistoryOperationResult = (operationResult: Record<string, any> | undefined, aggressive: boolean): PersistedOperationResult | undefined => {
-    if (!operationResult || typeof operationResult !== 'object') return undefined;
-    const target = operationResult.target && typeof operationResult.target === 'object' ? operationResult.target as Record<string, any> : undefined;
-    const targetPath = persistHistoryText(target?.path, aggressive, 512);
-    return targetPath ? { target: { path: targetPath } } : undefined;
-};
-
-const sanitizeHistoryToolTrace = (trace: ToolTraceItem, aggressive: boolean): PersistedToolTraceItem => ({
-    type: trace.type,
-    tool: persistHistoryText(trace.tool, aggressive, 128) || 'tool',
-    call_id: persistHistoryText(trace.call_id, aggressive, 128),
-    step: typeof trace.step === 'number' ? trace.step : undefined,
-    label: persistHistoryText(trace.label, aggressive, 128),
-    detail: persistHistoryText(trace.detail, aggressive, 256),
-    content: persistHistoryText(trace.content, aggressive, trace.type === 'thinking' ? 4000 : 2000),
-    summary: persistHistoryText(trace.summary, aggressive, 256),
-    error: persistHistoryText(trace.error, aggressive, 256),
-    duration_ms: typeof trace.duration_ms === 'number' ? trace.duration_ms : undefined,
-    source_count: typeof trace.source_count === 'number' ? trace.source_count : undefined,
-    file_count: typeof trace.file_count === 'number' ? trace.file_count : undefined,
-    unit_count: typeof trace.unit_count === 'number' ? trace.unit_count : undefined,
-    mode: persistHistoryText(trace.mode, aggressive, 64),
-    job_id: persistHistoryText(trace.job_id, aggressive, 128),
-    source_uuid: persistHistoryText(trace.source_uuid, aggressive, 128),
-    source_path: persistHistoryText(trace.source_path, aggressive, 256),
-    source_label: persistHistoryText(trace.source_label, aggressive, 256),
-    model_id: persistHistoryText(trace.model_id, aggressive, 256),
-    scale: typeof trace.scale === 'number' ? trace.scale : undefined,
-    output_filename: persistHistoryText(trace.output_filename, aggressive, 256),
-    target_format: persistHistoryText(trace.target_format, aggressive, 64),
-    save_to_storage: typeof trace.save_to_storage === 'boolean' ? trace.save_to_storage : undefined,
-    status_url: persistHistoryText(trace.status_url, aggressive, 256),
-    download_url: persistHistoryText(trace.download_url, aggressive, 256),
-    download_ready: typeof trace.download_ready === 'boolean' ? trace.download_ready : undefined,
-    jobs: Array.isArray(trace.jobs)
-        ? trace.jobs.slice(0, aggressive ? 6 : 24).map((job) => sanitizeHistoryJob(job, aggressive))
-        : undefined,
-    uploaded_count: typeof trace.uploaded_count === 'number' ? trace.uploaded_count : undefined,
-    pending_operation: sanitizeHistoryOperation(trace.pending_operation, aggressive),
-    operation_result: sanitizeHistoryOperationResult(trace.operation_result, aggressive),
-    operation_status: trace.operation_status || (trace.pending_operation ? 'pending' : trace.operation_result ? 'executed' : undefined),
-    operation_error: persistHistoryText(trace.operation_error, aggressive, 256),
-    operation_summary: persistHistoryText(trace.operation_summary, aggressive, 256),
-    images: Array.isArray(trace.images)
-        ? trace.images.slice(0, aggressive ? 6 : 24).map((image: SearchImageItem) => ({
-            title: persistHistoryText(image.title, aggressive, 160),
-            image_url: persistHistoryText(image.image_url, aggressive, 512) || '',
-            thumbnail_url: persistHistoryText(image.thumbnail_url, aggressive, 512) || persistHistoryText(image.image_url, aggressive, 512) || '',
-            page_url: persistHistoryText(image.page_url, aggressive, 512),
-            engine: persistHistoryText(image.engine, aggressive, 64),
-            category: persistHistoryText(image.category, aggressive, 64),
-        })).filter((image) => Boolean(image.image_url || image.thumbnail_url))
-        : undefined,
-});
-
-const sanitizeHistoryAttachment = (attachment: ChatAttachment, aggressive: boolean): PersistedChatAttachment => {
-    // aggressive mode is the last-resort fallback when the whole history
-    // exceeds MAX_PERSISTED_HISTORY_CHARS: keep metadata, drop payloads.
-    const content = attachment.kind === 'text' && !aggressive
-        ? attachment.content
-        : undefined;
-    const dataUrl = attachment.kind !== 'text'
-        && !aggressive
-        && typeof attachment.dataUrl === 'string'
-        && attachment.dataUrl.startsWith('data:')
-        && attachment.dataUrl.length <= MAX_PERSISTED_ATTACHMENT_DATA_URL_CHARS
-        ? attachment.dataUrl
-        : undefined;
-    return {
-        id: attachment.id,
-        kind: attachment.kind,
-        name: attachment.name,
-        mime: attachment.mime,
-        size: attachment.size,
-        content,
-        dataUrl,
-        truncated: attachment.truncated,
-    };
-};
-
-const sanitizeHistoryMessage = (message: Message, aggressive: boolean): PersistedChatMessage => ({
-    role: message.role,
-    content: persistHistoryText(message.content, aggressive, 8000) || '',
-    thinking: persistHistoryText(message.thinking, aggressive, 4000),
-    context: persistHistoryText(message.context, aggressive, 1200),
-    attachments: message.attachments && message.attachments.length > 0
-        ? message.attachments.map((attachment) => sanitizeHistoryAttachment(attachment, aggressive))
-        : undefined,
-    presentedFiles: message.presentedFiles && message.presentedFiles.length > 0
-        ? message.presentedFiles.map((file) => ({
-            path: persistHistoryText(file.path, aggressive, 512) || '',
-            filename: persistHistoryText(file.filename, aggressive, 256) || '',
-            uuid: persistHistoryText(file.uuid, aggressive, 128),
-            kind: persistHistoryText(file.kind, aggressive, 64),
-            size: typeof file.size === 'number' ? file.size : undefined,
-            note: persistHistoryText(file.note, aggressive, 256),
-            mime: persistHistoryText(file.mime, aggressive, 128),
-            is_dir: typeof file.is_dir === 'boolean' ? file.is_dir : undefined,
-        }))
-        : undefined,
-    toolTrace: message.toolTrace && message.toolTrace.length > 0
-        ? message.toolTrace.slice(0, aggressive ? 12 : 100).map((trace) => sanitizeHistoryToolTrace(trace, aggressive))
-        : undefined,
-    isStreaming: message.isStreaming ? true : undefined,
-});
-
-const buildPersistedChatHistory = (messages: Message[], aggressive: boolean): PersistedChatHistory => ({
-    version: 1,
-    messages: messages.map((message) => sanitizeHistoryMessage(message, aggressive)),
-});
-
-const hydratePersistedToolTrace = (trace: PersistedToolTraceItem): ToolTraceItem => ({
-    ...trace,
-    operation_status: trace.operation_status || (trace.pending_operation ? 'pending' : trace.operation_result ? 'executed' : undefined),
-});
-
-const hydratePersistedMessage = (message: PersistedChatMessage): Message => ({
-    role: message.role,
-    content: message.content || '',
-    thinking: message.thinking,
-    context: message.context,
-    attachments: message.attachments && message.attachments.length > 0
-        ? message.attachments.map((attachment) => ({
-            id: attachment.id || safeRandomId(),
-            kind: attachment.kind,
-            name: attachment.name || 'Attachment',
-            mime: attachment.mime || 'application/octet-stream',
-            size: typeof attachment.size === 'number' ? attachment.size : 0,
-            content: attachment.content,
-            dataUrl: typeof attachment.dataUrl === 'string' && attachment.dataUrl.startsWith('data:')
-                ? attachment.dataUrl
-                : undefined,
-            truncated: attachment.truncated,
-        }))
-        : undefined,
-    presentedFiles: message.presentedFiles && message.presentedFiles.length > 0 ? message.presentedFiles : undefined,
-    toolTrace: message.toolTrace && message.toolTrace.length > 0
-        ? message.toolTrace.map((trace) => hydratePersistedToolTrace(trace))
-        : undefined,
-    isStreaming: Boolean(message.isStreaming),
-});
-
-const mergeSources = (existing: SourceItem[] = [], incoming: SourceItem[] = []) => {
-    const merged: SourceItem[] = [];
-    const seen = new Set<string>();
-    [...existing, ...incoming].forEach((source) => {
-        const key = source.source_key || `${source.uuid}:${source.unit_index ?? 'x'}:${source.unit_type ?? 'x'}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        merged.push(source);
-    });
-    return merged;
-};
-
-const mergePresentedFiles = (existing: PresentedFileItem[] = [], incoming: PresentedFileItem[] = []) => {
-    const merged: PresentedFileItem[] = [];
-    const seen = new Set<string>();
-    [...existing, ...incoming].forEach((file) => {
-        const path = String(file?.path || '').trim();
-        const uuid = String(file?.uuid || '').trim();
-        if (!path && !uuid) return;
-        const key = path || uuid;
-        if (seen.has(key)) return;
-        seen.add(key);
-        merged.push({
-            ...file,
-            path,
-            uuid: uuid || undefined,
-            filename: file.filename || path.split('/').filter(Boolean).pop() || path || 'File',
-        });
-    });
-    return merged;
-};
-
-// Minimal Inode for the Thumbnail component; real metadata is resolved when the preview opens.
-const presentedFileToInode = (file: PresentedFileItem): Inode => ({
-    id: 0,
-    parent_id: 0,
-    name: file.filename || file.path || 'File',
-    kind: file.is_dir ? 'Directory' : 'File',
-    size: file.size ?? 0,
-    mtime: '',
-    file_uuid: file.uuid?.trim() || null,
-    content_hash: null,
-    acl: { entries: {}, inherit: false, inherit_owner: false },
-    owner_uid: 0,
-    owner_gid: 0,
-    mode: 0,
-});
-
-const resolvePresentedFileInode = async (token: string): Promise<Inode | undefined> => {
-    try {
-        const resp = await axios.get(`/api/fs/metadata/uuid/${encodeURIComponent(token)}`);
-        return resp.data as Inode;
-    } catch {
-        if (!/^\d+$/.test(token)) return undefined;
-        try {
-            const resp = await axios.get(`/api/fs/metadata/${token}`);
-            return resp.data as Inode;
-        } catch {
-            return undefined;
-        }
-    }
-};
-
-const messageHasTimelineThinking = (message: Message) => (
-    (message.toolTrace || []).some((trace) => trace.type === 'thinking' && Boolean((trace.content || '').trim()))
-);
-
-const messageHasTimelineActivity = (message: Message) => (
-    Boolean(message.content.trim())
-    || Boolean((message.thinking || '').trim())
-    || Boolean(message.toolTrace && message.toolTrace.length > 0)
-);
 
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
     const { t } = useTranslation();
@@ -738,7 +94,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const now = Date.now();
         if (now - lastTypingPingRef.current < 4000) return;
         lastTypingPingRef.current = now;
-        void fetch('/api/fs/ai/chat/activity', { method: 'POST' }).catch(() => {});
+        void apiFetch(api.fs('ai/chat/activity'), { method: 'POST' }).catch(() => {});
     };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const noticeTimerRef = useRef<number | null>(null);
@@ -1275,7 +631,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         let mounted = true;
         const fetchAiStatus = async () => {
             try {
-                const resp = await axios.get('/api/fs/ai/status', { timeout: 2000 });
+                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 2000 });
                 if (mounted) setAiStatus(resp.data);
             } catch {
                 if (mounted) setAiStatus(null);
@@ -1379,7 +735,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         }));
 
         try {
-            const response = await axios.post('/api/fs/ai/operations/execute', { operation });
+            const response = await apiClient.post(api.fs('ai/operations/execute'), { operation });
             const result = response.data || {};
             const meta = result.meta && typeof result.meta === 'object' ? result.meta : {};
             const operationResult = meta.operation_result || result.operation_result || result;
@@ -1478,8 +834,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 internalHistoryEntries: [{ role: 'system', content: followUpText }],
             });
         } catch (err) {
-            const detail = axios.isAxiosError(err)
-                ? (err.response?.data?.detail || err.response?.data || err.message)
+            const detail = isApiError(err)
+                ? err.message
                 : err instanceof Error
                     ? err.message
                     : String(err);
@@ -1896,7 +1252,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             ]
                 .slice(-8)
                 .map((message) => ({ role: message.role, content: message.content }));
-            const response = await fetch('/api/fs/ai/chat', {
+            const response = await apiFetch(api.fs('ai/chat'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -1911,8 +1267,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     selected_file_uuid: targetSelectedFileUuid
                 })
             });
-
-            if (!response.ok) throw new Error('Network response was not ok');
 
             const reader = response.body?.getReader();
             const decoder = new TextDecoder();
@@ -2915,7 +2269,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                                     borderRadius: '999px',
                                                     padding: '4px',
                                                     background: 'rgba(15, 23, 42, 0.72)',
-                                                    color: 'white',
+                                                    color: 'var(--on-solid)',
                                                 }}
                                                 >
                                                 <ExternalLink size={isMobile ? 10 : 11} />
@@ -3459,7 +2813,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             <Paperclip size={20} />
                         </button>
                         <textarea
-                            className="glass-input chat-input"
+                            className="glass-input"
                             ref={textareaRef}
                             value={input}
                             onChange={(e) => { setInput(e.target.value); notifyChatActivity(); }}
@@ -3497,7 +2851,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 padding: '8px',
                                 cursor: loading || input.trim() || attachments.length > 0 ? 'pointer' : 'not-allowed',
                                 display: 'flex',
-                                color: 'white',
+                                color: 'var(--text-on-accent)',
                                 opacity: !loading && (!input.trim() && attachments.length === 0) ? 0.5 : 1
                             }}
                         >

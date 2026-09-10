@@ -13,7 +13,7 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { VIEWER_REGISTRY, resolveViewerProps } from './Viewers/Registry';
+import { findViewer, resolveViewerProps } from './Viewers/Registry';
 import {
     IMAGE_KEY_ZOOM_STEP,
     IMAGE_TRACKPAD_ZOOM_SENSITIVITY,
@@ -70,6 +70,7 @@ import {
     isBrowserPlayableVideo, isExifRotatableImage
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
+import { api, apiFetch } from '../../lib/api';
 
 interface PreviewRichStream {
     codec_type?: string;
@@ -1290,7 +1291,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     return (
         <div
             ref={containerRef}
-            className="full-preview-zoom-surface"
             onWheelCapture={handleWheelCapture}
             onPointerDown={handlePointerDown}
             onPointerMoveCapture={handlePointerMoveCapture}
@@ -1481,19 +1481,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 event.stopPropagation();
                                 exitOcrSelection();
                             }}
-                            className="no-preview-zoom"
-                            style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '999px',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--surface-hover)',
-                                color: 'white',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                            }}
+                            className="no-preview-zoom ui-icon-button ui-icon-button--round"
                             aria-label={t('common.close') || 'Close'}
                         >
                             <X size={16} />
@@ -1593,7 +1581,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         editContent, setEditContent, archiveEntries = EMPTY_ARCHIVE_ENTRIES,
         sidebarMediaPlaying, setSidebarMediaPlaying,
         sidebarAudioRef, sidebarVideoRef,
-        photoDetail, onPhotoFaceSelect, photoApiBase = '/api/fs/photos', onPhotoFacesChanged,
+        photoDetail, onPhotoFaceSelect, photoApiBase = api.fs('photos'), onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,
@@ -1691,7 +1679,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         : (type === 'ocr'
                             ? 'metadata/ocr'
                             : type)));
-            let url = `/api/v1/public/shares/${shareToken}/${sub}`;
+            let url = api.public(`shares/${shareToken}/${sub}`);
             const uuid = actualFileUuid?.trim();
             if (uuid) {
                 url += `?uuid=${encodeURIComponent(uuid)}`;
@@ -1707,7 +1695,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     : (type === 'ocr'
                         ? 'metadata/ocr'
                         : (type === 'content' ? '' : type))));
-        return `/api/fs/files/${actualFileUuid}${sub ? '/' + sub : ''}`;
+        return api.fs(`files/${actualFileUuid}${sub ? '/' + sub : ''}`);
     }, [actualFileUuid, isPhysicalStorage, shareToken]);
 
     const getCurrentMediaEl = useCallback(() =>
@@ -1730,15 +1718,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setRotationDegrees((prev) => (((prev + deltaDegrees) % 360) + 360) % 360);
         setIsRotating(true);
         try {
-            const res = await fetch(`/api/fs/files/${encodeURIComponent(uuid)}/rotate`, {
+            await apiFetch(api.fs(`files/${encodeURIComponent(uuid)}/rotate`), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ delta_degrees: deltaDegrees }),
                 credentials: 'include',
             });
-            if (!res.ok) {
-                throw new Error(`Rotate failed with status ${res.status}`);
-            }
         } catch (e) {
             console.error('Failed to rotate image:', e);
             setRotationDegrees((prev) => (((prev - deltaDegrees) % 360) + 360) % 360);
@@ -1769,7 +1754,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
         void (async () => {
             try {
-                const response = await fetch(resolveUrl('ocr'));
+                const response = await apiFetch(resolveUrl('ocr'));
                 if (ocrMetadataRequestIdRef.current !== requestId || activeOcrMetadataUuidRef.current !== uuid) {
                     return;
                 }
@@ -1779,10 +1764,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                     setLocalOcrMetadata(null);
                     setLocalOcrMetadataStatus('empty');
                     return;
-                }
-
-                if (!response.ok) {
-                    throw new Error(`OCR fetch failed with status ${response.status}`);
                 }
 
                 const text = await response.text();
@@ -1820,7 +1801,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         if (isArchiveFile(actualFilename) && (actualFileUuid || isShareMode)) {
             (async () => {
                 try {
-                    const res = await fetch(resolveUrl('archive'));
+                    const res = await apiFetch(resolveUrl('archive'));
                     if (res.ok) {
                         const data = await res.json();
                         if (!cancelled) setLocalArchiveEntries(data);
@@ -1849,7 +1830,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         if (actualFileUuid || isShareMode) {
             (async () => {
                 try {
-                    const res = await fetch(resolveUrl('metadata'));
+                    const res = await apiFetch(resolveUrl('metadata'));
                     if (res.ok) {
                         const text = await res.text();
                         if (text && !cancelled) {
@@ -2133,8 +2114,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
         (async () => {
             try {
-                const res = await fetch(resolveUrl('rom-detect'));
-                if (!res.ok) return;
+                const res = await apiFetch(resolveUrl('rom-detect'));
                 const data = await res.json();
                 if (!cancelled) {
                     const detectedSystem = typeof data?.system === 'string' && data.system.trim()
@@ -2198,7 +2178,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // Determine if we need to fetch raw content for this file
         const isText = isTextFile(actualFilename);
         const isModel = isModelFile(actualFilename);
-        const viewer = VIEWER_REGISTRY.find(v => v.test(actualFilename, richMetadata));
+        const viewer = findViewer(actualFilename, richMetadata);
         const isArchive = isArchiveFile(actualFilename);
         // Images/videos render via the media viewers (preview derivative or the
         // <img>/<video> element) and never consume text content. Plain jpg/png are
@@ -2216,8 +2196,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             (async () => {
                 setLocalPreviewLoading(true);
                 try {
-                    const res = await fetch(resolveUrl('content'));
-                    if (!res.ok) throw new Error('Fetch failed');
+                    const res = await apiFetch(resolveUrl('content'));
                     const text = await res.text();
                     if (!cancelled) setLocalEditContent(text);
                 } catch (e) {
@@ -2238,8 +2217,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
         (async () => {
             try {
-                const res = await fetch(resolveUrl('metadata'));
-                if (!res.ok) return;
+                const res = await apiFetch(resolveUrl('metadata'));
                 const data = await res.json();
                 if (!cancelled) setLocalRichMetadata(data);
             } catch {
@@ -2255,10 +2233,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     const finalRichMetadata = richMetadata || localRichMetadata;
-    // VIEWER_REGISTRY is a linear scan over ~60 predicates; without this memo it
-    // ran on every render of a 3,900-line component.
+    // findViewer indexes by extension, but the memo still matters: it also
+    // keeps the returned object identity stable across renders.
     const registryViewer = React.useMemo(
-        () => VIEWER_REGISTRY.find(v => v.test(actualFilename, finalRichMetadata)) ?? null,
+        () => findViewer(actualFilename, finalRichMetadata),
         [actualFilename, finalRichMetadata]
     );
     const finalOcrMetadata = localOcrMetadata;
@@ -2321,7 +2299,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
     const previewStorageMode = file?.storage_mode;
     const mediaInfoFaceThumbnailUrl = shareToken
-        ? (faceId: number) => `/api/v1/public/shares/${shareToken}/photos/faces/${faceId}/thumbnail`
+        ? (faceId: number) => api.public(`shares/${shareToken}/photos/faces/${faceId}/thumbnail`)
         : undefined;
     const previewVideoProps = {
         shareToken,
@@ -2383,9 +2361,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 }
 
                 const detailUrl = shareToken
-                    ? `/api/v1/public/shares/${shareToken}/photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`
-                    : `/api/fs/photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`;
-                const res = await fetch(detailUrl, { credentials: 'include' });
+                    ? api.public(`shares/${shareToken}/photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`)
+                    : api.fs(`photos/assets/by-file/${encodeURIComponent(detailFileUuid)}`);
+                const res = await apiFetch(detailUrl, { credentials: 'include' });
                 if (!res.ok) {
                     if (!cancelled) {
                         setLocalPhotoDetailStatus('error');
@@ -2448,7 +2426,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const romUrlPath = actualFileUuid
         ? (isShareMode
             ? resolveUrl('content')
-            : `/api/fs/files/${actualFileUuid}/${encodeURIComponent(actualFilename)}`)
+            : api.fs(`files/${actualFileUuid}/${encodeURIComponent(actualFilename)}`))
         : '';
 
     const shouldUseSwipeNavigation = () =>
@@ -2544,7 +2522,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         if (init?.body && !headers.has('Content-Type')) {
             headers.set('Content-Type', 'application/json');
         }
-        const response = await fetch(`${photoApiBasePath}${path}`, {
+        const response = await apiFetch(`${photoApiBasePath}${path}`, {
             ...init,
             credentials: 'include',
             headers,
@@ -2797,7 +2775,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 position: 'fixed', top: 0, left: 0, right: 0,
                 height: 'var(--app-viewport-height)', maxHeight: 'var(--app-viewport-height)',
                 background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)',
-                zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 24px',
+                zIndex: 'var(--z-viewer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 24px',
                 gap: '24px'
             }}>
             <CloseConfirmModal
@@ -2808,15 +2786,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             />
             {hasPrev ? (
                 <button
-                    className="full-preview-nav full-preview-nav-prev"
+                    className="full-preview-nav"
                     onClick={(e) => { e.stopPropagation(); handlePrev(); }}
-                    style={{
-                        background: 'rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', color: 'white',
-                        borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'background 0.2s',
-                        backdropFilter: 'blur(4px)', flexShrink: 0
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-active)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.5)'}
                 >
                     <ChevronLeft size={32} />
                 </button>
@@ -2849,7 +2820,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         }}
                     >
                         <div className="full-preview-header" style={{ padding: '24px 32px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '16px', background: 'rgba(0,0,0,0.2)' }}>
-                            <div className="full-preview-header-main" style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
                                 </div>
@@ -2858,20 +2829,19 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
                                 </div>
                             </div>
-                            <div className="full-preview-actions" style={{ display: 'flex', gap: '12px', flexShrink: 0, alignItems: 'center', marginLeft: 'auto' }}>
+                            <div style={{ display: 'flex', gap: '12px', flexShrink: 0, alignItems: 'center', marginLeft: 'auto' }}>
                                 {(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave && (
                                     <button
                                         onClick={handleSaveWrapper}
                                         disabled={saveLoading || !isDirty}
-                                        className="ui-secondary-action"
+                                        className="ui-secondary-action ui-brighten-hover"
                                         style={{
-                                            background: saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
-                                            color: saveLoading ? 'var(--text-muted)' : 'white',
+                                            '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
+                                            color: saveLoading ? 'var(--text-muted)' : 'var(--on-solid)',
                                             padding: '8px 16px', fontSize: '13px', fontWeight: 500,
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
-                                            boxShadow: isDirty ? '0 0 15px rgba(99, 102, 241, 0.4)' : 'none',
+                                            boxShadow: isDirty ? '0 0 15px var(--accent-border)' : 'none',
                                             opacity: saveLoading || isDirty ? 1 : 0.78,
-                                            transition: 'all 0.2s ease',
                                             flexShrink: 0,
                                         }}
                                     >
@@ -2901,7 +2871,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 )}
                                 {canDownloadContent && (
                                     isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action full-preview-download-link" style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
+                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
                                             <Download size={18} />
                                             {downloadLabel}
                                         </a>
@@ -2981,7 +2951,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     >
                                         <div
                                             ref={fullscreenMediaContainerRef}
-                                            className="full-preview-media-visual"
                                             style={{
                                                 flex: '1 1 auto',
                                                 minHeight: 0,
@@ -3465,22 +3434,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 setIsAiChatOpen(false);
                             }}
                             aria-label={t('common.close') || 'Close'}
-                            style={{
-                                position: 'absolute',
-                                top: '12px',
-                                right: '12px',
-                                zIndex: 2,
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '999px',
-                                border: '1px solid var(--border-color)',
-                                background: 'var(--surface-hover)',
-                                color: 'white',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                cursor: 'pointer',
-                            }}
+                            className="ui-icon-button ui-icon-button--round"
+                            style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 2 }}
                         >
                             <X size={16} />
                         </button>
@@ -3494,15 +3449,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             </AnimatePresence>
             {hasNext ? (
                 <button
-                    className="full-preview-nav full-preview-nav-next"
+                    className="full-preview-nav"
                     onClick={(e) => { e.stopPropagation(); handleNext(); }}
-                    style={{
-                        background: 'rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', color: 'white',
-                        borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'background 0.2s',
-                        backdropFilter: 'blur(4px)', flexShrink: 0
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-active)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(0,0,0,0.5)'}
                 >
                     <ChevronRight size={32} />
                 </button>

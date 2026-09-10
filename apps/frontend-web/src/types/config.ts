@@ -1,3 +1,6 @@
+import { DEFAULT_EXTERNAL_SERVICES } from '../config/externalServices';
+import { api } from '../lib/api';
+
 export type BackendType = 'object' | 'fs' | 'gdrive';
 
 export interface StoragePool {
@@ -68,6 +71,12 @@ export interface UnifiedConfig {
   ai_index_video_frame_interval_seconds: number;
   ai_index_batch_size: number;
   ai_endpoints: string;
+  /**
+   * JSON blob: which third-party hosts the viewers may contact and at what
+   * URL. Shaped by `config/externalServices.ts`; kept as a string here so the
+   * whole thing is one setting rather than five.
+   */
+  external_services: string;
   ollama_chat_model: string;
   ollama_vision_model: string;
   photo_preview_max_edge: number;
@@ -84,6 +93,12 @@ export interface UnifiedConfig {
 }
 
 export interface ShellConfig {
+  /**
+   * JSON blob describing which third-party hosts the viewers may contact.
+   * Parsed by `config/externalServices.ts` — kept as the raw string here so
+   * this module stays a plain wire-shape declaration.
+   */
+  external_services: string;
   default_language: string;
   instance_name: string;
   allow_sharing: boolean;
@@ -134,6 +149,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
     { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu1' },
     { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu1' },
   ]),
+  external_services: JSON.stringify(DEFAULT_EXTERNAL_SERVICES),
   ollama_chat_model: 'llama3.2:3b',
   ollama_vision_model: 'llava:7b',
   photo_preview_max_edge: 1280,
@@ -145,7 +161,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   oidc_issuer_url: '',
   oidc_client_id: '',
   oidc_client_secret: '',
-  oidc_redirect_url: `${browserOrigin()}/api/auth/callback`,
+  oidc_redirect_url: `${browserOrigin()}${api.authCallback()}`,
   backends: [
     {
       name: 'Default',
@@ -175,6 +191,7 @@ export const normalizeConfig = (raw: Partial<UnifiedConfig> | null | undefined, 
 };
 
 export const defaultShellConfig = (lang: string): ShellConfig => ({
+  external_services: '',
   default_language: lang || 'ja',
   instance_name: 'RAG-System',
   allow_sharing: true,

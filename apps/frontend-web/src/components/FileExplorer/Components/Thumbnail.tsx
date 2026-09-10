@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
 import { isDicomFile, isEpsFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
+import { api } from '../../../lib/api';
 
 interface ThumbnailProps {
     file: Inode;
@@ -29,7 +30,7 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     // Version by inode mtime so a listing refresh after an in-place file change
     // (e.g. EXIF rotation) swaps the src and re-fetches the regenerated thumbnail.
     const thumbnailVersion = file.mtime ? `?v=${encodeURIComponent(String(file.mtime))}` : '';
-    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? `/api/fs/files/${file.file_uuid}/thumbnail${thumbnailVersion}` : '');
+    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? api.fs(`files/${file.file_uuid}/thumbnail${thumbnailVersion}`) : '');
     const previewFallbackSrc = isImageFile(file.name) && file.preview_url && file.preview_url !== thumbnailSrc
         ? file.preview_url
         : '';

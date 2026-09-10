@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Download, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // Adobe Illustrator (.ai) preview. Modern .ai files embed a full PDF
 // representation, so the file is served to the browser's PDF viewer via a
@@ -32,8 +33,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 

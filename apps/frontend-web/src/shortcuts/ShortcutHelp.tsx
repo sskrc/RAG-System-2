@@ -41,14 +41,14 @@ const ShortcutHelp: React.FC = () => {
             <ShortcutModalScope onClose={close} />
             <div
                 onClick={close}
-                style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', backdropFilter: 'blur(4px)', zIndex: 12400 }}
+                style={{ position: 'fixed', inset: 0, background: 'var(--overlay-scrim)', backdropFilter: 'blur(4px)', zIndex: 'var(--z-help-backdrop)' }}
             />
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('shortcuts.title', 'キーボードショートカット')}
                 style={{
-                    position: 'fixed', inset: 0, zIndex: 12401, display: 'flex',
+                    position: 'fixed', inset: 0, zIndex: 'var(--z-help)', display: 'flex',
                     alignItems: 'center', justifyContent: 'center', padding: '16px', pointerEvents: 'none',
                 }}
             >
@@ -81,12 +81,8 @@ const ShortcutHelp: React.FC = () => {
                         <button
                             type="button"
                             onClick={close}
+                            className="ui-icon-button ui-icon-button--framed"
                             aria-label={t('common.close', '閉じる')}
-                            style={{
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                width: '30px', height: '30px', borderRadius: '8px', cursor: 'pointer',
-                                background: 'var(--surface-color)', border: '1px solid var(--border-color)', color: 'var(--text-secondary)',
-                            }}
                         >
                             <X size={15} />
                         </button>

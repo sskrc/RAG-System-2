@@ -78,7 +78,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <Check size={16} color="var(--success)" />
                     )}
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'white' }}>
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount, defaultValue: `Processing ${activeCount} tasks...` })
                                 : t('jobs.allComplete', { defaultValue: 'All Tasks Complete' })}
@@ -120,7 +120,7 @@ const JobMonitoringWidget: React.FC = () => {
                                     : '';
 
                                 return (
-                                    <div key={job.id} className="job-monitor-item ui-list-row group">
+                                    <div key={job.id} className="job-monitor-item ui-list-row">
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
                                                 {job.type === 'upload' ? (
@@ -183,7 +183,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <div className="job-monitor-footer">
                             <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
                                 {activeCount > 0 && (
-                                    <button className="job-monitor-btn-clear" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1, backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}>
+                                    <button className="job-monitor-btn-clear job-monitor-btn-clear--danger" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1 }}>
                                         {t('jobs.cancelAll', { defaultValue: 'Cancel All' })}
                                     </button>
                                 )}

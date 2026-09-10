@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+    VIEWER_REGISTRY,
+    findViewer,
+    viewerExtensionCoverage,
+} from '../Registry';
+
+/**
+ * The registry resolves by an extension index now instead of scanning all 56
+ * predicates. That is only safe while every `extensions` declaration is at
+ * least as wide as the `test` it guards: a declaration that is too narrow
+ * would make one format silently open in the wrong viewer, which is the
+ * regression that kept this index from being built earlier.
+ *
+ * These tests re-derive the answer the old linear scan would have given and
+ * require the indexed one to match, for every extension either side knows
+ * about.
+ */
+
+const linearScan = (filename: string, richMetadata?: unknown) =>
+    VIEWER_REGISTRY.find((viewer) => viewer.test(filename, richMetadata)) ?? null;
+
+describe('viewer registry index', () => {
+    it('agrees with a full scan for every known extension', () => {
+        const mismatches: string[] = [];
+        for (const extension of viewerExtensionCoverage()) {
+            const filename = `sample.${extension}`;
+            const indexed = findViewer(filename)?.id ?? null;
+            const scanned = linearScan(filename)?.id ?? null;
+            if (indexed !== scanned) {
+                mismatches.push(`${extension}: indexed=${indexed} scan=${scanned}`);
+            }
+        }
+        expect(mismatches).toEqual([]);
+    });
+
+    it('agrees with a full scan for the compound suffixes', () => {
+        const names = [
+            'a.tar.gz',
+            'a.tar.bz2',
+            'book.fb2.zip',
+            'm.onnx.data',
+            'm.ort.onnx',
+            'm.safetensors.index.json',
+            'm.bin.index.json',
+            'weights/pytorch_model.bin',
+            'export/serialized_exported_program.json',
+        ];
+        for (const name of names) {
+            expect(findViewer(name)?.id ?? null).toBe(linearScan(name)?.id ?? null);
+        }
+    });
+
+    it('agrees with a full scan when rich metadata decides', () => {
+        // `.webm` goes to the audio viewer when the file has no video stream
+        // and to the video player otherwise — the one case that made a pure
+        // extension table insufficient.
+        const audioOnly = { streams: [{ codec_type: 'audio' }] };
+        const withVideo = { streams: [{ codec_type: 'video' }, { codec_type: 'audio' }] };
+
+        for (const meta of [undefined, audioOnly, withVideo]) {
+            expect(findViewer('clip.webm', meta)?.id ?? null).toBe(
+                linearScan('clip.webm', meta)?.id ?? null
+            );
+        }
+    });
+
+    it('returns nothing for a file no viewer claims', () => {
+        expect(findViewer('notes.zzzz')).toBeNull();
+        expect(findViewer('noextension')).toBeNull();
+    });
+
+    it('gives every viewer a unique id', () => {
+        const ids = VIEWER_REGISTRY.map((viewer) => viewer.id);
+        expect(ids.length).toBe(new Set(ids).size);
+    });
+
+    it('reports which viewers share an extension, so overlaps stay deliberate', () => {
+        // Overlap is legal — registry order decides — but it should never be
+        // a surprise. This pins the set that exists today.
+        const byExtension = new Map<string, string[]>();
+        for (const viewer of VIEWER_REGISTRY) {
+            for (const extension of new Set(viewer.extensions ?? [])) {
+                byExtension.set(extension, [...(byExtension.get(extension) ?? []), viewer.id]);
+            }
+        }
+        const shared = [...byExtension.entries()]
+            .filter(([, ids]) => ids.length > 1)
+            .map(([extension, ids]) => `${extension}: ${ids.join(' > ')}`)
+            .sort();
+
+        expect(shared).toMatchInlineSnapshot(`
+          [
+            "ogg: audio-analysis > video-native",
+            "webm: audio-analysis > video-native",
+            "x3d: x3d > 3d",
+          ]
+        `);
+    });
+});

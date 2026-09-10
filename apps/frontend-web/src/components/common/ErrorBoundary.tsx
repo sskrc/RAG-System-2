@@ -64,7 +64,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                 color: 'var(--text-secondary)'
             }}
         >
-            <AlertTriangle size={compact ? 28 : 40} color="var(--warning-color, #fbbf24)" />
+            <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
             <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{heading}</div>
             <div style={{ fontSize: '13px', maxWidth: '440px', lineHeight: 1.6 }}>{body}</div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>

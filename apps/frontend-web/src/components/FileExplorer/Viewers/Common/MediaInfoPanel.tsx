@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Info, Loader2 } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { apiFetch } from '../../../../lib/api';
 
 // Codec/track details for media the browser cannot play, via MediaInfoLib
 // (WASM). Only the head of the file is fetched; that is enough for most
@@ -33,7 +34,7 @@ const pickFields = (track: Record<string, unknown>, fields: Array<[string, strin
 };
 
 const fetchHead = async (url: string, limit: number): Promise<Uint8Array> => {
-    const res = await fetch(url, { headers: { Range: `bytes=0-${limit - 1}` } });
+    const res = await apiFetch(url, { headers: { Range: `bytes=0-${limit - 1}` } });
     if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
     if (!res.body) {
         const buf = await res.arrayBuffer();

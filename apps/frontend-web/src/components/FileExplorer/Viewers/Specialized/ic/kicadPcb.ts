@@ -79,7 +79,8 @@ export interface Pad {
 
 export interface Via { x: number; y: number; size: number; drill: number; layers: string[]; net: number; type: string; i: number }
 export interface Track { x1: number; y1: number; x2: number; y2: number; w: number; layer: string; net: number; arc?: boolean }
-export interface Hole { x: number; y: number; w: number; h: number; oval: boolean; rot: number; plated: boolean; pad: Pad }
+/** `pad` is absent for a bare mounting hole (EAGLE `<hole>`), which has no pad. */
+export interface Hole { x: number; y: number; w: number; h: number; oval: boolean; rot: number; plated: boolean; pad?: Pad }
 export interface ZoneFill { layer: string | null; pts: number[] }
 export interface Zone { net: number; netName: string; layers: string[]; keepout: boolean; outline: number[]; fills: ZoneFill[]; name: string; i: number }
 

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // MagicaVoxel (.vox) viewer: minimal parser for the RIFF-style VOX format
 // (SIZE / XYZI / RGBA chunks, multiple models), rendered as instanced cubes
@@ -130,9 +131,8 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 const [THREE, { OrbitControls }, res] = await Promise.all([
                     import('three'),
                     import('three/examples/jsm/controls/OrbitControls.js'),
-                    fetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(buildContentUrl(fileUuid, shareToken)),
                 ]);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const voxFile = parseVox(await res.arrayBuffer());
                 const mount = mountRef.current;
                 if (disposed || !mount) return;

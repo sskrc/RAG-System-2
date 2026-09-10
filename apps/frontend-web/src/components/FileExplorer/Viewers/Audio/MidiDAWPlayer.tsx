@@ -9,6 +9,9 @@ import { UtaformatixService } from '../../../../services/UtaformatixService';
 import { MusicXmlPlaybackService } from '../../../../services/MusicXmlPlaybackService';
 import { isMusicXmlFile } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
+import { useExternalService } from '../../../../config';
+import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
+import { apiFetch } from '../../../../lib/api';
 
 declare global {
     interface Window {
@@ -197,6 +200,22 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const [isPlaying, setIsPlaying] = useState(false);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
+
+    /* ── External soundfont host ──
+       Instrument samples are fetched from a third-party host (WebAudioFont by
+       default). Without it every track plays on Tone.js synth voices, which
+       used to happen after a 10 s timeout per instrument and with nothing on
+       screen explaining the change in sound. */
+    const soundfontService = useExternalService('soundfont');
+    const soundfontBase = soundfontService.available
+        ? (soundfontService.url.endsWith('/') ? soundfontService.url : `${soundfontService.url}/`)
+        : null;
+    // The loader runs inside a long-lived effect that must not restart when
+    // the setting arrives, so it reads the current value through a ref.
+    const soundfontBaseRef = useRef(soundfontBase);
+    useEffect(() => {
+        soundfontBaseRef.current = soundfontBase;
+    }, [soundfontBase]);
 
     /* ── React state (only for things that need re-render) ── */
     const [volume, setVolume] = useState(0.6);
@@ -586,7 +605,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 } else {
                 const fetchUrl = buildContentUrl(fileUuid, shareToken);
 
-                    const res = await fetch(fetchUrl);
+                    const res = await apiFetch(fetchUrl);
                     if (dead) return;
                     buf = await res.arrayBuffer();
                 }
@@ -826,13 +845,20 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     fallbackNoiseRef.current.toDestination();
                 }
 
-                await Promise.all(Array.from(requiredPresets).map(name => new Promise<void>((resolve) => {
+                // With no soundfont host to ask, skip the loads outright rather
+                // than waiting out a 10 s timeout per instrument. Every track
+                // then falls back to the synth voices below, and the banner
+                // tells the listener why the playback sounds different.
+                const soundfontBase = soundfontBaseRef.current;
+                const presetsToLoad = soundfontBase ? Array.from(requiredPresets) : [];
+
+                await Promise.all(presetsToLoad.map(name => new Promise<void>((resolve) => {
                     if (instrumentsRef.current[name]) {
                         resolve();
                         return;
                     }
                     const varName = '_tone_' + name;
-                    player.loader.startLoad(rawCtx, `https://surikov.github.io/webaudiofontdata/sound/${name}.js`, varName);
+                    player.loader.startLoad(rawCtx, `${soundfontBase}${name}.js`, varName);
 
                     // Add timeout – fallback to Tone.Synth if WAF load fails
                     const timeoutId = setTimeout(() => {
@@ -1372,6 +1398,20 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             border: '1px solid rgba(255,255,255,0.08)',
             boxShadow: '0 25px 60px rgba(0,0,0,0.7)',
         }}>
+            {/* Playback still works without the soundfont host, on synth
+                voices — but it sounds different enough that silently
+                substituting them is the wrong answer. */}
+            {!soundfontService.isLoading && !soundfontService.available && (
+                <div className="midi-daw-soundfont-missing">
+                    <ExternalServiceUnavailable
+                        service="soundfont"
+                        state={soundfontService}
+                        compact
+                        detail={t('preview.audio.soundfontFallbackDetail')}
+                    />
+                </div>
+            )}
+
             {/* ── TRANSPORT BAR ── */}
             <div style={{
                 padding: '10px 16px',

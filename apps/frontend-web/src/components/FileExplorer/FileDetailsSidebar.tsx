@@ -10,7 +10,7 @@ import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isVideoFile, isAudioFile, isImageFile, isPotentiallyRom, isMidiFile, isModelFile, isWebPublishable, isUpscaleableImageFile } from '../../utils/fileUtils';
-import axios from 'axios';
+import { api, apiClient } from '../../lib/api';
 import useSWR from 'swr';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
@@ -68,7 +68,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
         isMobile, mobileOpen, onCloseMobile
     } = props;
 
-    const fetcher = React.useCallback((url: string) => axios.get(url).then(r => r.data), []);
+    const fetcher = React.useCallback((url: string) => apiClient.get(url).then(r => r.data), []);
 
     const singleFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const isFfmpegSupportedFile = (fileName: string) => (
@@ -77,7 +77,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isFfmpegSupportedFile(file.name));
 
     const { data: publishedPagesRaw, mutate: refreshPublished } = useSWR(
-        singleFile && allowPublishing ? `/api/fs/pages?inode_id=${singleFile.id}` : null,
+        singleFile && allowPublishing ? api.fs(`pages?inode_id=${singleFile.id}`) : null,
         fetcher,
         { revalidateOnFocus: false }
     );
@@ -90,7 +90,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const [publishDeleteOpen, setPublishDeleteOpen] = React.useState(false);
     const [publishSlugToDelete, setPublishSlugToDelete] = React.useState<string | null>(null);
     const { data: linkStatus } = useSWR(
-        singleFile ? `/api/fs/files/${singleFile.id}/link-status` : null,
+        singleFile ? api.fs(`files/${singleFile.id}/link-status`) : null,
         fetcher,
         { revalidateOnFocus: false }
     );
@@ -152,14 +152,14 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 </button>
                             )}
                             <button
+                                className="ui-icon-button ui-icon-button--danger"
                                 onClick={() => onDelete(selectedFiles)}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
                             >
                                 <Trash2 size={18} />
                             </button>
                             <button
+                                className="ui-icon-button"
                                 onClick={onCloseMobile}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
                             >
                                 <X size={18} />
                             </button>
@@ -168,43 +168,37 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                         <>
                             {selectedFiles.length === 1 && (
                                 <button
+                                    className="ui-icon-button"
                                     onClick={() => onStartRename(selectedFiles[0])}
                                     title={t('common.rename')}
-                                    style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
-                                    onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                    onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                                 >
                                     <Edit2 size={18} />
                                 </button>
                             )}
                             {selectedFiles.length === 1 && allowSharing && (
                                 <button
+                                    className="ui-icon-button"
                                     onClick={onShare}
                                     title={t('common.share') || 'Share'}
-                                    style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
-                                    onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                    onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                                 >
                                     <Share2 size={18} />
                                 </button>
                             )}
                             <button
+                                className="ui-icon-button"
                                 onClick={() => onMove(selectedFiles)}
                                 title={t('common.move')}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                             >
                                 <Move size={18} />
                             </button>
                             <button
+                                className="ui-icon-button ui-icon-button--danger"
                                 onClick={() => onDelete(selectedFiles)}
                                 title={t('sidebar.deleteSelected')}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
                             >
                                 <Trash2 size={18} />
                             </button>
-                            <button onClick={() => setSelectedFiles([])} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}>
+                            <button className="ui-icon-button" onClick={() => setSelectedFiles([])}>
                                 <X size={18} />
                             </button>
                         </>
@@ -250,35 +244,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>{selectedFile.kind} • {formatSize(selectedFile.size)}</p>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', justifyContent: 'center' }}>
                                     <button
+                                        className="ui-outline-action"
                                         onClick={() => onDownload([selectedFile])}
                                         disabled={downloadLoading}
-                                        className="glass"
-                                        style={{
-                                            padding: '8px 16px',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: '8px',
-                                            color: downloadLoading ? 'var(--text-muted)' : 'var(--text-primary)',
-                                            fontSize: '13px',
-                                            fontWeight: 500,
-                                            cursor: downloadLoading ? 'not-allowed' : 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '8px',
-                                            transition: 'all 0.2s ease',
-                                            background: 'var(--surface-hover)'
-                                        }}
-                                        onMouseEnter={(e) => {
-                                            if (!downloadLoading) {
-                                                e.currentTarget.style.background = 'var(--surface-active)';
-                                                e.currentTarget.style.borderColor = 'var(--border-strong)';
-                                            }
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            if (!downloadLoading) {
-                                                e.currentTarget.style.background = 'var(--surface-hover)';
-                                                e.currentTarget.style.borderColor = 'var(--border-color)';
-                                            }
-                                        }}
                                     >
                                         {downloadLoading ? (
                                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}>
@@ -296,21 +264,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         return hasMenuItems ? (
                                             <div ref={midiMenuRef} style={{ position: 'relative' }}>
                                                 <button
+                                                    className="ui-icon-button ui-icon-button--bordered"
                                                     onClick={() => setMidiOptionsOpen(p => !p)}
-                                                    style={{
-                                                        background: 'transparent',
-                                                        border: '1px solid var(--border-color)',
-                                                        borderRadius: '6px',
-                                                        color: 'var(--text-muted)',
-                                                        cursor: 'pointer',
-                                                        padding: '6px 4px',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        transition: 'all 0.2s ease',
-                                                        marginLeft: '4px'
-                                                    }}
-                                                    onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--text-primary)'; e.currentTarget.style.borderColor = 'var(--text-muted)'; }}
-                                                    onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.borderColor = 'var(--text-muted)'; }}
+                                                    style={{ marginLeft: '4px' }}
                                                     title={t('sidebar.otherOptions')}
                                                 >
                                                     <MoreVertical size={16} />
@@ -336,28 +292,12 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                         }}>
                                                             {isMidiFile(selectedFile.name) && (
                                                                 <button
+                                                                    className="ui-menu-row"
                                                                     disabled={splitLoading}
                                                                     onClick={() => {
                                                                         setMidiOptionsOpen(false);
                                                                         onSplitPolyphony(selectedFile);
                                                                     }}
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        padding: '8px 12px',
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: splitLoading ? 'var(--text-muted)' : 'var(--text-secondary)',
-                                                                        fontSize: '12px',
-                                                                        cursor: splitLoading ? 'not-allowed' : 'pointer',
-                                                                        borderRadius: '6px',
-                                                                        textAlign: 'left',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '8px',
-                                                                        transition: 'background 0.15s ease'
-                                                                    }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     {splitLoading ? (
                                                                         <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}>
@@ -370,24 +310,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                                             {isUtaformatixSupported(selectedFile.name) && (
                                                                 <button
+                                                                    className="ui-menu-row"
                                                                     onClick={onOpenUtaformatix}
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        padding: '8px 12px',
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: 'var(--text-secondary)',
-                                                                        fontSize: '12px',
-                                                                        cursor: 'pointer',
-                                                                        borderRadius: '6px',
-                                                                        textAlign: 'left',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '8px',
-                                                                        transition: 'background 0.15s ease'
-                                                                    }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Music size={14} />
                                                                     {t('sidebar.utaformatix')}
@@ -396,27 +320,11 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                                             {canOpenConversion && (
                                                                 <button
+                                                                    className="ui-menu-row"
                                                                     onClick={() => {
                                                                         setMidiOptionsOpen(false);
                                                                         onOpenConversion();
                                                                     }}
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        padding: '8px 12px',
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: 'var(--text-secondary)',
-                                                                        fontSize: '12px',
-                                                                        cursor: 'pointer',
-                                                                        borderRadius: '6px',
-                                                                        textAlign: 'left',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '8px',
-                                                                        transition: 'background 0.15s ease'
-                                                                    }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Film size={14} />
                                                                     {t('sidebar.convertMedia')}
@@ -425,27 +333,11 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                                         {canOpenImageUpscale && (
                                                             <button
+                                                                className="ui-menu-row"
                                                                 onClick={() => {
                                                                     setMidiOptionsOpen(false);
                                                                     onOpenImageUpscale();
                                                                 }}
-                                                                style={{
-                                                                    width: '100%',
-                                                                    padding: '8px 12px',
-                                                                    background: 'transparent',
-                                                                    border: 'none',
-                                                                    color: 'var(--text-secondary)',
-                                                                    fontSize: '12px',
-                                                                    cursor: 'pointer',
-                                                                    borderRadius: '6px',
-                                                                    textAlign: 'left',
-                                                                    display: 'flex',
-                                                                    alignItems: 'center',
-                                                                    gap: '8px',
-                                                                    transition: 'background 0.15s ease'
-                                                                }}
-                                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                             >
                                                                 <Sparkles size={14} />
                                                                 {t('sidebar.highResolution')}
@@ -454,27 +346,11 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                                             {(isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip')) && (
                                                                 <button
+                                                                    className="ui-menu-row"
                                                                     onClick={() => {
                                                                         setMidiOptionsOpen(false);
                                                                         onOpenEmulator(selectedFile);
                                                                     }}
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        padding: '8px 12px',
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: 'var(--text-secondary)',
-                                                                        fontSize: '12px',
-                                                                        cursor: 'pointer',
-                                                                        borderRadius: '6px',
-                                                                        textAlign: 'left',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '8px',
-                                                                        transition: 'background 0.15s ease'
-                                                                    }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Gamepad2 size={14} />
                                                                     {t('sidebar.playEmulator')}
@@ -482,27 +358,11 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             )}
                                     {allowPublishing && isWebPublishable(selectedFile) && (
                                                                 <button
+                                                                    className="ui-menu-row"
                                                                     onClick={() => {
                                                                         setMidiOptionsOpen(false);
                                                                         setPublishModalOpen(true);
                                                                     }}
-                                                                    style={{
-                                                                        width: '100%',
-                                                                        padding: '8px 12px',
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: 'var(--text-secondary)',
-                                                                        fontSize: '12px',
-                                                                        cursor: 'pointer',
-                                                                        borderRadius: '6px',
-                                                                        textAlign: 'left',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '8px',
-                                                                        transition: 'background 0.15s ease'
-                                                                    }}
-                                                                    onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
-                                                                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                                                                 >
                                                                     <Globe size={14} />
                                                                     {t('sidebar.publishWeb')}
@@ -765,41 +625,14 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     href={`/pages/${p.slug}`}
                                                                     target="_blank"
                                                                     rel="noreferrer"
-                                                                    style={{
-                                                                        padding: '1px 4px',
-                                                                        borderRadius: '4px',
-                                                                        background: 'var(--accent-soft)',
-                                                                        border: '1px solid var(--border-color)',
-                                                                        color: 'var(--accent-primary)',
-                                                                        cursor: 'pointer',
-                                                                        display: 'inline-flex',
-                                                                        alignItems: 'center',
-                                                                        justifyContent: 'center',
-                                                                        transition: 'all 0.15s ease',
-                                                                        width: '22px',
-                                                                        height: '16px',
-                                                                        textDecoration: 'none'
-                                                                    }}
+                                                                    className="ui-pill-action"
                                                                     title={t('common.open')}
                                                                 >
                                                                     <ExternalLink size={12} />
                                                                 </a>
                                                                 <button
                                                                     onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/pages/${p.slug}`)}
-                                                                    style={{
-                                                                        padding: '1px 4px',
-                                                                        borderRadius: '4px',
-                                                                        background: 'var(--accent-soft)',
-                                                                        border: '1px solid var(--border-color)',
-                                                                        color: 'var(--accent-primary)',
-                                                                        cursor: 'pointer',
-                                                                        display: 'inline-flex',
-                                                                        alignItems: 'center',
-                                                                        justifyContent: 'center',
-                                                                        transition: 'all 0.15s ease',
-                                                                        width: '22px',
-                                                                        height: '16px'
-                                                                    }}
+                                                                    className="ui-pill-action"
                                                                     title={t('common.copy')}
                                                                 >
                                                                     <Copy size={12} />
@@ -809,20 +642,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                         setPublishSlugToDelete(p.slug);
                                                                         setPublishDeleteOpen(true);
                                                                     }}
-                                                                    style={{
-                                                                        padding: '1px 4px',
-                                                                        borderRadius: '4px',
-                                                                        background: 'var(--danger-soft)',
-                                                                        border: '1px solid var(--danger-border)',
-                                                                        color: 'var(--danger)',
-                                                                        cursor: 'pointer',
-                                                                        display: 'inline-flex',
-                                                                        alignItems: 'center',
-                                                                        justifyContent: 'center',
-                                                                        transition: 'all 0.15s ease',
-                                                                        width: '22px',
-                                                                        height: '16px'
-                                                                    }}
+                                                                    className="ui-pill-action ui-pill-action--danger"
                                                                     title={t('common.delete')}
                                                                 >
                                                                     <Trash2 size={12} />
@@ -869,7 +689,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         position: 'absolute',
                                         bottom: -4,
                                         right: -4,
-                                        background: 'white',
+                                        background: 'var(--text-primary)',
                                         color: 'var(--accent-primary)',
                                         borderRadius: '50%',
                                         width: '20px',
@@ -889,36 +709,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 {t('sidebar.totalSize', { size: formatSize(selectedFiles.reduce((acc, f) => acc + f.size, 0)) })}
                             </p>
                             <button
+                                className="ui-outline-action"
                                 onClick={() => onDownload(selectedFiles)}
                                 disabled={downloadLoading}
-                                className="glass"
-                                style={{
-                                    padding: '8px 16px',
-                                    border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
-                                    color: downloadLoading ? 'var(--text-muted)' : 'var(--text-primary)',
-                                    fontSize: '13px',
-                                    fontWeight: 500,
-                                    cursor: downloadLoading ? 'not-allowed' : 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    margin: '0 auto',
-                                    transition: 'all 0.2s ease',
-                                    background: 'var(--surface-hover)'
-                                }}
-                                onMouseEnter={(e) => {
-                                    if (!downloadLoading) {
-                                        e.currentTarget.style.background = 'var(--surface-active)';
-                                        e.currentTarget.style.borderColor = 'var(--border-strong)';
-                                    }
-                                }}
-                                onMouseLeave={(e) => {
-                                    if (!downloadLoading) {
-                                        e.currentTarget.style.background = 'var(--surface-hover)';
-                                        e.currentTarget.style.borderColor = 'var(--border-color)';
-                                    }
-                                }}
+                                style={{ margin: '0 auto' }}
                             >
                                 {downloadLoading ? (
                                     <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}>
@@ -931,30 +725,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             {canBatchConvert && (
                                 <button
                                     onClick={onOpenConversion}
-                                    className="glass"
-                                    style={{
-                                        padding: '8px 16px',
-                                        border: '1px solid var(--accent-border)',
-                                        borderRadius: '8px',
-                                        color: 'var(--text-primary)',
-                                        fontSize: '13px',
-                                        fontWeight: 500,
-                                        cursor: 'pointer',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '8px',
-                                        margin: '12px auto 0',
-                                        transition: 'all 0.2s ease',
-                                        background: 'var(--accent-soft)'
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        e.currentTarget.style.background = 'var(--accent-soft)';
-                                        e.currentTarget.style.borderColor = 'var(--accent-border)';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        e.currentTarget.style.background = 'var(--accent-soft)';
-                                        e.currentTarget.style.borderColor = 'var(--accent-border)';
-                                    }}
+                                    className="ui-outline-accent"
+                                    style={{ margin: '12px auto 0' }}
                                 >
                                     <Film size={16} />
                                     {t('sidebar.convertMedia')}
@@ -1001,7 +773,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                 onConfirm={async () => {
                     if (!publishSlugToDelete) return;
                     try {
-                        await axios.delete(`/api/fs/pages/${publishSlugToDelete}`);
+                        await apiClient.delete(api.fs(`pages/${publishSlugToDelete}`));
                         refreshPublished();
                     } catch (e: any) {
                         window.alert(`削除に失敗しました: ${e?.response?.data || e?.message || e}`);

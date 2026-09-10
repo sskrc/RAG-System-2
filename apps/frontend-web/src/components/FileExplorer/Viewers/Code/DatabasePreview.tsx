@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { useEventCallback } from '../../../../hooks/useEventCallback';
 import { useTranslation } from 'react-i18next';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { Database, Table, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { useFileUrls } from '../Common/ShareContext';
 
@@ -19,15 +20,11 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     const [dataLoading, setDataLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        fetchTables();
-    }, [uuid]);
-
-    const fetchTables = async () => {
+    const fetchTables = useEventCallback(async () => {
         setLoading(true);
         setError(null);
         try {
-            const res = await axios.get(sqliteTablesUrl(uuid));
+            const res = await apiClient.get(sqliteTablesUrl(uuid));
             const tableList = res.data?.tables || [];
             setTables(tableList);
             if (tableList.length > 0) {
@@ -39,13 +36,18 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             setError(e.response?.data || e.message);
             setLoading(false);
         }
-    };
+    });
+
+    useEffect(() => {
+        fetchTables();
+    }, [uuid, fetchTables]);
+
 
     const handleTableSelect = async (table: string) => {
         setSelectedTable(table);
         setDataLoading(true);
         try {
-            const res = await axios.get(sqliteTableContentUrl(uuid, table));
+            const res = await apiClient.get(sqliteTableContentUrl(uuid, table));
             setData(res.data);
         } catch (e: any) {
             setError(e.response?.data || e.message);

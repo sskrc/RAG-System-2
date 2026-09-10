@@ -1,0 +1,76 @@
+/**
+ * Every URL the frontend calls, built here.
+ *
+ * The `/api/...` prefixes used to be spelled out at 180 call sites in 44
+ * files. That is what made the share-link bug structural: a viewer could
+ * write `/api/fs/...` and no one noticed until an unauthenticated visitor got
+ * a 401. `Viewers/Common/fileUrls.ts` fixed it for the viewers; this fixes it
+ * for everything else, and an ESLint rule keeps new literals out.
+ *
+ * Pure string building — no network, no React — so the routing is testable on
+ * its own.
+ */
+
+/** Authenticated app API. The dev proxy rewrites this to /api/v1/internal. */
+const FS_ROOT = '/api/fs';
+/** Unauthenticated endpoints: share links, published pages, shell config. */
+const PUBLIC_ROOT = '/api/v1/public';
+/** First-run wizard, served only before the instance is configured. */
+const SETUP_ROOT = '/api/setup';
+
+const join = (root: string, suffix: string) =>
+    suffix ? `${root}/${suffix.replace(/^\/+/, '')}` : root;
+
+const query = (params: Record<string, string | number | boolean | undefined | null>) => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value === undefined || value === null || value === '') continue;
+        search.set(key, String(value));
+    }
+    const encoded = search.toString();
+    return encoded ? `?${encoded}` : '';
+};
+
+/**
+ * Escape hatch for the long tail of one-off endpoints.
+ *
+ * Prefer a named builder below when the endpoint has more than one caller —
+ * the point of this module is that changing a route means changing one line.
+ */
+export const fsPath = (suffix = '') => join(FS_ROOT, suffix);
+export const publicPath = (suffix = '') => join(PUBLIC_ROOT, suffix);
+export const setupPath = (suffix = '') => join(SETUP_ROOT, suffix);
+
+export const api = {
+    fs: fsPath,
+    public: publicPath,
+    setup: setupPath,
+    query,
+
+    /** Raw bytes of a file. */
+    fileContent: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}`),
+    fileThumbnail: (uuid: string) => fsPath(`files/${encodeURIComponent(uuid)}/thumbnail`),
+
+    metadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}`),
+    richMetadataByUuid: (uuid: string) => fsPath(`metadata/uuid/${encodeURIComponent(uuid)}/rich`),
+    children: (ino: number | string) => fsPath(`metadata/${ino}/children`),
+
+    userInfo: () => fsPath('user/info'),
+    config: () => fsPath('config'),
+    publicShellConfig: () => publicPath('config/shell'),
+    publicLanguage: () => publicPath('config/language'),
+
+    share: (token: string, suffix = '') =>
+        join(publicPath(`shares/${encodeURIComponent(token)}`), suffix),
+
+    // Not under /api/fs: these are handled by the auth layer and the OAuth
+    // callback respectively, before the app API sees them.
+    authLogin: () => '/api/auth/login',
+    authLogout: () => '/api/auth/logout',
+    googleDriveOAuthStart: () => '/api/google-drive/oauth/start',
+    /** OIDC callback the provider redirects back to; absolute, not fetched. */
+    authCallback: () => '/api/auth/callback',
+    /** WOPI host endpoint Collabora calls back on; absolute, not fetched. */
+    wopiFiles: (identifier: string) => `/api/wopi/files/${encodeURIComponent(identifier)}`,
+    googleDriveOAuthCallback: () => '/api/google-drive/oauth/callback',
+} as const;

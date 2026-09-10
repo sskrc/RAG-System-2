@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { ShortcutHelp, ShortcutProvider } from './shortcuts';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { ThemeProvider } from './theme';
+import { ExternalServicesProvider } from './config';
 
 const PrivateAppShell = lazy(() => import('./PrivateAppShell'));
 const SharedView = lazy(() => import('./pages/SharedView'));
@@ -68,16 +69,20 @@ function App() {
       {/* Wraps both routes: the shared view runs the same explorer and preview
           components, so it needs the same keyboard dispatch. */}
       <ThemeProvider>
-        <ShortcutProvider>
-          {/* Last-resort boundary: without it any uncaught throw (including a
-              lazy chunk that 404s after a deploy) blanks the whole page. */}
-          <ErrorBoundary label="app-root">
-            <Suspense fallback={<div className="p-6 text-muted">Loading...</div>}>
-              {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
-            </Suspense>
-          </ErrorBoundary>
-          <ShortcutHelp />
-        </ShortcutProvider>
+        {/* Above both routes: share-link visitors run the same viewers, and
+            those viewers need to know whether they may call out. */}
+        <ExternalServicesProvider>
+          <ShortcutProvider>
+            {/* Last-resort boundary: without it any uncaught throw (including a
+                lazy chunk that 404s after a deploy) blanks the whole page. */}
+            <ErrorBoundary label="app-root">
+              <Suspense fallback={<div className="p-6 text-muted">Loading...</div>}>
+                {isPublicRoute ? <SharedView /> : <PrivateAppShell />}
+              </Suspense>
+            </ErrorBoundary>
+            <ShortcutHelp />
+          </ShortcutProvider>
+        </ExternalServicesProvider>
       </ThemeProvider>
     </>
   );

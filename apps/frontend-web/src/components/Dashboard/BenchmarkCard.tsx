@@ -220,7 +220,7 @@ const BenchmarkCard: React.FC<{
                     <span style={{
                         fontSize: '11px',
                         background: 'var(--accent-primary)',
-                        color: 'white',
+                        color: 'var(--text-on-accent)',
                         padding: '2px 8px',
                         borderRadius: '10px'
                     }}>

@@ -52,6 +52,104 @@ const dwvWorkerAssetsPlugin = (): Plugin => {
   }
 }
 
+// The `.tsx` preview runs compiled user code in an opaque-origin sandbox
+// iframe, so the iframe cannot reach the app's own bundle and has to import
+// React itself. That import map used to point at esm.sh, which made the
+// preview fail silently on a LAN-only install. Bundle the copies already in
+// node_modules and serve them from our own origin instead.
+//
+// The three entries go through ONE build so they share a single React chunk:
+// bundling them separately would give react-dom its own React instance and
+// break hooks.
+const TSX_PREVIEW_RUNTIME_BASE = '/libs/tsx-preview'
+
+const tsxPreviewRuntimePlugin = (): Plugin => {
+  const projectRoot = fileURLToPath(new URL('./', import.meta.url))
+  const entryDir = fileURLToPath(new URL('./preview-runtime/', import.meta.url))
+  let pending: Promise<Map<string, string>> | null = null
+
+  const bundleRuntime = () => {
+    pending ??= (async () => {
+      // Imported lazily and with `configFile: false` so this nested build does
+      // not re-enter this very config.
+      const { build } = await import('vite')
+      const result = await build({
+        configFile: false,
+        root: projectRoot,
+        mode: 'production',
+        logLevel: 'warn',
+        build: {
+          write: false,
+          minify: true,
+          target: 'es2022',
+          rollupOptions: {
+            // An app build treats entries as roots and tree-shakes their
+            // exports away; these entries exist only to be imported.
+            preserveEntrySignatures: 'strict',
+            input: {
+              react: join(entryDir, 'react.ts'),
+              'react-dom-client': join(entryDir, 'react-dom-client.ts'),
+              'lucide-react': join(entryDir, 'lucide-react.ts'),
+            },
+            output: {
+              format: 'es',
+              entryFileNames: '[name].js',
+              chunkFileNames: 'chunk-[hash].js',
+            },
+          },
+        },
+      })
+
+      const outputs = Array.isArray(result) ? result.flatMap((one) => one.output) : 'output' in result ? result.output : []
+      const files = new Map<string, string>()
+      for (const item of outputs) {
+        if (item.type === 'chunk') files.set(item.fileName, item.code)
+      }
+      return files
+    })().catch((error) => {
+      // Reset so the next request retries instead of caching the failure.
+      pending = null
+      throw error
+    })
+
+    return pending
+  }
+
+  return {
+    name: 'tsx-preview-runtime',
+    configureServer(server) {
+      server.middlewares.use(TSX_PREVIEW_RUNTIME_BASE, (req, res, next) => {
+        const requested = decodeURIComponent((req.url ?? '').split('?')[0].replace(/^\/+/, ''))
+        if (!/^[\w.-]+\.js$/.test(requested)) {
+          next()
+          return
+        }
+
+        bundleRuntime()
+          .then((files) => {
+            const code = files.get(requested)
+            if (code === undefined) {
+              next()
+              return
+            }
+            res.setHeader('Content-Type', 'text/javascript')
+            res.end(code)
+          })
+          .catch(next)
+      })
+    },
+    async generateBundle() {
+      for (const [fileName, code] of await bundleRuntime()) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${TSX_PREVIEW_RUNTIME_BASE.replace(/^\//, '')}/${fileName}`,
+          source: code,
+        })
+      }
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -63,7 +161,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     ...(cacheDir ? { cacheDir } : {}),
-    plugins: [react(), dwvWorkerAssetsPlugin()],
+    plugins: [react(), dwvWorkerAssetsPlugin(), tsxPreviewRuntimePlugin()],
     define: {
       'process.env': {},
       'process.version': '"v20.0.0"',
@@ -165,7 +263,6 @@ export default defineConfig(({ mode }) => {
         '/browser': {
           target: collaboraUrl,
           changeOrigin: true,
-          // @ts-ignore - 'router' is supported by http-proxy but may be missing from Vite types
           router: () => readProxyTarget(),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
@@ -174,7 +271,6 @@ export default defineConfig(({ mode }) => {
         '/hosting': {
           target: collaboraUrl,
           changeOrigin: true,
-          // @ts-ignore
           router: () => readProxyTarget(),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
@@ -184,7 +280,6 @@ export default defineConfig(({ mode }) => {
           target: collaboraUrl,
           changeOrigin: true,
           ws: true,
-          // @ts-ignore
           router: () => readProxyTarget(),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));

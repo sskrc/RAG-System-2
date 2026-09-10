@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -116,7 +116,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await axios.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
         params: { limit: 200 },
       });
       setAlbums(normalizeAlbums(data?.albums));
@@ -139,7 +139,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setBusyId(album.id);
     setError(null);
     try {
-      await axios.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
+      await apiClient.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
       onAdded({ ...album, item_count: album.item_count + assetIds.length });
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.add', 'Failed to add photos to album')));
@@ -154,8 +154,8 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setBusyId('new');
     setError(null);
     try {
-      const { data: album } = await axios.post<PhotoAlbum>(`${apiBasePath}/albums`, { title });
-      await axios.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
+      const { data: album } = await apiClient.post<PhotoAlbum>(`${apiBasePath}/albums`, { title });
+      await apiClient.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
       onAdded({ ...album, item_count: assetIds.length });
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.create', 'Failed to create album')));
@@ -172,7 +172,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 12000,
+        zIndex: 'var(--z-over-viewer)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -306,7 +306,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await axios.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
         params: { limit: 200 },
       });
       setAlbums(normalizeAlbums(data?.albums));
@@ -323,7 +323,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setError(null);
     try {
       const offset = append ? (detail?.next_offset ?? detail?.assets?.length ?? 0) : 0;
-      const { data } = await axios.get<PhotoAlbumDetailResponse>(`${apiBasePath}/albums/${albumId}`, {
+      const { data } = await apiClient.get<PhotoAlbumDetailResponse>(`${apiBasePath}/albums/${albumId}`, {
         params: { limit: 200, offset },
       });
       setDetail((current) => append && current
@@ -384,7 +384,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await axios.post<PhotoAlbum>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.post<PhotoAlbum>(`${apiBasePath}/albums`, {
         title,
         description: newDescription.trim(),
       });
@@ -405,7 +405,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await axios.patch<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}`, {
+      const { data } = await apiClient.patch<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}`, {
         title: titleDraft.trim(),
         description: descriptionDraft.trim(),
       });
@@ -423,7 +423,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     if (!window.confirm(t('photos.albums.confirmDelete', 'Delete this album? Photos will not be deleted.'))) return;
     setSaving(true);
     try {
-      await axios.delete(`${apiBasePath}/albums/${detail.album.id}`);
+      await apiClient.delete(`${apiBasePath}/albums/${detail.album.id}`);
       closeAlbum();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.delete', 'Failed to delete album')));
@@ -437,7 +437,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await axios.delete<{ album: PhotoAlbum; changed_count: number }>(
+      const { data } = await apiClient.delete<{ album: PhotoAlbum; changed_count: number }>(
         `${apiBasePath}/albums/${detail.album.id}/items`,
         { data: { asset_ids: Array.from(selectedIds) } },
       );
@@ -460,7 +460,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await axios.put<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}/cover`, {
+      const { data } = await apiClient.put<PhotoAlbum>(`${apiBasePath}/albums/${detail.album.id}/cover`, {
         asset_id: assetId,
       });
       setDetail((current) => current ? { ...current, album: data } : current);

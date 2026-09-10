@@ -14,6 +14,8 @@ import type { HLJSApi } from 'highlight.js';
 import { Check, Copy, Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { encode as encodePlantUml } from 'plantuml-encoder';
+import { useExternalService } from '../../config';
+import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { remarkGrowiAlerts, remarkGrowiDirectives, remarkGrowiWikiLinks } from './growiRemarkPlugins';
 import type { AlertType } from './growiRemarkPlugins';
@@ -48,7 +50,6 @@ interface PlantUmlDiagramProps {
     source: string;
 }
 
-const DEFAULT_PLANTUML_SERVER_URL = 'https://www.plantuml.com/plantuml/svg/';
 
 const bootstrapClassNamePattern = /^(?:growi-md-alert(?:--[a-z]+)?|accordion(?:-.+)?|alert(?:-.+)?|badge|breadcrumb(?:-.+)?|btn(?:-.+)?|card(?:-.+)?|clearfix|collapse(?:-.+)?|container(?:-.+)?|dropdown(?:-.+)?|figure(?:-.+)?|font-monospace|form(?:-.+)?|grid|hstack|input-group(?:-.+)?|lead|link(?:-.+)?|list-group(?:-.+)?|modal(?:-.+)?|nav(?:-.+)?|navbar(?:-.+)?|object-fit(?:-.+)?|offcanvas(?:-.+)?|opacity-.+|overflow(?:-.+)?|pagination(?:-.+)?|pe-.+|popover(?:-.+)?|position(?:-.+)?|progress(?:-.+)?|ps-.+|ratio(?:-.+)?|row(?:-.+)?|row-cols(?:-.+)?|shadow(?:-.+)?|spinner(?:-.+)?|stretched-link|table(?:-.+)?|text(?:-.+)?|toast(?:-.+)?|tooltip(?:-.+)?|translate-middle(?:-.+)?|user-select-.+|visually-hidden(?:-.+)?|vr|vstack|z-.+|[mp][trblxyse]?-(?:auto|0|1|2|3|4|5)|align-(?:content|items|self)(?:-.+)?|bg(?:-.+)?|border(?:-.+)?|bottom-\d+|col(?:-.+)?|d(?:-.+)?|end-\d+|flex(?:-.+)?|float(?:-.+)?|fs-\d|fst-.+|fw-.+|gap-(?:0|1|2|3|4|5)|h-(?:25|50|75|100|auto)|justify-content(?:-.+)?|lh-.+|m[wh]-100|min-v[hw]-100|rounded(?:-.+)?|start-\d+|task-list-item|contains-task-list|footnotes|sr-only|top-\d+|v[hw]-100|w-(?:25|50|75|100|auto))$/;
 
@@ -331,10 +332,8 @@ const MERMAID_THEME_VARIABLES: Record<MarkdownVariant, Record<string, string | b
     },
 };
 
-const getPlantUmlServerUrl = () => {
-    const rawUrl = import.meta.env.VITE_PLANTUML_SERVER_URL || DEFAULT_PLANTUML_SERVER_URL;
-    return rawUrl.endsWith('/') ? rawUrl : `${rawUrl}/`;
-};
+// The encoded diagram is appended straight onto this, so it must end in `/`.
+const withTrailingSlash = (url: string) => (url.endsWith('/') ? url : `${url}/`);
 
 const normalizePlantUmlSource = (source: string) => {
     if (/@start[a-z0-9_]*\b/i.test(source)) {
@@ -449,11 +448,19 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant }) => {
 const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
     const { t } = useTranslation();
     const [failedUrl, setFailedUrl] = useState<string | null>(null);
+    // PlantUML renders server-side, so a diagram is only as available as the
+    // server. Administrators can point this at their own; on a closed network
+    // with none configured the reader gets an explanation and the source, not
+    // a broken image.
+    const service = useExternalService('plantuml');
+    const serverUrl = service.available ? withTrailingSlash(service.url) : null;
+
     const rendered = useMemo(() => {
+        if (!serverUrl) return { url: '', error: null };
         try {
             const encoded = encodePlantUml(normalizePlantUmlSource(source));
             return {
-                url: `${getPlantUmlServerUrl()}${encoded}`,
+                url: `${serverUrl}${encoded}`,
                 error: null,
             };
         } catch (err) {
@@ -462,8 +469,19 @@ const PlantUmlDiagram: React.FC<PlantUmlDiagramProps> = ({ source }) => {
                 error: err instanceof Error ? err.message : String(err),
             };
         }
-    }, [source]);
+    }, [source, serverUrl]);
     const imageError = rendered.url !== '' && failedUrl === rendered.url;
+
+    if (service.isLoading) return null;
+
+    if (!service.available) {
+        return (
+            <div className="growi-md-plantuml-error">
+                <ExternalServiceUnavailable service="plantuml" state={service} compact />
+                <pre><code>{source}</code></pre>
+            </div>
+        );
+    }
 
     if (rendered.error || imageError) {
         return (
@@ -553,7 +571,7 @@ const CodeBlock: React.FC<{ className?: string; children: React.ReactNode; varia
     const compact = isSingleLine && !filename;
 
     return (
-        <div className={`growi-md-code-block${compact ? ' growi-md-code-block--single-line' : ' growi-md-code-block--multi-line'}`}>
+        <div className={`growi-md-code-block${compact ? ' growi-md-code-block--single-line' : ''}`}>
             {!compact && (
                 <div className="growi-md-code-header">
                     {filename ? (

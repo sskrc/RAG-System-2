@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import axios from 'axios';
+import { api, apiClient } from '../../lib/api';
 import { RefreshCw, Clock, User, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -48,10 +48,10 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         try {
             const sinceId = lastIdRef.current;
             const url = sinceId
-                ? `/api/fs/logs?limit=100&since_id=${sinceId}`
-                : '/api/fs/logs?limit=50';
+                ? api.fs(`logs?limit=100&since_id=${sinceId}`)
+                : api.fs('logs?limit=50');
 
-            const resp = await axios.get<AuditEntry[]>(url);
+            const resp = await apiClient.get<AuditEntry[]>(url);
             const newLogs = resp.data;
 
             if (newLogs.length > 0) {
@@ -91,8 +91,8 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             if (stopped) return;
             const sinceId = lastIdRef.current;
             const url = sinceId
-                ? `/api/fs/logs/events?since_id=${sinceId}`
-                : '/api/fs/logs/events';
+                ? api.fs(`logs/events?since_id=${sinceId}`)
+                : api.fs('logs/events');
             es = new EventSource(url, { withCredentials: true });
 
             es.onmessage = (ev) => {

@@ -1,6 +1,7 @@
 import { OtoParser } from './OtoParser';
 import type { OtoParameter } from './OtoParser';
 import { WorldSynth } from './WorldSynth';
+import { apiFetchOptional } from '../api';
 
 export class Voicebank {
     private otoMap = new Map<string, OtoParameter>();
@@ -16,8 +17,8 @@ export class Voicebank {
 
     async loadOtoFromUrl(otoUrl: string) {
         try {
-            const res = await fetch(otoUrl);
-            if (!res.ok) {
+            const res = await apiFetchOptional(otoUrl);
+            if (!res) {
                 console.warn(`Voicebank: oto.ini not found at ${otoUrl}. Proceeding without OTO metadata.`);
                 return;
             }
@@ -73,10 +74,12 @@ export class Voicebank {
         }
 
         try {
-            const res = await fetch(`${this.dirUrl}/${finalFilename}`);
-            if (!res.ok) {
-                const encodedRes = await fetch(`${this.dirUrl}/${encodeURIComponent(finalFilename)}`);
-                if (!encodedRes.ok) return null;
+            // A miss here is expected: the retry below covers voicebanks whose
+            // filenames need percent-encoding, so this must not throw.
+            const res = await apiFetchOptional(`${this.dirUrl}/${finalFilename}`);
+            if (!res) {
+                const encodedRes = await apiFetchOptional(`${this.dirUrl}/${encodeURIComponent(finalFilename)}`);
+                if (!encodedRes) return null;
                 const buffer = await encodedRes.arrayBuffer();
                 const audioBuffer = await this.synth.decodeAudioData(buffer);
                 this.audioCache.set(finalOto.filename, audioBuffer);

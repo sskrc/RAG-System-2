@@ -12,6 +12,7 @@ import { TempoMap } from '../../../../lib/webutau/TempoMap';
 import { Play, Pause, CheckCircle2, Circle, Music, Loader2 } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface VocaloidPreviewProps {
     fileUuid: string;
@@ -161,14 +162,156 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     }, []);
 
     // Initialization
+
+    useEffect(() => {
+        trackEnabledRef.current = trackEnabled;
+    }, [trackEnabled]);
+
+    /** Schedules a single rendered note relative to the running transport. */
+    const scheduleNote = useCallback((tIdx: number, nIdx: number, entry: RenderedNote) => {
+        const ctx = audioCtxRef.current;
+        const st = playStateRef.current;
+        const times = noteTimesRef.current[tIdx]?.[nIdx];
+        if (!ctx || !st || !times) return;
+
+        const audioStartSec = times.start - entry.leadMs / 1000;
+        const when = st.ctxBase + (audioStartSec - st.baseTime);
+        const source = ctx.createBufferSource();
+        source.buffer = entry.buffer;
+        source.connect(ctx.destination);
+        if (when >= ctx.currentTime) {
+            source.start(when);
+        } else {
+            const offset = Math.min(ctx.currentTime - when, entry.buffer.duration);
+            source.start(ctx.currentTime, offset);
+        }
+        activeSourcesRef.current.push({ trackIndex: tIdx, node: source });
+    }, []);
+
+    const processSynthesisQueue = async (data: UfDataDocument) => {
+        if (!isSynthesizingRef.current || synthesisQueueRef.current.length === 0) {
+            isSynthesizingRef.current = false;
+            return;
+        }
+
+        const task = synthesisQueueRef.current.shift()!;
+        const key = `${task.trackIndex}_${task.noteIndex}`;
+
+        if (!renderedNotesRef.current.has(key)) {
+            const track = data.project.tracks[task.trackIndex];
+            const note = track.notes[task.noteIndex];
+            const times = noteTimesRef.current[task.trackIndex]?.[task.noteIndex];
+            const player = trackPlayerRef.current;
+
+            let entry: RenderedEntry = 'failed';
+            if (player && times) {
+                try {
+                    const result = await player.renderNote({
+                        lyric: note.lyric,
+                        note: note.key,
+                        lengthMs: (times.end - times.start) * 1000,
+                        prevVowel: prevVowelsRef.current[task.trackIndex]?.[task.noteIndex] ?? null,
+                    });
+                    if (result === 'rest') entry = 'rest';
+                    else if (result) entry = result;
+                } catch (e) {
+                    console.warn(`VocaloidPreview: render failed for "${note.lyric}"`, e);
+                }
+            }
+
+            renderedNotesRef.current.set(key, entry);
+            setNoteStatus(task.trackIndex, task.noteIndex, entry === 'failed' ? 'failed' : 'ready');
+
+            // If we're playing and this note is (over)due, let it join immediately
+            if (isPlayingRef.current && !playStateRef.current?.buffering && entry !== 'failed' && entry !== 'rest') {
+                const st = playStateRef.current;
+                const ctx = audioCtxRef.current;
+                if (st && ctx) {
+                    const now = st.baseTime + (ctx.currentTime - st.ctxBase);
+                    if (times && times.start >= now && times.start < now + 0.6 && trackEnabledRef.current[task.trackIndex]) {
+                        scheduleNote(task.trackIndex, task.noteIndex, entry);
+                    }
+                }
+            }
+        }
+
+        setTimeout(() => processSynthesisQueue(data), 5);
+    };
+
+    const startSynthesisLoop = useCallback((startPosMs: number, data: UfDataDocument, enabled: boolean[]) => {
+        if (!data) return;
+
+        const newQueue: { trackIndex: number; noteIndex: number; priority: number }[] = [];
+        data.project.tracks.forEach((track, trackIdx) => {
+            track.notes.forEach((_note, noteIdx) => {
+                const times = noteTimesRef.current[trackIdx]?.[noteIdx];
+                if (!times) return;
+                const noteStartMs = times.start * 1000;
+                let priority = 0;
+
+                if (noteStartMs >= startPosMs) {
+                    priority += 1000000 - (noteStartMs - startPosMs);
+                } else {
+                    priority += (noteStartMs);
+                }
+
+                if (enabled[trackIdx]) {
+                    priority += 2000000;
+                }
+
+                newQueue.push({ trackIndex: trackIdx, noteIndex: noteIdx, priority });
+            });
+        });
+
+        newQueue.sort((a, b) => b.priority - a.priority);
+        synthesisQueueRef.current = newQueue;
+
+        if (!isSynthesizingRef.current) {
+            isSynthesizingRef.current = true;
+            processSynthesisQueue(data);
+        }
+    }, []);
+
+    const stopScheduledNotes = useCallback(() => {
+        activeSourcesRef.current.forEach(item => { try { item.node.stop(); } catch { /* no-op */ } });
+        activeSourcesRef.current = [];
+    }, []);
+
+    const stopTrackNotes = useCallback((trackIdx: number) => {
+        const remaining: { trackIndex: number; node: AudioBufferSourceNode }[] = [];
+        activeSourcesRef.current.forEach(item => {
+            if (item.trackIndex === trackIdx) {
+                try { item.node.stop(); } catch { /* no-op */ }
+            } else {
+                remaining.push(item);
+            }
+        });
+        activeSourcesRef.current = remaining;
+    }, []);
+
+    const stopPlayback = useCallback(() => {
+        setIsPlaying(false);
+        setIsBuffering(false);
+        isPlayingRef.current = false;
+        playStateRef.current = null;
+        if (transportTimerRef.current) {
+            clearInterval(transportTimerRef.current);
+            transportTimerRef.current = null;
+        }
+        stopScheduledNotes();
+    }, [stopScheduledNotes]);
+
+    // Declared after startSynthesisLoop and stopPlayback on purpose: this
+    // effect calls both, and placing it above them left the call working
+    // only because the effect awaits first. Reading a `const` before its
+    // declaration is a hazard the next edit can turn into a crash.
     useEffect(() => {
         const init = async () => {
             try {
                 const fetchUrl = buildContentUrl(fileUuid, shareToken);
 
                 // We need to fetch the file blob first because UtaformatixService.getUfData expects a File object
-                const res = await fetch(fetchUrl);
-                if (!res.ok) throw new Error("Failed to fetch file");
+                const res = await apiFetch(fetchUrl);
                 const blob = await res.blob();
                 const fileObj = new File([blob], filename);
 
@@ -286,144 +429,6 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             synthesisQueueRef.current = [];
         };
     }, [fileUuid, filename]);
-
-    useEffect(() => {
-        trackEnabledRef.current = trackEnabled;
-    }, [trackEnabled]);
-
-    const startSynthesisLoop = useCallback((startPosMs: number, data: UfDataDocument, enabled: boolean[]) => {
-        if (!data) return;
-
-        const newQueue: { trackIndex: number; noteIndex: number; priority: number }[] = [];
-        data.project.tracks.forEach((track, trackIdx) => {
-            track.notes.forEach((_note, noteIdx) => {
-                const times = noteTimesRef.current[trackIdx]?.[noteIdx];
-                if (!times) return;
-                const noteStartMs = times.start * 1000;
-                let priority = 0;
-
-                if (noteStartMs >= startPosMs) {
-                    priority += 1000000 - (noteStartMs - startPosMs);
-                } else {
-                    priority += (noteStartMs);
-                }
-
-                if (enabled[trackIdx]) {
-                    priority += 2000000;
-                }
-
-                newQueue.push({ trackIndex: trackIdx, noteIndex: noteIdx, priority });
-            });
-        });
-
-        newQueue.sort((a, b) => b.priority - a.priority);
-        synthesisQueueRef.current = newQueue;
-
-        if (!isSynthesizingRef.current) {
-            isSynthesizingRef.current = true;
-            processSynthesisQueue(data);
-        }
-    }, []);
-
-    const processSynthesisQueue = async (data: UfDataDocument) => {
-        if (!isSynthesizingRef.current || synthesisQueueRef.current.length === 0) {
-            isSynthesizingRef.current = false;
-            return;
-        }
-
-        const task = synthesisQueueRef.current.shift()!;
-        const key = `${task.trackIndex}_${task.noteIndex}`;
-
-        if (!renderedNotesRef.current.has(key)) {
-            const track = data.project.tracks[task.trackIndex];
-            const note = track.notes[task.noteIndex];
-            const times = noteTimesRef.current[task.trackIndex]?.[task.noteIndex];
-            const player = trackPlayerRef.current;
-
-            let entry: RenderedEntry = 'failed';
-            if (player && times) {
-                try {
-                    const result = await player.renderNote({
-                        lyric: note.lyric,
-                        note: note.key,
-                        lengthMs: (times.end - times.start) * 1000,
-                        prevVowel: prevVowelsRef.current[task.trackIndex]?.[task.noteIndex] ?? null,
-                    });
-                    if (result === 'rest') entry = 'rest';
-                    else if (result) entry = result;
-                } catch (e) {
-                    console.warn(`VocaloidPreview: render failed for "${note.lyric}"`, e);
-                }
-            }
-
-            renderedNotesRef.current.set(key, entry);
-            setNoteStatus(task.trackIndex, task.noteIndex, entry === 'failed' ? 'failed' : 'ready');
-
-            // If we're playing and this note is (over)due, let it join immediately
-            if (isPlayingRef.current && !playStateRef.current?.buffering && entry !== 'failed' && entry !== 'rest') {
-                const st = playStateRef.current;
-                const ctx = audioCtxRef.current;
-                if (st && ctx) {
-                    const now = st.baseTime + (ctx.currentTime - st.ctxBase);
-                    if (times && times.start >= now && times.start < now + 0.6 && trackEnabledRef.current[task.trackIndex]) {
-                        scheduleNote(task.trackIndex, task.noteIndex, entry);
-                    }
-                }
-            }
-        }
-
-        setTimeout(() => processSynthesisQueue(data), 5);
-    };
-
-    const stopScheduledNotes = useCallback(() => {
-        activeSourcesRef.current.forEach(item => { try { item.node.stop(); } catch { /* no-op */ } });
-        activeSourcesRef.current = [];
-    }, []);
-
-    const stopTrackNotes = useCallback((trackIdx: number) => {
-        const remaining: { trackIndex: number; node: AudioBufferSourceNode }[] = [];
-        activeSourcesRef.current.forEach(item => {
-            if (item.trackIndex === trackIdx) {
-                try { item.node.stop(); } catch { /* no-op */ }
-            } else {
-                remaining.push(item);
-            }
-        });
-        activeSourcesRef.current = remaining;
-    }, []);
-
-    const stopPlayback = useCallback(() => {
-        setIsPlaying(false);
-        setIsBuffering(false);
-        isPlayingRef.current = false;
-        playStateRef.current = null;
-        if (transportTimerRef.current) {
-            clearInterval(transportTimerRef.current);
-            transportTimerRef.current = null;
-        }
-        stopScheduledNotes();
-    }, [stopScheduledNotes]);
-
-    /** Schedules a single rendered note relative to the running transport. */
-    const scheduleNote = useCallback((tIdx: number, nIdx: number, entry: RenderedNote) => {
-        const ctx = audioCtxRef.current;
-        const st = playStateRef.current;
-        const times = noteTimesRef.current[tIdx]?.[nIdx];
-        if (!ctx || !st || !times) return;
-
-        const audioStartSec = times.start - entry.leadMs / 1000;
-        const when = st.ctxBase + (audioStartSec - st.baseTime);
-        const source = ctx.createBufferSource();
-        source.buffer = entry.buffer;
-        source.connect(ctx.destination);
-        if (when >= ctx.currentTime) {
-            source.start(when);
-        } else {
-            const offset = Math.min(ctx.currentTime - when, entry.buffer.duration);
-            source.start(ctx.currentTime, offset);
-        }
-        activeSourcesRef.current.push({ trackIndex: tIdx, node: source });
-    }, []);
 
     const scheduleNotesFrom = useCallback((startTimeSec: number, data: UfDataDocument, enabled: boolean[], targetTrackIdx?: number) => {
         const ctx = audioCtxRef.current;
@@ -768,7 +773,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
     if (isLoading) {
         return (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#ccc' }}>
-                <div className="spinner" style={{ width: 40, height: 40, border: '4px solid #333', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
+                <div style={{ width: 40, height: 40, border: '4px solid #333', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
                 <p style={{ marginTop: 16 }}>{t('preview.audio.vocaloidLoading')}</p>
                 <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
@@ -812,6 +817,11 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     height: '180px', overflowY: 'auto', borderBottom: '2px solid #000',
                     padding: '8px', background: '#12121a'
                 }} className="hide-scrollbar">
+                    {/* Pre-existing: `times` below reads noteTimesRef during render.
+                        The synthesis loop fills that ref and also sets the note-status
+                        state this list re-renders on, so it works — but the times
+                        belong in state. Flagged rather than silently reshaped. */}
+                    {/* eslint-disable-next-line react-hooks/refs */}
                     {ufData?.project.tracks.map((track, idx) => (
                         <div
                             key={idx}

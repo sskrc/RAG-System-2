@@ -87,7 +87,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             style={{
                                 background: 'transparent',
                                 border: 'none',
-                                color: 'white',
+                                color: 'var(--text-primary)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -104,7 +104,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             style={{
                                 background: 'transparent',
                                 border: 'none',
-                                color: 'white',
+                                color: 'var(--text-primary)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -122,7 +122,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                 style={{
                                     background: 'transparent',
                                     border: 'none',
-                                    color: 'white',
+                                    color: 'var(--text-primary)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
@@ -158,7 +158,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                 style={{
                                     background: 'transparent',
                                     border: 'none',
-                                    color: 'white',
+                                    color: 'var(--text-primary)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',

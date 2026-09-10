@@ -2,7 +2,7 @@ import React, { useCallback, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Folder, ChevronRight, ChevronDown, Move, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import axios from 'axios';
+import { api, apiClient } from '../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../../../types';
 
@@ -22,7 +22,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
     const fetchDirectories = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await axios.get('/api/fs/files');
+            const res = await apiClient.get(api.fs('files'));
             const dirs = res.data.filter((f: Inode) => f.kind === 'Directory');
             setDirectories(dirs);
         } catch (e) {
@@ -55,6 +55,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
         return children.map(dir => (
             <div key={dir.id} style={{ marginLeft: `${level * 12}px` }}>
                 <div
+                    className={`ui-selectable-row${selectedIno === dir.id ? ' is-selected' : ''}`}
                     onClick={() => {
                         setSelectedIno(dir.id);
                         setExpanded(prev => ({ ...prev, [dir.id]: !prev[dir.id] }));
@@ -67,19 +68,9 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         borderRadius: '8px',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
-                        background: selectedIno === dir.id ? 'var(--accent-soft)' : 'transparent',
+                        background: selectedIno === dir.id ? 'var(--accent-soft)' : undefined,
                         color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)',
                         marginBottom: '2px'
-                    }}
-                    onMouseEnter={(e) => {
-                        if (selectedIno !== dir.id) {
-                            e.currentTarget.style.background = 'var(--surface-hover)';
-                        }
-                    }}
-                    onMouseLeave={(e) => {
-                        if (selectedIno !== dir.id) {
-                            e.currentTarget.style.background = 'transparent';
-                        }
                     }}
                 >
                     {directoriesByParent.has(dir.id) ? (
@@ -107,45 +98,26 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                 <div style={{
                     position: 'fixed',
                     inset: 0,
-                    zIndex: 9999,
+                    zIndex: 'var(--z-overlay-backdrop)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     padding: '20px'
                 }}>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--nested"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
-                        }}
                     />
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--nested"
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            width: '450px',
-                            maxWidth: '100%',
-                            padding: '24px',
-                            borderRadius: '16px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '20px'
-                        }}
+                        style={{ width: '450px', display: 'flex', flexDirection: 'column', gap: '20px' }}
                     >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -163,17 +135,15 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                 <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>{t('moveModal.title')}</h3>
                             </div>
                             <button
+                                className="ui-icon-button"
                                 onClick={onClose}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                                
                             >
                                 <X size={20} />
                             </button>
                         </div>
 
                         <div
-                            className="custom-scrollbar"
                             style={{
                                 maxHeight: '400px',
                                 overflowY: 'auto',
@@ -193,6 +163,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                             ) : (
                                 <>
                                     <div
+                                        className={`ui-selectable-row${selectedIno === 1 ? ' is-selected' : ''}`}
                                         onClick={() => {
                                             setSelectedIno(1);
                                             setExpanded(prev => ({ ...prev, 1: true }));
@@ -205,15 +176,9 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                                             borderRadius: '8px',
                                             cursor: 'pointer',
                                             transition: 'all 0.2s ease',
-                                            background: selectedIno === 1 ? 'var(--accent-soft)' : 'transparent',
+                                            background: selectedIno === 1 ? 'var(--accent-soft)' : undefined,
                                             color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)',
                                             marginBottom: '2px'
-                                        }}
-                                        onMouseEnter={(e) => {
-                                            if (selectedIno !== 1) e.currentTarget.style.background = 'var(--surface-hover)';
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            if (selectedIno !== 1) e.currentTarget.style.background = 'transparent';
                                         }}
                                     >
                                         <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />

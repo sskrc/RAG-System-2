@@ -1,8 +1,8 @@
 # DB 設計の合理性確認 (2026-09-07)
 
 対象: `apps/backend-rs/src/stores/migrations/0001_init.sql` (38 表 + `photo_asset_view`) と
-各ストアの実クエリ。前回の判定は `docs/db-design-review-2026-09-06.md` と
-`docs/db-redesign-proposal-2026-09-06.md` (段 1〜4 実装済み、段 5 判断待ち)。
+各ストアの実クエリ。前回の判定は `docs/db-redesign-proposal-2026-09-06.md`
+(段 1〜4 実装済み、段 5 判断待ち)。先行レビュー `db-design-review-2026-09-06.md` は全項目解決済みのため削除した。
 
 検証方法:
 1. 実運用 DB (`/data/rag-system/metadata/metadata.db`、inode 60 / photo 13) を複製し、

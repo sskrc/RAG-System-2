@@ -4,22 +4,23 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { centerMessageStyle, headerBarStyle, TEXT_DIM, TEXT_MAIN } from '../Common/previewPanelStyles';
 import { looksLikeXschem } from './ic/xschemParser';
-import { looksBinary, sniffKicad } from './ic/kicadSniff';
+import { looksBinary, looksLikeEagle, sniffKicad } from './ic/ecadSniff';
+import { apiFetch } from '../../../../lib/api';
 
 // Both viewers paint on near-black; repeated here rather than imported so the
-// dispatcher does not drag the KiCad renderer into its own chunk when the file
-// turns out to be xschem.
+// dispatcher does not drag a renderer into its own chunk before it knows which
+// one the file needs.
 const SHELL_BG = '#0b0e13';
 
-// `.sch`, `.sym` and `.lib` are claimed by several EDA tools at once — xschem,
-// KiCad (both the legacy EESchema text format and the S-expression one), and
-// plenty of unrelated formats. The extension cannot decide, so this dispatcher
-// fetches the bytes once, looks at what is actually inside, and hands the text
-// to the right viewer. Anything unrecognised is shown as plain text rather than
-// rendered wrong.
+// `.sch`, `.sym`, `.lib`, `.net` and `.brd` are claimed by several EDA tools at
+// once — xschem, KiCad (both the legacy EESchema text format and the
+// S-expression one), EAGLE, and plenty of unrelated formats. The extension
+// cannot decide, so this dispatcher fetches the bytes once, looks at what is
+// actually inside, and hands the text to the right viewer. Anything
+// unrecognised is shown as plain text rather than rendered wrong.
 
 const XschemPreview = React.lazy(() => import('./XschemPreview'));
-const KiCadPreview = React.lazy(() => import('./KiCadPreview'));
+const EcadPreview = React.lazy(() => import('./EcadPreview'));
 
 interface EdaSchematicPreviewProps {
     fileUuid: string;
@@ -31,37 +32,43 @@ interface EdaSchematicPreviewProps {
     compact?: boolean;
 }
 
-type Verdict = { tool: 'kicad' | 'xschem'; text: string } | { tool: 'raw'; text: string; binary: boolean };
+type Verdict = { tool: 'ecad' | 'xschem'; text: string } | { tool: 'raw'; text: string; binary: boolean };
 
 const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
     const { fileUuid, filename, shareToken } = props;
     const { t } = useTranslation();
-    const [verdict, setVerdict] = useState<Verdict | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    // Keyed by the file so switching files reads as "not decided yet" without an
+    // extra reset render: a result only counts once its key matches the request.
+    const key = `${fileUuid}\u0000${filename}`;
+    const [result, setResult] = useState<{ key: string; verdict?: Verdict; error?: string } | null>(null);
     const cancelledRef = useRef(false);
 
     useEffect(() => {
         cancelledRef.current = false;
-        setVerdict(null);
-        setError(null);
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const text = await res.text();
                 if (cancelledRef.current) return;
-                // KiCad is checked first: its signatures are exact strings, while the
-                // xschem test is a looser line-shape match.
-                if (sniffKicad(filename, text)) setVerdict({ tool: 'kicad', text });
-                else if (looksLikeXschem(text)) setVerdict({ tool: 'xschem', text });
-                else setVerdict({ tool: 'raw', text: text.slice(0, 20000), binary: looksBinary(text) });
+                // KiCad and EAGLE are checked first: their signatures are exact
+                // strings, while the xschem test is a looser line-shape match.
+                const verdict: Verdict = (sniffKicad(filename, text) || looksLikeEagle(text))
+                    ? { tool: 'ecad', text }
+                    : looksLikeXschem(text)
+                        ? { tool: 'xschem', text }
+                        : { tool: 'raw', text: text.slice(0, 20000), binary: looksBinary(text) };
+                setResult({ key, verdict });
             } catch (e) {
                 if (cancelledRef.current) return;
-                setError(e instanceof Error ? e.message : String(e));
+                setResult({ key, error: e instanceof Error ? e.message : String(e) });
             }
         })();
         return () => { cancelledRef.current = true; };
-    }, [fileUuid, filename, shareToken]);
+    }, [key, fileUuid, filename, shareToken]);
+
+    const current = result?.key === key ? result : null;
+    const verdict = current?.verdict ?? null;
+    const error = current?.error ?? null;
 
     const shell = (children: React.ReactNode) => (
         <div style={{ width: '100%', height: '100%', position: 'relative', background: SHELL_BG, color: TEXT_MAIN }}>
@@ -112,8 +119,8 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
 
     return (
         <React.Suspense fallback={fallback}>
-            {verdict.tool === 'kicad'
-                ? <KiCadPreview {...props} initialText={verdict.text} />
+            {verdict.tool === 'ecad'
+                ? <EcadPreview {...props} initialText={verdict.text} />
                 : <XschemPreview {...props} initialText={verdict.text} />}
         </React.Suspense>
     );

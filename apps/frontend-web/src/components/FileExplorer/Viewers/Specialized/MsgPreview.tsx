@@ -4,6 +4,7 @@ import { AlertCircle, Loader2, Mail, Paperclip } from 'lucide-react';
 import MsgReader from '@kenjiuno/msgreader';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { apiFetch } from '../../../../lib/api';
 
 // Viewer for Outlook .msg files (CFB container), the binary sibling of .eml.
 
@@ -47,8 +48,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 

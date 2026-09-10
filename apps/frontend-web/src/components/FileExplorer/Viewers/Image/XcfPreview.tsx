@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { XCFParser, XCFDataImage } from '@theprogrammingiantpanda/xcfreader/browser';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { motion } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -45,7 +45,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
         const fetchXcf = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(contentUrl(fileUuid), {
+                const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
                     onDownloadProgress: (progressEvent) => {
                         if (progressEvent.total) {
@@ -325,7 +325,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
     );
 
     if (error) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--accent-red)', background: '#0d0e12' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)', background: '#0d0e12' }}>
             {error}
         </div>
     );
@@ -403,7 +403,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     </div>
                 </div>
 
-                <div className="custom-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+                <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
                     <LayerTree
                         nodes={layerTree}
                         expandedNodes={expandedNodes}

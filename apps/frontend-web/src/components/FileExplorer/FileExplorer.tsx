@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     UploadCloud, Search, Move
@@ -273,14 +273,14 @@ const isNumericToken = (value: string) => /^\d+$/.test(value);
 
 const resolveInodeFromToken = async (token: string): Promise<Inode> => {
     try {
-        const resp = await axios.get(`/api/fs/metadata/uuid/${encodeURIComponent(token)}`);
+        const resp = await apiClient.get(api.fs(`metadata/uuid/${encodeURIComponent(token)}`));
         return resp.data as Inode;
     } catch (uuidErr) {
         if (!isNumericToken(token)) {
             throw uuidErr;
         }
 
-        const resp = await axios.get(`/api/fs/metadata/${token}`);
+        const resp = await apiClient.get(api.fs(`metadata/${token}`));
         return resp.data as Inode;
     }
 };
@@ -1007,10 +1007,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const refreshVisibleInode = React.useCallback(async (ino: number) => {
         try {
-            const resp = await axios.get(`/api/fs/metadata/${ino}`);
+            const resp = await apiClient.get(api.fs(`metadata/${ino}`));
             upsertVisibleInode(resp.data as Inode);
         } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.status === 404) {
+            if (isApiError(err) && err.status === 404) {
                 removeVisibleInode(ino);
                 return;
             }
@@ -1133,7 +1133,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             }
 
             try {
-                const resp = await axios.get(`/api/fs/metadata/${currentIno}`);
+                const resp = await apiClient.get(api.fs(`metadata/${currentIno}`));
                 if (cancelled) return;
 
                 const inode = resp.data as Inode;
@@ -1459,7 +1459,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         }
 
         try {
-            const resp = await axios.get(`/api/fs/ai/summary/${uuid}`, { params: { mode: 'preview' } });
+            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'preview' } });
             const data = normalizeAiIndexReport(resp.data);
             const summaryText = typeof data.summary === 'string' ? data.summary : '';
             const units = Array.isArray(data.units) ? data.units : [];
@@ -1480,7 +1480,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 if (activeSidebarDetailsUuidRef.current !== uuid) return;
                 if (!background) {
                     // Check if it's in queue
-                    const tasksResp = await axios.get('/api/fs/tasks/pending');
+                    const tasksResp = await apiClient.get(api.fs('tasks/pending'));
                     if (activeSidebarDetailsUuidRef.current !== uuid) return;
                     const isQueued = (tasksResp.data || []).some((t: any) =>
                         t.task_type === 'rag_index' && t.payload?.uuid === uuid
@@ -1529,7 +1529,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             setRichMetadata(null);
         }
         try {
-            const resp = await axios.get(`/api/fs/files/${uuid}/metadata/rich`);
+            const resp = await apiClient.get(api.fs(`files/${uuid}/metadata/rich`));
             richMetadataCacheRef.current.set(uuid, resp.data);
             if (activeSidebarDetailsUuidRef.current === uuid) {
                 setRichMetadata(resp.data);
@@ -1614,7 +1614,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setAiIndexModalLoading(true);
 
         try {
-            const resp = await axios.get(`/api/fs/ai/summary/${uuid}`, { params: { mode: 'full' } });
+            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'full' } });
             const report = normalizeAiIndexReport(resp.data);
             setAiIndexModalReport(report);
         } catch (err) {
@@ -1638,7 +1638,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
         while (cursor > 1 && !seen.has(cursor)) {
             seen.add(cursor);
-            const resp = await axios.get(`/api/fs/metadata/${cursor}`);
+            const resp = await apiClient.get(api.fs(`metadata/${cursor}`));
             const inode = resp.data as Inode;
             chain.push({ id: inode.id, name: inode.name || `#${inode.id}` });
             cursor = inode.parent_id;
@@ -1725,7 +1725,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 if (isArchiveFile(file.name)) {
                     await fetchArchiveContents(file.file_uuid);
                 } else {
-                    const resp = await axios.get(`/api/fs/files/${file.file_uuid}`);
+                    const resp = await apiClient.get(api.fs(`files/${file.file_uuid}`));
                     const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
                     setEditContent(content);
                 }
@@ -1736,7 +1736,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         } else if (shouldFetchRawContent) {
             setPreviewLoading(true);
             try {
-                const resp = await axios.get(`/api/fs/files/${file.file_uuid}`);
+                const resp = await apiClient.get(api.fs(`files/${file.file_uuid}`));
                 const content = typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data, null, 2);
                 setEditContent(content);
             } catch {
@@ -1958,7 +1958,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (!primaryFileUuid || !isAiIndexingSession || !aiSummaryEnabled || !isPageVisible) return;
 
         console.log(`Subscribing to summary events for ${primaryFileUuid}...`);
-        const eventSource = new EventSource(`/api/fs/files/${primaryFileUuid}/summary/events`, { withCredentials: true });
+        const eventSource = new EventSource(api.fs(`files/${primaryFileUuid}/summary/events`), { withCredentials: true });
 
         eventSource.onmessage = (e) => {
             try {
@@ -2023,7 +2023,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const fetchArchiveContents = async (uuid: string) => {
         setPreviewLoading(true);
         try {
-            const resp = await axios.get(`/api/fs/files/${uuid}/archive/list`);
+            const resp = await apiClient.get(api.fs(`files/${uuid}/archive/list`));
             setArchiveEntries(resp.data);
         } catch {
             setArchiveEntries([]);
@@ -2039,7 +2039,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             // document (all participants' edits), not just this client's view.
             const savedViaCollab = await saveCollabDocument(fullPreviewFile.file_uuid).catch(() => false);
             if (!savedViaCollab) {
-                await axios.put(`/api/fs/files/${fullPreviewFile.file_uuid}`, {
+                await apiClient.put(api.fs(`files/${fullPreviewFile.file_uuid}`), {
                     content: editContent
                 });
             }
@@ -2695,7 +2695,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             <div className="main-content-area flex-1 flex gap-6 overflow-hidden" style={{ minHeight: 0 }}>
                 <div
                     ref={scrollContainerRef}
-                    className="explorer-scroll-container flex-1 overflow-auto flex flex-col"
+                    className="flex-1 overflow-auto flex flex-col"
                     style={{ minHeight: 0 }}
                 >
                     {isMobile && (
@@ -2764,6 +2764,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             />
                         ) : (
                             <FileGrid
+                                scrollContainerRef={scrollContainerRef}
                                 files={sortedFiles}
                                 selectedFiles={selectedFiles}
                                 focusedFileId={keyboardFocusFileId}
@@ -2886,7 +2887,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 borderRadius: '10px',
                                 background: 'rgba(30, 30, 46, 0.92)',
                                 border: '1px solid var(--accent-primary)',
-                                color: 'white',
+                                color: 'var(--on-solid)',
                                 fontSize: '13px',
                                 fontWeight: 600,
                                 maxWidth: '200px',

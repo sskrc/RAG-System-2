@@ -35,6 +35,35 @@
   --app-viewport-width: 100vw;
   --app-viewport-top: 0px;
   --app-viewport-left: 0px;
+
+  /* Stacking order.
+
+     Overlays used to pick "one more than whatever was already there", which
+     is how two unrelated fixed elements - the album share dialog and the job
+     monitor - both ended up on 9000, with nothing but portal order deciding
+     which one the user sees. The numbers below are the ones already in use,
+     so nothing moves; what the tokens add is a name for the next overlay to
+     pick instead of a bigger number.
+
+     Backdrop and panel are separate tokens because the two are siblings, not
+     parent and child: a panel nested inside its own backdrop can never be
+     raised above it, so every dialog here renders the two side by side. */
+  --z-viewer: 1000;              /* the file preview overlay */
+  --z-widget: 9000;              /* persistent corner UI, below any dialog */
+  --z-overlay-backdrop: 9999;
+  --z-overlay: 10000;
+  --z-overlay-stacked: 10020;    /* a dialog opened from inside a dialog */
+
+  /* The preview overlay portals to <body> and opens its own menus the same
+     way, so anything that has to appear over it cannot just sit one above
+     --z-overlay - it has to clear the whole band the viewer occupies. That
+     is what the 12000s are, ordered the way they stack on screen. */
+  --z-over-viewer: 12000;        /* e.g. "add to album" from inside a photo */
+  --z-over-viewer-backdrop: 12040;
+  --z-over-viewer-menu: 12041;
+  --z-over-viewer-sheet: 12050;
+  --z-help-backdrop: 12400;      /* the shortcut sheet outranks everything */
+  --z-help: 12401;
 }
 
 :root,
@@ -44,7 +73,6 @@
   /* Surfaces, from the page floor upward */
   --bg-color: #05060a;
   --bg-elevated: #0d0f16;
-  --bg-raised: #161923;
   --bg-inset: #03040a;
   --surface-color: rgba(255, 255, 255, 0.03);
   --surface-hover: rgba(255, 255, 255, 0.06);
@@ -106,6 +134,13 @@
   --success-solid: #10b981;
   --info-solid: #3b82f6;
   --on-solid: #ffffff;
+  /* Hover states for the solid fills. Without these, the tokenization pass
+     left several buttons setting the same color on enter and leave, i.e. with
+     no hover feedback at all. The accent button is not here on purpose: it
+     hovers with filter: brightness() off --accent-primary, so a paired
+     --accent-solid-hover would only look like it was wired up. */
+  --danger-solid-hover: #dc2626;
+  --warning-solid-hover: #b45309;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
@@ -117,7 +152,6 @@
 
   --bg-color: #f6f7fb;
   --bg-elevated: #ffffff;
-  --bg-raised: #ffffff;
   --bg-inset: #eceef4;
   /* Elevation in a light theme runs UP toward white, not down toward grey: a
      card tinted darker than the page reads as a hole punched in it. So the
@@ -170,6 +204,8 @@
   --success-solid: #047857;
   --info-solid: #2563eb;
   --on-solid: #ffffff;
+  --danger-solid-hover: #b91c1c;
+  --warning-solid-hover: #92400e;
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
@@ -228,9 +264,6 @@
   overflow: auto;
 }
 
-.gap-1 {
-  gap: var(--space-xs);
-}
 
 .gap-2 {
   gap: var(--space-sm);
@@ -244,9 +277,6 @@
   gap: var(--space-lg);
 }
 
-.p-2 {
-  padding: var(--space-sm);
-}
 
 .p-4 {
   padding: var(--space-md);
@@ -256,27 +286,13 @@
   padding: var(--space-lg);
 }
 
-.px-4 {
-  padding-left: var(--space-md);
-  padding-right: var(--space-md);
-}
 
-.py-2 {
-  padding-top: var(--space-sm);
-  padding-bottom: var(--space-sm);
-}
 
-.m-0 {
-  margin: 0;
-}
 
 .mb-2 {
   margin-bottom: var(--space-sm);
 }
 
-.mb-4 {
-  margin-bottom: var(--space-md);
-}
 
 .mb-6 {
   margin-bottom: var(--space-lg);
@@ -376,6 +392,33 @@ body {
 
 .animate-spin {
   animation: spin 1s linear infinite;
+}
+
+/* Loading affordances.
+
+   `.loading-spinner` and `.pulse` were referenced by two viewers with no rule
+   behind either name, so the MusicXML loader rendered an empty div next to its
+   label and the MIDI boot overlay's icon sat still. Defining them is the
+   smaller change: the alternative is deleting two indicators that the code
+   says should be there. */
+.loading-spinner {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.pulse {
+  animation: pulse 1.4s ease-in-out infinite;
 }
 
 .animate-fade {
@@ -683,16 +726,16 @@ body {
   width: 100%;
 }
 
-.ui-primary-action-lg {
-  padding: 12px 24px;
-  border-radius: 12px;
-}
 
+/* The fill is a seam. A call site whose background *states* something -- the
+   preview header's save button says whether the document is dirty -- sets
+   `--action-bg` rather than an inline `background`, which would outrank the
+   :hover below and leave the button unresponsive. */
 .ui-secondary-action {
   padding: 10px 20px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
-  background: var(--surface-hover);
+  background: var(--action-bg, var(--surface-hover));
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
@@ -705,12 +748,28 @@ body {
 }
 
 .ui-secondary-action:hover:not(:disabled) {
-  background: var(--surface-active);
+  /* A site that states its own fill keeps it under the pointer -- otherwise
+     hovering the save button would replace "unsaved" with the neutral
+     surface. Such a site pairs this with `.ui-brighten-hover` for the
+     affordance. */
+  background: var(--action-bg, var(--surface-active));
 }
 
 .ui-secondary-action:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* Segmented choice, worn on whichever of the two action classes is active:
+   the expiry pickers in the share and publish sidebars carried these five
+   declarations three times over. It is deliberately only a size -- the fill
+   still comes from `.ui-primary-action` / `.ui-secondary-action`. */
+.ui-action-segment {
+  flex: 1;
+  min-width: 45px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  font-size: 11px;
 }
 
 .ui-list-panel {
@@ -844,6 +903,14 @@ body {
 .file-list-row.selected {
   background: var(--accent-soft);
   border-left-color: var(--accent-primary);
+}
+
+/* The row holding the new-folder / new-file input. It is not an entry yet, so
+   it wears the hover tint permanently instead of reacting to the pointer --
+   as an inline background it also outranked .file-list-row:hover. */
+.file-list-row--draft {
+  background: var(--surface-hover);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 /* After .focused: while a drag hovers a folder, the drop outline owns the
@@ -986,6 +1053,7 @@ body {
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .ui-tab-btn.is-active {
@@ -994,9 +1062,6 @@ body {
   box-shadow: var(--shadow-sm);
 }
 
-.ui-tab-btn {
-  white-space: nowrap;
-}
 
 .ui-tab-group.is-stretch {
   margin-left: 0;
@@ -1399,6 +1464,94 @@ body {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Dialogs.
+
+   `.modal-backdrop` and `.modal-content` were on 18 and 12 files with no rule
+   behind either name: the look was restated inline at every site, and the
+   restatements had drifted apart -- three scrim alphas, three blur radii and
+   two surface tokens for what is one dialog.
+
+   Two of the drifts were theme bugs. `rgba(0,0,0,0.6)` and
+   `0 25px 50px -12px rgba(0,0,0,0.5)` are dark-theme values, so the twelve
+   dialogs carrying them came up markedly heavier in light mode than the seven
+   that used `--overlay-scrim` and `--shadow-lg`.
+   --------------------------------------------------------------------------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay-backdrop);
+  background: var(--overlay-scrim);
+  /* Per-dialog seam rather than a fixed radius: the photo sheets blur harder
+     to settle busy imagery behind them. */
+  backdrop-filter: blur(var(--backdrop-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--backdrop-blur, 4px));
+}
+
+/* Backdrop nested in a visualViewport-measured wrapper (the dialogs that have
+   to dodge the mobile keyboard). The wrapper is already fixed and already owns
+   the stacking layer. */
+.modal-backdrop--nested {
+  position: absolute;
+  z-index: auto;
+}
+
+/* Backdrop that is also the centering layer for its own dialog. */
+.modal-backdrop--center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The padded card shape: a confirm dialog or a short form. `--panel-bg` is
+   translucent, so this carries the blur that `.glass` used to supply at every
+   call site (where it was then half overridden inline). */
+.modal-content {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--panel-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+/* The other dialog shape: a scroll container with its own header, body and
+   footer, so the padding belongs to those and not to the frame. */
+.modal-sheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  background: var(--panel-strong);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-primary);
+}
+
+/* Above its own backdrop, inside the wrapper. Both dialog shapes need it, so
+   each carries the modifier under its own base rather than borrowing the
+   other's. */
+.modal-content--nested,
+.modal-sheet--nested {
+  position: relative;
+  z-index: 1;
+}
+
+/* Centred by translating itself rather than by a flex parent: the confirm
+   dialogs animate x/y, so they cannot be flex children. */
+.modal-content--fixed {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: var(--z-overlay);
+  max-width: 90vw;
 }
 
 .media-info-sheet {
@@ -2899,4 +3052,568 @@ input:checked+.slider:before {
   font-size: 10px;
   margin-left: 4px;
   opacity: 0.6;
+}
+
+/* ---------------------------------------------------------------------------
+   Placeholder for a viewer whose third-party host is turned off or missing.
+   Rendered by components/common/ExternalServiceUnavailable.tsx.
+   --------------------------------------------------------------------------- */
+.external-service-unavailable {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-secondary);
+    background: var(--surface-color);
+}
+
+.external-service-unavailable.is-compact {
+    min-height: 96px;
+    gap: 8px;
+    padding: 14px;
+}
+
+.external-service-unavailable svg {
+    color: var(--warning);
+}
+
+.external-service-unavailable-title {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.external-service-unavailable-body {
+    max-width: 440px;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.external-service-unavailable.is-compact .external-service-unavailable-body {
+    font-size: 12px;
+}
+
+.external-service-unavailable-detail {
+    max-width: 440px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-muted);
+}
+
+/* GeoMapPreview draws its own tiles onto absolutely positioned <img>s rather
+   than using Leaflet, so its "no tiles" notice needs its own placement. */
+.geo-map-tiles-missing {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    max-width: min(420px, calc(100% - 24px));
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: rgba(2, 6, 23, 0.86);
+}
+
+.geo-map-tiles-missing .external-service-unavailable {
+    height: auto;
+    background: transparent;
+}
+
+/* The MIDI DAW is a permanently dark surface, so its "no soundfont host"
+   banner sits on that rather than on a themed panel. */
+.midi-daw-soundfont-missing {
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(180, 83, 9, 0.14);
+}
+
+.midi-daw-soundfont-missing .external-service-unavailable {
+    min-height: 0;
+    height: auto;
+    background: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Hover utilities.
+
+   These replace `onMouseEnter`/`onMouseLeave` handlers that wrote to
+   `element.style` — 47 of them, which existed only because an inline
+   `style={{}}` cannot express `:hover`. Besides the noise, the JS version
+   cannot be keyboard-focused, does not fire on touch, and left several
+   buttons with no hover at all when both handlers wrote the same value.
+   --------------------------------------------------------------------------- */
+
+/** Icon-only button (modal close, row actions): muted until pointed at. */
+.ui-icon-button {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    transition: color 0.15s, background 0.15s;
+}
+
+.ui-icon-button:hover,
+.ui-icon-button:focus-visible {
+    color: var(--text-primary);
+    background: var(--surface-hover);
+}
+
+/* A destructive row action (delete the selection) tints toward danger instead
+   of firming up to the body color. Without this the only way to make the icon
+   red was an inline `color`, which then also outranked the hover above. */
+.ui-icon-button--danger {
+    color: var(--danger);
+}
+
+.ui-icon-button--danger:hover,
+.ui-icon-button--danger:focus-visible {
+    color: var(--danger);
+    background: var(--danger-soft);
+}
+
+/* Same button with an outline, for when it sits next to text rather than
+   among other icons (the sidebar's "other options" menu trigger). */
+.ui-icon-button--bordered {
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px 4px;
+}
+
+/**
+ * Framed close button in a panel header.
+ *
+ * The same control appeared at 34px in the settings sheets, 30px in the
+ * shortcut sheet and 32px in the preview, with radii of 8px and 999px -- and
+ * none of them reacted to the pointer, because the whole look was inline.
+ * One size here; `--round` keeps the two that are circles by design.
+ */
+.ui-icon-button--framed {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex-shrink: 0;
+    border: 1px solid var(--border-color);
+    background: var(--surface-color);
+    color: var(--text-secondary);
+    backdrop-filter: var(--glass-blur);
+}
+
+.ui-icon-button--framed:hover,
+.ui-icon-button--framed:focus-visible {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+}
+
+/* Circular, and resting on a surface rather than on nothing, so it firms up
+   under the pointer instead of appearing. */
+.ui-icon-button--round {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    flex-shrink: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--surface-hover);
+    color: var(--text-primary);
+}
+
+.ui-icon-button--round:hover,
+.ui-icon-button--round:focus-visible {
+    background: var(--surface-active);
+    color: var(--text-primary);
+}
+
+/** Filled destructive action. */
+.ui-danger-solid {
+    background: var(--danger-solid);
+    color: var(--on-solid);
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s, box-shadow 0.15s;
+}
+
+.ui-danger-solid:hover,
+.ui-danger-solid:focus-visible {
+    background: var(--danger-solid-hover);
+}
+
+.ui-danger-solid:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/** Tinted destructive action (secondary "delete" inside a sheet). */
+.ui-danger-soft {
+    background: var(--danger-soft);
+    color: var(--danger);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ui-danger-soft:hover,
+.ui-danger-soft:focus-visible {
+    background: var(--danger-border);
+}
+
+/** Neutral secondary action on a panel. */
+.ui-neutral-action {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ui-neutral-action:hover,
+.ui-neutral-action:focus-visible {
+    background: var(--surface-active);
+}
+
+/** For a filled control whose only hover affordance is getting brighter. */
+.ui-brighten-hover {
+    transition: filter 0.15s;
+}
+
+.ui-brighten-hover:hover,
+.ui-brighten-hover:focus-visible {
+    filter: brightness(1.1);
+}
+
+/**
+ * Menu row inside a dropdown: transparent until pointed at.
+ *
+ * The resting look is here rather than inline because all six rows of the
+ * sidebar's action menu declared the same twelve properties -- and one of
+ * them was `background: transparent`, which outranked the hover below.
+ */
+.ui-menu-row {
+    width: 100%;
+    padding: 8px 12px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s;
+}
+
+.ui-menu-row:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+}
+
+.ui-menu-row:hover,
+.ui-menu-row:focus-visible {
+    background: var(--surface-hover);
+}
+
+/**
+ * Bordered secondary button that firms up on hover.
+ *
+ * As with `.ui-menu-row`, the resting look moved here: the three call sites
+ * paired this class with `.glass` and then overrode `.glass`'s background,
+ * border and radius inline -- so `.glass` contributed only its blur, and the
+ * inline background defeated the hover.
+ */
+.ui-outline-action {
+    padding: 8px 16px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--surface-hover);
+    backdrop-filter: var(--glass-blur);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.ui-outline-action:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+}
+
+.ui-outline-action:hover:not(:disabled),
+.ui-outline-action:focus-visible {
+    background: var(--surface-active);
+    border-color: var(--border-strong);
+}
+
+/** Same, but resting and hovering toward the accent. */
+.ui-outline-accent {
+    padding: 8px 16px;
+    border: 1px solid var(--accent-border);
+    border-radius: 8px;
+    background: var(--accent-soft);
+    backdrop-filter: var(--glass-blur);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.ui-outline-accent:hover:not(:disabled),
+.ui-outline-accent:focus-visible {
+    /* Not `--accent-soft` / `--accent-border`: those are now the resting
+       values, and a hover that repeats them is the collapsed enter/leave pair
+       this file has been bitten by before. Measured with a real pointer, not
+       CSS.forcePseudoState -- that reports `:hover` as matching without
+       feeding getComputedStyle, so a dead hover looks alive. */
+    background: var(--accent-border);
+    border-color: var(--accent-primary);
+}
+
+/**
+ * Selectable row (folder picker, option list): hovers only while unselected,
+ * because the selected state already owns the background.
+ *
+ * The `is-selected` class replaces an `onMouseEnter` that re-checked the
+ * selection in JS on every pointer move.
+ */
+.ui-selectable-row {
+    background: transparent;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.ui-selectable-row:not(.is-selected):hover,
+.ui-selectable-row:not(.is-selected):focus-visible {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+}
+
+/**
+ * Card-shaped variant (the upscale model picker): it rests on a surface with
+ * a border instead of on the panel itself. Both states live here so the
+ * hover above is not outranked by an inline fill.
+ */
+.ui-selectable-row--card {
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+}
+
+.ui-selectable-row--card.is-selected {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    box-shadow: 0 12px 30px var(--accent-border);
+}
+
+/**
+ * Row action pills: the open / copy / delete triple that trails a share or a
+ * published page.
+ *
+ * Four files carried the same twelve declarations, differing only in `height`
+ * -- 20px, 18px and 16px twice -- which is what a copied block drifts into
+ * rather than something anyone chose. One height now, and a hover: none of
+ * the fifteen had one.
+ */
+.ui-pill-action {
+    width: 22px;
+    height: 18px;
+    flex-shrink: 0;
+    padding: 1px 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--accent-soft);
+    color: var(--accent-primary);
+    text-decoration: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.ui-pill-action:hover,
+.ui-pill-action:focus-visible {
+    background: var(--accent-border);
+}
+
+/* Copy landed: the icon flips to a check, so the color says so too. */
+.ui-pill-action.is-done {
+    color: var(--success);
+}
+
+.ui-pill-action--danger {
+    border-color: var(--danger-border);
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.ui-pill-action--danger:hover,
+.ui-pill-action--danger:focus-visible {
+    background: var(--danger-border);
+}
+
+/** Destructive menu row (sign out): tints red only under the pointer. */
+.ui-danger-row {
+    background: transparent;
+    color: var(--danger);
+    transition: background 0.15s;
+}
+
+.ui-danger-row:hover,
+.ui-danger-row:focus-visible {
+    background: var(--danger-soft);
+}
+
+/**
+ * Filled warning action.
+ *
+ * The mouseleave handler this replaces restored `#f97316`, which stopped
+ * being the button's own color when the fills were tokenized — so pointing at
+ * the overwrite button and leaving changed its color permanently.
+ */
+.ui-warning-solid {
+    background: var(--warning-solid);
+    color: var(--on-solid);
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ui-warning-solid:hover,
+.ui-warning-solid:focus-visible {
+    background: var(--warning-solid-hover);
+}
+
+/** Text button that firms up from secondary to primary. */
+.ui-quiet-action {
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+.ui-quiet-action:hover,
+.ui-quiet-action:focus-visible {
+    color: var(--text-primary);
+}
+
+/**
+ * The full-screen preview's prev/next arrows sit on a dark scrim over media,
+ * so the fill is a fixed literal in both themes rather than a surface token.
+ *
+ * Both arrows declared these twelve properties inline, and the inline `background`
+ * outranked the hover below -- the arrows never reacted to the pointer.
+ */
+.full-preview-nav {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(4px);
+    color: var(--on-solid);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s;
+}
+
+.full-preview-nav:hover,
+.full-preview-nav:focus-visible {
+    background: var(--surface-active);
+}
+
+/* ---------------------------------------------------------------------------
+   Hover utilities for the viewer subtree.
+
+   The viewers are pinned to `data-theme="dark"` while they migrate to tokens
+   (see docs/problem/frontend.md, item C), so these are the white-on-dark
+   overlays they already used inline — as classes, so they can be `:hover`
+   instead of a pair of JS handlers.
+   --------------------------------------------------------------------------- */
+.ui-dark-hover-soft {
+    transition: background 0.15s;
+}
+
+.ui-dark-hover-soft:hover,
+.ui-dark-hover-soft:focus-visible {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+/** Suppresses the hover while the element is the active/last one. */
+.ui-dark-hover-soft.is-inert:hover {
+    background: inherit;
+}
+
+/**
+ * Menu row on the viewers' dark chrome (speed picker, source picker).
+ *
+ * Both menus declared the same eleven properties inline, `background:
+ * transparent` among them -- which outranked the hover below. The two
+ * disagreed only on vertical padding (9px vs 10px), which is the kind of
+ * difference that comes from copying a block rather than from a decision.
+ */
+.ui-dark-menu-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.ui-dark-menu-row.is-selected {
+    color: var(--accent-primary);
+}
+
+.ui-dark-menu-row:hover,
+.ui-dark-menu-row:focus-visible,
+.ui-dark-menu-row.is-selected {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/**
+ * Row on a viewer's dark chrome whose resting background is state-driven
+ * (selected layer, expanded entry, current breadcrumb) and which also has a
+ * hover.
+ *
+ * The two backgrounds come in as custom properties rather than being fixed
+ * here, because each list picked its own alpha and this is a hover cleanup,
+ * not a restyle. An inline `--row-base` is fine: what an inline style cannot
+ * express is `:hover`, which is the whole reason these were JS handlers.
+ *
+ * `is-inert` marks the row that should not react — the current breadcrumb,
+ * an already-expanded entry, an unplayable track.
+ */
+.ui-dark-row {
+    --row-base: transparent;
+    --row-hover: rgba(255, 255, 255, 0.1);
+    background: var(--row-base);
+    transition: background 0.15s;
+}
+
+.ui-dark-row:not(.is-inert):hover,
+.ui-dark-row:not(.is-inert):focus-visible {
+    background: var(--row-hover);
 }

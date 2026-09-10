@@ -1,5 +1,4 @@
-import axios from 'axios';
-
+import { api, apiClient } from '../lib/api';
 export type ImageUpscaleJobStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Cancelled';
 
 export interface ImageUpscaleJob {
@@ -86,7 +85,7 @@ export const startImageUpscale = async (
     modelId: string,
     saveToStorage: boolean,
 ): Promise<ImageUpscaleStartResponse> => {
-    const response = await axios.post('/api/fs/ai/image-upscale', {
+    const response = await apiClient.post(api.fs('ai/image-upscale'), {
         source,
         model_id: modelId,
         save_to_storage: saveToStorage,
@@ -95,23 +94,23 @@ export const startImageUpscale = async (
 };
 
 export const getJobStatus = async (jobId: string): Promise<ImageUpscaleJob> => {
-    const response = await axios.get(`/api/fs/ai/image-upscale/jobs/${jobId}`);
+    const response = await apiClient.get(api.fs(`ai/image-upscale/jobs/${jobId}`));
     return response.data;
 };
 
 export const cancelJob = async (jobId: string): Promise<void> => {
-    await axios.delete(`/api/fs/ai/image-upscale/jobs/${jobId}`);
+    await apiClient.delete(api.fs(`ai/image-upscale/jobs/${jobId}`));
 };
 
 export const getCapabilities = async (): Promise<ImageUpscaleCapabilities> => {
-    const response = await axios.get('/api/fs/ai/image-upscale/capabilities');
+    const response = await apiClient.get(api.fs('ai/image-upscale/capabilities'));
     return response.data;
 };
 
 export const getActivity = async (): Promise<ImageUpscaleActivity> => {
-    const response = await axios.get('/api/fs/ai/image-upscale/activity');
+    const response = await apiClient.get(api.fs('ai/image-upscale/activity'));
     return response.data;
 };
 
-export const getDownloadUrl = (jobId: string): string => `/api/fs/ai/image-upscale/jobs/${jobId}/download`;
-export const getEventsUrl = (jobId: string): string => `/api/fs/ai/image-upscale/jobs/${jobId}/events`;
+export const getDownloadUrl = (jobId: string): string => api.fs(`ai/image-upscale/jobs/${jobId}/download`);
+export const getEventsUrl = (jobId: string): string => api.fs(`ai/image-upscale/jobs/${jobId}/events`);

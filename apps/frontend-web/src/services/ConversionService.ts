@@ -1,5 +1,4 @@
-import axios from 'axios';
-
+import { api, apiClient } from '../lib/api';
 export type JobStatus = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Cancelled';
 
 export interface ConversionJob {
@@ -37,20 +36,20 @@ export interface Capabilities {
 }
 
 export const startConversion = async (source: string, targetFormat: string, saveToStorage: boolean, options?: Record<string, string>): Promise<string> => {
-    const response = await axios.post('/api/fs/convert', { source, target_format: targetFormat, save_to_storage: saveToStorage, options });
+    const response = await apiClient.post(api.fs('convert'), { source, target_format: targetFormat, save_to_storage: saveToStorage, options });
     return response.data.job_id;
 };
 
 export const getJobStatus = async (jobId: string): Promise<ConversionJob> => {
-    const response = await axios.get(`/api/fs/convert/jobs/${jobId}`);
+    const response = await apiClient.get(api.fs(`convert/jobs/${jobId}`));
     return response.data;
 };
 
 export const cancelJob = async (jobId: string): Promise<void> => {
-    await axios.delete(`/api/fs/convert/jobs/${jobId}`);
+    await apiClient.delete(api.fs(`convert/jobs/${jobId}`));
 };
 
 export const getCapabilities = async (): Promise<Capabilities> => {
-    const response = await axios.get('/api/fs/convert/capabilities');
+    const response = await apiClient.get(api.fs('convert/capabilities'));
     return response.data;
 };

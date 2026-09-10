@@ -1096,33 +1096,15 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     const selected = rate === playbackRate;
                                     return (
                                         <button
+                                            className={`ui-dark-menu-row${selected ? ' is-selected' : ''}`}
                                             key={rate}
                                             type="button"
                                             role="menuitemradio"
                                             aria-checked={selected}
                                             onClick={() => selectPlaybackRate(rate)}
                                             style={{
-                                                width: '100%',
-                                                display: 'flex',
-                                                alignItems: 'center',
                                                 justifyContent: 'space-between',
-                                                gap: '10px',
-                                                padding: '9px 12px',
-                                                border: 'none',
-                                                borderRadius: '8px',
-                                                background: selected ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-                                                color: selected ? 'var(--accent-primary)' : '#fff',
-                                                cursor: 'pointer',
-                                                fontSize: '13px',
-                                                fontWeight: 600,
-                                                textAlign: 'left',
                                                 fontVariantNumeric: 'tabular-nums',
-                                            }}
-                                            onMouseEnter={(event) => {
-                                                event.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
-                                            }}
-                                            onMouseLeave={(event) => {
-                                                event.currentTarget.style.background = selected ? 'rgba(255, 255, 255, 0.08)' : 'transparent';
                                             }}
                                         >
                                             <span>{rate === 1 ? t('preview.playbackSpeedNormal', 'Normal') : formatPlaybackRate(rate)}</span>

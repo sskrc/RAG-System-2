@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import 'x3dom/x3dom.css';
 import { useFileUrls } from '../Common/ShareContext';
 import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
+import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
 interface X3dPreviewProps {
     fileUuid: string;
@@ -54,7 +55,7 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
             const MAX_INLINE_ASSET_BYTES = 20 * 1024 * 1024;
             let xmlText: string | null = null;
             try {
-                const res = await fetch(sourceUrl);
+                const res = await apiFetch(sourceUrl);
                 if (res.ok) {
                     const text = await res.text();
                     console.info('[X3dPreview] fetched source', { bytes: text.length });
@@ -82,8 +83,8 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
                     let inlined = rewritten;
                     for (const apiUrl of referencedApiUrls) {
                         try {
-                            const assetRes = await fetch(apiUrl, { credentials: 'include' });
-                            if (!assetRes.ok) continue;
+                            const assetRes = await apiFetchOptional(apiUrl, { credentials: 'include' });
+                            if (!assetRes) continue;
                             const blob = await assetRes.blob();
                             if (blob.size > MAX_INLINE_ASSET_BYTES) continue;
                             const dataUrl = await toDataUrl(blob);

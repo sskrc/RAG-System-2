@@ -122,7 +122,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 >
                     <ArrowLeft size={16} />
                 </button>
-                <div className="explorer-title-container" style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
+                <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
                         <h2 className="explorer-title" style={{ fontSize: '18px', fontWeight: 600, userSelect: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0 }}>{t('explorer.title')}</h2>

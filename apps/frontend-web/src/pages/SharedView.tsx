@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, File as FileIcon, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
@@ -39,7 +39,7 @@ interface SharedPreviewFile {
 }
 
 const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid?: string | null) => {
-    let url = `/api/v1/public/shares/${token}/${endpoint}`;
+    let url = api.public(`shares/${token}/${endpoint}`);
     const uuid = fileUuid?.trim();
     if (uuid) {
         url += `?uuid=${encodeURIComponent(uuid)}`;
@@ -212,7 +212,7 @@ const SharedView: React.FC = () => {
 
     const fetchSystemLanguage = async () => {
         try {
-            const res = await axios.get('/api/v1/public/config/language');
+            const res = await apiClient.get(api.public('config/language'));
             const lang = (res.data?.default_language || '').toString().trim();
             const name = (res.data?.instance_name || '').toString().trim();
             if (lang) {
@@ -229,7 +229,7 @@ const SharedView: React.FC = () => {
     const fetchInfo = async (shareTokenValue: string) => {
         setLoading(true);
         try {
-            const res = await axios.get(`/api/v1/public/shares/${shareTokenValue}/info`);
+            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/info`));
             const data = res.data as SharedItemInfo;
             setInfo(data);
             const rootUuid = data.file_uuid?.trim() || '';
@@ -252,7 +252,7 @@ const SharedView: React.FC = () => {
     const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
         setContentsLoading(true);
         try {
-            const res = await axios.get(`/api/v1/public/shares/${shareTokenValue}/content`, {
+            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/content`), {
                 params: { uuid: directoryUuid || undefined }
             });
             if (Array.isArray(res.data)) {
@@ -275,7 +275,7 @@ const SharedView: React.FC = () => {
         setVerifying(true);
         setVerifyError('');
         try {
-            await axios.post(`/api/v1/public/shares/${token}/verify`, { password });
+            await apiClient.post(api.public(`shares/${token}/verify`), { password });
             setNeedsPassword(false);
             if (info && !info.is_dir) {
                 setPreviewFile({ file: toSharedInode(info, '', token) });
@@ -295,10 +295,10 @@ const SharedView: React.FC = () => {
     const handleDownload = () => {
         if (info?.is_dir) {
             const uuid = info.file_uuid?.trim() || currentDirectoryUuid;
-            window.location.href = `/api/v1/public/shares/${token}/download?uuid=${encodeURIComponent(uuid)}`;
+            window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuid)}`);
         } else {
             const uuid = info?.file_uuid?.trim() || '';
-            window.location.href = `/api/v1/public/shares/${token}/content?uuid=${encodeURIComponent(uuid)}`;
+            window.location.href = api.public(`shares/${token}/content?uuid=${encodeURIComponent(uuid)}`);
         }
     };
 
@@ -310,13 +310,13 @@ const SharedView: React.FC = () => {
         if (uuids.length === 0) return;
 
         if (uuids.length === 1) {
-            window.location.href = `/api/v1/public/shares/${token}/download?uuid=${encodeURIComponent(uuids[0])}`;
+            window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuids[0])}`);
             return;
         }
 
         try {
-            const response = await axios.post(
-                `/api/v1/public/shares/${token}/download`,
+            const response = await apiClient.post(
+                api.public(`shares/${token}/download`),
                 { uuids },
                 { responseType: 'blob' },
             );
@@ -352,7 +352,7 @@ const SharedView: React.FC = () => {
                 formData.append('parent_uuid', currentDirectoryUuid);
                 formData.append('overwrite', 'false');
                 formData.append('file', file);
-                await axios.post(`/api/v1/public/shares/${token}/upload`, formData);
+                await apiClient.post(api.public(`shares/${token}/upload`), formData);
             }
             refreshCurrentDirectory();
         } finally {
@@ -375,7 +375,7 @@ const SharedView: React.FC = () => {
         }
         setWriteBusy(true);
         try {
-            await axios.post(`/api/v1/public/shares/${token}/directories`, {
+            await apiClient.post(api.public(`shares/${token}/directories`), {
                 parent_uuid: currentDirectoryUuid,
                 name,
                 overwrite: false,
@@ -402,14 +402,14 @@ const SharedView: React.FC = () => {
         if (!renameTarget?.file_uuid?.trim()) return;
         setWriteBusy(true);
         try {
-            await axios.post(`/api/v1/public/shares/${token}/files/rename`, {
+            await apiClient.post(api.public(`shares/${token}/files/rename`), {
                 uuid: renameTarget.file_uuid.trim(),
                 new_name: nextName,
             });
             setSelectedFiles([]);
             refreshCurrentDirectory();
         } catch (e: any) {
-            if (axios.isAxiosError(e) && e.response?.status === 409) {
+            if (isApiError(e) && e.status === 409) {
                 throw Object.assign(
                     new Error(t('shared.actions.renameConflict.message', {
                         name: nextName,
@@ -437,7 +437,7 @@ const SharedView: React.FC = () => {
         setWriteBusy(true);
         try {
             for (const item of items) {
-                await axios.delete(`/api/v1/public/shares/${token}/files`, {
+                await apiClient.delete(api.public(`shares/${token}/files`), {
                     params: { uuid: String(item.file_uuid || '') },
                 });
             }
@@ -662,7 +662,7 @@ const SharedView: React.FC = () => {
                 height: 'var(--app-viewport-height)',
                 width: '100vw',
                 background: 'var(--bg-color)',
-                color: 'white'
+                color: 'var(--text-primary)'
             }}>
                 <div style={{
                     display: 'flex',
@@ -723,7 +723,7 @@ const SharedView: React.FC = () => {
                     justifyContent: 'center',
                     padding: '12px',
                     boxSizing: 'border-box',
-                    zIndex: 9999
+                    zIndex: 'var(--z-overlay-backdrop)'
                 }}
             >
                 <motion.div
@@ -846,7 +846,7 @@ const SharedView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                         <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
-                            <h1 style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'white', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <h1 style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                 {instanceName}
                             </h1>
                             <p style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 600, margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>
@@ -963,7 +963,7 @@ const SharedView: React.FC = () => {
                                             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
                                                 {ui.pages.download}
                                             </p>
-                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 850, margin: '8px 0 0', color: 'white', wordBreak: 'break-all', lineHeight: 1.05 }}>
+                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 850, margin: '8px 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 1.05 }}>
                                                 {info?.name}
                                             </h2>
                                         </div>
@@ -1164,7 +1164,7 @@ const SharedView: React.FC = () => {
                             )}
 
                             <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                                <div style={{ flex: 1, overflowY: 'auto' }} className="explorer-scroll-container">
+                                <div style={{ flex: 1, overflowY: 'auto' }}>
                                     <div
                                         ref={fileNavigatorRef}
                                         tabIndex={0}
@@ -1228,7 +1228,7 @@ const SharedView: React.FC = () => {
                             <div style={{ height: '100%', minHeight: 0, overflow: 'hidden', background: '#000' }}>
                                 <React.Suspense fallback={<div className="p-6 text-muted">{t('common.loading')}</div>}>
                                     <PhotoExplorer
-                                        apiBase={`/api/v1/public/shares/${token}/photos`}
+                                        apiBase={api.public(`shares/${token}/photos`)}
                                         shareToken={token}
                                     />
                                 </React.Suspense>

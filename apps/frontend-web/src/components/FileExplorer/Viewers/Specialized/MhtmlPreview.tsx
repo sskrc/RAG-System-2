@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Globe, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // Viewer for MHTML web archives (.mht / .mhtml). The multipart/related
 // container is parsed by hand: postal-mime does not expose Content-Location,
@@ -127,8 +128,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 

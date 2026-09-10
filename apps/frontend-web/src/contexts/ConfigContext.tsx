@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, type ReactNode, useCallback, useRef } from 'react';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
+import { useExternalServices } from '../config';
 
 export interface ConfigLoadError {
     status?: number;
@@ -23,6 +24,10 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<ConfigLoadError | null>(null);
     const hasLoadedConfigRef = useRef(false);
+    // This provider re-reads the shell config on every refresh (an admin
+    // saving settings, for one), so hand the newer copy to the external
+    // services provider above rather than making it poll.
+    const { applyShellValue } = useExternalServices();
 
     const fetchConfig = useCallback(async () => {
         const shouldShowLoading = !hasLoadedConfigRef.current;
@@ -31,34 +36,29 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         }
         setError(null);
         try {
-            const response = await axios.get('/api/v1/public/config/shell');
+            const response = await apiClient.get(api.public('config/shell'));
             setConfig(normalizeShellConfig(response.data, document.documentElement.lang || 'ja'));
+            applyShellValue(response.data?.external_services);
             hasLoadedConfigRef.current = true;
         } catch (error) {
             console.error('Failed to fetch app config:', error);
             if (!hasLoadedConfigRef.current) {
                 setConfig(defaultShellConfig(document.documentElement.lang || 'ja'));
             }
-            const axiosError = axios.isAxiosError(error) ? error : null;
-            const responseData = axiosError?.response?.data;
-            const message = typeof responseData === 'string'
-                ? responseData
-                : typeof responseData?.detail === 'string'
-                    ? responseData.detail
-                    : typeof responseData?.error === 'string'
-                        ? responseData.error
-                        : axiosError?.message || 'Failed to fetch app config';
-            setError({
-                status: axiosError?.response?.status,
-                apiError: typeof responseData?.error === 'string' ? responseData.error : undefined,
-                message,
-            });
+            // lib/api/errors.ts already unwrapped the string / {error} /
+            // {detail} response shapes and pulled out the machine-readable
+            // code that distinguishes "setup required" from a real failure.
+            setError(
+                isApiError(error)
+                    ? { status: error.status, apiError: error.code, message: error.message }
+                    : { message: error instanceof Error ? error.message : 'Failed to fetch app config' }
+            );
         } finally {
             if (shouldShowLoading) {
                 setIsLoading(false);
             }
         }
-    }, []);
+    }, [applyShellValue]);
 
     useEffect(() => {
         void fetchConfig();

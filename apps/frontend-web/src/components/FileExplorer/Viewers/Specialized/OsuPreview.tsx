@@ -68,10 +68,10 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
     const modeInfo = useMemo(() => {
         const mode = parseInt(metadata.Mode || '0');
         switch (mode) {
-            case 1: return { name: 'Taiko', icon: <Drum size={24} className="text-red-500" /> };
-            case 2: return { name: 'Catch', icon: <Apple size={24} className="text-green-500" /> };
-            case 3: return { name: 'Mania', icon: <Layers size={24} className="text-purple-500" /> };
-            default: return { name: 'osu!', icon: <Target size={24} className="text-pink-500" /> };
+            case 1: return { name: 'Taiko', icon: <Drum size={24} style={{ color: '#ef4444' }} /> };
+            case 2: return { name: 'Catch', icon: <Apple size={24} style={{ color: '#22c55e' }} /> };
+            case 3: return { name: 'Mania', icon: <Layers size={24} style={{ color: '#a855f7' }} /> };
+            default: return { name: 'osu!', icon: <Target size={24} style={{ color: '#ec4899' }} /> };
         }
     }, [metadata.Mode]);
 
@@ -109,7 +109,7 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
                     </div>
 
                     <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', fontSize: '11px', color: '#888', display: 'flex', gap: '10px' }}>
-                        <Info size={16} className="text-pink-500 shrink-0" />
+                        <Info size={16} style={{ color: '#ec4899', flexShrink: 0 }} />
                         {t('preview.osu.description', { mode: metadata.Mode })}
                     </div>
                 </div>

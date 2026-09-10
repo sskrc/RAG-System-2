@@ -1,0 +1,156 @@
+import type { GpsBoundsValue } from './MapAreaPicker';
+import type { PhotoAsset } from './photoShared';
+import { assetThumbnailUrl } from './photoShared';
+
+/**
+ * Pure helpers behind the photo gallery: zoom arithmetic, date formatting and
+ * calendar layout, and the client-side filter/sort that keeps a just-edited
+ * asset in the right place without refetching the page.
+ *
+ * Split out of `PhotoExplorer.tsx` (3,797 lines) because none of it needs
+ * React and all of it is worth testing directly — the same reasoning that
+ * moved `previewZoomMath` and `ocrRegions` out of `FullPreviewOverlay`.
+ */
+
+export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+export const GALLERY_ZOOM_MIN = 0.2;
+export const GALLERY_ZOOM_MAX = 2.05;
+export const GALLERY_WHEEL_ZOOM_SENSITIVITY = 0.0012;
+
+export const PHOTO_PAGE_SIZE = 200;
+export const SEMANTIC_SEARCH_LIMIT = 30;
+
+export const previewPosterUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
+
+export const faceThumbnailUrlById = (faceId: number, apiBase: string) => `${apiBase}/faces/${faceId}/thumbnail`;
+
+export const formatLocalizedDate = (
+  value: Date,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+) => new Intl.DateTimeFormat(locale, options).format(value);
+
+export const dateLabel = (asset: PhotoAsset, locale: string | undefined, unknownDate: string) => {
+  if (asset.captured_at) {
+    const date = new Date(asset.captured_at);
+    if (!Number.isNaN(date.getTime())) {
+      return formatLocalizedDate(date, locale, { year: 'numeric', month: 'long', day: 'numeric' });
+    }
+    return asset.captured_at.slice(0, 10);
+  }
+  if (asset.modified_at) {
+    return formatLocalizedDate(new Date(asset.modified_at * 1000), locale, { year: 'numeric', month: 'long', day: 'numeric' });
+  }
+  return unknownDate;
+};
+
+export const parseDateInputValue = (value: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
+};
+
+export const dateToInputValue = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+export const addCalendarMonths = (date: Date, delta: number) => new Date(date.getFullYear(), date.getMonth() + delta, 1);
+
+export const calendarDaysForMonth = (viewDate: Date) => {
+  const firstOfMonth = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1);
+  const firstVisible = new Date(firstOfMonth);
+  firstVisible.setDate(1 - firstOfMonth.getDay());
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(firstVisible);
+    date.setDate(firstVisible.getDate() + index);
+    return {
+      date,
+      key: dateToInputValue(date),
+      inMonth: date.getMonth() === viewDate.getMonth(),
+    };
+  });
+};
+
+export interface AssetFilterSnapshot {
+  query: string;
+  camera: string;
+  gpsBounds: GpsBoundsValue | null;
+  dateFrom: string;
+  dateTo: string;
+  selectedClusterId: number | '';
+}
+
+export const assetTime = (asset: PhotoAsset) => {
+  if (asset.captured_at) {
+    const captured = new Date(asset.captured_at).getTime();
+    if (!Number.isNaN(captured)) return captured;
+  }
+  return (asset.modified_at || 0) * 1000;
+};
+
+export const sortPhotoAssets = (items: PhotoAsset[]) =>
+  [...items].sort((left, right) => assetTime(right) - assetTime(left) || right.id - left.id);
+
+export const assetMatchesLocalFilters = (asset: PhotoAsset, filters: AssetFilterSnapshot) => {
+  const query = filters.query.trim().toLowerCase();
+  if (query) {
+    const haystack = [
+      asset.filename,
+      asset.virtual_path,
+      asset.place_label,
+      asset.camera_make,
+      asset.camera_model,
+      asset.lens_model,
+    ].filter(Boolean).join(' ').toLowerCase();
+    if (!haystack.includes(query)) return false;
+  }
+
+  const camera = filters.camera.trim().toLowerCase();
+  if (camera) {
+    const cameraText = [asset.camera_make, asset.camera_model, asset.lens_model].filter(Boolean).join(' ').toLowerCase();
+    if (!cameraText.includes(camera)) return false;
+  }
+
+  if (filters.dateFrom && (!asset.captured_at || asset.captured_at.slice(0, 10) < filters.dateFrom)) return false;
+  if (filters.dateTo && (!asset.captured_at || asset.captured_at.slice(0, 10) > filters.dateTo)) return false;
+
+  if (filters.gpsBounds) {
+    const { min_lat, max_lat, min_lon, max_lon } = filters.gpsBounds;
+    if (typeof asset.gps_lat !== 'number' || typeof asset.gps_lon !== 'number') return false;
+    if (asset.gps_lat < min_lat || asset.gps_lat > max_lat) return false;
+    const lonOk = min_lon <= max_lon
+      ? asset.gps_lon >= min_lon && asset.gps_lon <= max_lon
+      : asset.gps_lon >= min_lon || asset.gps_lon <= max_lon;
+    if (!lonOk) return false;
+  }
+
+  return true;
+};
+
+export const upsertPhotoAsset = (items: PhotoAsset[], asset: PhotoAsset, filters?: AssetFilterSnapshot, forceKeep = false) => {
+  const without = items.filter((candidate) => candidate.id !== asset.id);
+  if (!forceKeep && filters && !assetMatchesLocalFilters(asset, filters)) {
+    return without;
+  }
+  return sortPhotoAssets([...without, asset]);
+};
+
+export const buildZoomedWidth = (baseWidth: number, zoom: number, minWidth: number, maxWidth: number) => (
+  Math.round(clamp(baseWidth * zoom, minWidth, maxWidth))
+);
+
+export const buildGalleryColumns = (baseWidth: number, zoom: number, minWidth: number, maxWidth: number) => {
+  const width = buildZoomedWidth(baseWidth, zoom, minWidth, maxWidth);
+  // Keep the minimum tile width capped to the available container width so
+  // zooming on narrow layouts never forces a horizontal scrollbar.
+  return `repeat(auto-fill, minmax(min(${width}px, 100%), 1fr))`;
+};

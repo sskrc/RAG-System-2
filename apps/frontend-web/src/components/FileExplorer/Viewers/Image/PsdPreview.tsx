@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Psd, Layer } from 'ag-psd';
 import { readPsd } from 'ag-psd';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Layers, Download, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -63,7 +63,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
         const fetchPsd = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(contentUrl(fileUuid), {
+                const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'arraybuffer',
                     onDownloadProgress: (progressEvent) => {
                         if (progressEvent.total) {
@@ -396,7 +396,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     );
 
     if (error) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--accent-red)', background: '#0d0e12' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)', background: '#0d0e12' }}>
             {error}
         </div>
     );
@@ -536,7 +536,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     </AnimatePresence>
                 </div>
 
-                <div className="custom-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+                <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
                     <LayerTree
                         nodes={layerTree}
                         expandedNodes={expandedNodes}

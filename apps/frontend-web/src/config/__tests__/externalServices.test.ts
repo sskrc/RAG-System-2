@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import {
+    DEFAULT_EXTERNAL_SERVICES,
+    EXTERNAL_SERVICE_IDS,
+    externalServiceHost,
+    externalServiceOrigin,
+    formatTileUrl,
+    normalizeExternalServices,
+    resolveExternalService,
+} from '../externalServices';
+
+describe('normalizeExternalServices', () => {
+    it('returns the defaults for an empty or missing setting', () => {
+        expect(normalizeExternalServices('')).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices('   ')).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices(undefined)).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices(null)).toEqual(DEFAULT_EXTERNAL_SERVICES);
+    });
+
+    it('keeps the defaults rather than failing closed on malformed JSON', () => {
+        // Blacking out draw.io and the maps for everyone because a setting got
+        // corrupted is a worse outcome than the behaviour we already shipped.
+        expect(normalizeExternalServices('{not json')).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices('[1, 2]')).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices('"a string"')).toEqual(DEFAULT_EXTERNAL_SERVICES);
+        expect(normalizeExternalServices(42)).toEqual(DEFAULT_EXTERNAL_SERVICES);
+    });
+
+    it('accepts an already-parsed object', () => {
+        expect(normalizeExternalServices({ enabled: false })).toMatchObject({ enabled: false });
+    });
+
+    it('fills unspecified fields from the defaults', () => {
+        const config = normalizeExternalServices('{"plantumlUrl": "https://uml.internal/svg/"}');
+        expect(config.plantumlUrl).toBe('https://uml.internal/svg/');
+        expect(config.drawioUrl).toBe(DEFAULT_EXTERNAL_SERVICES.drawioUrl);
+        expect(config.enabled).toBe(true);
+    });
+
+    it('treats an explicitly blanked field as "off", not as "unset"', () => {
+        const config = normalizeExternalServices('{"drawioUrl": "  "}');
+        expect(config.drawioUrl).toBe('');
+        expect(resolveExternalService(config, 'drawio')).toEqual({
+            available: false,
+            reason: 'unconfigured',
+        });
+    });
+
+    it('ignores a non-boolean enabled and non-string URLs', () => {
+        const config = normalizeExternalServices({ enabled: 'yes', drawioUrl: 7 });
+        expect(config.enabled).toBe(true);
+        expect(config.drawioUrl).toBe(DEFAULT_EXTERNAL_SERVICES.drawioUrl);
+    });
+});
+
+describe('resolveExternalService', () => {
+    it('reports every service as disabled when the master switch is off', () => {
+        const config = normalizeExternalServices({ enabled: false });
+        for (const service of EXTERNAL_SERVICE_IDS) {
+            expect(resolveExternalService(config, service)).toEqual({
+                available: false,
+                reason: 'disabled',
+            });
+        }
+    });
+
+    it('reports disabled even when a URL is set — a LAN host is still a call out', () => {
+        const config = normalizeExternalServices({
+            enabled: false,
+            plantumlUrl: 'http://uml.lan/svg/',
+        });
+        expect(resolveExternalService(config, 'plantuml').available).toBe(false);
+    });
+
+    it('returns the URL and its host when available', () => {
+        const config = normalizeExternalServices({ mapTileUrl: 'https://tiles.example/{z}/{x}/{y}.png' });
+        expect(resolveExternalService(config, 'mapTiles')).toEqual({
+            available: true,
+            url: 'https://tiles.example/{z}/{x}/{y}.png',
+            host: 'tiles.example',
+        });
+    });
+
+    it('rejects a URL that is not http(s)', () => {
+        for (const bad of ['javascript:alert(1)', 'file:///etc/passwd', 'notaurl', '//example.com']) {
+            const config = normalizeExternalServices({ drawioUrl: bad });
+            expect(resolveExternalService(config, 'drawio')).toEqual({
+                available: false,
+                reason: 'unconfigured',
+            });
+        }
+    });
+});
+
+describe('URL helpers', () => {
+    it('extracts the origin for postMessage checks', () => {
+        expect(externalServiceOrigin('https://embed.diagrams.net/?embed=1')).toBe(
+            'https://embed.diagrams.net'
+        );
+        expect(externalServiceOrigin('nonsense')).toBeNull();
+    });
+
+    it('falls back to the raw value when a host cannot be parsed', () => {
+        expect(externalServiceHost('https://tile.example:8443/a')).toBe('tile.example:8443');
+        expect(externalServiceHost('nonsense')).toBe('nonsense');
+    });
+
+    it('fills every occurrence of a tile placeholder', () => {
+        expect(formatTileUrl('https://t/{z}/{x}/{y}.png?r={z}', { z: 3, x: 1, y: 2 })).toBe(
+            'https://t/3/1/2.png?r=3'
+        );
+    });
+});

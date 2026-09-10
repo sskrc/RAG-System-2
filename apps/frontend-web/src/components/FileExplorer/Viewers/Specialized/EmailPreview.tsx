@@ -4,6 +4,7 @@ import { AlertCircle, ChevronLeft, Loader2, Mail, Paperclip } from 'lucide-react
 import PostalMime, { type Email, type Attachment } from 'postal-mime';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { apiFetch } from '../../../../lib/api';
 
 // Email viewer for .eml (single message) and .mbox (mailbox) files.
 
@@ -74,8 +75,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 
@@ -181,11 +181,10 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                     <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
+                                className="ui-dark-hover-soft"
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
                                 style={{ padding: '12px 16px', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}
-                                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; }}
-                                onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
                             >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
                                     <span style={{ fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.subject}</span>

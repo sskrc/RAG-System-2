@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import axios from 'axios';
+import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
@@ -127,7 +127,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
     setGroupsLoading(true);
     setWorkspaceError(null);
     try {
-      const { data } = await axios.get<PersonGroup[]>(`${apiBasePath}/person-groups`);
+      const { data } = await apiClient.get<PersonGroup[]>(`${apiBasePath}/person-groups`);
       setGroups(Array.isArray(data) ? data : []);
       setGroupsLoaded(true);
     } catch (error: unknown) {
@@ -419,7 +419,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     setBusy(true);
     onError(null);
     try {
-      await axios.patch(`${apiBasePath}/person-groups/${openGroup.id}`, {
+      await apiClient.patch(`${apiBasePath}/person-groups/${openGroup.id}`, {
         name: nextName,
       });
       await onReload();
@@ -446,7 +446,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     setBusy(true);
     onError(null);
     try {
-      await axios.delete(`${apiBasePath}/person-groups/${openGroup.id}`);
+      await apiClient.delete(`${apiBasePath}/person-groups/${openGroup.id}`);
       setDeleteConfirmOpen(false);
       returnToPeopleList();
       await onReload();
@@ -654,7 +654,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     const cluster = clusterById.get(clusterId);
     if (!cluster) throw new Error('Face cluster not found');
     if (cluster.person_id != null) return cluster.person_id;
-    const { data } = await axios.post<PeopleWorkspacePerson>(`${apiBasePath}/people`, {
+    const { data } = await apiClient.post<PeopleWorkspacePerson>(`${apiBasePath}/people`, {
       display_name: cluster.cluster_key,
       is_unnamed: true,
       aliases: [],
@@ -694,7 +694,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             ? Promise.resolve(target.id)
             : materializeClusterAsPerson(target.id),
         ]);
-        const { data } = await axios.post<PersonGroup>(`${apiBasePath}/person-groups`, {
+        const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
           name: t('photos.peopleWorkspace.overview.newFolderName', 'New group'),
           parent_group_ids: [],
           members: [sourcePersonId, targetPersonId],
@@ -716,7 +716,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         const targetGroup = groupById.get(target.id);
         if (!targetGroup) return;
         const sourcePersonId = await resolveDraggedPersonId(person, sourceClusterId);
-        await axios.post(`${apiBasePath}/person-groups/${targetGroup.id}/members/move`, {
+        await apiClient.post(`${apiBasePath}/person-groups/${targetGroup.id}/members/move`, {
           person_ids: [sourcePersonId],
         });
         await Promise.all([onReload(), onPeopleReload()]);
@@ -749,7 +749,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
     setNotice(null);
     onError(null);
     try {
-      await axios.post(`${apiBasePath}/person-groups/members/unassign`, {
+      await apiClient.post(`${apiBasePath}/person-groups/members/unassign`, {
         person_ids: [person.id],
       });
       await onReload();
@@ -875,7 +875,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             borderRadius: '13px',
             display: 'grid',
             placeItems: 'center',
-            color: 'white',
+            color: 'var(--text-on-accent)',
             background: 'var(--accent-primary)',
             border: '3px solid var(--surface-color)',
             boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
@@ -1133,7 +1133,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   borderRadius: '13px',
                   display: 'grid',
                   placeItems: 'center',
-                  color: 'white',
+                  color: 'var(--text-on-accent)',
                   background: 'var(--accent-primary)',
                   border: '3px solid var(--surface-color)',
                   boxShadow: '0 8px 24px rgba(15,23,42,0.3)',
@@ -1214,7 +1214,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
       {openGroup && (
         <div
-          className="modal-backdrop"
+          className="modal-backdrop modal-backdrop--center"
           role="dialog"
           aria-modal="true"
           aria-label={openGroup.name}
@@ -1223,41 +1223,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               returnToPeopleList();
             }
           }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-            background: dragVisual?.outsideFolder
-              ? 'var(--overlay-scrim)'
-              : 'var(--overlay-scrim)',
-            backdropFilter: 'blur(10px)',
-            WebkitBackdropFilter: 'blur(10px)',
-            transition: 'background 150ms ease',
-          }}
+          style={{ padding: '16px', '--backdrop-blur': '10px' }}
         >
           <div
             ref={folderDialogRef}
-            className="modal-content"
-            style={{
-              width: '100%',
-              maxWidth: '720px',
-              maxHeight: '90vh',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-              borderRadius: isMobile ? '16px' : '18px',
-              border: dragVisual?.outsideFolder
-                ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)'
-                : '1px solid var(--border-color)',
-              boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
-              transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)',
-              transition: 'border 150ms ease, transform 150ms ease',
-            }}
+            className="modal-sheet"
+            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: isMobile ? '16px' : '18px', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border 150ms ease, transform 150ms ease' }}
           >
             <div style={{
               display: 'flex',
@@ -1267,7 +1238,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               padding: isMobile ? '15px 16px' : '18px 22px',
               borderBottom: '1px solid var(--border-color)',
               background: 'var(--surface-color)',
-              color: 'white',
+              color: 'var(--text-primary)',
             }}>
               <div style={{
                 display: 'flex',
@@ -1312,7 +1283,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   display: 'grid',
                   placeItems: 'center',
                   flex: '0 0 auto',
-                  color: 'white',
+                  color: 'var(--text-on-accent)',
                   background: 'var(--accent-primary)',
                 }}>
                   <Folder size={18} />
@@ -1352,7 +1323,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           borderRadius: '8px',
                           border: '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)',
                           outline: 'none',
-                          color: 'white',
+                          color: 'var(--text-primary)',
                           background: 'var(--surface-active)',
                           fontSize: '15px',
                           fontWeight: 800,
@@ -1372,7 +1343,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           border: '1px solid var(--border-color)',
                           display: 'grid',
                           placeItems: 'center',
-                          color: 'white',
+                          color: 'var(--text-on-accent)',
                           background: 'var(--accent-primary)',
                           cursor: busy || !groupNameDraft.trim() ? 'default' : 'pointer',
                           opacity: busy || !groupNameDraft.trim() ? 0.5 : 1,
@@ -1413,7 +1384,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     }}>
                       <h3 style={{
                         margin: 0,
-                        color: 'white',
+                        color: 'var(--text-primary)',
                         fontSize: '16px',
                         fontWeight: 800,
                         overflow: 'hidden',
@@ -1560,7 +1531,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               transform: 'translateX(-50%)',
               padding: '9px 14px',
               borderRadius: '10px',
-              color: 'white',
+              color: 'var(--on-solid)',
               background: 'color-mix(in srgb, var(--accent-primary) 88%, #111827)',
               border: '1px solid var(--border-strong)',
               boxShadow: '0 16px 34px rgba(0,0,0,0.35)',
@@ -1576,7 +1547,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
 
       {openGroup && deleteConfirmOpen && (
         <div
-          className="modal-backdrop"
+          className="modal-backdrop modal-backdrop--center"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="people-group-delete-title"
@@ -1586,31 +1557,11 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               setDeleteConfirmOpen(false);
             }
           }}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 10020,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            background: 'var(--overlay-scrim)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-          }}
+          style={{ zIndex: 'var(--z-overlay-stacked)', padding: '20px', '--backdrop-blur': '8px' }}
         >
           <div
-            className="modal-content glass"
-            style={{
-              width: '100%',
-              maxWidth: '420px',
-              padding: isMobile ? '24px 20px 20px' : '28px 26px 24px',
-              borderRadius: '18px',
-              border: '1px solid var(--border-color)',
-              background: 'rgba(20, 22, 32, 0.96)',
-              boxShadow: '0 28px 60px rgba(0,0,0,0.52)',
-              color: 'white',
-            }}
+            className="modal-content"
+            style={{ width: '100%', maxWidth: '420px', padding: isMobile ? '24px 20px 20px' : '28px 26px 24px' }}
           >
             <div style={{
               display: 'flex',
@@ -1692,7 +1643,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '7px',
-                    color: 'white',
+                    color: 'var(--on-solid)',
                     background: 'var(--danger-solid)',
                     boxShadow: '0 6px 18px rgba(220,38,38,0.28)',
                     cursor: busy ? 'default' : 'pointer',
@@ -1725,9 +1676,9 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             border: '1px solid color-mix(in srgb, var(--accent-primary) 62%, white)',
             background: 'var(--panel-strong)',
             boxShadow: '0 18px 42px rgba(0,0,0,0.35)',
-            color: 'white',
+            color: 'var(--text-primary)',
             pointerEvents: 'none',
-            zIndex: 10000,
+            zIndex: 'var(--z-overlay)',
             transform: 'translate(-50%, -62%) scale(1.02)',
             display: 'grid',
             justifyItems: 'center',
@@ -1839,7 +1790,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     setSaving(true);
     onError(null);
     try {
-      const { data } = await axios.post<PersonGroup>(`${apiBasePath}/person-groups`, {
+      const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
         name: t('photos.peopleWorkspace.groups.newName', 'New group'),
         parent_group_ids: parentGroupId ? [parentGroupId] : [],
         members: [],
@@ -1861,7 +1812,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     setSaving(true);
     onError(null);
     try {
-      await axios.patch(`${apiBasePath}/person-groups/${selectedGroup.id}`, {
+      await apiClient.patch(`${apiBasePath}/person-groups/${selectedGroup.id}`, {
         name: name.trim(),
         description,
         parent_group_ids: parentIds,
@@ -1886,7 +1837,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     setSaving(true);
     onError(null);
     try {
-      await axios.delete(`${apiBasePath}/person-groups/${selectedGroup.id}`);
+      await apiClient.delete(`${apiBasePath}/person-groups/${selectedGroup.id}`);
       setSelectedGroupId(null);
       await onReload();
     } catch (error: unknown) {
@@ -2281,7 +2232,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
     setLoading(true);
     onError(null);
     try {
-      const { data } = await axios.get<{ faces?: ClusterFace[] }>(
+      const { data } = await apiClient.get<{ faces?: ClusterFace[] }>(
         `${apiBasePath}/face-clusters/${clusterId}/faces`,
         { params: { limit: 500 } },
       );
@@ -2315,7 +2266,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
   };
 
   const splitSelected = async () => {
-    const { data } = await axios.post<PeopleWorkspaceCluster>(`${apiBasePath}/face-clusters/split`, {
+    const { data } = await apiClient.post<PeopleWorkspaceCluster>(`${apiBasePath}/face-clusters/split`, {
       face_ids: selectedIds,
       note: 'people_workspace_reassignment',
     });
@@ -2338,7 +2289,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
     onError(null);
     try {
       await Promise.all(selectedIds.map((faceId) => (
-        axios.post(`${apiBasePath}/faces/${faceId}/ignore`, { note: 'people_workspace_excluded' })
+        apiClient.post(`${apiBasePath}/faces/${faceId}/ignore`, { note: 'people_workspace_excluded' })
       )));
       await refreshAfterAction();
     } catch (error: unknown) {
@@ -2354,7 +2305,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
     onError(null);
     try {
       const cluster = await clusterForSelectedFaces();
-      await axios.post(`${apiBasePath}/face-clusters/${cluster.id}/person`, {
+      await apiClient.post(`${apiBasePath}/face-clusters/${cluster.id}/person`, {
         person_id: targetPersonId,
         relation: 'confirmed',
       });
@@ -2372,7 +2323,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
     onError(null);
     try {
       const cluster = await clusterForSelectedFaces();
-      await axios.post(`${apiBasePath}/people`, {
+      await apiClient.post(`${apiBasePath}/people`, {
         display_name: newPersonName.trim(),
         aliases: [],
         cluster_ids: [cluster.id],
@@ -2528,7 +2479,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                         placeItems: 'center',
                         background: selected ? 'var(--accent-solid)' : 'rgba(0,0,0,0.55)',
                         border: '1px solid var(--border-strong)',
-                        color: 'white',
+                        color: 'var(--on-solid)',
                       }}>
                         {selected && <Check size={13} />}
                       </span>

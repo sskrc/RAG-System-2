@@ -17,22 +17,32 @@ import { newSymbolIndex, parseLibLegacy, parseSymLib, symFind, type KiSymbol, ty
 import { compBB, parseSchematic, schBBox, schHit, type SchDoc } from './ic/kicadSch';
 import { parseNetlistText, type NetlistDoc } from './ic/kicadNetlist';
 import { parseProject, type ProjectSummary } from './ic/kicadProject';
-import { sniffKicad, looksBinary, type KicadKind } from './ic/kicadSniff';
+import { sniffKicad, looksBinary, looksLikeEagle, type KicadKind } from './ic/ecadSniff';
+import { parseEagle, type EaglePackage } from './ic/eagleXml';
 import {
     defaultPcbOptions, defaultSchOptions, drawLib, drawPcb, drawSch, KICAD_BG, layerRows, libBBox,
     type LibSelection, type PcbOptions, type SchOptions,
 } from './ic/kicadDraw';
+import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
-// KiCad viewer: board (.kicad_pcb), schematic (.kicad_sch and the legacy
-// EESchema .sch), symbol library (.kicad_sym / legacy .lib), footprint
-// (.kicad_mod), netlist (.net) and project (.kicad_pro).
+// Electronic CAD viewer.
 //
-// Everything is parsed in the browser from the file bytes. Files a schematic
-// depends on — sub-sheets and legacy symbol libraries — are resolved
+// KiCad: board (.kicad_pcb), schematic (.kicad_sch and the legacy EESchema
+// .sch), symbol library (.kicad_sym / legacy .lib), footprint (.kicad_mod),
+// netlist (.net) and project (.kicad_pro).
+//
+// EAGLE (XML, file format v6+): board (.brd), schematic (.sch) and library
+// (.lbr). `ic/eagleXml.ts` converts those into the same board/sheet/symbol
+// models, so everything below — layers, nets, hit-testing, the panel — is
+// shared rather than duplicated.
+//
+// Everything is parsed in the browser from the file bytes. Files a KiCad
+// schematic depends on — sub-sheets and legacy symbol libraries — are resolved
 // best-effort from the sibling listing of the same directory, the same way
-// XschemPreview resolves .sym files.
+// XschemPreview resolves .sym files. EAGLE keeps every sheet in one file, so
+// its sheet list switches locally instead.
 
-interface KiCadPreviewProps {
+interface EcadPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
@@ -56,7 +66,7 @@ interface Sibling { uuid: string; name: string }
 
 const MAX_SIDE_LIST = 400;
 
-const KiCadPreview: React.FC<KiCadPreviewProps> = ({
+const EcadPreview: React.FC<EcadPreviewProps> = ({
     fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, compact = false,
 }) => {
     const { t } = useTranslation();
@@ -77,6 +87,9 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
     const [libUnit, setLibUnit] = useState(1);
     const [netlist, setNetlist] = useState<NetlistDoc | null>(null);
     const [project, setProject] = useState<ProjectSummary | null>(null);
+    /** Set for an EAGLE file; labels the header and switches the sheet list to in-file sheets. */
+    const [eagle, setEagle] = useState<{ version: string; sheets: SchDoc[]; packages: EaglePackage[] } | null>(null);
+    const [sheetIdx, setSheetIdx] = useState(0);
 
     const [pcbOpt, setPcbOpt] = useState<PcbOptions>(defaultPcbOptions);
     const [schOpt, setSchOpt] = useState<SchOptions>(defaultSchOptions);
@@ -135,6 +148,7 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
         setFallback(null);
         setKind(null);
         setPcb(null); setSch(null); setSymbols([]); setLibSel(null); setNetlist(null); setProject(null);
+        setEagle(null); setSheetIdx(0);
         setSel(null); setHlNet(0); setMissing([]); setNetQuery(''); setFpQuery(''); setLibUnit(1);
         indexRef.current = newSymbolIndex();
         visRef.current = new Map();
@@ -145,11 +159,53 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
             try {
                 let text = initialText;
                 if (text === undefined) {
-                    const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                     text = await res.text();
                 }
                 if (cancelled) return;
+
+                if (looksLikeEagle(text)) {
+                    const doc = parseEagle(text, filename);
+                    indexRef.current = doc.index;
+                    setEagle({ version: doc.version, sheets: doc.sheets ?? [], packages: doc.packages ?? [] });
+                    if (doc.kind === 'board' && doc.pcb) {
+                        const P = doc.pcb;
+                        applyLayerVisibility(P, visRef.current);
+                        setKind('pcb');
+                        setPcb(P);
+                        drawRef.current = { t: 'pcb', st: { pcb: P, vis: visRef.current, net: 0, sel: null, opt: defaultPcbOptions() } };
+                        viewRef.current.touched = false;
+                        fit(bbOk(P.gbox) ? P.gbox : P.bbox);
+                    } else if (doc.kind === 'schematic') {
+                        setKind('sch');
+                        const D = (doc.sheets ?? [])[0];
+                        if (D) {
+                            setSch(D);
+                            drawRef.current = { t: 'sch', st: { doc: D, index: doc.index, opt: defaultSchOptions(), sel: null } };
+                            viewRef.current.touched = false;
+                            fit(schBBox(D));
+                        }
+                    } else {
+                        setKind('symlib');
+                        const list = doc.symbols ?? [];
+                        const packages = doc.packages ?? [];
+                        setSymbols(list);
+                        const first: LibSelection | null = list.length
+                            ? { kind: 'sym', sym: list[0], name: list[0].name, src: list[0].src }
+                            : packages.length
+                                ? { kind: 'fp', pcb: packages[0].pcb, name: packages[0].name, src: filename }
+                                : null;
+                        if (first) {
+                            if (first.kind === 'fp') for (const n of first.pcb.order) visRef.current.set(n, true);
+                            setLibSel(first);
+                            drawRef.current = { t: 'lib', st: { sel: first, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
+                            viewRef.current.touched = false;
+                            fit(libBBox(first, 1, 1));
+                        }
+                    }
+                    setLoading(false);
+                    return;
+                }
 
                 const k = sniffKicad(filename, text);
                 if (!k) {
@@ -162,7 +218,7 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
 
                 if (k === 'pcb' || k === 'footprint') {
                     const P = k === 'pcb' ? parsePCB(text, filename) : parseFootprintFile(text, filename);
-                    for (const name of P.order) visRef.current.set(name, true);
+                    applyLayerVisibility(P, visRef.current);
                     setPcb(P);
                     drawRef.current = { t: 'pcb', st: { pcb: P, vis: visRef.current, net: 0, sel: null, opt: defaultPcbOptions() } };
                     viewRef.current.touched = false;
@@ -210,8 +266,8 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
         const url = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
         if (!url) { siblingsRef.current = []; return []; }
         try {
-            const res = await fetch(url);
-            if (!res.ok) { siblingsRef.current = []; return []; }
+            const res = await apiFetchOptional(url);
+            if (!res) { siblingsRef.current = []; return []; }
             const rows = await res.json();
             const out: Sibling[] = Array.isArray(rows)
                 ? rows.filter(r => r?.kind === 'File' && r?.file_uuid && r?.name)
@@ -239,8 +295,8 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
             let changed = false;
             for (const l of libs) {
                 try {
-                    const r = await fetch(buildContentUrl(l.uuid, shareToken));
-                    if (!r.ok) continue;
+                    const r = await apiFetchOptional(buildContentUrl(l.uuid, shareToken));
+                    if (!r) continue;
                     const txt = await r.text();
                     if (cancelled) return;
                     if (!/EESchema-LIBRARY/.test(txt.slice(0, 400))) continue;
@@ -267,8 +323,7 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
             const siblings = await listSiblings();
             const hit = siblings.find(s => s.name.toLowerCase() === want);
             if (!hit) { setError(t('preview.kicad.sheetNotFound', { name: baseName(file) })); return; }
-            const res = await fetch(buildContentUrl(hit.uuid, shareToken));
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const res = await apiFetch(buildContentUrl(hit.uuid, shareToken));
             const txt = await res.text();
             const D = parseSchematic(txt, hit.name, indexRef.current);
             setSch(D);
@@ -283,6 +338,28 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
             setSheetBusy('');
         }
     }, [listSiblings, shareToken, schOpt, fit, viewRef, t]);
+
+    /** EAGLE keeps every sheet in the one file, so switching is local. */
+    const showEagleSheet = useCallback((i: number) => {
+        const D = eagle?.sheets[i];
+        if (!D) return;
+        setSheetIdx(i);
+        setSch(D);
+        setSel(null);
+        drawRef.current = { t: 'sch', st: { doc: D, index: indexRef.current, opt: schOpt, sel: null } };
+        viewRef.current.touched = false;
+        fit(schBBox(D));
+    }, [eagle, schOpt, fit, viewRef]);
+
+    /** Show one EAGLE package on its own, through the board renderer. */
+    const showPackage = useCallback((pkg: EaglePackage) => {
+        for (const n of pkg.pcb.order) if (!visRef.current.has(n)) visRef.current.set(n, true);
+        const sel2: LibSelection = { kind: 'fp', pcb: pkg.pcb, name: pkg.name, src: filename };
+        setLibSel(sel2);
+        drawRef.current = { t: 'lib', st: { sel: sel2, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
+        viewRef.current.touched = false;
+        fit(libBBox(sel2, 1, 1));
+    }, [filename, pcbOpt, fit, viewRef]);
 
     /* ---------------------------------------------------------- draw state upkeep */
 
@@ -478,7 +555,11 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
             <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                 {sch ? sch.name : filename}
             </span>
-            {!narrow && kind && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{t(`preview.kicad.kind_${kind}`)}</span>}
+            {!narrow && kind && (
+                <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>
+                    {eagle ? `EAGLE ${eagle.version} · ` : ''}{t(`preview.kicad.kind_${kind}`)}
+                </span>
+            )}
             <div style={{ flex: 1 }} />
             {kind === 'netlist' && (
                 <div style={narrow ? narrowTabRowStyle : tabRowStyle}>
@@ -679,7 +760,25 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
                                         </label>
                                     ))}
 
-                                    {sch.sheets.length > 0 && (
+                                    {eagle && eagle.sheets.length > 1 && (
+                                        <>
+                                            <div style={sectionTitleStyle}>
+                                                {t('preview.kicad.sheets')}<span style={{ flex: 1 }} /><span>{eagle.sheets.length}</span>
+                                            </div>
+                                            {eagle.sheets.map((s2, i) => (
+                                                <div
+                                                    key={i}
+                                                    style={{ ...rowStyle, ...(i === sheetIdx ? rowActiveStyle : {}) }}
+                                                    onClick={() => showEagleSheet(i)}
+                                                >
+                                                    <span style={rowNameStyle}>{s2.title.title || t('preview.kicad.sheetNumber', { n: i + 1 })}</span>
+                                                    <span style={rowCountStyle}>{s2.comps.length}</span>
+                                                </div>
+                                            ))}
+                                        </>
+                                    )}
+
+                                    {!eagle && sch.sheets.length > 0 && (
                                         <>
                                             <div style={sectionTitleStyle}>
                                                 {t('preview.kicad.sheets')}<span style={{ flex: 1 }} /><span>{sch.sheets.length}</span>
@@ -739,7 +838,7 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
                                     )}
 
                                     <div style={sectionTitleStyle}>{t('preview.ic.info')}</div>
-                                    <KV rows={schInfoRows(sch, t)} />
+                                    <KV rows={schInfoRows(sch, t, eagle?.version)} />
                                 </>
                             )}
 
@@ -785,6 +884,24 @@ const KiCadPreview: React.FC<KiCadPreviewProps> = ({
                                         </>
                                     )}
                                     {!symbols.length && <div style={hintTextStyle}>{t('preview.kicad.noSymbols')}</div>}
+
+                                    {eagle && eagle.packages.length > 0 && (
+                                        <>
+                                            <div style={sectionTitleStyle}>
+                                                {t('preview.kicad.footprints')}<span style={{ flex: 1 }} /><span>{eagle.packages.length}</span>
+                                            </div>
+                                            {eagle.packages.map(pkg => (
+                                                <div
+                                                    key={pkg.name}
+                                                    style={{ ...rowStyle, ...(libSel?.kind === 'fp' && libSel.name === pkg.name ? rowActiveStyle : {}) }}
+                                                    onClick={() => showPackage(pkg)}
+                                                >
+                                                    <span style={rowNameStyle}>{pkg.name}</span>
+                                                    <span style={rowCountStyle}>{pkg.pcb.pads.length}</span>
+                                                </div>
+                                            ))}
+                                        </>
+                                    )}
                                 </>
                             )}
 
@@ -831,6 +948,12 @@ const KV: React.FC<{ rows: Array<[string, string]> }> = ({ rows }) => (
 );
 
 type TFn = (key: string, opts?: Record<string, unknown>) => string;
+
+/** Seed layer visibility from the file's own recorded state. */
+function applyLayerVisibility(P: PcbDoc, vis: Map<string, boolean>): void {
+    const hidden = new Set(P.layers.filter(l => l.hide).map(l => l.name));
+    for (const name of P.order) vis.set(name, !hidden.has(name));
+}
 
 function describePcbHit(hit: PcbHit, t: TFn): SelInfo {
     if (hit.kind === 'pad') {
@@ -917,7 +1040,18 @@ function footprintInfoRows(P: PcbDoc, t: TFn): Array<[string, string]> {
     ];
 }
 
-function schInfoRows(D: SchDoc, t: TFn): Array<[string, string]> {
+function schInfoRows(D: SchDoc, t: TFn, eagleVersion?: string): Array<[string, string]> {
+    if (D.paperless) {
+        const f = D.frame;
+        return [
+            [t('preview.kicad.title'), D.title.title || '-'],
+            [t('preview.kicad.paper'), f ? `${fmt(f[2] - f[0], 1)} × ${fmt(f[3] - f[1], 1)} mm` : '-'],
+            [t('preview.kicad.format'), eagleVersion ? `EAGLE ${eagleVersion}` : '-'],
+            [t('preview.kicad.components'), String(D.comps.length)],
+            [t('preview.kicad.labels'), String(D.labels.length)],
+            [t('preview.kicad.junctions'), String(D.junctions.length)],
+        ];
+    }
     return [
         [t('preview.kicad.title'), D.title.title || '-'],
         [t('preview.kicad.rev'), D.title.rev || '-'],
@@ -1062,4 +1196,4 @@ const ProjectInfo: React.FC<{ summary: ProjectSummary; t: TFn }> = ({ summary, t
     </div>
 );
 
-export default KiCadPreview;
+export default EcadPreview;

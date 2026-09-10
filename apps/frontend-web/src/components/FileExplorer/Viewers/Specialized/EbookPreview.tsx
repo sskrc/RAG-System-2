@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // E-book reader for MOBI / AZW / AZW3 / FB2 via foliate-js.
 // EPUB keeps its dedicated viewer; this covers the remaining formats
@@ -57,8 +58,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
             try {
                 // Registers the <foliate-view> custom element on first import
                 await import('foliate-js/view.js');
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const blob = await res.blob();
                 if (cancelled) return;
 

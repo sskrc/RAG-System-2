@@ -2,10 +2,10 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Layers, Eye, EyeOff, Settings2, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-// @ts-ignore
 import gerberToSvg from 'gerber-to-svg';
 import { sanitizeSvgMarkup } from '../../../../utils/svgSanitize';
 import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface GerberViewerProps {
     fileUuid: string;
@@ -100,7 +100,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     if (filePath.toLowerCase().endsWith('.pcbdoc')) continue;
                     
                     try {
-                        const res = await fetch(resolveUrl(filePath, 'extract'));
+                        const res = await apiFetch(resolveUrl(filePath, 'extract'));
                         if (!res.ok) {
                             console.warn(`Failed to fetch layer ${filePath}: ${res.status}`);
                             continue;
@@ -295,6 +295,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         <div 
                             key={idx}
                             onClick={() => toggleLayer(layer.id)}
+                            className="ui-dark-row"
                             style={{ 
                                 padding: '12px 16px',
                                 borderRadius: '10px',
@@ -303,13 +304,12 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: '12px',
-                                background: layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent',
+                                '--row-base': layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent',
                                 transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                                 border: '1px solid',
                                 borderColor: layer.visible ? 'rgba(255,255,255,0.1)' : 'transparent'
                             }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
-                            onMouseLeave={e => e.currentTarget.style.background = layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent'}
+
                         >
                             <div style={{ 
                                 width: '14px', 

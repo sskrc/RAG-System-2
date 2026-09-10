@@ -8,6 +8,8 @@ import { FileIcon } from './FileIcon';
 import { SWIPE_ACTION_WIDTH, type RowSwipeState } from '../utils/useRowSwipeActions';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
+import { useRowMetrics } from '../utils/useRowWindow';
+import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 
 export interface SortConfig {
     key: string;
@@ -138,7 +140,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                     }}
                 />
             )}
-            <div className="file-list-cell-name" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
                 <AnimatePresence initial={false}>
                     {selectionActive && (
                         <motion.div
@@ -264,6 +266,7 @@ const FileListInner: React.FC<FileListProps> = ({
     onSwipeDelete
 }) => {
     const { t } = useTranslation();
+    const scrollRef = React.useRef<HTMLDivElement | null>(null);
     const [dragOverIno, setDragOverIno] = React.useState<number | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
@@ -272,6 +275,34 @@ const FileListInner: React.FC<FileListProps> = ({
     const selectedIds = React.useMemo(
         () => new Set(selectedFiles.map(f => f.id)),
         [selectedFiles]
+    );
+
+    // Rows far from the viewport become two spacers once the folder is large
+    // enough to make it worth it; see utils/windowing.ts. The list scrolls
+    // itself, so unlike the grid it needs no ref handed down.
+    const getScrollElement = React.useCallback(() => scrollRef.current, []);
+    const metrics = useRowMetrics({
+        enabled: files.length >= WINDOWING_MIN_ITEMS,
+        itemCount: files.length,
+        getScrollElement,
+        getRowsElement: getScrollElement,
+        rowSelector: '.file-list-swipe-wrap',
+        columns: 1,
+    });
+    // Derived during render so the keyboard-focused row is mounted in the
+    // same commit that focuses it — scrollFileIntoView looks it up by
+    // `data-file-id` immediately afterwards.
+    const focusedIndex = React.useMemo(
+        () => (focusedFileId == null ? -1 : files.findIndex((file) => file.id === focusedFileId)),
+        [files, focusedFileId]
+    );
+    const { startIndex, endIndex, paddingTop, paddingBottom, renderingAll } = React.useMemo(
+        () => computeWindow({ itemCount: files.length, ...metrics, ensureIndex: focusedIndex }),
+        [files.length, metrics, focusedIndex]
+    );
+    const visibleFiles = React.useMemo(
+        () => (renderingAll ? files : files.slice(startIndex, endIndex + 1)),
+        [files, renderingAll, startIndex, endIndex]
     );
     const deleteLabel = t('common.delete');
 
@@ -416,6 +447,7 @@ const FileListInner: React.FC<FileListProps> = ({
             </div>
 
             <div
+                ref={scrollRef}
                 className="ui-list-scroll"
                 data-file-scroll-region="true"
                 // A tap anywhere in the list closes an open swipe panel
@@ -428,6 +460,10 @@ const FileListInner: React.FC<FileListProps> = ({
                     onSwipeClose?.();
                 }}
             >
+                {/* Spacers stand outside AnimatePresence: it renders only the
+                    keyed children it tracks, so a plain div placed inside is
+                    dropped and the list loses its scroll height. */}
+                {paddingTop > 0 && <div aria-hidden style={{ height: `${paddingTop}px` }} />}
                 <AnimatePresence mode="popLayout">
                     {isCreatingFolder && (
                         <motion.div
@@ -435,12 +471,7 @@ const FileListInner: React.FC<FileListProps> = ({
                             initial={{ opacity: 0, y: -10 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -10 }}
-                            className="file-list-row file-list-grid-row"
-                            style={{
-                                padding: '10px 24px',
-                                borderBottom: '1px solid var(--border-hairline)',
-                                background: 'var(--surface-hover)'
-                            }}
+                            className="file-list-row file-list-row--draft file-list-grid-row"
                         >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', gridColumn: '1 / -1' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -480,7 +511,7 @@ const FileListInner: React.FC<FileListProps> = ({
                             </div>
                         </motion.div>
                     )}
-                    {files.map((file) => (
+                    {visibleFiles.map((file) => (
                         <FileListRow
                             key={file.id}
                             file={file}
@@ -510,6 +541,7 @@ const FileListInner: React.FC<FileListProps> = ({
                         </div>
                     )}
                 </AnimatePresence>
+                {paddingBottom > 0 && <div aria-hidden style={{ height: `${paddingBottom}px` }} />}
             </div>
         </div>
     );

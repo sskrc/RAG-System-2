@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Calendar, Clock, Loader2, Mail, MapPin, Phone, User } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // Viewer for iCalendar (.ics) events and vCard (.vcf / .vcard) contacts.
 
@@ -134,8 +135,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const text = (await res.text()).replace(/^\uFEFF/, '');
                 if (cancelled) return;
 

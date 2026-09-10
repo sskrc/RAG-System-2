@@ -18,7 +18,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                 <div style={{
                     position: 'fixed',
                     inset: 0,
-                    zIndex: 10000,
+                    zIndex: 'var(--z-overlay)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -83,45 +83,35 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                             <button
+                                className="ui-warning-solid"
                                 onClick={() => onResolve('overwrite')}
                                 style={{
                                     width: '100%',
                                     padding: '12px',
-                                    background: 'var(--warning-solid)',
-                                    color: 'var(--on-solid)',
-                                    border: 'none',
                                     borderRadius: '10px',
                                     fontSize: '15px',
                                     fontWeight: 600,
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s',
                                     boxShadow: '0 4px 12px rgba(249, 115, 22, 0.2)'
                                 }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = '#ea580c'}
-                                onMouseLeave={(e) => e.currentTarget.style.background = '#f97316'}
                             >
                                 {t('common.conflict.overwrite')}
                             </button>
                             <button
+                                className="ui-neutral-action"
                                 onClick={() => onResolve('skip')}
                                 style={{
                                     width: '100%',
                                     padding: '12px',
-                                    background: 'var(--surface-hover)',
-                                    color: 'var(--text-primary)',
                                     border: '1px solid var(--border-color)',
                                     borderRadius: '10px',
                                     fontSize: '15px',
                                     fontWeight: 600,
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s'
                                 }}
-                                onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-active)'}
-                                onMouseLeave={(e) => e.currentTarget.style.background = 'var(--surface-hover)'}
                             >
                                 {t('common.conflict.skip', { defaultValue: 'Skip' })}
                             </button>
                             <button
+                                className="ui-quiet-action"
                                 onClick={() => {
                                     onResolve('cancel');
                                     onClose();
@@ -130,16 +120,11 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     width: '100%',
                                     padding: '12px',
                                     background: 'none',
-                                    color: 'var(--text-secondary)',
                                     border: 'none',
                                     borderRadius: '10px',
                                     fontSize: '14px',
                                     fontWeight: 500,
-                                    cursor: 'pointer',
-                                    transition: 'all 0.2s'
                                 }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
                             >
                                 {t('common.conflict.cancel')}
                             </button>

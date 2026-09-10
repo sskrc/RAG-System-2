@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import axios from 'axios';
+import { apiClient, isApiError } from '../../../../lib/api';
 import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
@@ -10,6 +10,7 @@ interface BinaryPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** Handed to every viewer by the registry; this one builds no sub-paths. */
     shareSubPath?: string;
 }
 
@@ -193,11 +194,8 @@ const parseContentRangeTotal = (value?: string): number | null => {
 };
 
 const getErrorMessage = (err: unknown): string => {
-    if (axios.isAxiosError(err)) {
-        const data = err.response?.data;
-        return typeof data === 'string' ? data : err.message;
-    }
-
+    // ApiError.message is already the backend's text when it sent any.
+    if (isApiError(err)) return err.message;
     return err instanceof Error ? err.message : String(err);
 };
 
@@ -232,7 +230,7 @@ const isLikelyExecutableBinary = (filename: string, data: Uint8Array | null): bo
     return false;
 };
 
-const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, shareToken, shareSubPath }) => {
+const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [viewMode, setViewMode] = useState<'hex' | 'disasm'>('hex');
     const [binaryData, setBinaryData] = useState<Uint8Array | null>(null);
@@ -249,7 +247,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
     const canShowDisasm = useMemo(() => isLikelyExecutableBinary(filename, binaryData), [filename, binaryData]);
     const sourceUrl = useMemo(() => {
         return buildContentUrl(fileUuid, shareToken);
-    }, [fileUuid, shareToken, shareSubPath]);
+    }, [fileUuid, shareToken]);
     const currentIsWasm = useMemo(() => {
         return !!binaryData && binaryData.length >= 4 &&
             binaryData[0] === 0x00 &&
@@ -339,7 +337,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 let data = currentData;
 
                 if (needsMoreBytes || isInitialLoad) {
-                    const response = await axios.get(sourceUrl, {
+                    const response = await apiClient.get(sourceUrl, {
                         responseType: 'arraybuffer',
                         headers: {
                             Range: `bytes=${currentLength}-${targetBytes - 1}`,

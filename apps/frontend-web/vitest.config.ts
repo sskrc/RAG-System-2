@@ -8,7 +8,7 @@ export default defineConfig({
     // type resolution, geometry, OCR normalization, shortcut dispatch); add a
     // jsdom-scoped project if component tests are introduced.
     environment: 'node',
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}', 'preview-runtime/**/*.{test,spec}.{ts,tsx}'],
     globals: false,
   },
 })

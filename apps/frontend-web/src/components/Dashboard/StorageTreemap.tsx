@@ -225,19 +225,19 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         <div
                             key={i}
                             onClick={() => setViewStack(viewStack.slice(0, i))}
+                            className="ui-dark-row"
                             style={{
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
                                 padding: '6px 16px',
                                 cursor: 'pointer',
-                                background: isLast ? 'rgba(255,255,255,0.05)' : 'transparent',
+                                '--row-base': isLast ? 'rgba(255,255,255,0.05)' : 'transparent',
                                 borderBottom: i < viewStack.length ? '1px solid rgba(255,255,255,0.02)' : 'none',
                                 transition: 'all 0.2s',
                                 fontSize: '13px'
                             }}
-                            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.1)'}
-                            onMouseLeave={e => e.currentTarget.style.background = isLast ? 'rgba(255,255,255,0.05)' : 'transparent'}
+
                         >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                                 <Folder size={14} style={{ color: '#fbbf24', opacity: 0.8 }} />

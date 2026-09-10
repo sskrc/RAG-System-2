@@ -17,7 +17,7 @@ import {
     Trash2,
     Zap
 } from 'lucide-react';
-import axios from 'axios';
+import { api, apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -341,7 +341,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const fetchPublishedPages = async () => {
             setPublishedPagesLoading(true);
             try {
-                const resp = await axios.get('/api/fs/pages', { timeout: 3000 });
+                const resp = await apiClient.get(api.fs('pages'), { timeout: 3000 });
                 setPublishedPages(Array.isArray(resp.data) ? resp.data : []);
                 setPublishedPagesError(null);
             } catch (err) {
@@ -361,7 +361,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const fetchShares = async () => {
             setSharesLoading(true);
             try {
-                const resp = await axios.get('/api/fs/shares', { timeout: 3000 });
+                const resp = await apiClient.get(api.fs('shares'), { timeout: 3000 });
                 setShares(Array.isArray(resp.data) ? resp.data : []);
                 setSharesError(null);
             } catch (err) {
@@ -384,7 +384,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         // Initial fetch to avoid the 2s SSE delay
         const fetchInitialStatus = async () => {
             try {
-                const res = await axios.get('/api/fs/tasks/status');
+                const res = await apiClient.get(api.fs('tasks/status'));
                 setQueueStatus(res.data);
             } catch (e) {
                 console.error('Failed to fetch initial queue status', e);
@@ -393,7 +393,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         fetchInitialStatus();
 
         console.log('Connecting to Task SSE...');
-        const eventSource = new EventSource('/api/fs/tasks/events', { withCredentials: true });
+        const eventSource = new EventSource(api.fs('tasks/events'), { withCredentials: true });
 
         eventSource.onmessage = (event) => {
             try {
@@ -426,7 +426,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     useEffect(() => {
         const fetchInitialInfo = async () => {
             try {
-                const resp = await axios.get('/api/fs/system/stats', { timeout: 2000 });
+                const resp = await apiClient.get(api.fs('system/stats'), { timeout: 2000 });
                 setSystemStats(resp.data);
                 setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
             } catch (err) {
@@ -439,7 +439,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         // of the dashboard behind it.
         const fetchAiStatus = async () => {
             try {
-                const resp = await axios.get('/api/fs/ai/status', { timeout: 2000 });
+                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 2000 });
                 setStatus(resp.data);
                 const ollama = resp.data.ollama || {};
                 const aiWorker = (resp.data.ai_worker || {}) as AiWorkerStatus;
@@ -500,7 +500,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             // Registry-driven: the backend probes every configured service,
             // so additions show up here automatically.
             try {
-                const resp = await axios.get('/api/fs/system/services', { timeout: 6000 });
+                const resp = await apiClient.get(api.fs('system/services'), { timeout: 6000 });
                 const services = Array.isArray(resp.data?.services) ? resp.data.services : [];
                 setMonitoredServices(services);
             } catch (err) {
@@ -512,7 +512,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchSystemStats = async () => {
             try {
-                const resp = await axios.get('/api/fs/system/stats', { timeout: 2000 });
+                const resp = await apiClient.get(api.fs('system/stats'), { timeout: 2000 });
                 setSystemStats(resp.data);
                 setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
             } catch (err) {
@@ -524,7 +524,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchOfficeStatus = async () => {
             try {
-                const officeResp = await axios.get('/api/fs/system/office-status', { timeout: 3000 });
+                const officeResp = await apiClient.get(api.fs('system/office-status'), { timeout: 3000 });
                 setServiceStatus(prev => ({
                     ...prev,
                     office: officeResp.data.status || 'down',
@@ -550,7 +550,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchHeavyStats = async () => {
             try {
-                const diskResp = await axios.get('/api/fs/system/disk-usage', { timeout: 5000 });
+                const diskResp = await apiClient.get(api.fs('system/disk-usage'), { timeout: 5000 });
                 setDiskUsage(diskResp.data);
             } catch (e) {
                 console.error('Disk usage fetch failed:', e);
@@ -1227,7 +1227,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     left: 0,
                                                     padding: '4px 12px',
                                                     background: 'var(--accent-primary)',
-                                                    color: 'white',
+                                                    color: 'var(--text-on-accent)',
                                                     fontSize: '10px',
                                                     fontWeight: 800,
                                                     textTransform: 'uppercase',
@@ -1303,7 +1303,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             {t('dashboard.queueMonitor.chatPriority')}
                                         </span>
                                     )}
-                                    <span style={{ fontSize: '11px', background: 'var(--accent-primary)', color: 'white', padding: '2px 8px', borderRadius: '10px' }}>
+                                    <span style={{ fontSize: '11px', background: 'var(--accent-primary)', color: 'var(--text-on-accent)', padding: '2px 8px', borderRadius: '10px' }}>
                                         {t('dashboard.queueMonitor.activeCount', {
                                             count: (queueStatus?.queues || []).reduce((sum, q) => sum + q.pending + q.deferred + q.running, 0),
                                         })}
@@ -1546,7 +1546,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <span style={{
                                     fontSize: '11px',
                                     background: 'var(--accent-primary)',
-                                    color: 'white',
+                                    color: 'var(--text-on-accent)',
                                     padding: '2px 8px',
                                     borderRadius: '10px'
                                 }}>
@@ -1730,7 +1730,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <span style={{
                                 fontSize: '11px',
                                 background: 'var(--accent-primary)',
-                                color: 'white',
+                                color: 'var(--text-on-accent)',
                                 padding: '2px 8px',
                                 borderRadius: '10px'
                             }}>
@@ -1788,61 +1788,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 href={url}
                                                 target="_blank"
                                                 rel="noreferrer"
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--accent-soft)',
-                                                    border: '1px solid var(--border-color)',
-                                                    color: 'var(--accent-primary)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px',
-                                                    textDecoration: 'none'
-                                                }}
+                                                className="ui-pill-action"
                                                 title={t('dashboard.published.open')}
                                             >
                                                 <ExternalLink size={12} />
                                             </a>
                                             <button
                                                 onClick={() => copyPublishedUrl(p.slug)}
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--accent-soft)',
-                                                    border: '1px solid var(--border-color)',
-                                                    color: copiedSlug === p.slug ? 'var(--success)' : 'var(--accent-primary)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px'
-                                                }}
+                                                className={`ui-pill-action${copiedSlug === p.slug ? ' is-done' : ''}`}
                                                 title={t('dashboard.published.copy')}
                                             >
                                                 {copiedSlug === p.slug ? <Check size={12} /> : <Copy size={12} />}
                                             </button>
                                             <button
                                                 onClick={() => setPublishToDelete(p.slug)}
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--danger-soft)',
-                                                    border: '1px solid var(--danger-border)',
-                                                    color: 'var(--danger)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px'
-                                                }}
+                                                className="ui-pill-action ui-pill-action--danger"
                                                 title={t('common.delete') || 'Delete'}
                                             >
                                                 <Trash2 size={12} />
@@ -1863,7 +1823,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <span style={{
                                 fontSize: '11px',
                                 background: 'var(--accent-primary)',
-                                color: 'white',
+                                color: 'var(--text-on-accent)',
                                 padding: '2px 8px',
                                 borderRadius: '10px'
                             }}>
@@ -1924,61 +1884,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 href={`/share/${s.token}`}
                                                 target="_blank"
                                                 rel="noreferrer"
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--accent-soft)',
-                                                    border: '1px solid var(--border-color)',
-                                                    color: 'var(--accent-primary)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px',
-                                                    textDecoration: 'none'
-                                                }}
+                                                className="ui-pill-action"
                                                 title={t('dashboard.shares.open', 'Open')}
                                             >
                                                 <ExternalLink size={12} />
                                             </a>
                                             <button
                                                 onClick={() => copyShareUrl(s.token)}
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--accent-soft)',
-                                                    border: '1px solid var(--border-color)',
-                                                    color: copiedToken === s.token ? 'var(--success)' : 'var(--accent-primary)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px'
-                                                }}
+                                                className={`ui-pill-action${copiedToken === s.token ? ' is-done' : ''}`}
                                                 title={t('dashboard.shares.copy', 'Copy')}
                                             >
                                                 {copiedToken === s.token ? <Check size={12} /> : <Copy size={12} />}
                                             </button>
                                             <button
                                                 onClick={() => setShareToDelete(s.token)}
-                                                style={{
-                                                    padding: '1px 4px',
-                                                    borderRadius: '4px',
-                                                    background: 'var(--danger-soft)',
-                                                    border: '1px solid var(--danger-border)',
-                                                    color: 'var(--danger)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.15s ease',
-                                                    width: '22px',
-                                                    height: '20px'
-                                                }}
+                                                className="ui-pill-action ui-pill-action--danger"
                                                 title={t('common.delete') || 'Delete'}
                                             >
                                                 <Trash2 size={12} />
@@ -2015,7 +1935,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 onConfirm={async () => {
                     if (!publishToDelete) return;
                     try {
-                        await axios.delete(`/api/fs/pages/${publishToDelete}`);
+                        await apiClient.delete(api.fs(`pages/${publishToDelete}`));
                         setPublishedPages(prev => prev.filter(x => x.slug !== publishToDelete));
                     } finally {
                         setPublishToDelete(null);
@@ -2029,7 +1949,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 onConfirm={async () => {
                     if (!shareToDelete) return;
                     try {
-                        await axios.delete(`/api/fs/shares/${shareToDelete}`);
+                        await apiClient.delete(api.fs(`shares/${shareToDelete}`));
                         setShares(prev => prev.filter(x => x.token !== shareToDelete));
                     } finally {
                         setShareToDelete(null);

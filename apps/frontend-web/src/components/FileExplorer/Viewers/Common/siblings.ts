@@ -7,6 +7,8 @@
 // Viewers kept re-implementing the normalization (and several only handled the
 // authenticated shape, so share links silently lost every texture).
 
+import { api, apiFetchOptional } from '../../../../lib/api';
+
 export interface SiblingEntry {
     name: string;
     fileUuid: string;
@@ -48,8 +50,8 @@ export const fetchSiblingIndex = async (
     const byName = new Map<string, string>();
     if (!url) return byName;
     try {
-        const res = await fetch(url, init);
-        if (!res.ok) return byName;
+        const res = await apiFetchOptional(url, init);
+        if (!res) return byName;
         for (const entry of normalizeChildrenListing(await res.json())) {
             if (entry.isDir || !entry.fileUuid) continue;
             byName.set(entry.name.toLowerCase(), entry.fileUuid);
@@ -84,4 +86,4 @@ export const isResolvedAssetUrl = (url: string) =>
     // A prefix test, not a URL being built: this asks whether a reference has
     // already been resolved against either API.
     // eslint-disable-next-line no-restricted-syntax
-    url.startsWith('/api/fs/files/') || url.startsWith('/api/v1/public/shares/');
+    url.startsWith(api.fs('files/')) || url.startsWith(api.public('shares/'));

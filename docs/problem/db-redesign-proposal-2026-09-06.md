@@ -5,7 +5,7 @@
 
 対象: `apps/backend-rs/src/stores/*.rs` が同一ファイル `metadata.db` に作る全テーブル
 (inode 系 11 表、photo 系 18 表、media 2 表、task 3 表、dedup 2 表。移行専用の `photo_roots` / `*_migrated` は除く) と `system_config.db` の `config`。
-先行レビュー `docs/db-design-review-2026-09-06.md` の個別指摘は既に一部修正済み。本書はその上位にある
+先行レビュー (`db-design-review-2026-09-06.md`、全項目解決済みのため削除) の個別指摘は既に修正済み。本書はその上位にある
 「設計そのものが理にかなっているか」の判定と、互換を捨てた場合の到達形。
 
 ## 結論

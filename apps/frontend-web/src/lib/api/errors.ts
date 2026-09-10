@@ -1,0 +1,133 @@
+/**
+ * One shape for "the request failed", and one place that decides what kind of
+ * failure it was.
+ *
+ * Before this, 44 files each re-derived `error.response?.status`,
+ * `error.response?.data?.error`, "is this a network error or a 500", and
+ * whether a 404 with `setup_required` meant the instance was unconfigured.
+ * They did not all agree.
+ *
+ * Pure: no axios import, no React. `client.ts` feeds it what it saw.
+ */
+
+export type ApiFailureKind =
+    /** No response at all: offline, DNS, connection refused, CORS. */
+    | 'network'
+    /** The request was cancelled by the caller (an AbortSignal fired). */
+    | 'canceled'
+    /** The request outlived its timeout. */
+    | 'timeout'
+    /** 401/403 — not signed in, or signed in without the rights. */
+    | 'auth'
+    /** 4xx other than auth — the request itself was wrong. */
+    | 'client'
+    /** 5xx, or a proxy that could not reach the backend. */
+    | 'server';
+
+export interface ApiErrorInit {
+    kind: ApiFailureKind;
+    status?: number;
+    /** The backend's machine-readable `error` field, when it sent one. */
+    code?: string;
+    /** Human-readable text, already unwrapped from whatever shape it came in. */
+    message: string;
+    url?: string;
+    method?: string;
+    cause?: unknown;
+}
+
+export class ApiError extends Error {
+    readonly kind: ApiFailureKind;
+    readonly status?: number;
+    readonly code?: string;
+    readonly url?: string;
+    readonly method?: string;
+
+    constructor(init: ApiErrorInit) {
+        super(init.message, { cause: init.cause });
+        this.name = 'ApiError';
+        this.kind = init.kind;
+        this.status = init.status;
+        this.code = init.code;
+        this.url = init.url;
+        this.method = init.method;
+    }
+
+    /** True when signing in again could plausibly fix it. */
+    get isAuthFailure() {
+        return this.kind === 'auth';
+    }
+
+    /** True when the backend is unreachable rather than refusing. */
+    get isOffline() {
+        return this.kind === 'network';
+    }
+}
+
+export const isApiError = (error: unknown): error is ApiError => error instanceof ApiError;
+
+/** Classify a status code. Callers with no status pass `undefined`. */
+export const classifyStatus = (status: number | undefined): ApiFailureKind => {
+    if (status === undefined) return 'network';
+    if (status === 401 || status === 403) return 'auth';
+    if (status >= 500) return 'server';
+    if (status >= 400) return 'client';
+    // A 2xx/3xx reaching the error path is a transport problem, not the
+    // server refusing.
+    return 'network';
+};
+
+/**
+ * Pull a message out of whatever the backend returned.
+ *
+ * The API answers with a bare string in some places, `{ error }` in others
+ * and `{ detail }` in a third set. Every caller that did this by hand handled
+ * a different subset and fell back to "[object Object]" for the rest.
+ */
+export const extractMessage = (data: unknown, fallback: string): string => {
+    if (typeof data === 'string' && data.trim()) return data;
+    if (data && typeof data === 'object') {
+        const record = data as Record<string, unknown>;
+        for (const key of ['detail', 'error', 'message'] as const) {
+            const value = record[key];
+            if (typeof value === 'string' && value.trim()) return value;
+        }
+    }
+    return fallback;
+};
+
+/** The backend's machine-readable code, e.g. `setup_required`. */
+export const extractCode = (data: unknown): string | undefined => {
+    if (data && typeof data === 'object') {
+        const value = (data as Record<string, unknown>).error;
+        if (typeof value === 'string' && value.trim()) return value;
+    }
+    return undefined;
+};
+
+/** HTTP methods that can be replayed without changing anything. */
+const IDEMPOTENT_METHODS = new Set(['get', 'head', 'options']);
+
+/**
+ * Whether a failed request is worth retrying.
+ *
+ * Only idempotent methods, and only for failures a retry could actually fix:
+ * a dropped connection, a proxy 502/503/504, or a 429. A 500 is deliberately
+ * excluded — the backend answered, and answering again usually costs the user
+ * time without changing the outcome.
+ */
+export const shouldRetry = (
+    error: Pick<ApiError, 'kind' | 'status'>,
+    method: string | undefined,
+    attempt: number,
+    maxAttempts: number
+): boolean => {
+    if (attempt >= maxAttempts) return false;
+    if (!IDEMPOTENT_METHODS.has((method ?? 'get').toLowerCase())) return false;
+    if (error.kind === 'canceled' || error.kind === 'auth' || error.kind === 'client') return false;
+    if (error.kind === 'network' || error.kind === 'timeout') return true;
+    return error.status === 429 || error.status === 502 || error.status === 503 || error.status === 504;
+};
+
+/** Exponential backoff with a cap, in milliseconds. */
+export const retryDelayMs = (attempt: number) => Math.min(250 * 2 ** (attempt - 1), 2_000);

@@ -111,33 +111,13 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                     }}
                 >
                     <button
+                        className="ui-dark-menu-row"
                         type="button"
                         role="menuitem"
                         onClick={(event) => {
                             event.stopPropagation();
                             setOpen(false);
                             onLoadOriginal();
-                        }}
-                        style={{
-                            width: '100%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            padding: '10px 12px',
-                            border: 'none',
-                            borderRadius: '8px',
-                            background: 'transparent',
-                            color: 'var(--text-primary)',
-                            cursor: 'pointer',
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            textAlign: 'left',
-                        }}
-                        onMouseEnter={(event) => {
-                            event.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)';
-                        }}
-                        onMouseLeave={(event) => {
-                            event.currentTarget.style.background = 'transparent';
                         }}
                     >
                         <span>

@@ -3,6 +3,7 @@ import { Loader2, FileText, X, Captions } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 type TranscriptChunk = {
     text: string;
@@ -118,13 +119,9 @@ const isTranscriptUnit = (unit: AiIndexUnit | null | undefined) => {
 // (media_transcriptions) exactly once; the AI index summary no longer
 // carries them, so there is no fallback URL.
 const loadTranscriptReport = async (fileUuid: string, shareToken?: string) => {
-    const response = await fetch(buildTranscriptUrl(fileUuid, shareToken), {
+    const response = await apiFetch(buildTranscriptUrl(fileUuid, shareToken), {
         credentials: 'include',
     });
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-
     const report = (await response.json()) as AiIndexReport;
     const transcriptUnits = (report?.units || []).filter(isTranscriptUnit);
     if (transcriptUnits.length === 0) {

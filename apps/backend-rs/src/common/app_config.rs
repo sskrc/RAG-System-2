@@ -1,5 +1,5 @@
 use crate::common::config::{
-    default_ai_endpoints_json, DEFAULT_AI_INDEX_BATCH_SIZE,
+    default_ai_endpoints_json, default_external_services_json, DEFAULT_AI_INDEX_BATCH_SIZE,
     DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
     DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
     DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
@@ -35,6 +35,7 @@ pub struct AppConfig {
     pub ai_index_video_frame_interval_seconds: u64,
     pub ai_index_batch_size: u64,
     pub ai_endpoints: String,
+    pub external_services: String,
     pub ollama_chat_model: String,
     pub ollama_vision_model: String,
     pub photo_preview_max_edge: u32,
@@ -79,6 +80,7 @@ impl Default for AppConfig {
             ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
             ai_index_batch_size: DEFAULT_AI_INDEX_BATCH_SIZE,
             ai_endpoints: default_ai_endpoints_json(),
+            external_services: default_external_services_json(),
             ollama_chat_model: "llama3.2:3b".to_string(),
             ollama_vision_model: "llava:7b".to_string(),
             photo_preview_max_edge: DEFAULT_PHOTO_PREVIEW_MAX_EDGE,

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { api } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   Save,
@@ -25,6 +26,7 @@ import { AI_ENDPOINT_SERVICES, parseAiEndpoints } from '../../types/config';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { applyBrandingFavicon } from '../../utils/favicon';
+import ExternalServicesSection from './ExternalServicesSection';
 
 const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false }: any) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -346,7 +348,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     }));
 
     try {
-      const redirectUri = `${window.location.origin}/api/google-drive/oauth/callback`;
+      const redirectUri = `${window.location.origin}${api.googleDriveOAuthCallback()}`;
       const { auth_url } = await startGoogleDriveOAuth({
         client_id: backend.google_client_id,
         client_secret: backend.google_client_secret,
@@ -483,7 +485,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <h3 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)', margin: 0 }}>
             <Database size={22} /> {t('setup.sections.backends', 'Storage Backends (Virtual Root)')}
           </h3>
-          <button type="button" onClick={addBackend} className="ui-action-button" style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '10px', color: 'var(--info)', cursor: 'pointer', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
+          <button type="button" onClick={addBackend} style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '10px', color: 'var(--info)', cursor: 'pointer', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
             <Plus size={16} /> {t('setup.fields.addBackend', 'Add Backend')}
           </button>
         </div>
@@ -1159,6 +1161,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             />
           </div>
         </div>
+      </div>
+
+      <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
+        <ExternalServicesSection
+          value={config.external_services}
+          onChange={(next) => setConfig((prev) => ({ ...prev, external_services: next }))}
+          padding={formPadding}
+          isMobile={isMobile}
+        />
       </div>
 
       {mode === 'bootstrap' && (

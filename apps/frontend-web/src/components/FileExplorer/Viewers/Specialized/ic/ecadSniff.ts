@@ -1,9 +1,14 @@
-// Which KiCad format a file actually holds.
+// Which ECAD format a file actually holds.
 //
-// Several KiCad extensions are shared with other tools — `.sch` is also xschem
-// and Eagle, `.sym` is xschem, `.lib` is anything from a VHDL library to an
-// MSVC import library, `.net` is any netlist — so the viewer decides from the
-// content and falls back to a plain text view when it is not KiCad after all.
+// Several extensions are shared between tools — `.sch` is KiCad, EAGLE and
+// xschem, `.sym` is xschem, `.lib` is anything from a VHDL library to an MSVC
+// import library, `.net` is any netlist, `.brd` is EAGLE or a pre-6 KiCad
+// board — so the viewer decides from the content and falls back to a plain text
+// view when it recognises nothing.
+//
+// These are deliberately cheap string tests with no parser behind them: the
+// dispatcher runs them before it knows which (large, lazily loaded) parser the
+// file needs.
 
 import { extOf } from './kicadSexpr';
 
@@ -55,7 +60,12 @@ export function sniffKicad(name: string, text: string): KicadKind | null {
     return null;
 }
 
-/** True when the text looks like it came from a binary file rather than a KiCad source. */
+/** Autodesk EAGLE XML, file format v6 and later. */
+export function looksLikeEagle(src: string): boolean {
+    return /<eagle[\s>]/i.test(src.slice(0, 4000));
+}
+
+/** True when the text looks like it came from a binary file rather than an ECAD source. */
 export function looksBinary(text: string): boolean {
     const head = text.slice(0, 2000);
     let ctrl = 0;

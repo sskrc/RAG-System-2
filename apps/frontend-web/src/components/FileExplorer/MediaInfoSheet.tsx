@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
+import { api } from '../../lib/api';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
@@ -195,7 +196,7 @@ interface MediaInfoSheetProps {
     sessionRotationDegrees?: number;
 }
 
-const faceThumbnailUrlById = (faceId: number) => `/api/fs/photos/faces/${faceId}/thumbnail`;
+const faceThumbnailUrlById = (faceId: number) => api.fs(`photos/faces/${faceId}/thumbnail`);
 
 const ORIENTATION_DEGREES_BY_LABEL: Record<string, number> = {
     'Horizontal (normal)': 0,
@@ -725,7 +726,7 @@ const FaceActionOverlay: React.FC<{
                 <div
                     role="presentation"
                     onPointerDown={onClose}
-                    style={{ position: 'fixed', inset: 0, zIndex: 12040 }}
+                    style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-over-viewer-backdrop)' }}
                 />
                 <motion.div
                     role="menu"
@@ -735,7 +736,7 @@ const FaceActionOverlay: React.FC<{
                     className="glass no-preview-zoom"
                     style={{
                         position: 'fixed',
-                        zIndex: 12041,
+                        zIndex: 'var(--z-over-viewer-menu)',
                         left,
                         top,
                         width: menuWidth,
@@ -891,7 +892,7 @@ const FaceActionOverlay: React.FC<{
             left: viewport.offsetLeft,
             width: viewport.width || fallbackViewportWidth,
             height: viewport.height || fallbackViewportHeight,
-            zIndex: 12050,
+            zIndex: 'var(--z-over-viewer-sheet)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -901,18 +902,13 @@ const FaceActionOverlay: React.FC<{
         }}>
             <ShortcutModalScope />
             <motion.div
-                className="modal-backdrop"
+                className="modal-backdrop modal-backdrop--nested"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 onClick={() => {
                     if (!busy) onClose();
                 }}
-                style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: 'var(--overlay-scrim)',
-                    backdropFilter: 'blur(8px)',
-                }}
+                style={{ '--backdrop-blur': '8px' }}
             />
             <motion.div
                 role="dialog"
@@ -920,24 +916,9 @@ const FaceActionOverlay: React.FC<{
                 aria-label={dialogTitle}
                 initial={{ opacity: 0, scale: 0.96, y: 14 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                className="modal-content glass"
+                className="modal-sheet modal-sheet--nested"
                 onClick={(event) => event.stopPropagation()}
-                style={{
-                    position: 'relative',
-                    zIndex: 1,
-                    width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)',
-                    maxHeight: viewport.height > 0
-                        ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px`
-                        : 'min(720px, calc(var(--app-viewport-height) - 36px))',
-                    boxSizing: 'border-box',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    borderRadius: '18px',
-                    border: '1px solid var(--border-color)',
-                    background: 'color-mix(in srgb, var(--surface-color) 97%, #0b1020)',
-                    boxShadow: '0 28px 70px rgba(0,0,0,0.48)',
-                    overflow: 'hidden',
-                }}
+                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))', background: 'color-mix(in srgb, var(--surface-color) 97%, #0b1020)' }}
             >
                 <div style={{
                     display: 'flex',
@@ -1543,7 +1524,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 padding: isInline ? '0' : '0 18px calc(18px + env(safe-area-inset-bottom))',
                 overflowY: 'auto',
                 WebkitOverflowScrolling: 'touch',
-            }} className="media-info-inline__scroll scrollbar-hidden">
+            }} className="scrollbar-hidden">
                 {hasOverview && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{

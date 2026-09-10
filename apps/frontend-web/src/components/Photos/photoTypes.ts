@@ -1,0 +1,78 @@
+import type { PhotoAsset } from './photoShared';
+
+/**
+ * Shapes the photo views pass between each other.
+ *
+ * Extracted from `PhotoExplorer.tsx` when its leaf components moved into
+ * their own files: they need these types, and importing them back from
+ * PhotoExplorer would be a cycle.
+ */
+
+export interface PhotoFace {
+  id: number;
+  asset_id: number;
+  frame_ms?: number | null;
+  cluster_id?: number | null;
+  cluster_key?: string | null;
+  effective_cluster_id?: number | null;
+  effective_cluster_key?: string | null;
+  person_id?: number | null;
+  person_name?: string | null;
+  person_is_unnamed?: boolean;
+  detector_face_id?: string | null;
+  bbox_x: number;
+  bbox_y: number;
+  bbox_w: number;
+  bbox_h: number;
+  confidence?: number | null;
+  manual_status: string;
+}
+
+export interface PhotoAssetDetail {
+  asset: PhotoAsset;
+  faces: PhotoFace[];
+}
+
+export interface PhotoPerson {
+  id: number;
+  display_name: string;
+  is_unnamed?: boolean;
+  aliases: string[];
+  primary_cluster_id?: number | null;
+  representative_face_id?: number | null;
+  cluster_ids: number[];
+  cluster_keys: string[];
+  asset_count: number;
+  face_count: number;
+}
+
+export const visiblePhotoPersonName = (person: PhotoPerson) => (
+  person.is_unnamed ? '' : person.display_name
+);
+
+export interface SimilarityItem {
+  asset: PhotoAsset;
+  score?: number | null;
+  rank?: number | null;
+}
+
+export interface SimilarityGroup {
+  id: number;
+  reason: string;
+  score?: number | null;
+  status: string;
+  representative_asset_id?: number | null;
+  items: SimilarityItem[];
+}
+
+export interface FaceCluster {
+  id: number;
+  cluster_key: string;
+  representative_asset_id?: number | null;
+  representative_face_id?: number | null;
+  face_count: number;
+  asset_count: number;
+  status: string;
+  person_id?: number | null;
+  person_name?: string | null;
+}

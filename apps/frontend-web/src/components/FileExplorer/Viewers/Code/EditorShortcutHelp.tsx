@@ -35,14 +35,14 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
             <ShortcutModalScope onClose={onClose} />
             <div
                 onClick={onClose}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)', zIndex: 9999 }}
+                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)', zIndex: 'var(--z-overlay-backdrop)' }}
             />
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('editorShortcuts.title', 'キーボードショートカット')}
                 style={{
-                    position: 'fixed', inset: 0, zIndex: 10000, display: 'flex',
+                    position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
                     alignItems: 'center', justifyContent: 'center', padding: '16px', pointerEvents: 'none',
                 }}
             >

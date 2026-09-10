@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
+import { api, apiFetchOptional } from '../../../../lib/api';
 
 /**
  * Collaborative editing session manager.
@@ -113,7 +114,7 @@ const collabWebSocketUrl = (fileUuid: string, clientId: string) => {
         // Collaborative editing is authenticated-only; there is no public share
         // equivalent of the editor socket.
         // eslint-disable-next-line no-restricted-syntax
-        `/api/fs/files/${encodeURIComponent(fileUuid)}/editor/ws?client_id=${encodeURIComponent(clientId)}`,
+        api.fs(`files/${encodeURIComponent(fileUuid)}/editor/ws?client_id=${encodeURIComponent(clientId)}`),
         window.location.href
     );
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -459,13 +460,13 @@ export class CollabSession {
     async save(): Promise<boolean> {
         // Same as the socket above: an authenticated-only write path.
         // eslint-disable-next-line no-restricted-syntax
-        const response = await fetch(`/api/fs/files/${encodeURIComponent(this.fileUuid)}/editor/save`, {
+        const response = await apiFetchOptional(api.fs(`files/${encodeURIComponent(this.fileUuid)}/editor/save`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
             body: JSON.stringify({ client_id: this.clientId }),
         });
-        if (!response.ok) return false;
+        if (!response) return false;
         try {
             const data = await response.json();
             if (typeof data?.content === 'string') {

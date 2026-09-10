@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import axios from 'axios';
+import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Check, MapPin, Trash2, X } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { useExternalService, useExternalServices } from '../../config';
+import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 
 export interface GpsBoundsValue {
   min_lat: number;
@@ -41,6 +43,8 @@ const countPointsInBounds = (points: GeoPoint[], bounds: L.LatLngBounds) => {
    themed tokens would put dark text on these permanently dark chips. */
 const MAP_PICKER_STYLES = `
 .photo-map-picker { width: 100%; height: 100%; background: #0b0d16; outline: none; }
+.photo-map-picker-tiles-missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 500; }
+.photo-map-picker-tiles-missing > * { pointer-events: auto; max-width: 420px; height: auto; background: rgba(11, 13, 22, 0.88); border: 1px solid var(--border-color); border-radius: 12px; }
 .photo-map-picker .leaflet-tile-pane { filter: brightness(0.78) saturate(0.72) contrast(1.02); }
 .photo-map-picker .leaflet-control-attribution { background: rgba(11,13,22,0.72); color: rgba(255,255,255,0.55); }
 .photo-map-picker .leaflet-control-attribution a { color: rgba(147,197,253,0.85); }
@@ -64,6 +68,11 @@ const MapAreaPicker: React.FC<{
   const mapRef = useRef<L.Map | null>(null);
   const geoPointsRef = useRef<GeoPoint[] | null>(null);
   const [visibleCount, setVisibleCount] = useState<number | null>(null);
+
+  const tileService = useExternalService('mapTiles');
+  const { config: externalServices } = useExternalServices();
+  const tileUrl = tileService.available ? tileService.url : null;
+  const tileAttribution = externalServices.mapTileAttribution;
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -89,7 +98,7 @@ const MapAreaPicker: React.FC<{
     if (geoPointsRef.current) {
       refreshCount();
     } else {
-      axios
+      apiClient
         .get<{ geo_assets?: GeoPoint[] }>(`${apiBasePath}/places`)
         .then(({ data }) => {
           if (cancelled) return;
@@ -107,14 +116,17 @@ const MapAreaPicker: React.FC<{
 
   useEffect(() => {
     if (!isOpen) return undefined;
+    // Wait for the tile settings before building the map, so an instance with
+    // external access off never requests a tile. Area selection itself is
+    // local and works with or without a basemap.
+    if (tileService.isLoading) return undefined;
     const node = containerRef.current;
     if (!node) return undefined;
 
     const map = L.map(node, { zoomControl: true, worldCopyJump: true, minZoom: 1 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    if (tileUrl) {
+      L.tileLayer(tileUrl, { maxZoom: 19, attribution: tileAttribution }).addTo(map);
+    }
 
     if (bounds) {
       const rect = L.latLngBounds(
@@ -148,10 +160,11 @@ const MapAreaPicker: React.FC<{
       map.remove();
       mapRef.current = null;
     };
-    // The map is rebuilt each time the modal opens; the rectangle reflects the
-    // bounds that were active at open time.
+    // The map is rebuilt each time the modal opens (and whenever the tile
+    // provider changes); the rectangle reflects the bounds that were active at
+    // open time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, tileService.isLoading, tileUrl, tileAttribution]);
 
   const applyVisibleArea = () => {
     const map = mapRef.current;
@@ -177,20 +190,14 @@ const MapAreaPicker: React.FC<{
     <>
       <div
         className="modal-backdrop"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'var(--overlay-scrim)',
-          backdropFilter: 'blur(10px)',
-          zIndex: 9999,
-        }}
+        style={{ '--backdrop-blur': '10px' }}
         onClick={onClose}
       />
       <div
         style={{
           position: 'fixed',
           inset: 0,
-          zIndex: 10000,
+          zIndex: 'var(--z-overlay)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -225,7 +232,7 @@ const MapAreaPicker: React.FC<{
             }}
           >
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'white', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <MapPin size={16} />
                 {t('photos.mapFilter.title', 'Select map area')}
               </h3>
@@ -252,6 +259,11 @@ const MapAreaPicker: React.FC<{
 
           <div style={{ position: 'relative', height: isMobile ? 'min(52vh, 420px)' : 'min(58vh, 480px)', minHeight: '260px' }}>
             <div ref={containerRef} className="photo-map-picker" />
+            {!tileService.isLoading && !tileService.available && (
+              <div className="photo-map-picker-tiles-missing">
+                <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
+              </div>
+            )}
             {visibleCount !== null && (
               <div
                 style={{

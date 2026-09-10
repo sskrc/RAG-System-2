@@ -461,6 +461,16 @@ function drawLabel(ctx: CanvasRenderingContext2D, l: SchLabel, px: number, k: nu
 }
 
 function drawFrame(ctx: CanvasRenderingContext2D, D: SchDoc, px: number, k: number): void {
+    if (D.paperless) {
+        // Imported sheets carry their own border or none at all; there is no
+        // KiCad page or title block to draw around them.
+        const f = D.frame;
+        if (!f) return;
+        ctx.strokeStyle = SC.frame;
+        ctx.lineWidth = Math.max(px, 0.2);
+        ctx.strokeRect(f[0], f[1], f[2] - f[0], f[3] - f[1]);
+        return;
+    }
     const w = D.paper.w, h = D.paper.h;
     ctx.strokeStyle = SC.frame;
     ctx.lineWidth = Math.max(px, 0.2);

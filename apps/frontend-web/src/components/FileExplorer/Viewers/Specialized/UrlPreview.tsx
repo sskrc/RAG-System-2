@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2, AlertCircle, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
+import { apiFetch } from '../../../../lib/api';
 
 interface UrlPreviewProps {
     fileUuid: string;
@@ -22,8 +23,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         const fetchUrl = async () => {
             setLoading(true);
             try {
-                const response = await fetch(contentUrl(fileUuid));
-                if (!response.ok) throw new Error('Failed to fetch file content');
+                const response = await apiFetch(contentUrl(fileUuid));
                 const text = await response.text();
                 setRawContent(text);
 
@@ -71,7 +71,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (error) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--error-color)', padding: '20px', minHeight: compact ? '100px' : '200px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)', padding: '20px', minHeight: compact ? '100px' : '200px' }}>
                 <AlertCircle size={compact ? 24 : 48} />
                 {!compact && <p style={{ marginTop: '12px' }}>{error}</p>}
             </div>

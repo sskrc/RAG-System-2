@@ -19,39 +19,20 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
         <AnimatePresence>
             {isOpen && (
                 <motion.div
-                    className="modal-backdrop"
+                    className="modal-backdrop modal-backdrop--center"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     onClick={onClose}
-                    style={{
-                        position: 'fixed',
-                        inset: 0,
-                        zIndex: 9999,
-                        background: 'rgba(0,0,0,0.6)',
-                        backdropFilter: 'blur(4px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '20px'
-                    }}
+                    style={{ padding: '20px' }}
                 >
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content"
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            width: '420px',
-                            maxWidth: '100%',
-                            padding: '32px',
-                            borderRadius: '20px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--bg-elevated)',
-                            boxShadow: 'var(--shadow-lg)',
-                            color: 'var(--text-primary)'
-                        }}
+                        style={{ width: '420px' }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center', textAlign: 'center' }}>
                             <div style={{
@@ -79,6 +60,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', marginTop: '8px' }}>
                                 <button
+                                    className="ui-brighten-hover"
                                     onClick={onSaveAndClose}
                                     style={{
                                         width: '100%',
@@ -97,8 +79,6 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                         boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
                                         transition: 'all 0.2s'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(1.1)'}
-                                    onMouseLeave={(e) => e.currentTarget.style.filter = 'none'}
                                 >
                                     <Save size={18} />
                                     {t('preview.saveAndClose') || 'Save and Close'}
@@ -106,50 +86,18 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
 
                                 <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
                                     <button
+                                        className="ui-danger-soft"
                                         onClick={onDiscard}
-                                        style={{
-                                            flex: 1,
-                                            padding: '12px',
-                                            borderRadius: '12px',
-                                            border: '1px solid var(--danger-border)',
-                                            background: 'var(--danger-soft)',
-                                            color: 'var(--danger)',
-                                            cursor: 'pointer',
-                                            fontSize: '14px',
-                                            fontWeight: 500,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            gap: '8px',
-                                            transition: 'all 0.2s'
-                                        }}
-                                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
+                                        style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid var(--danger-border)', fontSize: '14px', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
                                     >
                                         <LogOut size={16} />
                                         {t('preview.discardAndClose') || 'Discard Changes'}
                                     </button>
 
                                     <button
+                                        className="ui-neutral-action"
                                         onClick={onClose}
-                                        style={{
-                                            flex: 1,
-                                            padding: '12px',
-                                            borderRadius: '12px',
-                                            border: '1px solid var(--border-color)',
-                                            background: 'var(--surface-hover)',
-                                            color: 'var(--text-primary)',
-                                            cursor: 'pointer',
-                                            fontSize: '14px',
-                                            fontWeight: 500,
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            gap: '8px',
-                                            transition: 'all 0.2s'
-                                        }}
-                                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--surface-active)'}
-                                        onMouseLeave={(e) => e.currentTarget.style.background = 'var(--surface-hover)'}
+                                        style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid var(--border-color)', fontSize: '14px', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
                                     >
                                         <X size={16} />
                                         {t('common.cancel') || 'Cancel'}

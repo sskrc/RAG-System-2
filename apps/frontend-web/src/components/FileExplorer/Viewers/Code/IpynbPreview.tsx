@@ -3,6 +3,7 @@ import Editor from '@monaco-editor/react';
 import { useTranslation } from 'react-i18next';
 import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
 import { useFileUrls } from '../Common/ShareContext';
+import { apiFetch } from '../../../../lib/api';
 
 interface IpynbCell {
     cell_type: 'markdown' | 'code' | 'raw';
@@ -35,8 +36,7 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, share
     React.useEffect(() => {
         const fetchContent = async () => {
             try {
-                const response = await fetch(contentUrl(fileUuid));
-                if (!response.ok) throw new Error('Failed to fetch notebook content');
+                const response = await apiFetch(contentUrl(fileUuid));
                 const json = await response.json();
                 setData(json);
             } catch (err: any) {
@@ -82,7 +82,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 
     if (cell.cell_type === 'markdown') {
         return (
-            <div className="ipynb-markdown-cell mb-6" style={{ padding: '8px 48px' }}>
+            <div className="mb-6" style={{ padding: '8px 48px' }}>
                 <GrowiMarkdownPreview content={source} variant="light" />
             </div>
         );
@@ -90,7 +90,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 
     if (cell.cell_type === 'code') {
         return (
-            <div className="ipynb-code-cell" style={{ marginBottom: '24px' }}>
+            <div style={{ marginBottom: '24px' }}>
                 <div className="flex gap-2">
                     <div className="text-muted" style={{ width: '40px', fontSize: '12px', textAlign: 'right', paddingTop: '10px', fontFamily: 'monospace' }}>
                         In [{cell.execution_count || ' '}]

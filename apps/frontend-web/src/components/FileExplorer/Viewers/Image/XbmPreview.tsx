@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { ZoomIn, ZoomOut, RefreshCw, Maximize2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
@@ -74,7 +74,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
         const fetchXbm = async () => {
             setLoading(true);
             try {
-                const response = await axios.get(contentUrl(fileUuid), {
+                const response = await apiClient.get(contentUrl(fileUuid), {
                     responseType: 'text'
                 });
 
@@ -179,7 +179,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
     );
 
     if (error) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--accent-red)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)' }}>
             {error}
         </div>
     );

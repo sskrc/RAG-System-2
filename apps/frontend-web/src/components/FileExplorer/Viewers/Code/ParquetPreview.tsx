@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Table2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { apiFetch } from '../../../../lib/api';
 
 // Apache Parquet table preview via hyparquet (pure JS, reads column chunks
 // on demand). Rows are paginated to keep large files responsive.
@@ -51,8 +52,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const data = await res.arrayBuffer();
                 if (cancelled) return;
 

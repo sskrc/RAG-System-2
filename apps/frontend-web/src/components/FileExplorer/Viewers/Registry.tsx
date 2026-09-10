@@ -1,5 +1,6 @@
 import React from 'react';
 import * as utils from '../../../utils/fileUtils';
+import { FILE_KIND_EXTENSIONS, extensionOf, type FileKind } from '../../../utils/fileExtensions';
 import { buildContentUrl } from './Common/fileUrls';
 
 export interface ViewerProps {
@@ -24,10 +25,30 @@ export interface ViewerProps {
 
 export interface ViewerDefinition {
     id: string;
+    /**
+     * Every extension this viewer could claim, used to build the lookup index
+     * in `findViewer`. It narrows the candidates; `test` still decides, so a
+     * viewer that also inspects rich metadata keeps working.
+     *
+     * Omit it only when a match cannot depend on the extension alone. Such a
+     * viewer is consulted for every file, which is correct but linear — hence
+     * `viewerExtensionCoverage()` and its test, which fail if a declaration
+     * is narrower than the `test` it guards.
+     */
+    extensions?: readonly string[];
     test: (filename: string, richMetadata?: any) => boolean;
     component: React.LazyExoticComponent<React.FC<any>>;
     propsMapper: (common: any) => any;
 }
+
+/**
+ * Shorthand for declaring `extensions` from the file-kind table. Deduplicated,
+ * because kinds overlap (`edaSchematic` and `xschem` both claim `.sch`) and a
+ * viewer listing the same extension twice would read as a conflict.
+ */
+const fromKinds = (...kinds: FileKind[]): readonly string[] => [
+    ...new Set(kinds.flatMap((kind) => FILE_KIND_EXTENSIONS[kind] as readonly string[])),
+];
 
 /**
  * Share props every viewer receives, whatever its propsMapper returns.
@@ -99,60 +120,69 @@ const HarPreview = React.lazy(() => import('./Code/HarPreview'));
 const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
 const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
 const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
-const KiCadPreview = React.lazy(() => import('./Specialized/KiCadPreview'));
+const EcadPreview = React.lazy(() => import('./Specialized/EcadPreview'));
 const EdaSchematicPreview = React.lazy(() => import('./Specialized/EdaSchematicPreview'));
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
     {
         id: 'psd',
+        extensions: fromKinds('psd'),
         test: (name) => utils.isPsdFile(name),
         component: PsdPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'xcf',
+        extensions: fromKinds('xcf'),
         test: (name) => utils.isXcfFile(name),
         component: XcfPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'xbm',
+        extensions: fromKinds('xbm'),
         test: (name) => utils.isXbmFile(name),
         component: XbmPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
     },
     {
         id: 'xpm',
+        extensions: fromKinds('xpm'),
         test: (name) => utils.isXpmFile(name),
         component: XpmPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
     },
     {
         id: 'netpbm',
+        extensions: fromKinds('netpbm'),
         test: (name) => utils.isNetpbmFile(name),
         component: NetpbmPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
     },
     {
         id: 'dds',
+        extensions: fromKinds('dds'),
         test: (name) => utils.isDdsFile(name),
         component: DdsPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, storageMode: c.file?.storage_mode })
     },
     {
         id: 'tga',
+        extensions: fromKinds('tga'),
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, storageMode: c.file?.storage_mode })
     },
     {
         id: 'torrent',
+        extensions: fromKinds('torrent'),
         test: (name) => utils.isTorrentFile(name),
         component: TorrentPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
     },
     {
         id: 'epub',
+        extensions: fromKinds('epub'),
         test: (name) => utils.isEpubFile(name),
         component: EpubPreview,
         propsMapper: (c) => ({
@@ -164,6 +194,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'comic',
+        extensions: fromKinds('comicArchive'),
         test: (name) => utils.isComicArchiveFile(name),
         component: ComicViewer,
         propsMapper: (c) => ({
@@ -175,6 +206,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'embedded-image',
+        extensions: fromKinds('embeddedPreview'),
         test: (name) => utils.isEmbeddedPreviewFile(name),
         component: EmbeddedImagePreview,
         propsMapper: (c) => ({
@@ -186,6 +218,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'swf',
+        extensions: fromKinds('swf'),
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
         propsMapper: (c) => ({
@@ -197,6 +230,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'tracker',
+        extensions: fromKinds('trackerAudio'),
         test: (name) => utils.isTrackerAudioFile(name),
         component: TrackerPlayer,
         propsMapper: (c) => ({
@@ -208,6 +242,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'email',
+        extensions: fromKinds('email'),
         test: (name) => utils.isEmailFile(name),
         component: EmailPreview,
         propsMapper: (c) => ({
@@ -219,6 +254,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'calendar-contact',
+        extensions: fromKinds('calendar', 'vCard'),
         test: (name) => utils.isCalendarFile(name) || utils.isVCardFile(name),
         component: CalendarContactPreview,
         propsMapper: (c) => ({
@@ -230,6 +266,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'certificate',
+        extensions: fromKinds('certificate'),
         test: (name) => utils.isCertificateFile(name),
         component: CertificatePreview,
         propsMapper: (c) => ({
@@ -241,6 +278,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'parquet',
+        extensions: fromKinds('parquet'),
         test: (name) => utils.isParquetFile(name),
         component: ParquetPreview,
         propsMapper: (c) => ({
@@ -253,6 +291,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'vox',
+        extensions: fromKinds('vox'),
         test: (name) => utils.isVoxFile(name),
         component: VoxPreview,
         propsMapper: (c) => ({
@@ -264,6 +303,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'dxf',
+        extensions: fromKinds('dxf'),
         test: (name) => utils.isDxfFile(name),
         component: DxfPreview,
         propsMapper: (c) => ({
@@ -275,6 +315,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'vensim',
+        extensions: fromKinds('vensimModel'),
         test: (name) => utils.isVensimModelFile(name),
         component: VensimPreview,
         propsMapper: (c) => ({
@@ -286,6 +327,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'gds',
+        extensions: fromKinds('gds'),
         test: (name) => utils.isGdsFile(name),
         component: IcLayoutPreview,
         propsMapper: (c) => ({
@@ -297,8 +339,9 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'kicad',
+        extensions: fromKinds('kicad'),
         test: (name) => utils.isKicadFile(name),
-        component: KiCadPreview,
+        component: EcadPreview,
         propsMapper: (c) => ({
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
@@ -309,9 +352,11 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         })
     },
     {
-        // .sch / .sym / .lib / .net are shared by xschem, KiCad and others: the
-        // dispatcher reads the file and picks the viewer from its content.
+        // .sch / .sym / .lib / .net / .brd / .lbr are shared by xschem, KiCad,
+        // EAGLE and others: the dispatcher reads the file and picks the viewer
+        // from its content, falling back to plain text.
         id: 'eda-schematic',
+        extensions: fromKinds('edaSchematic', 'xschem'),
         test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
         component: EdaSchematicPreview,
         propsMapper: (c) => ({
@@ -325,6 +370,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'ai-pdf',
+        extensions: fromKinds('ai'),
         test: (name) => utils.isAiFile(name),
         component: AiPdfPreview,
         propsMapper: (c) => ({
@@ -336,6 +382,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'mhtml',
+        extensions: fromKinds('mhtml'),
         test: (name) => utils.isMhtmlFile(name),
         component: MhtmlPreview,
         propsMapper: (c) => ({
@@ -347,6 +394,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'msg',
+        extensions: fromKinds('msg'),
         test: (name) => utils.isMsgFile(name),
         component: MsgPreview,
         propsMapper: (c) => ({
@@ -358,6 +406,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'gzip',
+        extensions: fromKinds('gzip'),
         test: (name) => utils.isGzipFile(name),
         component: GzipPreview,
         propsMapper: (c) => ({
@@ -369,6 +418,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'ebook',
+        extensions: [...fromKinds('ebook'), 'zip'],
         test: (name) => utils.isEbookFile(name),
         component: EbookPreview,
         propsMapper: (c) => ({
@@ -380,6 +430,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'excalidraw',
+        extensions: fromKinds('excalidraw'),
         test: (name) => utils.isExcalidrawFile(name),
         component: ExcalidrawPreview,
         propsMapper: (c) => ({
@@ -391,6 +442,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'djvu',
+        extensions: fromKinds('djvu'),
         test: (name) => utils.isDjvuFile(name),
         component: DjvuPreview,
         propsMapper: (c) => ({
@@ -402,6 +454,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'plist',
+        extensions: fromKinds('plist'),
         test: (name) => utils.isPlistFile(name),
         component: PlistPreview,
         propsMapper: (c) => ({
@@ -413,6 +466,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'har',
+        extensions: fromKinds('har'),
         test: (name) => utils.isHarFile(name),
         component: HarPreview,
         propsMapper: (c) => ({
@@ -424,6 +478,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'mpegts',
+        extensions: fromKinds('mpegTsVideo'),
         test: (name) => utils.isMpegTsVideoFile(name),
         component: MpegtsPlayer,
         propsMapper: (c) => ({
@@ -435,6 +490,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'playlist',
+        extensions: fromKinds('playlist'),
         test: (name) => utils.isPlaylistFile(name),
         component: PlaylistPreview,
         propsMapper: (c) => ({
@@ -448,6 +504,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'geomap',
+        extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'),
         test: (name) => utils.isGeoMapFile(name),
         component: GeoMapPreview,
         propsMapper: (c) => ({
@@ -459,18 +516,21 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'url',
+        extensions: fromKinds('url'),
         test: (name) => utils.isUrlFile(name),
         component: UrlPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
     },
     {
         id: 'x3d',
+        extensions: fromKinds('x3d'),
         test: (name) => utils.isX3dFile(name),
         component: X3dPreview,
         propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename, parentIno: c.file?.parent_id })
     },
     {
         id: 'step',
+        extensions: fromKinds('cad'),
         test: (name) => utils.isCadFile(name),
         component: StepPreview,
         propsMapper: (c) => ({
@@ -482,6 +542,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: '3d',
+        extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
         component: ThreeDPreview,
         propsMapper: (c) => ({ 
@@ -496,6 +557,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'gcode',
+        extensions: fromKinds('gCode'),
         test: (name) => utils.isGCodeFile(name),
         component: GCodeViewer,
         propsMapper: (c) => ({ 
@@ -507,6 +569,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'midi',
+        extensions: fromKinds('midi'),
         test: (name) => utils.isMidiFile(name),
         component: MidiDAWPlayer,
         propsMapper: (c) => ({ 
@@ -521,6 +584,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'musicxml',
+        extensions: fromKinds('musicXml'),
         test: (name) => utils.isMusicXmlFile(name),
         component: MusicXmlViewer,
         propsMapper: (c) => ({ 
@@ -533,6 +597,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'audio-analysis',
+        extensions: [...fromKinds('browserPlayableAudio'), 'webm'],
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
         component: AudioAnalysisPlayer,
         propsMapper: (c) => ({ 
@@ -545,6 +610,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'video-native',
+        extensions: ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'm4v', 'ogv'],
         test: (name, meta) => utils.isBrowserPlayableVideo(name) && !utils.isWebmAudioOnly(name, meta),
         component: VideoPlayer,
         propsMapper: (c) => ({
@@ -567,12 +633,17 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'sqlite',
+        extensions: fromKinds('sqlite'),
         test: (name) => utils.isSqliteFile(name),
         component: DatabasePreview,
         propsMapper: (c) => ({ uuid: c.actualFileUuid })
     },
     {
         id: 'netron',
+        // Plus the extensions isModelFile reaches through a compound suffix
+        // or an exact basename: `.onnx.data`, `.safetensors.index.json`,
+        // `pytorch_model.bin`, `serialized_exported_program.json`.
+        extensions: [...fromKinds('model'), 'data', 'json', 'bin'],
         test: (name) => utils.isModelFile(name),
         component: NetronPreview,
         propsMapper: (c) => ({
@@ -585,6 +656,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'scratch',
+        extensions: fromKinds('scratch'),
         test: (name) => utils.isScratchFile(name),
         component: ScratchPreview,
         propsMapper: (c) => ({
@@ -599,6 +671,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'ipynb',
+        extensions: fromKinds('ipynb'),
         test: (name) => utils.isIpynbFile(name),
         component: IpynbPreview,
         propsMapper: (c) => ({
@@ -610,6 +683,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'dicom',
+        extensions: fromKinds('dicom'),
         test: (name) => utils.isDicomFile(name),
         component: DicomPreview,
         propsMapper: (c) => ({
@@ -621,6 +695,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'vocaloid',
+        extensions: fromKinds('vocaloid'),
         test: (name) => utils.isVocaloidFile(name),
         component: VocaloidPreview,
         propsMapper: (c) => ({
@@ -632,6 +707,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'pdf',
+        extensions: fromKinds('pdf'),
         test: (name) => utils.isPdfFile(name),
         component: PdfPreview,
         propsMapper: (c) => ({
@@ -643,6 +719,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'office',
+        extensions: fromKinds('office'),
         test: (name) => utils.isOfficeFile(name),
         component: DocumentPreview,
         propsMapper: (c) => ({
@@ -655,6 +732,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'drawio',
+        extensions: fromKinds('drawio'),
         test: (name) => utils.isDrawioFile(name),
         component: DrawioPreview,
         propsMapper: (c) => ({
@@ -668,6 +746,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'mmd',
+        extensions: fromKinds('pmx'),
         test: (name) => utils.isPmxFile(name),
         component: MMDPreview,
         propsMapper: (c) => ({
@@ -678,6 +757,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'font',
+        extensions: fromKinds('font'),
         test: (name) => utils.isFontFile(name),
         component: FontPreview,
         propsMapper: (c) => ({
@@ -687,6 +767,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     },
     {
         id: 'v86',
+        extensions: fromKinds('virtualDisk'),
         test: (name) => utils.isVirtualDiskFile(name),
         component: V86Preview,
         propsMapper: (c) => ({
@@ -698,3 +779,62 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         })
     }
 ];
+
+/**
+ * Extension → the viewers that could claim it, in registry order.
+ *
+ * Resolution used to be `VIEWER_REGISTRY.find(v => v.test(name, meta))`: a
+ * linear scan over ~56 predicates, run on every render of the preview
+ * overlay. The index cuts that to the one or two viewers that declared the
+ * extension, plus any viewer that declared none (those cannot be indexed —
+ * see `ViewerDefinition.extensions`).
+ *
+ * Registry order is the tie-breaker for an extension two viewers claim, so
+ * candidate lists are built by filtering the registry rather than by
+ * appending, and `findViewer` still takes the first `test` that passes. The
+ * behaviour is identical to the scan; only the number of predicates called
+ * changes.
+ */
+const UNINDEXABLE_VIEWERS = VIEWER_REGISTRY.filter((viewer) => !viewer.extensions);
+
+const candidateCache = new Map<string, ViewerDefinition[]>();
+
+const candidatesFor = (extension: string): ViewerDefinition[] => {
+    const cached = candidateCache.get(extension);
+    if (cached) return cached;
+
+    const candidates = extension
+        ? VIEWER_REGISTRY.filter(
+            (viewer) => !viewer.extensions || viewer.extensions.includes(extension)
+        )
+        : UNINDEXABLE_VIEWERS;
+
+    candidateCache.set(extension, candidates);
+    return candidates;
+};
+
+/** The viewer that handles this file, or null to fall back to the built-ins. */
+export const findViewer = (
+    filename: string,
+    richMetadata?: unknown
+): ViewerDefinition | null =>
+    candidatesFor(extensionOf(filename)).find((viewer) => viewer.test(filename, richMetadata))
+    ?? null;
+
+/**
+ * Every extension any viewer declares, plus every extension in the file-kind
+ * table. The coverage test walks this to prove no declaration is narrower
+ * than the `test` it guards — a narrow declaration would make one format
+ * silently open in the wrong viewer, which is exactly the regression that
+ * kept this index from being built earlier.
+ */
+export const viewerExtensionCoverage = (): string[] => {
+    const all = new Set<string>();
+    for (const extensions of Object.values(FILE_KIND_EXTENSIONS)) {
+        for (const extension of extensions) all.add(extension);
+    }
+    for (const viewer of VIEWER_REGISTRY) {
+        for (const extension of viewer.extensions ?? []) all.add(extension);
+    }
+    return [...all].sort();
+};

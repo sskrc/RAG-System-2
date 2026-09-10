@@ -34,6 +34,7 @@ import SubtitlePreview from './SubtitlePreview';
 import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
+import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
 
@@ -304,6 +305,11 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         disposeShortcutsRef.current = null;
     }, []);
 
+    const runtimeErrorMessage = t(
+        'preview.textEditor.tsxRuntimeUnavailable',
+        'プレビュー用のランタイム (React) を読み込めませんでした。ページを再読み込みしても直らない場合は管理者に連絡してください。'
+    );
+
     const tsxPreviewContent = useMemo(() => {
         if (!isTsx) return '';
         try {
@@ -321,23 +327,38 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     <style>
         body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #fff; }
         #root { padding: 20px; }
+        .preview-runtime-error { color: #b45309; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 16px; line-height: 1.6; }
     </style>
     <script type="importmap">
     {
         "imports": {
-            "react": "https://esm.sh/react@19",
-            "react-dom/client": "https://esm.sh/react-dom@19/client",
-            "lucide-react": "https://esm.sh/lucide-react@0.475.0"
+            "react": "${TSX_PREVIEW_RUNTIME.react}",
+            "react-dom/client": "${TSX_PREVIEW_RUNTIME['react-dom/client']}",
+            "lucide-react": "${TSX_PREVIEW_RUNTIME['lucide-react']}"
         }
     }
     </script>
 </head>
 <body>
     <div id="root"></div>
+    <script>
+        // A module script whose imports fail to resolve reports nothing to the
+        // page, so an unreachable preview runtime just looks like an empty
+        // preview. Say so instead. The module below clears this the moment it
+        // starts running.
+        window.__runtimeTimer = setTimeout(function () {
+            document.getElementById('root').innerHTML =
+                '<div class="preview-runtime-error">' + ${JSON.stringify(runtimeErrorMessage)} + '</div>';
+        }, 8000);
+    </script>
     <script type="module">
         import React from 'react';
         import ReactDOM from 'react-dom/client';
         import * as Lucide from 'lucide-react';
+
+        // Import declarations are hoisted, so reaching this line already means
+        // the runtime resolved.
+        clearTimeout(window.__runtimeTimer);
         window.React = React;
         window.Lucide = Lucide;
 
@@ -369,7 +390,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             const message = e instanceof Error ? e.message : String(e);
             return `<html><body><pre style="color:red">${message}</pre></body></html>`;
         }
-    }, [value, isTsx]);
+    }, [value, isTsx, runtimeErrorMessage]);
 
     const csvData = useMemo(() => {
         if (!isCsv) return [];
@@ -596,7 +617,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             color: '#333',
             lineHeight: 1.6
         }}>
-            <div className="markdown-preview" style={{ maxWidth: '800px', margin: '0 auto' }}>
+            <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview content={value} variant="light" />
             </div>
         </div>
@@ -623,7 +644,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // Standalone diagram sources reuse the markdown pipeline's mermaid /
         // PlantUML fence renderers by wrapping the file in a code fence.
         <div style={{ height: '100%', overflowY: 'auto', padding: 'clamp(16px, 4vw, 32px)', background: '#fff', color: '#333' }}>
-            <div className="markdown-preview" style={{ maxWidth: '900px', margin: '0 auto' }}>
+            <div style={{ maxWidth: '900px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview
                     content={'```' + (isMermaid ? 'mermaid' : 'plantuml') + '\n' + value.replace(/```/g, '') + '\n```'}
                     variant="light"

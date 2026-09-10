@@ -81,6 +81,9 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     if let Some(value) = cfg.ai_endpoints {
         app.ai_endpoints = value;
     }
+    if let Some(value) = cfg.external_services {
+        app.external_services = value;
+    }
     if let Some(value) = cfg.ollama_chat_model {
         app.ollama_chat_model = value;
     }
@@ -137,6 +140,11 @@ pub(crate) fn resolve_app_config(state: &ApiState) -> AppConfig {
 
 #[derive(Serialize)]
 pub struct PublicShellConfigResponse {
+    /// The web UI needs this before it renders any viewer, and share-link
+    /// visitors are unauthenticated, so it rides along on the public shell
+    /// config rather than the admin-only `/api/fs/config`. It holds host
+    /// names only — nothing secret.
+    pub external_services: String,
     pub default_language: String,
     pub instance_name: String,
     pub allow_sharing: bool,
@@ -192,6 +200,7 @@ pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl
         .any(|backend| backend.backend_type == "object");
 
     Json(PublicShellConfigResponse {
+        external_services: app.external_services,
         default_language: app.default_language,
         instance_name: app.instance_name,
         allow_sharing: app.allow_sharing,
@@ -241,6 +250,7 @@ pub struct PatchConfig {
     pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ai_index_batch_size: Option<u64>,
     pub ai_endpoints: Option<String>,
+    pub external_services: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
@@ -399,6 +409,27 @@ pub async fn update_config(
                 .into_response();
         }
         cfg.ai_endpoints = serde_json::to_string(&parsed).ok();
+    }
+    if let Some(val) = payload.external_services {
+        let trimmed = val.trim();
+        if trimmed.is_empty() {
+            cfg.external_services = Some(crate::common::config::default_external_services_json());
+        } else {
+            // Store it re-serialized so a malformed blob is rejected here
+            // rather than reaching every viewer as a silent default.
+            match serde_json::from_str::<serde_json::Value>(trimmed) {
+                Ok(value) if value.is_object() => {
+                    cfg.external_services = serde_json::to_string(&value).ok();
+                }
+                _ => {
+                    return (
+                        axum::http::StatusCode::BAD_REQUEST,
+                        "External services must be a JSON object".to_string(),
+                    )
+                        .into_response();
+                }
+            }
+        }
     }
     if let Some(val) = payload.ollama_chat_model {
         cfg.ollama_chat_model = Some(val);

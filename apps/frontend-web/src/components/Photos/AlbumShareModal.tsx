@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
+import { api, apiClient } from '../../lib/api';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -71,7 +71,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await axios.get<AlbumShare[]>(endpoint);
+      const { data } = await apiClient.get<AlbumShare[]>(endpoint);
       setShares(Array.isArray(data) ? data : []);
     } catch (requestError: unknown) {
       setError(readError(
@@ -101,7 +101,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
     setCreating(true);
     setError(null);
     try {
-      const { data } = await axios.post<AlbumShare>(endpoint, {
+      const { data } = await apiClient.post<AlbumShare>(endpoint, {
         password: usePassword ? password : null,
         expires_in_seconds: expiryDays == null ? null : expiryDays * 24 * 60 * 60,
       });
@@ -140,7 +140,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   const deleteShare = async () => {
     if (!deleteToken) return;
     try {
-      await axios.delete(`/api/fs/shares/${deleteToken}`);
+      await apiClient.delete(api.fs(`shares/${deleteToken}`));
       setDeleteToken(null);
       await loadShares();
     } catch (requestError: unknown) {
@@ -159,7 +159,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 9000,
+        zIndex: 'var(--z-overlay)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

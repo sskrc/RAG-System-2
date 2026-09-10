@@ -86,7 +86,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => setIsOpen(false)}
-                        className="mobile-backdrop"
                         style={{
                             position: 'fixed',
                             inset: 0,
@@ -149,7 +148,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: 'white'
+                            color: 'var(--text-on-accent)'
                         }}>
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
@@ -193,6 +192,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                 }}
                             >
                                 <button
+                                    className="ui-danger-row"
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
@@ -207,15 +207,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         padding: '10px 12px',
                                         border: 'none',
                                         borderRadius: '8px',
-                                        background: 'transparent',
-                                        color: 'var(--danger)',
                                         cursor: 'pointer',
                                         fontSize: '13px',
                                         fontWeight: 600,
                                         textAlign: 'left'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-soft)'}
-                                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                                 >
                                     <LogOut size={16} />
                                     <span>{t('sidebar.userMenu.logout')}</span>

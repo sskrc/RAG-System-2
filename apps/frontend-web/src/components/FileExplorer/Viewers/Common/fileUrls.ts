@@ -5,8 +5,10 @@
 // unauthenticated and would get a 401. Always build URLs here (or through the
 // `useFileUrls()` hook in ShareContext, which binds the current share token).
 
+import { api } from '../../../../lib/api';
+
 const publicShareUrl = (shareToken: string, suffix: string, fileUuid?: string, extraQuery?: string) => {
-    let url = `/api/v1/public/shares/${shareToken}/${suffix}`;
+    let url = api.public(`shares/${shareToken}/${suffix}`);
     const uuid = fileUuid?.trim();
     const params: string[] = [];
     if (uuid) params.push(`uuid=${encodeURIComponent(uuid)}`);
@@ -17,23 +19,23 @@ const publicShareUrl = (shareToken: string, suffix: string, fileUuid?: string, e
 
 export const buildContentUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'content', fileUuid);
-    return `/api/fs/files/${fileUuid}`;
+    return api.fs(`files/${fileUuid}`);
 };
 
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'thumbnail', fileUuid);
-    return `/api/fs/files/${fileUuid}/thumbnail`;
+    return api.fs(`files/${fileUuid}/thumbnail`);
 };
 
 /** Basic inode metadata (equivalent of /api/fs/metadata/uuid/:uuid). */
 export const buildMetadataUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'metadata', fileUuid);
-    return `/api/fs/metadata/uuid/${fileUuid}`;
+    return api.fs(`metadata/uuid/${fileUuid}`);
 };
 
 export const buildRichMetadataUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'metadata/rich', fileUuid);
-    return `/api/fs/metadata/uuid/${fileUuid}/rich`;
+    return api.fs(`metadata/uuid/${fileUuid}/rich`);
 };
 
 /**
@@ -54,37 +56,37 @@ export const buildChildrenUrl = (
         return publicShareUrl(shareToken, 'content', shareParentUuid);
     }
     if (parentIno === undefined || parentIno === null) return null;
-    return `/api/fs/metadata/${parentIno}/children`;
+    return api.fs(`metadata/${parentIno}/children`);
 };
 
 /** Timestamped transcript chunks (RDB-backed; not the Qdrant text). */
 export const buildTranscriptUrl = (fileUuid: string, shareToken?: string) => {
     const encodedUuid = encodeURIComponent(fileUuid);
     if (shareToken) {
-        return `/api/v1/public/shares/${encodeURIComponent(shareToken)}/ai/transcript?uuid=${encodedUuid}`;
+        return api.public(`shares/${encodeURIComponent(shareToken)}/ai/transcript?uuid=${encodedUuid}`);
     }
-    return `/api/fs/ai/transcript/${encodedUuid}`;
+    return api.fs(`ai/transcript/${encodedUuid}`);
 };
 
 export const buildSqliteTablesUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'sqlite/tables', fileUuid);
-    return `/api/fs/files/${fileUuid}/sqlite/tables`;
+    return api.fs(`files/${fileUuid}/sqlite/tables`);
 };
 
 export const buildSqliteTableContentUrl = (fileUuid: string | undefined, table: string, shareToken?: string) => {
     const encoded = encodeURIComponent(table);
     if (shareToken) return publicShareUrl(shareToken, `sqlite/tables/${encoded}/content`, fileUuid);
-    return `/api/fs/files/${fileUuid}/sqlite/tables/${encoded}/content`;
+    return api.fs(`files/${fileUuid}/sqlite/tables/${encoded}/content`);
 };
 
 export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) => {
     if (shareToken) return publicShareUrl(shareToken, 'archive/contents', fileUuid);
-    return `/api/fs/files/${fileUuid}/archive/contents`;
+    return api.fs(`files/${fileUuid}/archive/contents`);
 };
 
 export const buildArchiveExtractUrl = (fileUuid: string | undefined, entryPath: string, shareToken?: string) => {
     if (shareToken) {
         return publicShareUrl(shareToken, 'archive/extract', fileUuid, `path=${encodeURIComponent(entryPath)}`);
     }
-    return `/api/fs/files/${fileUuid}/archive/extract?path=${encodeURIComponent(entryPath)}`;
+    return api.fs(`files/${fileUuid}/archive/extract?path=${encodeURIComponent(entryPath)}`);
 };

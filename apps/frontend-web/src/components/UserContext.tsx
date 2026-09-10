@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
-import axios from 'axios';
 
+import { api, apiClient, apiFetch, isApiError, onAuthFailure } from '../lib/api';
 interface User {
     uid: number;
     username: string;
@@ -32,13 +32,13 @@ const getCurrentReturnTo = () => {
 };
 
 const buildLoginUrl = () => {
-    const url = new URL('/api/auth/login', window.location.origin);
+    const url = new URL(api.authLogin(), window.location.origin);
     url.searchParams.set('return_to', getCurrentReturnTo());
     return `${url.pathname}${url.search}`;
 };
 
 const buildLogoutUrl = () => {
-    const url = new URL('/api/auth/logout', window.location.origin);
+    const url = new URL(api.authLogout(), window.location.origin);
     return `${url.pathname}${url.search}`;
 };
 
@@ -69,27 +69,16 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     useEffect(() => {
-        const interceptorId = axios.interceptors.response.use(
-            response => response,
-            error => {
-                const status = error.response?.status;
-                const requestUrl = String(error.config?.url || '');
-                if (
-                    status === 401 &&
-                    !isPublicRoute &&
-                    !requestUrl.includes('/api/auth/') &&
-                    !redirectingToLoginRef.current
-                ) {
-                    redirectingToLoginRef.current = true;
-                    window.location.href = buildLoginUrl();
-                }
-                return Promise.reject(error);
-            }
-        );
+        // Registered on the app's own client rather than as a global axios
+        // interceptor: a share-link visitor is *expected* to be
+        // unauthenticated, and the client already skips /api/auth/ itself.
+        if (isPublicRoute) return undefined;
 
-        return () => {
-            axios.interceptors.response.eject(interceptorId);
-        };
+        return onAuthFailure((error) => {
+            if (error.status !== 401 || redirectingToLoginRef.current) return;
+            redirectingToLoginRef.current = true;
+            window.location.href = buildLoginUrl();
+        });
     }, [isPublicRoute]);
 
     const fetchUserInfo = React.useCallback(async () => {
@@ -103,14 +92,14 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         setIsLoading(true);
         try {
-            const response = await axios.get('/api/fs/user/info');
+            const response = await apiClient.get(api.fs('user/info'));
             setUser(response.data);
             setIsAuthenticated(true);
             setIsOffline(false);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Failed to fetch user info:', error);
-            const status = error.response?.status;
-            const apiError = error.response?.data?.error;
+            const status = isApiError(error) ? error.status : undefined;
+            const apiError = isApiError(error) ? error.code : undefined;
             if (status === 503 && apiError === 'setup_in_progress') {
                 // Backend is in setup mode; don't treat as offline.
                 setIsOffline(false);
@@ -126,7 +115,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 setIsLoading(false);
                 return;
             }
-            if (error.response && error.response.status === 401) {
+            if (status === 401) {
                 setIsAuthenticated(false);
                 setUser(null);
                 setIsOffline(false);
@@ -134,7 +123,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 if (!isPublicRoute) {
                     window.location.href = buildLoginUrl();
                 }
-            } else if (!error.response || error.response.status >= 500) {
+            } else if (status === undefined || status >= 500) {
                 // Network error or server-side crash/proxy error
                 setIsOffline(true);
                 setIsAuthenticated(false);
@@ -174,7 +163,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 5000);
             const startTime = performance.now();
-            const res = await fetch('/api/fs/system/speed-test', {
+            const res = await apiFetch(api.fs('system/speed-test'), {
                 method: 'GET',
                 headers: {
                     'Cache-Control': 'no-cache',
@@ -197,7 +186,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
             // Prefer transferSize from PerformanceEntry (actual on-wire size, compressed)
             let sizeBytes = buffer.byteLength;
-            const entries = performance.getEntriesByName('/api/fs/system/speed-test');
+            const entries = performance.getEntriesByName(api.fs('system/speed-test'));
             if (entries && entries.length > 0) {
                 const last = entries[entries.length - 1] as PerformanceResourceTiming;
                 if (last.transferSize && last.transferSize > 0) {

@@ -49,7 +49,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
             }
         };
         fetchCaps();
-    }, []);
+    }, [t]);
 
     const QUALITY_OPTIONS = [
         { label: t('conversion.qualityOptions.high'), value: 'high' },
@@ -109,17 +109,8 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
             {isOpen && (
                 <>
                     <div
-                        className="modal-backdrop"
-                        style={{
-                            position: 'fixed',
-                            inset: 0,
-                            zIndex: 10000,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            background: 'rgba(0, 0, 0, 0.6)',
-                            backdropFilter: 'blur(4px)',
-                        }}
+                        className="modal-backdrop modal-backdrop--center"
+                        style={{ zIndex: 'var(--z-overlay)' }}
                         onClick={onClose}
                     >
                         <motion.div
@@ -140,7 +131,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             onClick={e => e.stopPropagation()}
                         >
                             <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <h3 style={{ margin: 0, color: 'white', fontSize: '16px' }}>{t('conversion.title')}</h3>
+                                <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '16px' }}>{t('conversion.title')}</h3>
                                 <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={20} /></button>
                             </div>
 
@@ -174,7 +165,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                             borderRadius: '8px',
                                                             border: `1px solid ${targetFormat === fmt ? 'var(--accent-primary)' : 'var(--border-color)'}`,
                                                             background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)',
-                                                            color: 'white',
+                                                            color: 'var(--text-primary)',
                                                             cursor: 'pointer',
                                                             fontSize: '13px'
                                                         }}
@@ -196,7 +187,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                     borderRadius: '8px',
                                                     background: '#0f0f16',
                                                     border: '1px solid var(--border-color)',
-                                                    color: 'white'
+                                                    color: 'var(--on-solid)'
                                                 }}
                                             >
                                                 {QUALITY_OPTIONS.map(opt => (

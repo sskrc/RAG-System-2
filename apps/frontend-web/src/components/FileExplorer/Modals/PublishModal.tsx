@@ -33,7 +33,7 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                     left: viewport.offsetLeft,
                     width: viewport.width,
                     height: viewport.height,
-                    zIndex: 9999,
+                    zIndex: 'var(--z-overlay-backdrop)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -42,41 +42,19 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                     overflow: 'hidden',
                 }}>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--nested"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
-                        }}
                     />
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--nested"
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            width: '450px',
-                            maxWidth: '100%',
-                            maxHeight: maxContentHeight,
-                            boxSizing: 'border-box',
-                            padding: '24px',
-                            borderRadius: '16px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '20px',
-                            overflow: 'hidden',
-                        }}
+                        style={{ width: '450px', maxHeight: maxContentHeight, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}
                     >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -97,10 +75,9 @@ const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) =>
                                 </h3>
                             </div>
                             <button
+                                className="ui-icon-button"
                                 onClick={onClose}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px' }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                                
                             >
                                 <X size={20} />
                             </button>

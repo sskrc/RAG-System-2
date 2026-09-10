@@ -562,7 +562,8 @@
             "vocaloidLoading": "VOCALOID プレビューを準備中...",
             "synthesizing": "歌声を合成中...",
             "tracks": "トラック",
-            "seekPosition": "シーク位置"
+            "seekPosition": "シーク位置",
+            "soundfontFallbackDetail": "内蔵のシンセ音源で再生します。音色は本来のものと異なります。"
         },
         "comic": {
             "noPages": "アーカイブ内に画像が見つかりませんでした",
@@ -730,8 +731,8 @@
         "kicad": {
             "notKicad": "KiCad 形式として解釈できないため、テキストとして表示しています",
             "notKicadBinary": "KiCad 形式ではないバイナリファイルのため表示できません",
-            "notEda": "対応する EDA 形式 (KiCad / xschem) ではないため、テキストとして表示しています",
-            "notEdaBinary": "対応する EDA 形式 (KiCad / xschem) ではないバイナリファイルのため表示できません",
+            "notEda": "対応する EDA 形式 (KiCad / EAGLE / xschem) ではないため、テキストとして表示しています",
+            "notEdaBinary": "対応する EDA 形式 (KiCad / EAGLE / xschem) ではないバイナリファイルのため表示できません",
             "kind_pcb": "基板",
             "kind_sch": "回路図",
             "kind_symlib": "シンボルライブラリ",
@@ -820,7 +821,9 @@
             "name": "名前",
             "clearance": "クリアランス",
             "trackWidth": "配線幅",
-            "viaSize": "ビア径 / 穴径"
+            "viaSize": "ビア径 / 穴径",
+            "sheetNumber": "シート {{n}}",
+            "kind_library": "ライブラリ"
         },
         "ic": {
             "layout": "Layout",
@@ -931,6 +934,9 @@
             "binaryFormat": "バイナリ形式",
             "parseError": "plist を解析できませんでした",
             "xmlFormat": "XML 形式"
+        },
+        "textEditor": {
+            "tsxRuntimeUnavailable": "プレビュー用のランタイム (React) を読み込めませんでした。ページを再読み込みしても直らない場合は管理者に連絡してください。"
         }
     },
     "photos": {
@@ -1860,6 +1866,23 @@
             "dark": "ダーク",
             "systemResolved": "現在システム設定に追従中: {{theme}}",
             "viewerNote": "ファイルプレビュー(画像・動画・3D・コード)は、素材を中立な背景で見るため常にダーク表示です。"
+        },
+        "externalServices": {
+            "title": "外部サービス",
+            "description": "一部のビューアはこのシステムの外にあるホストへ接続します。閉域網ではオフにしてください。到達できないホストを待ち続ける代わりに、各ビューアがその旨を表示します。",
+            "enabled": "ビューアが外部ホストへ接続することを許可する",
+            "enabledDesc": "下のすべてのホストに適用されます (自組織のネットワーク内のホストを含む)。",
+            "drawioUrl": "draw.io 埋め込みエディタ",
+            "drawioUrlDesc": ".drawio 図の編集に使います。自前ホストの draw.io を指定すればオフラインでも編集できます。",
+            "plantumlUrl": "PlantUML サーバー",
+            "plantumlUrlDesc": "Markdown 中の PlantUML ブロックを描画します。エンコード済みの図がこの URL の後ろに連結されます。",
+            "mapTileUrl": "地図タイルのテンプレート",
+            "mapTileUrlDesc": "写真の地図と GPX / GeoJSON プレビューのラスタタイル。{z} / {x} / {y} が使えます。",
+            "mapTileAttribution": "地図の帰属表示",
+            "mapTileAttributionDesc": "タイル配信元が要求するクレジット表記。HTML を書けます。",
+            "soundfontUrl": "音色データ (WebAudioFont)",
+            "soundfontUrlDesc": "MIDI 再生用のサウンドフォント。無い場合は内蔵のシンセ音源で再生します。",
+            "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。"
         }
     },
     "setup": {
@@ -2212,5 +2235,16 @@
             "staleBundleTitle": "アプリが更新されました",
             "staleBundleBody": "このタブを開いている間に新しいバージョンが配信されたため、一部を読み込めませんでした。再読み込みしてください。"
         }
+    },
+    "externalServices": {
+        "services": {
+            "drawio": "draw.io の埋め込みエディタ",
+            "plantuml": "PlantUML の描画サーバー",
+            "mapTiles": "地図タイルの配信元",
+            "soundfont": "音色データの配信元 (WebAudioFont)"
+        },
+        "unavailableTitle": "{{service}} に接続できません",
+        "disabledBody": "この機能は外部のホストを必要としますが、管理者が外部サービスへのアクセスを無効にしています。",
+        "unconfiguredBody": "この機能に使う外部サービスの URL が設定されていません。設定画面の「外部サービス」で指定してください。"
     }
 }

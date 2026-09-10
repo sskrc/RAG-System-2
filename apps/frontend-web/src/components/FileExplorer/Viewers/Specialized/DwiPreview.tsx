@@ -148,7 +148,7 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
     return (
         <div style={{ width: '100%', height: '100%', background: '#0a0a0a', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
             <div style={{ padding: '16px 24px', borderBottom: '1px solid #333', display: 'flex', gap: '20px', alignItems: 'center', background: '#111' }}>
-                <Music size={28} className="text-pink-500" />
+                <Music size={28} style={{ color: '#ec4899' }} />
                 <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em' }}>{metadata.title || 'Unknown Title'}</div>
                     <div style={{ fontSize: '13px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
@@ -166,7 +166,7 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                     <div style={{ fontSize: '11px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{t('preview.dwi.difficulties')}</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         {charts.map((c, i) => (
-                            <div key={i} style={{ padding: '12px 16px', background: '#1a1a1a', borderRadius: '8px', fontSize: '13px', borderLeft: '4px solid #ec4899', transition: 'transform 0.2s' }} className="hover:scale-105 cursor-pointer">
+                            <div key={i} style={{ padding: '12px 16px', background: '#1a1a1a', borderRadius: '8px', fontSize: '13px', borderLeft: '4px solid #ec4899' }}>
                                 <div style={{ fontSize: '10px', opacity: 0.4, fontWeight: 600, marginBottom: '2px' }}>{c.type}</div>
                                 <div style={{ fontWeight: 600 }}>{c.difficulty}</div>
                             </div>

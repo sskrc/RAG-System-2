@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { App, AppOptions, ViewConfig } from 'dwv';
 import type { App as DwvApp } from 'dwv';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface DicomPreviewProps {
     fileUuid: string;
@@ -145,11 +146,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
                 };
 
                 const fileUrl = buildFileUrl(fileUuid, shareToken);
-                const response = await fetch(fileUrl);
-                if (!response.ok) {
-                    throw new Error(`Failed to access file: ${response.status} ${response.statusText}`);
-                }
-
+                const response = await apiFetch(fileUrl);
                 const blob = await response.blob();
                 if (cancelled) return;
 

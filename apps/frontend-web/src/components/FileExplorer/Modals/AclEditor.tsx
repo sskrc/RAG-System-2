@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Plus, Trash2, Save } from 'lucide-react';
-import axios from 'axios';
+import { api, apiClient } from '../../../lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 
@@ -45,7 +45,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
             const payloadEntries: Record<string, string[]> = {};
             entries.forEach(e => payloadEntries[e.uid] = e.permissions);
 
-            await axios.put(`/api/fs/files/${fileId}/acl`, {
+            await apiClient.put(api.fs(`files/${fileId}/acl`), {
                 entries: payloadEntries,
                 inherit,
                 inherit_owner: inheritOwner,
@@ -88,22 +88,13 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
     };
 
     return (
-        <div style={{
-            position: 'fixed', inset: 0, zIndex: 2000,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)'
-        }}>
+        <div className="modal-backdrop modal-backdrop--center">
             <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="glass"
-                style={{
-                    width: '90%', maxWidth: '600px',
-                    background: 'var(--bg-color)', border: '1px solid var(--border-color)',
-                    borderRadius: '16px', padding: '24px',
-                    display: 'flex', flexDirection: 'column', gap: '20px'
-                }}
+                className="modal-content"
+                style={{ width: '90%', maxWidth: '600px', display: 'flex', flexDirection: 'column', gap: '20px' }}
             >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <h3 style={{ fontSize: '20px', fontWeight: 600 }}>{t('acl.title')}</h3>
@@ -241,11 +232,8 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             placeholder={t('acl.placeholder')}
                             value={newUid}
                             onChange={e => setNewUid(e.target.value)}
-                            style={{
-                                padding: '10px 14px', borderRadius: '8px',
-                                background: 'var(--surface-hover)', border: '1px solid var(--border-color)',
-                                color: 'white', outline: 'none', fontSize: '13px', width: '100%'
-                            }}
+                            className="glass-input"
+                            style={{ fontSize: '13px' }}
                         />
                         <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{t('acl.helpText')}</span>
                     </div>
@@ -275,7 +263,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         style={{
                             padding: '10px 24px', borderRadius: '8px',
                             background: 'var(--accent-primary)', border: 'none',
-                            color: 'white', cursor: loading ? 'not-allowed' : 'pointer',
+                            color: 'var(--text-on-accent)', cursor: loading ? 'not-allowed' : 'pointer',
                             display: 'flex', alignItems: 'center', gap: '8px'
                         }}
                     >

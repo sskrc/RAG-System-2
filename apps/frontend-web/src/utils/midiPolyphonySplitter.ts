@@ -1,5 +1,7 @@
 // MIDI Polyphony Splitter - Splits polyphonic MIDI tracks into monophonic tracks
 
+import { api, apiFetch } from '../lib/api';
+
 interface MidiEvent {
     deltaTime: number;
     time: number;
@@ -278,8 +280,7 @@ export const createMidiFile = (midiData: MidiData): Uint8Array => {
  * Fetch MIDI binary from API, split polyphony, return downloadable Blob.
  */
 export const splitAndDownload = async (fileUuid: string, filename: string): Promise<void> => {
-    const resp = await fetch(`/api/fs/files/${fileUuid}`);
-    if (!resp.ok) throw new Error(`Failed to fetch MIDI: ${resp.status}`);
+    const resp = await apiFetch(api.fs(`files/${fileUuid}`));
     const arrayBuffer = await resp.arrayBuffer();
 
     const midiData = parseMidi(arrayBuffer);

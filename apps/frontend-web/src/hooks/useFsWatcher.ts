@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { api } from '../lib/api';
 
 export interface FsEvent {
     type: 'file_created' | 'file_deleted' | 'file_modified' | 'directory_created' | 'directory_deleted' | 'renamed' | 'acl_updated';
@@ -58,7 +59,7 @@ export const useFsWatcher = (currentIno: number, onEvent: (events: FsEvent[]) =>
             return;
         }
 
-        const eventSource = new EventSource('/api/fs/fs/events', { withCredentials: true });
+        const eventSource = new EventSource(api.fs('fs/events'), { withCredentials: true });
         eventSourceRef.current = eventSource;
 
         eventSource.onmessage = (e) => {

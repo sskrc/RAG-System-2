@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../../lib/api';
 import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
@@ -173,7 +173,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
   const refreshSmbStatus = React.useCallback(async () => {
     try {
-      const { data } = await axios.get('/api/fs/smb/status');
+      const { data } = await apiClient.get(api.fs('smb/status'));
       setSmbStatus(data);
     } catch {
       setSmbStatus(null);
@@ -205,25 +205,16 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     }
   };
 
-  const readApiError = (error: unknown, fallback: string) => {
-    if (axios.isAxiosError(error)) {
-      const data = error.response?.data;
-      if (typeof data === 'string') return data;
-      if (data && typeof data === 'object') {
-        const body = data as { error?: unknown; detail?: unknown };
-        if (typeof body.error === 'string') return body.error;
-        if (typeof body.detail === 'string') return body.detail;
-      }
-      if (typeof error.message === 'string') return error.message;
-    }
-    return fallback;
-  };
+  // The client already unwrapped the backend's string / {error} / {detail}
+  // shapes into `message` — see lib/api/errors.ts.
+  const readApiError = (error: unknown, fallback: string) =>
+    (isApiError(error) && error.message) || fallback;
 
   const loadPhotoSettings = async () => {
     setPhotoSettingsLoading(true);
     setPhotoSettingsError(null);
     try {
-      const { data } = await axios.get('/api/fs/photos/index-settings');
+      const { data } = await apiClient.get(api.fs('photos/index-settings'));
       setPhotoSettings({
         mode: data?.mode === 'whitelist' ? 'whitelist' : 'blacklist',
         directories: Array.isArray(data?.directories) ? data.directories : [],
@@ -277,7 +268,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     setPhotoSettingsSaving(true);
     setPhotoSettingsError(null);
     try {
-      const { data } = await axios.patch('/api/fs/photos/index-settings', {
+      const { data } = await apiClient.patch(api.fs('photos/index-settings'), {
         mode: photoSettings.mode,
         directories: photoSettings.directories.map((dir) => ({
           path: dir.path,
@@ -305,7 +296,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const openRootAclEditor = async () => {
     setRootAclLoading(true);
     try {
-      const resp = await axios.get('/api/fs/metadata/1');
+      const resp = await apiClient.get(api.fs('metadata/1'));
       const data = resp.data;
       const isPhysical = data?.storage_mode === 'FileSystem';
       setIsPhysicalRoot(!!isPhysical);
@@ -642,22 +633,14 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
       {photoSettingsOpen && (
         <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: 'rgba(0, 0, 0, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: isMobile ? '12px' : '24px',
-          }}
+          className="modal-backdrop modal-backdrop--center"
+          style={{ padding: isMobile ? '12px' : '24px' }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setPhotoSettingsOpen(false);
           }}
         >
           <div
-            className="glass"
+            className="modal-sheet"
             role="dialog"
             aria-modal="true"
             aria-label={t('settings.photo_index.title', 'Image settings')}
@@ -665,13 +648,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               width: 'min(920px, 100%)',
               maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
               borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              boxShadow: '0 24px 80px rgba(0,0,0,0.45)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              color: 'var(--text-primary)',
-              background: 'rgba(20, 20, 24, 0.96)',
             }}
           >
             <div
@@ -695,20 +671,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               <button
                 type="button"
                 onClick={() => setPhotoSettingsOpen(false)}
-                className="glass"
+                className="ui-icon-button ui-icon-button--framed"
                 aria-label={t('common.close', 'Close')}
                 title={t('common.close', 'Close')}
-                style={{
-                  width: '34px',
-                  height: '34px',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer',
-                }}
               >
                 <X size={16} />
               </button>
@@ -871,7 +836,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           onSave={async () => {
             setRootAclDialogOpen(false);
             try {
-              const resp = await axios.get('/api/fs/files/1/metadata');
+              const resp = await apiClient.get(api.fs('files/1/metadata'));
               setRootAcl(resp.data?.acl || { entries: {}, inherit: true, inherit_owner: false });
             } catch (e) {
               console.error('Failed to refresh root ACL', e);

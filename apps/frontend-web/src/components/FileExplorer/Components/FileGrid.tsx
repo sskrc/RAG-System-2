@@ -7,6 +7,8 @@ import { Thumbnail } from './Thumbnail';
 import { FileIcon } from './FileIcon';
 import { useTranslation } from 'react-i18next';
 import { useEventCallback } from '../../../hooks/useEventCallback';
+import { useRowMetrics } from '../utils/useRowWindow';
+import { WINDOWING_MIN_ITEMS, computeWindow } from '../utils/windowing';
 
 interface FileGridCardProps {
     file: Inode;
@@ -159,6 +161,13 @@ interface FileGridProps {
     newFolderInputRef?: React.RefObject<HTMLInputElement | null>;
     onConfirmCreateFolder?: () => void;
     onCancelCreateFolder?: () => void;
+    /**
+     * The element that scrolls this grid. Given it, rows far from the
+     * viewport are replaced by spacers once the folder is large enough — see
+     * `utils/windowing.ts`. Without it the grid renders every tile, which is
+     * what it always did.
+     */
+    scrollContainerRef?: React.RefObject<HTMLElement | null>;
 }
 
 const FileGridInner: React.FC<FileGridProps> = ({
@@ -182,8 +191,10 @@ const FileGridInner: React.FC<FileGridProps> = ({
     newFolderInputRef,
     onConfirmCreateFolder,
     onCancelCreateFolder,
+    scrollContainerRef,
 }) => {
     const { t } = useTranslation();
+    const gridRef = React.useRef<HTMLDivElement | null>(null);
     const [dragOverIno, setDragOverIno] = React.useState<any | null>(null);
     const springLoadTimerRef = React.useRef<NodeJS.Timeout | null>(null);
     const lastTapRef = React.useRef<{ id: any, time: number } | null>(null);
@@ -192,6 +203,34 @@ const FileGridInner: React.FC<FileGridProps> = ({
     const selectedIds = React.useMemo(
         () => new Set(selectedFiles.map(f => f.id)),
         [selectedFiles]
+    );
+
+    const getScrollElement = React.useCallback(
+        () => scrollContainerRef?.current ?? null,
+        [scrollContainerRef]
+    );
+    const getRowsElement = React.useCallback(() => gridRef.current, []);
+    const metrics = useRowMetrics({
+        enabled: files.length >= WINDOWING_MIN_ITEMS,
+        itemCount: files.length,
+        getScrollElement,
+        getRowsElement,
+        rowSelector: '[data-file-id]',
+    });
+    // Derived during render so the keyboard-focused tile is mounted in the
+    // same commit that focuses it — scrollFileIntoView looks it up by
+    // `data-file-id` immediately afterwards.
+    const focusedIndex = React.useMemo(
+        () => (focusedFileId == null ? -1 : files.findIndex((file) => file.id === focusedFileId)),
+        [files, focusedFileId]
+    );
+    const { startIndex, endIndex, paddingTop, paddingBottom, renderingAll } = React.useMemo(
+        () => computeWindow({ itemCount: files.length, ...metrics, ensureIndex: focusedIndex }),
+        [files.length, metrics, focusedIndex]
+    );
+    const visibleFiles = React.useMemo(
+        () => (renderingAll ? files : files.slice(startIndex, endIndex + 1)),
+        [files, renderingAll, startIndex, endIndex]
     );
 
     const handleFileTap = useEventCallback((e: React.MouseEvent, file: Inode) => {
@@ -294,6 +333,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
 
     return (
         <div
+            ref={gridRef}
             className="file-grid file-grid-container"
             onDragOver={handleContainerDragOver}
             onDrop={handleContainerDrop}
@@ -339,7 +379,12 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     </div>
                 </motion.div>
             )}
-            {files.map((file) => (
+            {/* Spacers stand in for the rows outside the window. They span the
+                full track list so the grid keeps its column alignment. */}
+            {paddingTop > 0 && (
+                <div aria-hidden style={{ gridColumn: '1 / -1', height: `${paddingTop}px` }} />
+            )}
+            {visibleFiles.map((file) => (
                 <FileGridCard
                     key={file.id}
                     file={file}
@@ -356,6 +401,9 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     onDrop={handleDrop}
                 />
             ))}
+            {paddingBottom > 0 && (
+                <div aria-hidden style={{ gridColumn: '1 / -1', height: `${paddingBottom}px` }} />
+            )}
             {files.length === 0 && !loading && !isCreatingFolder && (
                 <div className="file-grid-empty">
                     <div className="file-grid-empty-icon"><HardDrive size={48} className="file-grid-empty-icon-svg" /></div>

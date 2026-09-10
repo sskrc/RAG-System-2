@@ -9,7 +9,7 @@ import { newSymbolIndex, parseLibLegacy, parseSymLib, symFind } from '../kicadSy
 import { compBB, parseSchematic, schBBox, schHit } from '../kicadSch';
 import { parseNetlistText } from '../kicadNetlist';
 import { parseProject } from '../kicadProject';
-import { looksBinary, sniffKicad } from '../kicadSniff';
+import { looksBinary, sniffKicad } from '../ecadSniff';
 import { looksLikeXschem } from '../xschemParser';
 
 // Fixtures are hand-written miniatures of each KiCad format, small enough to

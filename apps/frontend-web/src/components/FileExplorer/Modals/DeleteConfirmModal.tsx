@@ -23,40 +23,18 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
             {isOpen && (
                 <>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--center"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        style={{
-                            position: 'fixed',
-                            inset: 0,
-                            zIndex: 9999,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}
                     />
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--fixed"
                         initial={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
                         animate={{ opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
                         exit={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
-                        style={{
-                            position: 'fixed',
-                            zIndex: 10000,
-                            top: '50%',
-                            left: '50%',
-                            width: '400px',
-                            maxWidth: '90vw',
-                            padding: '24px',
-                            borderRadius: '16px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
-                        }}
+                        style={{ width: '400px' }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', textAlign: 'center' }}>
                             <div style={{
@@ -95,21 +73,15 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                 </button>
                                 <button
                                     onClick={onConfirm}
+                                    className="ui-danger-solid"
                                     style={{
                                         flex: 1,
                                         padding: '10px',
                                         borderRadius: '8px',
-                                        border: 'none',
-                                        background: 'var(--danger-solid)',
-                                        color: 'var(--on-solid)',
-                                        cursor: 'pointer',
                                         fontSize: '14px',
                                         fontWeight: 500,
-                                        transition: 'all 0.2s',
                                         boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
                                     }}
-                                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--danger-solid)'}
-                                    onMouseLeave={(e) => e.currentTarget.style.background = 'var(--danger-solid)'}
                                 >
                                     {t('common.delete')}
                                 </button>

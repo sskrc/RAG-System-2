@@ -78,6 +78,16 @@ export interface SchDoc {
     bbox: BB;
     /** Symbol ids the renderer could not resolve; filled in while drawing. */
     missing: Set<string>;
+    /**
+     * Sheet border, when the format states one explicitly (EAGLE `<frame>`).
+     * Takes the place of `paper` for imported sheets.
+     */
+    frame?: BB;
+    /**
+     * Imported sheets have no KiCad page: do not synthesise an A4 around the
+     * drawing, and do not paint a KiCad title block.
+     */
+    paperless?: boolean;
 }
 
 const newDoc = (name: string, fmt: SchDoc['fmt']): SchDoc => ({
@@ -401,6 +411,16 @@ export function compBB(c: SchComp, sym: KiSymbol | null): BB {
 /** Sheet extent: always at least the paper, grown to cover anything drawn off it. */
 export function schBBox(D: SchDoc | null): BB | null {
     if (!D) return null;
+    if (D.paperless) {
+        const f = D.frame;
+        if (!f) return bbOk(D.bbox) ? [...D.bbox] as BB : [0, 0, 100, 100];
+        const b: BB = [...f] as BB;
+        if (bbOk(D.bbox)) {
+            b[0] = Math.min(b[0], D.bbox[0]); b[1] = Math.min(b[1], D.bbox[1]);
+            b[2] = Math.max(b[2], D.bbox[2]); b[3] = Math.max(b[3], D.bbox[3]);
+        }
+        return b;
+    }
     const b: BB = [0, 0, D.paper.w || 297, D.paper.h || 210];
     if (bbOk(D.bbox)) {
         b[0] = Math.min(b[0], D.bbox[0]);

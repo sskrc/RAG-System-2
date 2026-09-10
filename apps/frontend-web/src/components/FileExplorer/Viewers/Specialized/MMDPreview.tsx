@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-// @ts-ignore
+// @ts-expect-error vendored three.js MMD loader, JavaScript only
 import { MMDLoader } from '../../../../libs/mmd/loaders/MMDLoader.js';
-// @ts-ignore
+// @ts-expect-error vendored three.js MMD helper, JavaScript only
 import { MMDAnimationHelper } from '../../../../libs/mmd/animation/MMDAnimationHelper.js';
 import { Loader2, Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUtils';
 import { useFileUrls } from '../Common/ShareContext';
 import { normalizeChildrenListing } from '../Common/siblings';
@@ -109,7 +109,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
             const url = childrenUrl(ino);
             if (!url) return;
             try {
-                const res = await axios.get(url);
+                const res = await apiClient.get(url);
                 const subdirs = indexListing(res.data, currentPath);
                 await Promise.all(
                     subdirs
@@ -127,7 +127,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
             const url = childrenUrl(undefined);
             if (!url) return;
             try {
-                const res = await axios.get(url);
+                const res = await apiClient.get(url);
                 indexListing(res.data, '');
             } catch (e) {
                 console.warn('Failed to load shared siblings', e);
@@ -138,7 +138,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
         let startIno = parentIno;
         if (startIno === undefined) {
             try {
-                const metaRes = await axios.get(metadataUrl(fileUuid));
+                const metaRes = await apiClient.get(metadataUrl(fileUuid));
                 startIno = metaRes.data.parent_id;
             } catch (e) {
                 console.warn('Failed to resolve parent ino', e);

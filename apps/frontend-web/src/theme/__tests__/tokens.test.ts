@@ -1,0 +1,151 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Integrity of the token layer itself, as opposed to the palette.
+ *
+ * `contrast.test.ts` checks that pairs of *declared* tokens are legible
+ * together. It cannot see the failure mode that outlived the tokenization
+ * pass: a `var()` naming a token nobody declares. CSS resolves that to the
+ * property's initial value, and for an inherited property like `color` that
+ * means the text simply keeps the color it already had — no console warning,
+ * no visual break loud enough to notice, just error text that is no longer
+ * red. Six such references survived (`--accent-red`, `--status-error`,
+ * `--error-color`, `--warning-color`), all of them pre-tokenization names for
+ * what is now `--danger` / `--warning`. Measured in headless Chrome before
+ * the fix, `color: var(--accent-red)` computed to rgb(248, 250, 252) — the
+ * dark theme's `--text-primary`, i.e. body text.
+ *
+ * The remaining rules are conventions the theme and overlay work established
+ * and then left to memory: both themes declare the same set (one that is
+ * declared in only one of them evaporates when the user switches), a
+ * declared color is reachable from somewhere, a token is declared once per
+ * theme, and no two stacking layers share a number.
+ */
+
+const srcDir = fileURLToPath(new URL('../..', import.meta.url));
+
+const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === '__tests__' ? [] : walk(path);
+        return /\.(css|ts|tsx)$/.test(entry.name) ? [path] : [];
+    });
+
+/**
+ * Comments are stripped first. Both files here discuss token names in prose
+ * — index.css explains why `--border-color` is not the hairline, this file
+ * names the dead tokens it exists to catch — and a parser that reads those
+ * as declarations reports a duplicate that is not there.
+ */
+const stripComments = (text: string): string =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+const sources = walk(srcDir).map((path) => ({
+    path: path.slice(srcDir.length),
+    text: stripComments(readFileSync(path, 'utf8')),
+}));
+
+const collect = (...patterns: RegExp[]): Map<string, string[]> => {
+    const found = new Map<string, string[]>();
+    for (const file of sources) {
+        for (const pattern of patterns) {
+            for (const m of file.text.matchAll(pattern)) {
+                const at = found.get(m[1]) ?? [];
+                if (!at.includes(file.path)) at.push(file.path);
+                found.set(m[1], at);
+            }
+        }
+    }
+    return found;
+};
+
+/**
+ * Everything that writes a custom property, by each of the three routes the
+ * app uses: a CSS declaration, a custom property in a React `style` object
+ * (see `types/css.d.ts`), and `setProperty` on an element.
+ *
+ * A `var(--x, fallback)` fallback deliberately does NOT count as a writer. A
+ * fallback hides a dead name rather than fixing it — that is how
+ * `--warning-color` kept rendering a plausible amber from outside the theme.
+ */
+const writers = collect(
+    /^\s*(--[\w-]+)\s*:/gm,
+    /['"](--[\w-]+)['"]\s*:/g,
+    /setProperty\(\s*['"`](--[\w-]+)/g,
+);
+
+const readers = collect(/var\(\s*(--[\w-]+)/g);
+
+/** Declarations inside one `:root`-ish block of index.css, in source order. */
+const css = stripComments(
+    readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8'),
+);
+
+const blockAfter = (selector: string): string => {
+    const at = css.indexOf(selector);
+    if (at < 0) throw new Error(`no ${selector} block in index.css`);
+    const open = css.indexOf('{', at);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+        if (css[i] === '{') depth += 1;
+        else if (css[i] === '}') {
+            depth -= 1;
+            if (depth === 0) return css.slice(open + 1, i);
+        }
+    }
+    throw new Error(`unterminated ${selector} block`);
+};
+
+const declared = (block: string): string[] =>
+    [...block.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((m) => m[1]).sort();
+
+const dark = declared(blockAfter(":root,\n[data-theme='dark']"));
+const light = declared(blockAfter("[data-theme='light'] {"));
+
+describe('token integrity', () => {
+    it('every var() names a token something writes', () => {
+        const orphans = [...readers.entries()]
+            .filter(([token]) => !writers.has(token))
+            .map(([token, files]) => `${token} (${files.join(', ')})`)
+            .sort();
+        expect(orphans).toEqual([]);
+    });
+
+    it('both themes declare the same tokens', () => {
+        // A token declared in only one theme resolves to nothing in the
+        // other, which reads as "the color disappeared when I switched".
+        expect([...new Set(light)]).toEqual([...new Set(dark)]);
+    });
+
+    it('declares each token once per theme', () => {
+        // A second declaration silently wins over the first, so the value
+        // being read is not the one an editor lands on.
+        const twice = (block: string[]) => block.filter((t, i) => block.indexOf(t) !== i);
+        expect({ dark: twice(dark), light: twice(light) }).toEqual({ dark: [], light: [] });
+    });
+
+    it('gives every stacking layer its own number, in declared order', () => {
+        // Two layers on the same number are ordered by DOM position, which is
+        // not a decision anyone made: the album share dialog and the job
+        // monitor were both on 9000, and the only reason the dialog won was
+        // that it portals to <body> and therefore came later.
+        const layers = [...blockAfter(':root {').matchAll(/^\s*(--z-[\w-]+):\s*(\d+);/gm)].map(
+            (m) => [m[1], Number(m[2])] as const,
+        );
+        expect(layers.length).toBeGreaterThan(0);
+        expect(new Set(layers.map(([, v]) => v)).size).toBe(layers.length);
+        // Declared low to high, so the block reads as the stacking order.
+        expect(layers).toEqual([...layers].sort((a, b) => a[1] - b[1]));
+    });
+
+    it('every declared color is used somewhere', () => {
+        // Scoped to the theme blocks: the bare `:root` block holds the
+        // spacing scale, which is largely unused for a different reason
+        // (see docs/problem/frontend.md, item A).
+        const unused = dark.filter((token) => !readers.has(token));
+        expect(unused).toEqual([]);
+    });
+});

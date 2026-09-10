@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Download, Loader2 } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl, buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // Shows the flattened preview image embedded in design/painting app formats.
 // ZIP-based containers (kra, ora, sketch, xd, procreate, iWork) are read via
@@ -92,8 +93,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         (async () => {
             try {
                 if (ext === 'clip') {
-                    const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                     const png = extractLargestPng(await res.arrayBuffer());
                     if (!png) throw new Error(t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした'));
                     setEntryName('embedded thumbnail');
@@ -101,8 +101,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                     return;
                 }
 
-                const listRes = await fetch(buildArchiveListUrl(fileUuid, shareToken));
-                if (!listRes.ok) throw new Error(`HTTP ${listRes.status}`);
+                const listRes = await apiFetch(buildArchiveListUrl(fileUuid, shareToken));
                 const entries: ArchiveEntryDto[] = await listRes.json();
                 const files = entries.filter(e => !e.is_dir);
 
@@ -114,8 +113,7 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
                 }
                 if (!matched) throw new Error(t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした'));
 
-                const extractRes = await fetch(buildArchiveExtractUrl(fileUuid, matched, shareToken));
-                if (!extractRes.ok) throw new Error(`HTTP ${extractRes.status}`);
+                const extractRes = await apiFetch(buildArchiveExtractUrl(fileUuid, matched, shareToken));
                 const blob = await extractRes.blob();
                 setEntryName(matched);
                 setBlobUrl(blob, matched.toLowerCase().endsWith('.pdf'));

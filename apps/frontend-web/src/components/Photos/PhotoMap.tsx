@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { useExternalService, useExternalServices } from '../../config';
+import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 
 export interface PhotoGeoAsset {
   id: number;
@@ -27,6 +29,8 @@ interface ClusterBucket {
    themed tokens would put dark text on these permanently dark chips. */
 const PHOTO_MAP_STYLES = `
 .photo-map-container { width: 100%; height: 100%; background: #0b0d16; outline: none; }
+.photo-map-tiles-missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 500; }
+.photo-map-tiles-missing > * { pointer-events: auto; max-width: 420px; height: auto; background: rgba(11, 13, 22, 0.88); border: 1px solid var(--border-color); border-radius: 12px; }
 .photo-map-container .leaflet-tile-pane { filter: brightness(0.78) saturate(0.72) contrast(1.02); }
 .photo-map-container .leaflet-control-attribution { background: rgba(11,13,22,0.72); color: rgba(255,255,255,0.55); }
 .photo-map-container .leaflet-control-attribution a { color: rgba(147,197,253,0.85); }
@@ -162,6 +166,27 @@ function renderClusters(
   }
 }
 
+/**
+ * Fit once, then draw. Shared by the map-creation effect and the `points`
+ * effect: the map is now created only after the tile settings have loaded, so
+ * whichever of the two runs last has to do the first draw.
+ */
+function fitAndRender(
+  map: L.Map,
+  layer: L.LayerGroup,
+  points: PhotoGeoAsset[],
+  fittedRef: React.MutableRefObject<boolean>,
+  onOpenAssetRef: React.MutableRefObject<(assetId: number) => void>,
+  onOpenClusterRef: React.MutableRefObject<(items: PhotoGeoAsset[]) => void>,
+) {
+  if (!fittedRef.current && points.length > 0) {
+    fittedRef.current = true;
+    const bounds = L.latLngBounds(points.map((point) => [point.lat, point.lon] as [number, number]));
+    map.fitBounds(bounds.pad(0.2), { maxZoom: 12 });
+  }
+  renderClusters(map, layer, points, onOpenAssetRef, onOpenClusterRef);
+}
+
 const PhotoMap: React.FC<{
   points: PhotoGeoAsset[];
   onOpenAsset: (assetId: number) => void;
@@ -175,6 +200,16 @@ const PhotoMap: React.FC<{
   const onOpenClusterRef = useRef(onOpenCluster);
   const fittedRef = useRef(false);
 
+  // Raster tiles come from a third-party host. Creating the map is deferred
+  // until that setting has loaded, so an instance with external access off
+  // never fires a single tile request. Without tiles the map still works —
+  // clustering, panning and opening a photo are all local — so this shows a
+  // banner instead of replacing the view.
+  const tileService = useExternalService('mapTiles');
+  const { config: externalServices } = useExternalServices();
+  const tileUrl = tileService.available ? tileService.url : null;
+  const tileAttribution = externalServices.mapTileAttribution;
+
   useEffect(() => {
     onOpenAssetRef.current = onOpenAsset;
   }, [onOpenAsset]);
@@ -185,17 +220,17 @@ const PhotoMap: React.FC<{
 
   useEffect(() => {
     const node = containerRef.current;
-    if (!node || mapRef.current) return undefined;
+    if (!node || mapRef.current || tileService.isLoading) return undefined;
 
     const map = L.map(node, { zoomControl: true, worldCopyJump: true, minZoom: 2 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    if (tileUrl) {
+      L.tileLayer(tileUrl, { maxZoom: 19, attribution: tileAttribution }).addTo(map);
+    }
     map.setView([20, 0], 2);
     const markerLayer = L.layerGroup().addTo(map);
     mapRef.current = map;
     markerLayerRef.current = markerLayer;
+    fitAndRender(map, markerLayer, pointsRef.current, fittedRef, onOpenAssetRef, onOpenClusterRef);
 
     const refresh = () => renderClusters(map, markerLayer, pointsRef.current, onOpenAssetRef, onOpenClusterRef);
     map.on('moveend', refresh);
@@ -213,25 +248,27 @@ const PhotoMap: React.FC<{
       mapRef.current = null;
       markerLayerRef.current = null;
     };
-  }, []);
+    // Re-runs when the tile settings change, which tears the map down and
+    // rebuilds it against the new provider.
+  }, [tileService.isLoading, tileUrl, tileAttribution]);
 
   useEffect(() => {
     pointsRef.current = points;
     const map = mapRef.current;
     const layer = markerLayerRef.current;
     if (!map || !layer) return;
-    if (!fittedRef.current && points.length > 0) {
-      fittedRef.current = true;
-      const bounds = L.latLngBounds(points.map((point) => [point.lat, point.lon] as [number, number]));
-      map.fitBounds(bounds.pad(0.2), { maxZoom: 12 });
-    }
-    renderClusters(map, layer, points, onOpenAssetRef, onOpenClusterRef);
+    fitAndRender(map, layer, points, fittedRef, onOpenAssetRef, onOpenClusterRef);
   }, [points]);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <style>{PHOTO_MAP_STYLES}</style>
       <div ref={containerRef} className="photo-map-container" />
+      {!tileService.isLoading && !tileService.available && (
+        <div className="photo-map-tiles-missing">
+          <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
+        </div>
+      )}
     </div>
   );
 };

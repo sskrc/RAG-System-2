@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { api, apiFetch, isApiError } from '../../../../lib/api';
 
 interface DocumentPreviewProps {
     fileUuid: string;
@@ -23,9 +24,9 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
             // Prefer the backend-provided WOPISrc (a fixed internal callback
             // URL) so Collabora never depends on the public host name; fall
             // back to our own origin when none is configured.
-            let wopiSrc = `${window.location.origin}/api/wopi/files/${wopiIdentifier}`;
+            let wopiSrc = `${window.location.origin}${api.wopiFiles(wopiIdentifier)}`;
             try {
-                const wopiSrcResponse = await fetch(`/api/v1/public/wopi/src/${encodeURIComponent(wopiIdentifier)}`);
+                const wopiSrcResponse = await apiFetch(api.public(`wopi/src/${encodeURIComponent(wopiIdentifier)}`));
                 if (wopiSrcResponse.ok) {
                     const wopiSrcData = await wopiSrcResponse.json();
                     if (wopiSrcData.wopi_src) wopiSrc = wopiSrcData.wopi_src;
@@ -42,27 +43,29 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 // already passed the share's password check. Older backends
                 // without the endpoint accept the bare share token for
                 // password-less shares.
-                const response = await fetch(`/api/v1/public/shares/${encodeURIComponent(shareToken)}/wopi-token`, {
-                    credentials: 'include',
-                });
-                if (response.ok) {
+                try {
+                    const response = await apiFetch(api.public(`shares/${encodeURIComponent(shareToken)}/wopi-token`), {
+                        credentials: 'include',
+                    });
                     const data = await response.json();
                     accessToken = data.access_token;
-                } else if (response.status === 404) {
-                    accessToken = shareToken;
-                } else {
-                    throw new Error(`Failed to issue share WOPI token: ${response.status}`);
+                } catch (error) {
+                    // An older backend has no such route; a password-less
+                    // share accepts the bare token, so a 404 is a downgrade
+                    // path rather than a failure.
+                    if (isApiError(error) && error.status === 404) {
+                        accessToken = shareToken;
+                    } else {
+                        throw error;
+                    }
                 }
             } else {
                 // The share branch above uses the public wopi-token route; this is
                 // the private counterpart.
                 // eslint-disable-next-line no-restricted-syntax
-                const response = await fetch(`/api/fs/wopi/token/${encodeURIComponent(fileUuid)}`, {
+                const response = await apiFetch(api.fs(`wopi/token/${encodeURIComponent(fileUuid)}`), {
                     credentials: 'include',
                 });
-                if (!response.ok) {
-                    throw new Error(`Failed to issue WOPI token: ${response.status}`);
-                }
                 const data = await response.json();
                 accessToken = data.access_token;
             }

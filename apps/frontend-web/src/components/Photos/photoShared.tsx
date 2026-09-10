@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { api } from '../../lib/api';
 
 export interface PhotoAsset {
   id: number;
@@ -60,7 +61,7 @@ const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
 export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
   if (asset.thumbnail_url) return asset.thumbnail_url;
-  if (asset.file_uuid) return `/api/fs/files/${asset.file_uuid}/thumbnail`;
+  if (asset.file_uuid) return api.fs(`files/${asset.file_uuid}/thumbnail`);
   if (asset.preview_url) return asset.preview_url;
   return '';
 };

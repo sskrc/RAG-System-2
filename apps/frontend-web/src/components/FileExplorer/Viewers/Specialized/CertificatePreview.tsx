@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, KeyRound, Loader2, ShieldCheck, ShieldX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // X.509 certificate / CSR viewer (.pem .crt .cer .der .csr) built on pkijs.
 // PEM files may contain multiple blocks; each block is decoded separately.
@@ -97,9 +98,8 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
                 const [pkijs, asn1js, res] = await Promise.all([
                     import('pkijs'),
                     import('asn1js'),
-                    fetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(buildContentUrl(fileUuid, shareToken)),
                 ]);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const buffer = await res.arrayBuffer();
                 const bytes = new Uint8Array(buffer);
                 if (cancelled) return;

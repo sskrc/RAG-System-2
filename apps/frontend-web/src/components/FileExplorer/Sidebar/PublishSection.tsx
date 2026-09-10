@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import { useEventCallback } from '../../../hooks/useEventCallback';
+import { api, apiClient } from '../../../lib/api';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -50,11 +51,16 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     };
 
-    const fetchEntries = async () => {
+
+    useEffect(() => {
+        setSlug(slugFromName(file?.name));
+    }, [file?.name]);
+
+    const fetchEntries = useEventCallback(async () => {
         if (!file?.id) return;
         setLoading(true);
         try {
-            const res = await axios.get(`/api/fs/pages?inode_id=${file.id}`);
+            const res = await apiClient.get(api.fs(`pages?inode_id=${file.id}`));
             const list = Array.isArray(res.data) ? res.data : [];
             setEntries(list);
         } catch (e) {
@@ -63,15 +69,11 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         } finally {
             setLoading(false);
         }
-    };
-
-    useEffect(() => {
-        setSlug(slugFromName(file?.name));
-    }, [file?.name]);
+    });
 
     useEffect(() => {
         if (file?.id) fetchEntries();
-    }, [file?.id]);
+    }, [file?.id, fetchEntries]);
 
     const handlePublish = async () => {
         const normalizedSlug = slug.trim();
@@ -81,7 +83,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         }
         setCreating(true);
         try {
-            await axios.post('/api/fs/pages', {
+            await apiClient.post(api.fs('pages'), {
                 slug: normalizedSlug,
                 inode_id: file.id,
                 password: usePassword ? password : null,
@@ -110,7 +112,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     const confirmDelete = async () => {
         if (!slugToDelete) return;
         try {
-            await axios.delete(`/api/fs/pages/${slugToDelete}`);
+            await apiClient.delete(api.fs(`pages/${slugToDelete}`));
             window.dispatchEvent(new CustomEvent('published-updated', { detail: { fileId: file.id } }));
             fetchEntries();
             if (lastCreatedSlug === slugToDelete) setLastCreatedSlug(null);
@@ -157,7 +159,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
-                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
+                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                     {t('publish.created')}
                                 </p>
                                 <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
@@ -181,7 +183,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     style={{
                                         background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
-                                        color: 'white',
+                                        color: copying === lastCreatedSlug ? 'var(--on-solid)' : 'var(--text-primary)',
                                         padding: '8px 14px',
                                         cursor: 'pointer',
                                         display: 'flex',
@@ -202,7 +204,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     style={{
                                         background: 'var(--surface-hover)',
                                         borderLeft: '1px solid var(--border-color)',
-                                        color: 'white',
+                                        color: 'var(--text-primary)',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
                                         display: 'inline-flex',
@@ -261,7 +263,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     placeholder={String(t('sidebar.optionalPassword') || 'Optional')}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="ui-input glass-input"
+                                    className="glass-input"
                                     style={{ width: '100%', fontSize: '13px', padding: '8px 12px', borderRadius: '8px' }}
                                 />
                             )}
@@ -280,8 +282,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     <button
                                         key={opt.value === null ? 'never' : opt.value}
                                         onClick={() => setExpiryDays(opt.value)}
-                                        className={expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}
-                                        style={{ flex: 1, padding: '6px 4px', fontSize: '11px', minWidth: '45px', borderRadius: '6px' }}
+                                        className={`ui-action-segment ${expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}`}
                                     >
                                         {opt.label}
                                     </button>
@@ -381,61 +382,21 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         href={`/pages/${p.slug}`}
                                         target="_blank"
                                         rel="noreferrer"
-                                        style={{
-                                            padding: '1px 4px',
-                                            borderRadius: '4px',
-                                            background: 'var(--accent-soft)',
-                                            border: '1px solid var(--border-color)',
-                                            color: 'var(--accent-primary)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            transition: 'all 0.15s ease',
-                                            width: '22px',
-                                            height: '18px',
-                                            textDecoration: 'none'
-                                        }}
+                                        className="ui-pill-action"
                                         title={String(t('common.open'))}
                                     >
                                         <ExternalLink size={12} />
                                     </a>
                                     <button
                                         onClick={() => copyUrl(p.slug)}
-                                        style={{
-                                            padding: '1px 4px',
-                                            borderRadius: '4px',
-                                            background: 'var(--accent-soft)',
-                                            border: '1px solid var(--border-color)',
-                                            color: copying === p.slug ? 'var(--success)' : 'var(--accent-primary)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            transition: 'all 0.15s ease',
-                                            width: '22px',
-                                            height: '18px'
-                                        }}
+                                        className={`ui-pill-action${copying === p.slug ? ' is-done' : ''}`}
                                         title={String(t('common.copy'))}
                                     >
                                         {copying === p.slug ? <Check size={12} /> : <Copy size={12} />}
                                     </button>
                                     <button
                                         onClick={() => handleDelete(p.slug)}
-                                        style={{
-                                            padding: '1px 4px',
-                                            borderRadius: '4px',
-                                            background: 'var(--danger-soft)',
-                                            border: '1px solid var(--danger-border)',
-                                            color: 'var(--danger)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            transition: 'all 0.15s ease',
-                                            width: '22px',
-                                            height: '18px'
-                                        }}
+                                        className="ui-pill-action ui-pill-action--danger"
                                         title={String(t('common.delete'))}
                                     >
                                         <Trash2 size={12} />

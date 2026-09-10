@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Activity, AlertCircle, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
+import { apiFetch } from '../../../../lib/api';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing
 // waterfall, expandable to headers per entry.
@@ -69,8 +70,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const har = await res.json();
                 if (cancelled) return;
                 const list = har?.log?.entries;
@@ -166,9 +166,12 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 <React.Fragment key={index}>
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
-                                        style={{ cursor: 'pointer', background: expanded ? 'rgba(255,255,255,0.05)' : 'transparent' }}
-                                        onMouseEnter={e => { if (!expanded) e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; }}
-                                        onMouseLeave={e => { if (!expanded) e.currentTarget.style.background = 'transparent'; }}
+                                        className={`ui-dark-row${expanded ? ' is-inert' : ''}`}
+                                        style={{
+                                            cursor: 'pointer',
+                                            '--row-base': expanded ? 'rgba(255,255,255,0.05)' : 'transparent',
+                                            '--row-hover': 'rgba(255,255,255,0.03)',
+                                        }}
                                     >
                                         <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', maxWidth: '340px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>

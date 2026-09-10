@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // DjVu document viewer backed by djvujs (https://djvu.js.org), vendored under
 // public/libs/djvu/ (djvu.js = decoding library, djvu_viewer.js = viewer UI).
@@ -72,9 +73,8 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
             try {
                 const [djvu, res] = await Promise.all([
                     loadDjvu(),
-                    fetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(buildContentUrl(fileUuid, shareToken)),
                 ]);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 

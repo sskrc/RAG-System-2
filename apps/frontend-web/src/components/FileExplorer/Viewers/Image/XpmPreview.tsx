@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import axios from 'axios';
+import { apiClient } from '../../../../lib/api';
 import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
@@ -171,7 +171,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
 
     useEffect(() => {
         setLoading(true);
-        axios.get(contentUrl(fileUuid), { responseType: 'text' })
+        apiClient.get(contentUrl(fileUuid), { responseType: 'text' })
             .then(res => {
                 try {
                     const parsed = parseXpm(res.data);
@@ -226,7 +226,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
     };
 
     if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'center', height: '100%', color: 'var(--text-muted)' }}>{t('common.loading')}</div>;
-    if (error) return <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'center', height: '100%', color: 'var(--status-error)' }}>{error}</div>;
+    if (error) return <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'center', height: '100%', color: 'var(--danger)' }}>{error}</div>;
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#000', position: 'relative' }}>

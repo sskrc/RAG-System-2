@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useEventCallback } from '../../../hooks/useEventCallback';
+import { api, apiClient } from '../../../lib/api';
 import { Copy, Trash2, Check, Lock as LockIcon, Calendar, ExternalLink, Pencil, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -49,6 +50,23 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     };
 
 
+    const fetchShares = useEventCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await apiClient.get(api.fs(`files/${file.id}/shares`));
+            if (Array.isArray(res.data)) {
+                setShares(res.data);
+            } else {
+                setShares([]);
+            }
+        } catch (e) {
+            console.error('Failed to fetch shares:', e);
+            setShares([]);
+        } finally {
+            setLoading(false);
+        }
+    });
+
     useEffect(() => {
         if (file?.id) {
             fetchShares();
@@ -62,31 +80,15 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
 
         window.addEventListener('shares-updated', handleUpdate);
         return () => window.removeEventListener('shares-updated', handleUpdate);
-    }, [file?.id]);
+    }, [file?.id, fetchShares]);
 
-    const fetchShares = async () => {
-        setLoading(true);
-        try {
-            const res = await axios.get(`/api/fs/files/${file.id}/shares`);
-            if (Array.isArray(res.data)) {
-                setShares(res.data);
-            } else {
-                setShares([]);
-            }
-        } catch (e) {
-            console.error('Failed to fetch shares:', e);
-            setShares([]);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const handleCreate = async () => {
         setCreating(true);
         try {
             const expires_in_seconds = expiryDays ? (expiryDays * 24 * 60 * 60) : null;
             const isDirectory = file.kind === 'Directory';
-            const res = await axios.post(`/api/fs/files/${file.id}/shares`, {
+            const res = await apiClient.post(api.fs(`files/${file.id}/shares`), {
                 password: usePassword ? password : null,
                 expires_in_seconds,
                 allow_write: isDirectory ? allowWrite : false,
@@ -118,7 +120,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     const confirmDelete = async () => {
         if (!tokenToDelete) return;
         try {
-            await axios.delete(`/api/fs/shares/${tokenToDelete}`);
+            await apiClient.delete(api.fs(`shares/${tokenToDelete}`));
             window.dispatchEvent(new CustomEvent('shares-updated', { detail: { fileId: file.id } }));
             fetchShares();
             if (lastCreatedToken === tokenToDelete) setLastCreatedToken(null);
@@ -187,7 +189,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
-                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
+                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                     {String(t('sidebar.linkCreated') || 'Link Created!')}
                                 </p>
                                 <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
@@ -212,7 +214,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     style={{
                                         background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
-                                        color: 'white',
+                                        color: copying === lastCreatedToken ? 'var(--on-solid)' : 'var(--text-primary)',
                                         padding: '8px 14px',
                                         cursor: 'pointer',
                                         display: 'flex',
@@ -233,7 +235,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     style={{
                                         background: 'var(--surface-hover)',
                                         borderLeft: '1px solid var(--border-color)',
-                                        color: 'white',
+                                        color: 'var(--text-primary)',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
                                         display: 'inline-flex',
@@ -275,7 +277,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         placeholder={String(t('sidebar.optionalPassword') || 'Optional')}
                                         value={password}
                                         onChange={(e) => setPassword(e.target.value)}
-                                        className="ui-input glass-input"
+                                        className="glass-input"
                                         style={{ width: '100%', fontSize: '13px', padding: '8px 12px', borderRadius: '8px' }}
                                     />
                                 )}
@@ -323,8 +325,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                         <button
                                             key={opt.value === null ? 'never' : opt.value}
                                             onClick={() => setExpiryDays(opt.value)}
-                                            className={expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}
-                                            style={{ flex: 1, padding: '6px 4px', fontSize: '11px', minWidth: '45px', borderRadius: '6px' }}
+                                            className={`ui-action-segment ${expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}`}
                                         >
                                             {opt.label}
                                         </button>
@@ -380,7 +381,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 <Check size={20} />
                             </div>
                             <div style={{ textAlign: 'center' }}>
-                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'white', marginBottom: '4px' }}>
+                                <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                     {String(t('sidebar.linkCreated') || 'Link Created!')}
                                 </p>
                                 <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
@@ -405,7 +406,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     style={{
                                         background: copying === lastCreatedToken ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
-                                        color: 'white',
+                                        color: copying === lastCreatedToken ? 'var(--on-solid)' : 'var(--text-primary)',
                                         padding: '8px 14px',
                                         cursor: 'pointer',
                                         display: 'flex',
@@ -426,7 +427,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                     style={{
                                         background: 'var(--surface-hover)',
                                         borderLeft: '1px solid var(--border-color)',
-                                        color: 'white',
+                                        color: 'var(--text-primary)',
                                         padding: '8px 10px',
                                         cursor: 'pointer',
                                         display: 'inline-flex',
@@ -472,7 +473,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                             placeholder={String(t('sidebar.optionalPassword') || 'Optional')}
                                             value={password}
                                             onChange={(e) => setPassword(e.target.value)}
-                                            className="ui-input glass-input"
+                                            className="glass-input"
                                             style={{ width: '100%', fontSize: '13px', padding: '8px 12px', borderRadius: '8px' }}
                                         />
                                     )}
@@ -522,8 +523,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                             <button
                                                 key={opt.value === null ? 'never' : opt.value}
                                                 onClick={() => setExpiryDays(opt.value)}
-                                                className={expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}
-                                                style={{ flex: 1, padding: '6px 4px', fontSize: '11px', minWidth: '45px', borderRadius: '6px' }}
+                                                className={`ui-action-segment ${expiryDays === opt.value ? 'ui-primary-action' : 'ui-secondary-action'}`}
                                             >
                                                 {opt.label}
                                             </button>
@@ -610,61 +610,21 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                         href={`/share/${share.token}`}
                                                         target="_blank"
                                                         rel="noreferrer"
-                                                        style={{
-                                                            padding: '1px 4px',
-                                                            borderRadius: '4px',
-                                                            background: 'var(--accent-soft)',
-                                                            border: '1px solid var(--border-color)',
-                                                            color: 'var(--accent-primary)',
-                                                            cursor: 'pointer',
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            justifyContent: 'center',
-                                                            transition: 'all 0.15s ease',
-                                                            width: '22px',
-                                                            height: '16px',
-                                                            textDecoration: 'none'
-                                                        }}
+                                                        className="ui-pill-action"
                                                         title={String(t('common.open') || 'Open')}
                                                     >
                                                         <ExternalLink size={12} />
                                                     </a>
                                                     <button
                                                         onClick={() => copyToClipboard(share.token)}
-                                                        style={{
-                                                            padding: '1px 4px',
-                                                            borderRadius: '4px',
-                                                            background: 'var(--accent-soft)',
-                                                            border: '1px solid var(--border-color)',
-                                                            color: copying === share.token ? 'var(--success)' : 'var(--accent-primary)',
-                                                            cursor: 'pointer',
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            justifyContent: 'center',
-                                                            transition: 'all 0.15s ease',
-                                                            width: '22px',
-                                                            height: '16px'
-                                                        }}
+                                                        className={`ui-pill-action${copying === share.token ? ' is-done' : ''}`}
                                                         title={String(t('sidebar.copyToClipboard'))}
                                                     >
                                                         {copying === share.token ? <Check size={12} /> : <Copy size={12} />}
                                                     </button>
                                                     <button
                                                         onClick={() => handleDelete(share.token)}
-                                                        style={{
-                                                            padding: '1px 4px',
-                                                            borderRadius: '4px',
-                                                            background: 'var(--danger-soft)',
-                                                            border: '1px solid var(--danger-border)',
-                                                            color: 'var(--danger)',
-                                                            cursor: 'pointer',
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            justifyContent: 'center',
-                                                            transition: 'all 0.15s ease',
-                                                            width: '22px',
-                                                            height: '16px'
-                                                        }}
+                                                        className="ui-pill-action ui-pill-action--danger"
                                                         title={String(t('sidebar.deleteShare'))}
                                                     >
                                                         <Trash2 size={12} />

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { useTranslation } from 'react-i18next';
 import { startConversion, getJobStatus, getStatusString, cancelJob as serviceCancelJob } from '../services/ConversionService';
 import type { ConversionJob } from '../services/ConversionService';
+import { api } from '../lib/api';
 
 interface ConversionContextType {
     jobs: ConversionJob[];
@@ -110,7 +111,7 @@ export const ConversionProvider: React.FC<ConversionProviderProps> = ({ children
         completedUnsavedJobs.forEach(job => {
             // Trigger download
             const link = document.createElement('a');
-            link.href = `/api/fs/convert/jobs/${job.id}/download`;
+            link.href = api.fs(`convert/jobs/${job.id}/download`);
             link.download = job.output_filename || 'download';
             document.body.appendChild(link);
             link.click();

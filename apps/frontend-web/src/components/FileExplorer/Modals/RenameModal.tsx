@@ -71,7 +71,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     left: viewport.offsetLeft,
                     width: viewport.width,
                     height: viewport.height,
-                    zIndex: 9999,
+                    zIndex: 'var(--z-overlay-backdrop)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -80,40 +80,21 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     overflow: 'hidden',
                 }}>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--nested"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={() => {
                             if (!isSubmitting) onClose();
                         }}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
-                        }}
                     />
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--nested"
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            width: '400px',
-                            maxWidth: '100%',
-                            maxHeight: maxContentHeight,
-                            overflowY: 'auto',
-                            boxSizing: 'border-box',
-                            padding: '24px',
-                            borderRadius: '16px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
-                        }}
+                        style={{ width: '400px', maxHeight: maxContentHeight, overflowY: 'auto' }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

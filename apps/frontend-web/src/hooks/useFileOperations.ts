@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../lib/api';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
@@ -71,7 +71,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         }
 
         const receivedItems: Inode[] = [];
-        const eventSource = new EventSource(`/api/fs/metadata/${ino}/children/events`, { withCredentials: true });
+        const eventSource = new EventSource(api.fs(`metadata/${ino}/children/events`), { withCredentials: true });
         activeEventSourceRef.current = eventSource;
 
         // The stream delivers one entry per message. Sorting and re-rendering
@@ -125,7 +125,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
             // Fallback to JSON
             try {
-                const resp = await axios.get(`/api/fs/metadata/${ino}/children`);
+                const resp = await apiClient.get(api.fs(`metadata/${ino}/children`));
                 setFiles(sortInodes(resp.data));
             } catch (jsonErr) {
                 console.error('Failed to fetch files (JSON fallback):', jsonErr);
@@ -151,12 +151,12 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
                 formData.append('parent_id', currentIno.toString());
                 formData.append('file', new File([''], name, { type: 'text/plain' }));
                 formData.append('overwrite', overwrite.toString());
-                const response = await axios.post<Inode>('/api/fs/fs/upload', formData, {
+                const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
                     headers: { 'Content-Type': 'multipart/form-data' }
                 });
                 createdInode = response.data;
             } else {
-                const response = await axios.post<Inode>('/api/fs/fs/directories', {
+                const response = await apiClient.post<Inode>(api.fs('fs/directories'), {
                     parent_id: currentIno,
                     name,
                     overwrite
@@ -167,7 +167,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
             setNewFolderName(getDefaultCreateName(createItemKind));
             onCreateSuccess?.(createdInode);
         } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.status === 409) {
+            if (isApiError(err) && err.status === 409) {
                 setConflictInfo({
                     name,
                     type: createItemKind,
@@ -236,7 +236,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
                 // Single file download - use direct link for efficiency
                 if (items[0].file_uuid) {
                     const link = document.createElement('a');
-                    link.href = `/api/fs/files/${items[0].file_uuid}`;
+                    link.href = api.fs(`files/${items[0].file_uuid}`);
                     link.download = items[0].name;
                     document.body.appendChild(link);
                     link.click();
@@ -246,7 +246,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
                 }
             } else {
                 // Batch or Directory download (ZIP)
-                const response = await axios.post('/api/fs/files/download_batch', {
+                const response = await apiClient.post(api.fs('files/download_batch'), {
                     ids: items.map(f => f.id)
                 }, { responseType: 'blob' });
 
@@ -270,12 +270,12 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const handleRename = useCallback(async (ino: number, newName: string) => {
         try {
-            await axios.post(`/api/fs/files/${ino}/rename`, {
+            await apiClient.post(api.fs(`files/${ino}/rename`), {
                 new_name: newName
             });
         } catch (err) {
             console.error("Rename failed:", err);
-            if (axios.isAxiosError(err) && err.response?.status === 409) {
+            if (isApiError(err) && err.status === 409) {
                 throw createRenameConflictError(
                     t('shared.actions.renameConflict.message', {
                         name: newName,
@@ -289,7 +289,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const handleBatchMove = useCallback(async (inos: number[], destParentIno: number) => {
         try {
-            await axios.post('/api/fs/files/batch-move', {
+            await apiClient.post(api.fs('files/batch-move'), {
                 inos,
                 destination_parent_ino: destParentIno
             });
@@ -303,7 +303,7 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const handleBatchCopy = useCallback(async (inos: number[], destParentIno: number) => {
         try {
-            const response = await axios.post('/api/fs/files/batch-copy', {
+            const response = await apiClient.post(api.fs('files/batch-copy'), {
                 inos,
                 destination_parent_ino: destParentIno
             });

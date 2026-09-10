@@ -18,6 +18,7 @@ import {
 } from './ic/gdsParser';
 import { drawLayout, IC_BG } from './ic/icDraw';
 import { buildLayerMeshes, defaultStack, disposeMeshes, type StackEntry } from './ic/gdsThree';
+import { apiFetch } from '../../../../lib/api';
 
 // GDSII layout viewer: 2D layout tab (canvas) + 3D extrusion tab (three.js,
 // OrbitControls so the mouse mapping matches the other 3D previews:
@@ -106,8 +107,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         gdsRef.current = null;
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buf = await res.arrayBuffer();
                 if (cancelled) return;
                 const lib = parseGDS(buf);

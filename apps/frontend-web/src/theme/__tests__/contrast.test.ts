@@ -1,0 +1,166 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Contrast of the token pairs the components actually put together.
+ *
+ * The light theme was added by giving every color token a second value, and
+ * that sweep is what introduced most of the theme bugs found since:
+ * `.glass-input { color: white }` on a near-white surface, `color: 'white'`
+ * on `--bg-elevated`, delete buttons whose hover collapsed onto their own
+ * background. Every one of those is a pair of tokens that do not contrast —
+ * checkable here, rather than something to catch by eye one screen at a time.
+ */
+
+const css = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+
+/** Tokens declared in a `:root`-ish block, in source order. */
+const readTokens = (block: string): Map<string, string> => {
+    const tokens = new Map<string, string>();
+    for (const m of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+        tokens.set(m[1], m[2].trim());
+    }
+    return tokens;
+};
+
+const blockAfter = (selector: string): string => {
+    const at = css.indexOf(selector);
+    if (at < 0) throw new Error(`no ${selector} block in index.css`);
+    const open = css.indexOf('{', at);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+        if (css[i] === '{') depth += 1;
+        else if (css[i] === '}') {
+            depth -= 1;
+            if (depth === 0) return css.slice(open + 1, i);
+        }
+    }
+    throw new Error(`unterminated ${selector} block`);
+};
+
+// The colors live in `:root, [data-theme='dark']`; `[data-theme='light']`
+// overrides them. The bare `:root` block above it holds only non-color
+// tokens (spacing, viewport), which is why the selector is spelled out.
+const dark = readTokens(blockAfter(":root,\n[data-theme='dark']"));
+const light = new Map([...dark, ...readTokens(blockAfter("[data-theme='light'] {"))]);
+
+type Rgb = { r: number; g: number; b: number; a: number };
+
+const parseColor = (value: string): Rgb | null => {
+    const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (hex) {
+        const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1];
+        return {
+            r: parseInt(h.slice(0, 2), 16),
+            g: parseInt(h.slice(2, 4), 16),
+            b: parseInt(h.slice(4, 6), 16),
+            a: 1,
+        };
+    }
+    const rgb = value.match(/^rgba?\(([^)]+)\)$/i);
+    if (rgb) {
+        const parts = rgb[1].split(',').map((p) => Number(p.trim()));
+        if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+        return { r: parts[0], g: parts[1], b: parts[2], a: parts[3] ?? 1 };
+    }
+    return null;
+};
+
+const resolve = (tokens: Map<string, string>, name: string): Rgb => {
+    const raw = tokens.get(name);
+    if (raw === undefined) throw new Error(`token ${name} is not defined`);
+    const color = parseColor(raw);
+    if (!color) throw new Error(`token ${name} is not a plain color: ${raw}`);
+    return color;
+};
+
+/** Flatten a translucent color onto an opaque one. */
+const over = (top: Rgb, bottom: Rgb): Rgb => ({
+    r: top.r * top.a + bottom.r * (1 - top.a),
+    g: top.g * top.a + bottom.g * (1 - top.a),
+    b: top.b * top.a + bottom.b * (1 - top.a),
+    a: 1,
+});
+
+const luminance = ({ r, g, b }: Rgb) => {
+    const channel = (v: number) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+};
+
+const contrast = (fg: Rgb, bg: Rgb) => {
+    const a = luminance(fg);
+    const b = luminance(bg);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+};
+
+/**
+ * The pairs the components render together, with the ratio each has to clear.
+ *
+ * The thresholds are the ones the current palette already meets — the test is
+ * a ratchet against regressions, not a redesign. Raising them is a separate,
+ * deliberate change to the palette.
+ */
+const PAIRS: { fg: string; bg: string; min: number }[] = [
+    // Body text on the page and on panels.
+    { fg: '--text-primary', bg: '--bg-color', min: 4.5 },
+    { fg: '--text-primary', bg: '--bg-elevated', min: 4.5 },
+    { fg: '--text-secondary', bg: '--bg-elevated', min: 3 },
+    { fg: '--text-muted', bg: '--bg-elevated', min: 3 },
+    // The surfaces are translucent, so they are composited over the page
+    // first — this is where `color: white` on `--surface-hover` went wrong.
+    { fg: '--text-primary', bg: '--surface-hover', min: 4.5 },
+    { fg: '--text-primary', bg: '--surface-active', min: 4.5 },
+    // Labels on filled buttons.
+    // 4:1 rather than 4.5: dark `--accent-solid` (#6366f1) measures 4.19
+    // against white. Darkening it would change every primary button for the
+    // users who have only ever seen the dark theme, which the light-theme
+    // work deliberately avoided — so this records the shortfall instead of
+    // hiding it. Raising the bar is a palette decision, not a test change.
+    { fg: '--on-solid', bg: '--accent-solid', min: 4 },
+    { fg: '--on-solid', bg: '--danger-solid', min: 3.5 },
+    { fg: '--on-solid', bg: '--info-solid', min: 3 },
+    { fg: '--on-solid', bg: '--warning-solid', min: 3 },
+    { fg: '--on-solid', bg: '--success-solid', min: 2.5 },
+    // ...and their hover states, added with the hover utilities.
+    { fg: '--on-solid', bg: '--danger-solid-hover', min: 3.5 },
+    { fg: '--on-solid', bg: '--warning-solid-hover', min: 3 },
+    // Tinted accent chips.
+    { fg: '--text-on-accent', bg: '--accent-primary', min: 2 },
+];
+
+describe.each([
+    ['dark', dark],
+    ['light', light],
+])('%s theme', (themeName, tokens) => {
+    const page = resolve(tokens, '--bg-color');
+
+    it.each(PAIRS)('$fg on $bg reaches $min:1', ({ fg, bg, min }) => {
+        const background = over(resolve(tokens, bg), page);
+        const foreground = over(resolve(tokens, fg), background);
+        const ratio = contrast(foreground, background);
+        expect(
+            Number(ratio.toFixed(2)),
+            `${fg} on ${bg} in ${themeName}`
+        ).toBeGreaterThanOrEqual(min);
+    });
+
+    it('defines a distinct hover state for every solid fill that hovers', () => {
+        // A missing hover value is how three delete buttons ended up with no
+        // hover feedback at all.
+        //
+        // --accent-solid is not in this list: nothing hovers off it. The
+        // primary button is `--accent-primary` + filter: brightness(), and
+        // the five other uses are static fills (an avatar gradient, a
+        // selected-state chip). It did have an `--accent-solid-hover` for a
+        // while, declared in both themes and checked here, with no CSS rule
+        // reading it — a hover state that looked handled and was not.
+        for (const solid of ['--danger-solid', '--warning-solid']) {
+            expect(tokens.has(`${solid}-hover`), `${solid}-hover in ${themeName}`).toBe(true);
+            expect(tokens.get(`${solid}-hover`)).not.toBe(tokens.get(solid));
+        }
+    });
+});

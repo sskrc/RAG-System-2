@@ -5,6 +5,7 @@ import { gunzipSync } from 'fflate';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../utils/fileUtils';
 import TextEditor from '../Code/TextEditor';
+import { apiFetch } from '../../../../lib/api';
 
 // Viewer for single-file gzip payloads (.gz, .svgz): decompress in the
 // browser and hand the payload to the matching inline preview.
@@ -48,8 +49,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const buffer = await res.arrayBuffer();
                 if (cancelled) return;
 

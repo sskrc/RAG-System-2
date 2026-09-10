@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isResolvedAssetUrl, normalizeChildrenListing, referenceCandidates } from '../siblings';
+import { api } from '../../../../../lib/api';
 
 describe('normalizeChildrenListing', () => {
     it('reads the authenticated listing shape', () => {
@@ -54,8 +55,8 @@ describe('referenceCandidates', () => {
 
 describe('isResolvedAssetUrl', () => {
     it('recognizes both the authenticated and the share prefix', () => {
-        expect(isResolvedAssetUrl('/api/fs/files/u1')).toBe(true);
-        expect(isResolvedAssetUrl('/api/v1/public/shares/t/content?uuid=u1')).toBe(true);
+        expect(isResolvedAssetUrl(api.fs('files/u1'))).toBe(true);
+        expect(isResolvedAssetUrl(api.public('shares/t/content?uuid=u1'))).toBe(true);
     });
 
     it('rejects raw references', () => {

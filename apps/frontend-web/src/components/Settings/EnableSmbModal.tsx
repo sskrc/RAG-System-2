@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import axios from 'axios';
+import { api, apiClient, isApiError } from '../../lib/api';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -41,11 +41,11 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
         setSubmitting(true);
         setError(null);
         try {
-            await axios.post('/api/fs/smb/enable', { password });
+            await apiClient.post(api.fs('smb/enable'), { password });
             onEnabled();
             onClose();
         } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.status === 401) {
+            if (isApiError(err) && err.status === 401) {
                 setError(t('settings.smb.invalid_password', 'パスワードが正しくありません。'));
             } else {
                 setError(t('settings.smb.enable_failed', 'SMBアクセスの有効化に失敗しました。'));
@@ -64,7 +64,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     left: viewport.offsetLeft,
                     width: viewport.width,
                     height: viewport.height,
-                    zIndex: 9999,
+                    zIndex: 'var(--z-overlay-backdrop)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -73,38 +73,19 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     overflow: 'hidden',
                 }}>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--nested"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
-                        }}
                     />
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--nested"
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            width: '420px',
-                            maxWidth: '100%',
-                            maxHeight: maxContentHeight,
-                            boxSizing: 'border-box',
-                            padding: '24px',
-                            borderRadius: '16px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                            overflowY: 'auto',
-                        }}
+                        style={{ width: '420px', maxHeight: maxContentHeight, overflowY: 'auto' }}
                     >
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

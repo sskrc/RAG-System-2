@@ -42,7 +42,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
     return (
         <div style={{ width: '100%', height: '100%', background: '#0f0f0f', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
             <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px', background: '#1a1a1a' }}>
-                <Activity size={16} className="text-blue-400" /> {t('preview.specialized.traceFlowTitle')}
+                <Activity size={16} style={{ color: '#60a5fa' }} /> {t('preview.specialized.traceFlowTitle')}
                 <span style={{ opacity: 0.5, marginLeft: '8px' }}>{events.length} events</span>
             </div>
 

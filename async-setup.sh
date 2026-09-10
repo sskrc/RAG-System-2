@@ -215,6 +215,7 @@ FS_AI_PROCESSING_ENABLED|cb|true|AI処理 (インデックス等) の全体ス�
 FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
 FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トランスコード) を有効にするか
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
+FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)

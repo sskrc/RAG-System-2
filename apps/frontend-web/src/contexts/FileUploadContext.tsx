@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
-import axios from 'axios';
+import { api, apiClient } from '../lib/api';
 import { v4 as uuidv4 } from 'uuid';
 import type { Inode } from '../types';
 
@@ -85,7 +85,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         formData.append('file', file);
         formData.append('overwrite', overwrite.toString());
 
-        const response = await axios.post<Inode>('/api/fs/fs/upload', formData, {
+        const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
             signal,
             onUploadProgress: (progressEvent) => {
@@ -103,7 +103,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
-        const initRes = await axios.post<{ upload_id: string }>('/api/fs/fs/upload/init', {
+        const initRes = await apiClient.post<{ upload_id: string }>(api.fs('fs/upload/init'), {
             filename: file.name,
             parent_id: parentIno,
             path: path
@@ -115,7 +115,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             const end = Math.min(start + CHUNK_SIZE, file.size);
             const chunk = file.slice(start, end);
 
-            await axios.post(`/api/fs/fs/upload/chunk/${uploadId}?index=${i}`, chunk, {
+            await apiClient.post(api.fs(`fs/upload/chunk/${uploadId}?index=${i}`), chunk, {
                 headers: { 'Content-Type': 'application/octet-stream' },
                 signal,
                 onUploadProgress: (progressEvent) => {
@@ -128,7 +128,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             });
         }
 
-        const finishRes = await axios.post<Inode>(`/api/fs/fs/upload/finish/${uploadId}`, {
+        const finishRes = await apiClient.post<Inode>(api.fs(`fs/upload/finish/${uploadId}`), {
             filename: file.name,
             parent_id: parentIno,
             total_chunks: totalChunks,
@@ -244,7 +244,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
             updateJob(job.id, { status: 'deleting' });
             try {
-                await axios.delete(`/api/fs/fs/files/${job.ino}`, {
+                await apiClient.delete(api.fs(`fs/files/${job.ino}`), {
                     signal: job.abortController.signal
                 });
                 updateJob(job.id, { status: 'completed', progress: 100 });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import { apiClient } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
@@ -314,7 +314,7 @@ const PlacesView: React.FC<{
         setLoading(true);
         setError(null);
       }
-      axios
+      apiClient
         .get<PhotoPlacesResponse>(`${apiBasePath}/places`)
         .then(({ data: response }) => {
           if (cancelled) return;
@@ -359,7 +359,7 @@ const PlacesView: React.FC<{
     let cancelled = false;
     setPlaceLoading(true);
     setError(null);
-    axios
+    apiClient
       .post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
         ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
@@ -387,7 +387,7 @@ const PlacesView: React.FC<{
     setPlaceLoadingMore(true);
     const requestId = placeRequestSeqRef.current;
     try {
-      const { data: response } = await axios.post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
+      const { data: response } = await apiClient.post<PlaceAssetsResponse>(`${apiBasePath}/assets`, {
         ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
         offset: placeNextOffsetRef.current,
@@ -415,7 +415,7 @@ const PlacesView: React.FC<{
 
   const openAssetById = useCallback(async (assetId: number) => {
     try {
-      const { data: response } = await axios.get<{ asset?: PhotoAsset }>(`${apiBasePath}/assets/${assetId}`);
+      const { data: response } = await apiClient.get<{ asset?: PhotoAsset }>(`${apiBasePath}/assets/${assetId}`);
       if (response?.asset) {
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement) {

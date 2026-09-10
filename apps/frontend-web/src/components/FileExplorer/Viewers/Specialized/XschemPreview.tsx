@@ -11,6 +11,7 @@ import {
 } from '../Common/previewPanelStyles';
 import { drawSch, IC_BG, symDisplayName } from './ic/icDraw';
 import { baseName, bboxSch, looksLikeXschem, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
+import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
 // xschem schematic (.sch) / symbol (.sym) viewer. Symbols referenced by the
 // schematic are resolved from sibling files in the same directory when the
@@ -78,8 +79,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             try {
                 let text = initialText;
                 if (text === undefined) {
-                    const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                     text = await res.text();
                 }
                 if (cancelled) return;
@@ -102,8 +102,8 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 if (!lib.missing.size) return;
                 const listUrl = buildChildrenUrl(parentIno, shareToken, shareParentUuid);
                 if (!listUrl) return;
-                const listRes = await fetch(listUrl);
-                if (!listRes.ok || cancelled) return;
+                const listRes = await apiFetchOptional(listUrl);
+                if (!listRes || cancelled) return;
                 const siblings = await listRes.json();
                 if (!Array.isArray(siblings)) return;
                 const byName = new Map<string, string>();
@@ -115,8 +115,8 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     const uuid = byName.get(want.toLowerCase());
                     if (!uuid) continue;
                     try {
-                        const r = await fetch(buildContentUrl(uuid, shareToken));
-                        if (!r.ok) continue;
+                        const r = await apiFetchOptional(buildContentUrl(uuid, shareToken));
+                        if (!r) continue;
                         const symText = await r.text();
                         if (cancelled) return;
                         lib.syms.set(baseName(want).toLowerCase(), parseXschem(symText));

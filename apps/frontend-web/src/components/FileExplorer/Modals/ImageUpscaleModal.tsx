@@ -122,18 +122,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
         <AnimatePresence>
             {isOpen && (
                 <div
-                    className="modal-backdrop"
-                    style={{
-                        position: 'fixed',
-                        inset: 0,
-                        zIndex: 10000,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: isCompact ? '8px' : '24px',
-                        background: 'rgba(0, 0, 0, 0.62)',
-                        backdropFilter: 'blur(10px)',
-                    }}
+                    className="modal-backdrop modal-backdrop--center"
+                    style={{ zIndex: 'var(--z-overlay)', padding: isCompact ? '8px' : '24px', '--backdrop-blur': '10px' }}
                     onClick={onClose}
                 >
                     <motion.div
@@ -178,7 +168,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <Sparkles size={isCompact ? 18 : 20} color="white" />
                                 </div>
                                 <div>
-                                    <h3 style={{ margin: 0, color: 'white', fontSize: isCompact ? '17px' : '18px', fontWeight: 700 }}>
+                                    <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: isCompact ? '17px' : '18px', fontWeight: 700 }}>
                                         {t('upscale.title')}
                                     </h3>
                                     <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.6 }}>
@@ -231,7 +221,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             {file ? <Thumbnail file={file} size={72} /> : null}
                                         </div>
                                         <div style={{ minWidth: 0 }}>
-                                            <div style={{ color: 'white', fontSize: '15px', fontWeight: 600, wordBreak: 'break-all' }}>
+                                            <div style={{ color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600, wordBreak: 'break-all' }}>
                                                 {file?.name || '-'}
                                             </div>
                                             <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '4px' }}>
@@ -256,7 +246,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                         lineHeight: 1.6,
                                     }}>
                                         <span>{t('upscale.outputFormat', { format: outputFormat })}</span>
-                                        <span style={{ color: 'white', fontWeight: 600 }}>{t('upscale.outputFormatShort', { format: outputFormat })}</span>
+                                        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{t('upscale.outputFormatShort', { format: outputFormat })}</span>
                                     </div>
                                 </div>
 
@@ -288,7 +278,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     flexDirection: isCompact ? 'column' : 'row',
                                 }}>
                                     <div>
-                                        <h4 style={{ margin: 0, color: 'white', fontSize: '15px', fontWeight: 600 }}>
+                                        <h4 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600 }}>
                                             {t('upscale.modelsTitle')}
                                         </h4>
                                     </div>
@@ -318,6 +308,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             const selected = model.id === selectedModelId;
                                             return (
                                                 <button
+                                                    className={`ui-selectable-row ui-selectable-row--card${selected ? ' is-selected' : ''}`}
                                                     key={model.id}
                                                     type="button"
                                                     onClick={() => {
@@ -327,30 +318,13 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                     style={{
                                                         textAlign: 'left',
                                                         width: '100%',
-                                                        borderRadius: '16px',
-                                                        border: `1px solid ${selected ? 'var(--accent-border)' : 'var(--border-color)'}`,
-                                                        background: selected ? 'var(--accent-soft)' : 'var(--surface-color)',
                                                         padding: isCompact ? '12px 14px' : '14px 16px',
-                                                        color: 'white',
+                                                        color: 'var(--text-primary)',
                                                         cursor: 'pointer',
-                                                        transition: 'all 0.18s ease',
-                                                        boxShadow: selected ? '0 12px 30px rgba(99, 102, 241, 0.18)' : 'none',
                                                         display: 'flex',
                                                         alignItems: 'center',
                                                         justifyContent: 'space-between',
                                                         gap: '12px',
-                                                    }}
-                                                    onMouseEnter={(e) => {
-                                                        if (!selected) {
-                                                            e.currentTarget.style.background = 'var(--surface-hover)';
-                                                            e.currentTarget.style.borderColor = 'var(--border-strong)';
-                                                        }
-                                                    }}
-                                                    onMouseLeave={(e) => {
-                                                        if (!selected) {
-                                                            e.currentTarget.style.background = 'var(--surface-color)';
-                                                            e.currentTarget.style.borderColor = 'var(--border-color)';
-                                                        }
                                                     }}
                                                     aria-pressed={selected}
                                                 >
@@ -380,7 +354,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             display: 'flex',
                                                             alignItems: 'center',
                                                             justifyContent: 'center',
-                                                            color: 'white',
+                                                            color: 'var(--text-primary)',
                                                             fontSize: '12px',
                                                             fontWeight: 700,
                                                         }}>

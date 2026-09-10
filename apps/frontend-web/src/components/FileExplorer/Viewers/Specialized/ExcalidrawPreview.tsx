@@ -4,6 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // Read-only viewer for .excalidraw scene files, rendered with the official
 // component. Fonts are vendored under public/libs/excalidraw/ so nothing is
@@ -45,8 +46,7 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const parsed = await res.json();
                 if (cancelled) return;
                 if (!parsed || !Array.isArray(parsed.elements)) {

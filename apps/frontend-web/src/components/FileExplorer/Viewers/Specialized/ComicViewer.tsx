@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, Columns2, Grid3x3, Loader2, Square } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
+import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
 interface ComicViewerProps {
     fileUuid: string;
@@ -50,8 +51,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
         (async () => {
             try {
-                const res = await fetch(buildArchiveListUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildArchiveListUrl(fileUuid, shareToken));
                 const entries: ArchiveEntryDto[] = await res.json();
                 const imageEntries = entries
                     .filter(e => !e.is_dir && IMAGE_EXT_RE.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\./.test(e.name))
@@ -86,8 +86,8 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
         const promise = (async () => {
             try {
-                const res = await fetch(buildArchiveExtractUrl(fileUuid, entryName, shareToken));
-                if (!res.ok) return null;
+                const res = await apiFetchOptional(buildArchiveExtractUrl(fileUuid, entryName, shareToken));
+                if (!res) return null;
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 objectUrlsRef.current.push(url);

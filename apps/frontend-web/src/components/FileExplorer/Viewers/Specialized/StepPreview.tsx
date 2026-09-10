@@ -5,6 +5,7 @@ import { Box, Loader2, RotateCcw } from 'lucide-react';
 import occtImportJs, { type OcctImportInstance, type OcctMesh } from 'occt-import-js';
 import occtWasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface StepPreviewProps {
     fileUuid: string;
@@ -244,8 +245,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                 if (disposed) return;
 
                 setStatus('Downloading STEP file...');
-                const res = await fetch(resolveUrl(), { signal: abortController.signal });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(resolveUrl(), { signal: abortController.signal });
                 const buffer = await res.arrayBuffer();
                 if (disposed) return;
 

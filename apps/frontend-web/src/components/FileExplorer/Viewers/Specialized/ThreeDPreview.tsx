@@ -5,6 +5,7 @@ import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/cont
 import { Loader2, Box, RotateCcw } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { fetchSiblingIndex, isResolvedAssetUrl, referenceCandidates } from '../Common/siblings';
+import { apiFetch } from '../../../../lib/api';
 
 interface ThreeDPreviewProps {
     fileUuid: string;
@@ -429,8 +430,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         manager.setURLModifier((requested) => resolver(requested));
                         const { ColladaLoader } = await import('three/examples/jsm/loaders/ColladaLoader.js');
                         const loader = new ColladaLoader(manager);
-                        const res = await fetch(url);
-                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const res = await apiFetch(url);
                         const raw = await res.text();
                         const normalized = normalizeColladaPolygons(raw);
                         const collada: any = loader.parse(normalized, '');
@@ -447,7 +447,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     };
 
                     try {
-                        const objResp = await fetch(url);
+                        const objResp = await apiFetch(url);
                         if (!objResp.ok) {
                             loadObjOnly();
                             return;
@@ -621,7 +621,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 }).catch(onError);
             } else if (ext === '3mf') {
                 // ── 3MF Loader ───────────────────────────────────────────
-                fetch(url)
+                apiFetch(url)
                     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); })
                     .then(async (buf) => {
                         const { default: JSZip } = await import('jszip');

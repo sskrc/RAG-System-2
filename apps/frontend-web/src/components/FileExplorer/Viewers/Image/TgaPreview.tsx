@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 // @ts-expect-error local JS loader has no bundled d.ts
 import { TGALoader } from '../../../../libs/mmd/loaders/TGALoader.js';
+import { apiFetch } from '../../../../lib/api';
 
 interface TgaPreviewProps {
     fileUuid: string;
@@ -29,8 +30,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
             setError(false);
             setImageUrl(null);
             try {
-                const res = await fetch(urls.contentUrl(fileUuid));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(urls.contentUrl(fileUuid));
                 const buf = await res.arrayBuffer();
 
                 const loader = new TGALoader();

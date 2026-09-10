@@ -7,7 +7,7 @@
     border-radius: 12px;
     box-shadow: var(--shadow-lg);
     border: 1px solid var(--border-color);
-    z-index: 9000;
+    z-index: var(--z-widget);
     overflow: hidden;
     transition: width 0.3s ease;
 }
@@ -71,4 +71,15 @@
 
 .job-monitor-btn-clear:hover {
     background: var(--surface-hover);
+}
+
+/* "Cancel all" sits next to "Clear all" and reads as destructive. Its colors
+   were inline, which left it as the one button in the widget with no hover. */
+.job-monitor-btn-clear--danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.job-monitor-btn-clear--danger:hover {
+    background: var(--danger-border);
 }

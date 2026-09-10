@@ -308,48 +308,28 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                 <div style={{
                     position: 'fixed',
                     inset: 0,
-                    zIndex: 9999,
+                    zIndex: 'var(--z-overlay-backdrop)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     padding: '20px'
                 }}>
                     <motion.div
-                        className="modal-backdrop"
+                        className="modal-backdrop modal-backdrop--nested"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.72)',
-                            backdropFilter: 'blur(8px)',
-                        }}
+                        style={{ '--backdrop-blur': '8px' }}
                     />
 
                     <motion.div
-                        className="modal-content glass"
+                        className="modal-content modal-content--nested"
                         initial={{ opacity: 0, scale: 0.96, y: 16 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.96, y: 16 }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{
-                            position: 'relative',
-                            zIndex: 1,
-                            width: 'min(1200px, 100%)',
-                            maxHeight: '88vh',
-                            padding: '24px',
-                            borderRadius: '18px',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: '0 25px 60px -16px rgba(0, 0, 0, 0.6)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '18px',
-                            overflowY: 'auto',
-                            overflowX: 'hidden',
-                        }}
+                        style={{ width: 'min(1200px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: '18px', overflowY: 'auto', overflowX: 'hidden' }}
                     >
                         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' }}>
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0 }}>
@@ -381,10 +361,9 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                                 </div>
                             </div>
                             <button
+                                className="ui-icon-button"
                                 onClick={onClose}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', flexShrink: 0 }}
-                                onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
-                                onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                                style={{ flexShrink: 0 }}
                                 aria-label={t('common.close') || 'Close'}
                             >
                                 <X size={20} />

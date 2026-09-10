@@ -15,6 +15,7 @@ import GeoMapPreview from '../Viewers/Specialized/GeoMapPreview';
 import { isImageFile, is3DFile, isGCodeFile, isAudioFile, isBrowserPlayableAudio, isVideoFile, isBrowserPlayableVideo, isWebmAudioOnly, isTextFile, isPsdFile, isXcfFile, isSidebarPreviewSupported, isBrowserViewableImage, isUrlFile, isX3dFile, isXbmFile, isDdsFile, isTgaFile, isEpubFile, isGeoMapFile, isComicArchiveFile, isEmbeddedPreviewFile } from '../../../utils/fileUtils';
 import ComicViewer from '../Viewers/Specialized/ComicViewer';
 import EmbeddedImagePreview from '../Viewers/Image/EmbeddedImagePreview';
+import { api } from '../../../lib/api';
 
 interface SidebarPreviewProps {
     file: Inode;
@@ -82,7 +83,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                     </div>
                 ) : isImageFile(file.name) && file.file_uuid ? (
                     <img
-                        src={(isPhysicalStorage || !isBrowserViewableImage(file.name) || isPsdFile(file.name) || isXcfFile(file.name)) && !isPhysicalStorage ? `/api/fs/files/${file.file_uuid}/thumbnail` : `/api/fs/files/${file.file_uuid}`}
+                        src={(isPhysicalStorage || !isBrowserViewableImage(file.name) || isPsdFile(file.name) || isXcfFile(file.name)) && !isPhysicalStorage ? api.fs(`files/${file.file_uuid}/thumbnail`) : api.fs(`files/${file.file_uuid}`)}
                         alt={file.name}
                         style={{ maxWidth: '100%', height: 'auto', borderRadius: '4px' }}
                     />) : (isPhysicalStorage && isImageFile(file.name) && !isBrowserViewableImage(file.name)) ? (
@@ -117,14 +118,14 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                             // Note: AudioAnalysisPlayer might need internal ref if it's browser playable
                             />
                             {/* Audio element for sidebar-to-fullscreen handoff */}
-                            <audio ref={sidebarAudioRef} src={`/api/fs/files/${file.file_uuid}`} style={{ display: 'none' }} />
+                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} style={{ display: 'none' }} />
                         </div>
                     ) : (isBrowserPlayableVideo(file.name) && !isWebmAudioOnly(file.name, richMetadata)) && file.file_uuid ? (
                         <div ref={sidebarMediaContainerRef} style={{ width: '100%', position: 'relative' }}>
                             <video
                                 ref={sidebarVideoRef}
-                                src={`/api/fs/files/${file.file_uuid}`}
-                                poster={isPhysicalStorage ? undefined : `/api/fs/files/${file.file_uuid}/thumbnail`}
+                                src={api.fs(`files/${file.file_uuid}`)}
+                                poster={isPhysicalStorage ? undefined : api.fs(`files/${file.file_uuid}/thumbnail`)}
                                 playsInline
                                 preload="metadata"
                                 onPlay={() => {
@@ -252,7 +253,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                     ) : (isAudioFile(file.name) || isWebmAudioOnly(file.name, richMetadata)) && file.file_uuid ? (
                         <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '8px', overflow: 'hidden', background: '#0a0a14' }}>
                             <Thumbnail file={file} size="100%" />
-                            <audio ref={sidebarAudioRef} src={`/api/fs/files/${file.file_uuid}`} style={{ display: 'none' }} />
+                            <audio ref={sidebarAudioRef} src={api.fs(`files/${file.file_uuid}`)} style={{ display: 'none' }} />
                         </div>
                     ) : isVideoFile(file.name) && file.file_uuid ? (
                         <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '8px', overflow: 'hidden', background: '#000' }}>

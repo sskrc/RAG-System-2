@@ -107,13 +107,12 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     <div style={{ display: 'flex', alignItems: 'center', fontSize: '14px', flexWrap: 'wrap', gap: '4px' }}>
                         <button 
                             onClick={() => handleNavigateToBreadcrumb(-1)}
+                            className={`ui-dark-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
                             style={{ 
-                                background: 'transparent', border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
+                                border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
                                 cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: '4px 8px', borderRadius: '4px',
                                 fontWeight: breadcrumbs.length === 0 ? 600 : 400, transition: 'background 0.2s'
                             }}
-                            onMouseEnter={e => { if (breadcrumbs.length > 0) e.currentTarget.style.background = 'rgba(255,255,255,0.1)' }}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                         >
                             {t('preview.archive.root')}
                         </button>
@@ -125,13 +124,12 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <ChevronRight size={16} color="var(--text-muted)" />
                                     <button 
                                         onClick={() => !isLast && handleNavigateToBreadcrumb(idx)}
+                                        className={`ui-dark-row${isLast ? ' is-inert' : ''}`}
                                         style={{ 
-                                            background: 'transparent', border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
+                                            border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
                                             cursor: isLast ? 'default' : 'pointer', padding: '4px 8px', borderRadius: '4px',
                                             fontWeight: isLast ? 600 : 400, transition: 'background 0.2s'
                                         }}
-                                        onMouseEnter={e => { if (!isLast) e.currentTarget.style.background = 'rgba(255,255,255,0.1)' }}
-                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                     >
                                         {crumb}
                                     </button>
@@ -155,11 +153,10 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                             </thead>
                             <tbody>
                                 {currentPath !== '' && (
-                                    <tr 
+                                    <tr
+                                        className="ui-dark-hover-soft" 
                                         onClick={handleNavigateUp}
                                         style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background 0.2s' }}
-                                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                     >
                                         <td style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                             <CornerLeftUp size={16} />
@@ -179,15 +176,14 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                 {currentEntries.map((entry, idx) => (
                                     <tr 
                                         key={idx} 
+                                        className={`ui-dark-row${entry.is_dir ? '' : ' is-inert'}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
                                         style={{ 
                                             borderTop: '1px solid rgba(255,255,255,0.05)', 
                                             color: entry.is_dir ? 'var(--accent-primary)' : '#d1d5db',
                                             cursor: entry.is_dir ? 'pointer' : 'default',
-                                            transition: 'background 0.2s'
+                                            '--row-hover': 'rgba(255,255,255,0.05)',
                                         }}
-                                        onMouseEnter={e => entry.is_dir && (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
-                                        onMouseLeave={e => entry.is_dir && (e.currentTarget.style.background = 'transparent')}
                                     >
                                         <td style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                             {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}

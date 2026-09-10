@@ -90,7 +90,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
             <ShortcutModalScope onClose={onClose} />
             <div
                 onClick={onClose}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.45)', zIndex: 9999 }}
+                style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.45)', zIndex: 'var(--z-overlay-backdrop)' }}
             />
             <div
                 role="dialog"
@@ -98,7 +98,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                 aria-label={t('editorShortcuts.languagePickerTitle', '言語モードの選択')}
                 onKeyDown={handleKeyDown}
                 style={{
-                    position: 'fixed', inset: 0, zIndex: 10000, display: 'flex',
+                    position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex',
                     alignItems: 'flex-start', justifyContent: 'center', padding: '12vh 16px 16px', pointerEvents: 'none',
                 }}
             >

@@ -13,6 +13,7 @@ import {
     TEXT_DIM,
     TEXT_MAIN,
 } from '../Common/previewPanelStyles';
+import { api, apiFetch } from '../../../../lib/api';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
 //
@@ -119,12 +120,11 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
             // Write path: the registry passes readOnly={isShareMode}, so a share
             // visitor never reaches save().
             // eslint-disable-next-line no-restricted-syntax
-            const res = await fetch(`/api/fs/files/${fileUuid}`, {
+            await apiFetch(api.fs(`files/${fileUuid}`), {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/octet-stream' },
                 body: bytes,
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             postToEditor({ type: 'scratch:saved' });
             markDirty(false);
             setSavedOnce(true);
@@ -151,8 +151,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
         setStatus('loading');
         setError(null);
         try {
-            const res = await fetch(buildContentUrl(fileUuid, shareToken));
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
             const buffer = await res.arrayBuffer();
             postToEditor({ type: 'scratch:load', buffer, name: filename }, [buffer]);
         } catch (e) {

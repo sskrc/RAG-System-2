@@ -13,6 +13,7 @@ import {
 import { decodeMdl, exprText, looksLikeMdl, norm, parseMDL, type GraphDef, type MdlModel, type MdlVar, type VarObj, type VarRole } from './vensim/mdlModel';
 import { compileModel, runSim, SeriesCache, type CompiledSim, type IntegrationMethod } from './vensim/mdlSim';
 import { C, diagramBBox, drawDiagram, drawPanels, fmt, graphPanels, hitTest, niceTicks, SERIES_COLORS, type ChartPanel } from './vensim/vensimDraw';
+import { apiFetch } from '../../../../lib/api';
 
 // Vensim .mdl viewer + in-browser simulator (SyntheSim style sliders).
 // Everything is parsed and integrated on the client; the backend only serves the file.
@@ -260,8 +261,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         setOverrides(new Map()); setSel(null); setHover(null); setCustom([]); setTableVars(null); setViewIdx(0); setCursorAuto(true); setPlaying(false);
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const text = decodeMdl(await res.arrayBuffer());
                 if (cancelled) return;
                 if (!looksLikeMdl(text)) { setNotMdl(text.slice(0, 20000)); setLoading(false); return; }

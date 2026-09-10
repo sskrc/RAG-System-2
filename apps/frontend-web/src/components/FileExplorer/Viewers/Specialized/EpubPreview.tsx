@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, List, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 interface EpubPreviewProps {
     fileUuid: string;
@@ -525,9 +526,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             resourceCacheRef.current = new Map();
 
             try {
-                const response = await fetch(contentUrl);
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
+                const response = await apiFetch(contentUrl);
                 const zip = await JSZip.loadAsync(await response.arrayBuffer());
                 const loadedBook = await loadBook(zip);
                 if (cancelled) return;

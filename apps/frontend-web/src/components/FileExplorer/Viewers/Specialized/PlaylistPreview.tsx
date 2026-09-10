@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, ExternalLink, ListMusic, Loader2, Music, Pause, Play } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
+import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -296,8 +297,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
         (async () => {
             try {
-                const res = await fetch(buildContentUrl(fileUuid, shareToken));
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
                 const text = (await res.text()).replace(/^\uFEFF/, '').replace(/\r/g, '');
                 if (cancelled) return;
                 setRawText(text);
@@ -323,8 +323,8 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
         (async () => {
             try {
-                const res = await fetch(url);
-                if (!res.ok) return;
+                const res = await apiFetchOptional(url);
+                if (!res) return;
                 const list = await res.json();
                 if (cancelled || !Array.isArray(list)) return;
                 const map = new Map<string, string>();
@@ -357,8 +357,8 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         const url = resolveLocation(location);
         if (!url) return null;
         try {
-            const res = await fetch(url);
-            if (!res.ok) return null;
+            const res = await apiFetchOptional(url);
+            if (!res) return null;
             return (await res.text()).replace(/^\uFEFF/, '');
         } catch {
             return null;
@@ -483,14 +483,15 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
+                                    className={`ui-dark-row${playable ? '' : ' is-inert'}`}
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 16px',
                                         borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',
                                         cursor: playable ? 'pointer' : 'default',
-                                        background: isActive ? 'rgba(255,255,255,0.06)' : 'transparent',
+                                        '--row-base': isActive ? 'rgba(255,255,255,0.06)' : 'transparent',
+                                        '--row-hover': 'rgba(255,255,255,0.04)',
                                     }}
-                                    onMouseEnter={e => { if (playable && !isActive) e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; }}
-                                    onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
+
                                 >
                                     <div style={{ width: '28px', height: '28px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: playable ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}

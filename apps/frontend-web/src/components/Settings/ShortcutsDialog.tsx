@@ -129,22 +129,14 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
 
     return (
         <div
-            style={{
-                position: 'fixed',
-                inset: 0,
-                zIndex: 1200,
-                background: 'rgba(0, 0, 0, 0.55)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: isMobile ? '12px' : '24px',
-            }}
+            className="modal-backdrop modal-backdrop--center"
+            style={{ zIndex: 'var(--z-overlay-stacked)', padding: isMobile ? '12px' : '24px' }}
             onMouseDown={(event) => {
                 if (event.target === event.currentTarget) onClose();
             }}
         >
             <div
-                className="glass"
+                className="modal-sheet"
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('settings.shortcuts.title', 'Keyboard shortcuts')}
@@ -152,13 +144,6 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     width: 'min(760px, 100%)',
                     maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
                     borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    boxShadow: '0 24px 80px rgba(0,0,0,0.45)',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    color: 'var(--text-primary)',
-                    background: 'rgba(20, 20, 24, 0.96)',
                 }}
             >
                 <div
@@ -183,21 +168,9 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     <button
                         type="button"
                         onClick={onClose}
-                        className="glass"
+                        className="ui-icon-button ui-icon-button--framed"
                         aria-label={t('common.close', 'Close')}
                         title={t('common.close', 'Close')}
-                        style={{
-                            width: '34px',
-                            height: '34px',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: '8px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: 'var(--text-primary)',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                        }}
                     >
                         <X size={16} />
                     </button>

@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { buildContentUrl } from '../Common/fileUrls';
+import { formatTileUrl, useExternalService } from '../../../../config';
+import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
+import { apiFetch } from '../../../../lib/api';
 
 interface GeoMapPreviewProps {
     fileUuid?: string;
@@ -795,6 +798,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     initialData,
 }) => {
     const { t } = useTranslation();
+    // The basemap is a third-party raster source. The geometry itself is in
+    // the file, so without tiles the tracks and waypoints still draw — over an
+    // empty backdrop, with a note saying why.
+    const tileService = useExternalService('mapTiles');
+    const tileTemplate = tileService.available ? tileService.url : null;
     const [loading, setLoading] = useState(true);
     const [fetchError, setFetchError] = useState<string | null>(null);
     const [parseError, setParseError] = useState<string | null>(null);
@@ -859,10 +867,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     if (normalizeInitialData instanceof ArrayBuffer) {
                         buffer = normalizeInitialData;
                     } else {
-                        const response = await fetch(resolveSourceUrl(fileUuid, shareToken));
-                        if (!response.ok) {
-                            throw new Error(`Failed to load map data: ${response.status}`);
-                        }
+                        const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
                         buffer = await response.arrayBuffer();
                     }
                     const parsed = lower.endsWith('.shp')
@@ -883,10 +888,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         ? await extractKmzText(normalizeInitialData)
                         : decodeUtf8(normalizeInitialData);
                 } else {
-                    const response = await fetch(resolveSourceUrl(fileUuid, shareToken));
-                    if (!response.ok) {
-                        throw new Error(`Failed to load map data: ${response.status}`);
-                    }
+                    const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
                     if (wantsZipExtraction) {
                         sourceText = await extractKmzText(await response.arrayBuffer());
                     } else {
@@ -1278,11 +1280,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             const wrappedX = ((tileX % tileCount) + tileCount) % tileCount;
             for (let tileY = tileStartY; tileY <= tileEndY; tileY += 1) {
                 if (tileY < 0 || tileY >= tileCount) continue;
+                if (!tileTemplate) continue;
                 tiles.push({
                     x: tileX,
                     y: tileY,
                     key: `${tileZoom}:${tileX}:${tileY}`,
-                    src: `https://tile.openstreetmap.org/${tileZoom}/${wrappedX}/${tileY}.png`,
+                    src: formatTileUrl(tileTemplate, { z: tileZoom, x: wrappedX, y: tileY }),
                     left: ((tileX * TILE_SIZE) - topLeft.x) * zoomScale,
                     top: ((tileY * TILE_SIZE) - topLeft.y) * zoomScale,
                 });
@@ -1514,7 +1517,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     gap: '8px',
                     pointerEvents: 'none',
                 }}>
-                    <div className="geo-map-controls" style={{
+                    <div style={{
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
@@ -1579,30 +1582,39 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     </div>
                 </div>
 
-                <div style={{
-                    position: 'absolute',
-                    left: '12px',
-                    bottom: '12px',
-                    pointerEvents: 'none',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                }}>
+                {/* Nothing to attribute when no tiles were drawn. */}
+                {tileService.available && (
                     <div style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
+                        position: 'absolute',
+                        left: '12px',
+                        bottom: '12px',
+                        pointerEvents: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
                         gap: '6px',
-                        padding: '6px 10px',
-                        borderRadius: '999px',
-                        background: 'rgba(2,6,23,0.78)',
-                        color: 'rgba(255,255,255,0.82)',
-                        fontSize: '11px',
-                        border: '1px solid rgba(255,255,255,0.08)',
-                        backdropFilter: 'blur(8px)',
                     }}>
-                        {t('preview.geoMap.attribution', 'Map data © OpenStreetMap contributors')}
+                        <div style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '6px 10px',
+                            borderRadius: '999px',
+                            background: 'rgba(2,6,23,0.78)',
+                            color: 'rgba(255,255,255,0.82)',
+                            fontSize: '11px',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            backdropFilter: 'blur(8px)',
+                        }}>
+                            {t('preview.geoMap.attribution', 'Map data © OpenStreetMap contributors')}
+                        </div>
                     </div>
-                </div>
+                )}
+
+                {!tileService.isLoading && !tileService.available && (
+                    <div className="geo-map-tiles-missing">
+                        <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
+                    </div>
+                )}
 
                 {compact && documentData.features.length > 1 && (
                     <div style={{

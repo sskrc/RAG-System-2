@@ -75,6 +75,25 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
     ]
 }
 
+/// Defaults for the third-party hosts the web UI may contact (draw.io's embed
+/// editor, a PlantUML server, OpenStreetMap tiles, WebAudioFont instruments).
+///
+/// Kept as one JSON setting rather than five columns so that adding another
+/// externally hosted viewer does not mean another pass through the whole
+/// config chain. `enabled: false` is the switch for closed networks: the
+/// viewers then say so instead of hanging on an unreachable host.
+pub fn default_external_services_json() -> String {
+    serde_json::json!({
+        "enabled": true,
+        "drawioUrl": "https://embed.diagrams.net",
+        "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
+        "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",
+        "soundfontUrl": "https://surikov.github.io/webaudiofontdata/sound/"
+    })
+    .to_string()
+}
+
 pub fn default_ai_endpoints_json() -> String {
     serde_json::to_string(&default_ai_endpoints()).unwrap_or_else(|_| "[]".to_string())
 }
@@ -151,6 +170,9 @@ pub struct Config {
     pub ai_index_video_frame_interval_seconds: Option<u64>,
     pub ai_index_batch_size: Option<u64>,
     pub ai_endpoints: Option<String>,
+    /// JSON blob describing which third-party hosts the web UI may contact.
+    /// See `default_external_services_json`.
+    pub external_services: Option<String>,
     pub ollama_chat_model: Option<String>,
     pub ollama_vision_model: Option<String>,
     pub photo_preview_max_edge: Option<u32>,
@@ -270,6 +292,7 @@ impl Config {
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .filter(|value| *value > 0);
+        let external_services = std::env::var("FS_EXTERNAL_SERVICES").ok();
         let ai_endpoints = std::env::var("AI_ENDPOINTS")
             .ok()
             .map(|s| s.trim().to_string())
@@ -352,6 +375,7 @@ impl Config {
             ai_index_video_frame_interval_seconds,
             ai_index_batch_size,
             ai_endpoints,
+            external_services,
             ollama_chat_model,
             ollama_vision_model,
             photo_preview_max_edge,

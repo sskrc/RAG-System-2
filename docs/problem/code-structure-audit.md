@@ -1,0 +1,240 @@
+# コード構造の監査 — 過長ファイル / 可読性 / ディレクトリ構成
+
+`docs/problem/frontend.md` がフロントのスタイルと依存を扱ったのに対し、こちらは
+**リポジトリ全体を機械的に測って「長さ・可読性・配置」だけを見た**結果。
+1 件直すごとに ✅ を付ける（先書きしない）。
+
+## 前提: 何が既に健全か
+
+先に測って潰れていることを確認した項目。**ここは指摘なし**。
+
+| 指標 | 実測 (2026-09-10) |
+|---|---|
+| `cargo check` の警告 | **0** |
+| TODO / FIXME / HACK / XXX | 全コード中 **1 件**（`JapaneseLyrics.ts:209`） |
+| `#[allow(dead_code)]` | **1 件**（`rag_index_worker.rs:730`） |
+| コメントアウトされたコード塊（連続 6 行以上） | **2 箇所**（`UtaformatixModal.tsx:210` / `pe_icon.rs:407`） |
+| 未使用 export（フロント） | 928 中 **13** |
+
+Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
+**「無駄なコード」という切り口では是正対象がない**。以下はすべて
+「動いているが読み継ぐのが高くつく」形の指摘。
+
+## 長いが妥当 — 触らない判断をした
+
+短くする提案が出がちだが、**測った上で現状維持が正しい**と判断したもの。
+再監査で蒸し返さないために理由ごと残す。
+
+| 対象 | 実測 | 触らない理由 |
+|---|---|---|
+| `api/files.rs` | 3,046 行 | **実コード 453 行 / テスト 2,593 行**。比率としてむしろ模範 |
+| `stores/task_queue_store.rs` | 1,082 行 | 同上（実コード **59 行**） |
+| `vfs/fuse.rs` `setattr` 17 引数 / `setlk` 12 引数 | — | FUSE トレイトのシグネチャそのもの。業界標準どおり |
+| `storage/*_backend.rs` の `import_file` 10 引数 × 5 実装 | — | `storage/backend.rs` の trait 定義が源。実装側だけ変えられない |
+| `index.css` | 3,619 行 / 456 セレクタ | 区画コメントが「なぜこの指定か」まで書かれている。CSS の単一ファイル集約は妥当 |
+| `async-setup.sh` | 4,334 行 / 138 関数 | 単一エントリポイント設計 + `settings_table` 集約という意図が一貫。分割すると壊れやすくなる |
+| `api/mod.rs` `start_api_server` | 628 行 / **136 ルート** | axum のルータ組み立てとして慣用。ただし引数 16 個は D-1 で別途扱う |
+| `Viewers/Specialized/` | 48 ファイル 16,026 行 | 形式ごとに 1 ファイルで正しく割れている。ディレクトリの粒度は E-4 で別途 |
+
+---
+
+## 🔴 A. `process_ingestion` — 980 行の単一関数
+
+`apps/backend-rs/src/workers/rag_index_worker.rs:4892`。本監査の最優先。
+
+- 関数長 **980 行**、最大インデント **9 段**（32 桁以上インデントの行はファイル内に集中）
+- ファイル自体が実コード **6,323 行**でリポジトリ最大（テストは 91 行のみ）
+- 中身は modality の 4 分岐で、各分岐が 150〜280 行の独立した処理:
+
+  | 分岐 | 相対行 | 内容 |
+  |---|---|---|
+  | `is_image` | 140-231 | stage=fetch → analyze、caption / OCR |
+  | `is_text` | 231-304 | stage=chunk |
+  | `is_document` | 304-368 | stage=document |
+  | else (media) | 368-650 | stage=transcribe、DL・whisper・動画フレーム |
+
+  そのあと 650-980 が **4 分岐に共通の末尾**（embed → 次元検査 → point 化 →
+  `resolve_virtual_metadata` → Qdrant delete/upsert → summary）。
+
+- [ ] A-1. 4 分岐をそれぞれ関数に切り出す。既に `build_image_units` /
+      `build_document_units` / `build_media_units` があるので、**戻り値を
+      `Vec<IndexUnit>` に揃えて分岐本体をそちらへ寄せる**のが自然な形
+- [ ] A-2. 共通の末尾（650 行目以降）を `finalize_units(...)` として独立させる。
+      分岐ごとに `return false` が散っているので、切り出しの際に
+      エラー経路が `log_index_event` を必ず通ることを確認する
+- [ ] A-3. 上記の後で `rag_index_worker.rs` 自体の分割を判断する
+      （`ollama` / `whisper` / `qdrant` / `chunk` は既に関数単位では分離済みなので、
+      ファイル分割は A-1・A-2 が済んでから改めて測る）
+
+---
+
+## 🔴 B. `api/photos.rs` — 5,101 行・47 ハンドラ
+
+`apps/backend-rs/src/api/photos.rs`。他の `api/*.rs` は素直に分かれているので**ここだけ異質**。
+構造体 51 個、`pub async fn` 47 個。ドメインは既にきれいに区切れている:
+
+| 区画 | 行範囲 | ハンドラ |
+|---|---|---|
+| assets / preview | 485-980 | `list_assets` `get_asset` `preview_asset` `high_quality_asset` ほか |
+| search | 980-1267 | `search_assets` `semantic_search_assets` |
+| people / person_group | 1267-1522, 1963-2097 | `list_people` `create_person_group` `merge_person` ほか |
+| directories / summary / camera / place | 1522-1846 | `list_camera_options` `list_place_options` ほか |
+| index settings / events | 1846-1963 | `get_index_settings` `stream_photo_events` |
+| face / cluster | 2097-2372 | `list_face_clusters` `move_face` `split_faces` ほか |
+| similarity | 2372-2443 | `list_similarity_groups` `patch_similarity_group` |
+| albums | 2443-2740 | `list_albums` `create_album` `add_album_items` ほか |
+
+- [ ] B-1. `api/photos/` ディレクトリ化し、上表どおり `assets.rs` / `people.rs` /
+      `faces.rs` / `albums.rs` / `places.rs` に割る。`mod.rs` は DTO 共有と
+      ルータ登録だけを持つ
+- [ ] B-2. `stores/photo_store.rs`（実コード 4,406 行 / fn 156 個）も同じ境界で
+      割れるか併せて確認する。B-1 と同じ切り口が使えるなら一緒に動かす
+
+---
+
+## 🟠 C. `api/shares.rs` — 3,677 行で **テスト 0 行**
+
+`apps/backend-rs/src/api/shares.rs`。公開共有リンクは**未認証で到達できる最も広い攻撃面**
+なのに、このファイルだけテストが 1 行もない。しかも同型のコピーが並んでいる。
+
+`get_public_share_thumbnail`（3374）/ `get_public_share_rich_metadata`（3400）ほか
+**7 箇所**が完全に同じ骨格:
+
+```
+load_public_share(&state, &token, Some(&headers))?
+  → resolve_public_share_inode(&state, root_inode, share.created_by, uuid, path)?
+  → inode.file_uuid.ok_or(BAD_REQUEST)?
+  → make_fake_user_headers(&headers, share.created_by)
+  → crate::api::files::<内部ハンドラ> へ委譲
+```
+
+- [ ] C-1. 上記を `delegate_public_share(state, token, headers, query, handler)` 1 つに畳む。
+      **`make_fake_user_headers` の呼び忘れが 1 箇所でもあれば認可が飛ぶ**ので、
+      経路を 1 本にすること自体が防御になる
+- [ ] C-2. C-1 で経路が 1 本になったところにテストを掛ける。最低限、
+      期限切れ / パスワード不一致 / `path` による共有ルート外への脱出の 3 つ
+- [ ] C-3. `docs/audit-2026-09-07.md` の未対応 11 件のうち共有経路に関わるものと
+      重複するか突き合わせる（重複していればそちらに寄せる）
+
+---
+
+## 🟠 D. 引数リストと再エクスポート
+
+- [ ] D-1. `api/mod.rs:166` `start_api_server` の **16 引数**。中身は
+      `ApiState` に詰め直しているだけなので、**呼び出し側で `ApiState` を組んで
+      渡す**か `ServerDeps` 構造体 1 つにまとめる。
+      （`vfs/fuse.rs` 系の多引数は trait 由来なので対象外 — 上の「触らない」表を参照）
+- [ ] D-2. `lib.rs` の `pub use` 群による**パスの二重化**。同じ型に 2 経路あり、
+      モジュールごとに流儀がバラバラ:
+
+      | 型 | フラット別名 | 正規パス |
+      |---|---|---|
+      | `inode` | `crate::inode::` **22** | `crate::common::inode::` **135** |
+      | `def` | `crate::def::` **30** | `crate::vfs::def::` **0** |
+      | `photo_store` | `crate::photo_store::` **20** | `crate::stores::photo_store::` **0** |
+      | `backend` | `crate::backend::` **11** | `crate::storage::backend::` **0** |
+      | `metadata` | `crate::metadata::` **0** | `crate::common::metadata::` **93** |
+
+      ディレクトリ移動時の互換シムと思われるが、**どちらか一方に寄せないと
+      grep で置き場所を追えない**。正規パスに寄せて `lib.rs` の `pub use` を
+      削るのが筋（`bin/` の 3 つが `fs::` 経由で使う分だけは残す）
+
+---
+
+## 🟠 E. フロントエンド
+
+### E-1. モーダルシェルの 60 行コピー × 7 ファイル
+
+`ShareModal.tsx:30-90` と `PublishModal.tsx:30-90` は**アイコンとタイトル以外が完全一致**。
+同じ骨格（visualViewport 固定 div → `modal-backdrop--nested` → `modal-content--nested`
+→ アイコンバッジ付きヘッダ → `ui-icon-button` の閉じる → スクロール body）を
+`EnableSmbModal` / `RenameModal` / `MoveToModal` / `MediaInfoSheet` / `AiIndexModal`
+も持っている。`components/common/` には `ErrorBoundary` と
+`ExternalServiceUnavailable` しかなく、**共有シェルが存在しない**のが原因。
+
+- [ ] E-1. `components/common/NestedModalShell.tsx` を作り、`icon` / `title` /
+      `onClose` / `width` を受けて children を body に流す。7 ファイルから各 60 行消える。
+      クラス語彙（`modal-content--nested` ほか）は既に `index.css` 側にあるので、
+      **CSS は動かさず TSX 側だけを畳む**
+- [ ] E-2. `ShareModal.tsx` / `PublishModal.tsx` の `onClick={onClose}` の次行に
+      残っている**空の属性行**を削除（属性削除の残骸）
+
+### E-2. 巨大コンポーネント — ベースラインから減っていない
+
+`docs/problem/frontend.md` が 3,000 行超 4 件を挙げた時点から、
+分割は行われていない（`Viewers` への切り出しで多少減っただけ）。
+
+| ファイル | 現在 | 単一関数長 | useState | useEffect | useRef | useCallback |
+|---|---|---|---|---|---|---|
+| `FullPreviewOverlay.tsx` | 3,464 | 1,890 | 34 | 32 | 41 | 55 |
+| `FileExplorer.tsx` | 3,086 | 2,715 | **51** | 24 | **43** | 33 |
+| `AIChat.tsx` | 2,875 | 2,806 | 13 | 12 | 20 | 10 |
+| `PhotoExplorer.tsx` | 2,552 | 2,417 | 46 | 13 | 17 | 24 |
+
+- [ ] E-3. `FileExplorer.tsx` の **useState 51 本 / useRef 43 本**。
+      まず選択状態（`touch-multiselect-gestures` 関連）とモーダル開閉フラグを
+      カスタムフックへ括り出す。全部を一度に割ろうとしない
+- [ ] E-4. `FullPreviewOverlay.tsx` の useEffect 32 / useCallback 55。
+      ビューア切替とプリロードの effect 群（`photo-rotation-architecture` の
+      ref 管理の罠がある箇所）を 1 フックに閉じる
+- [ ] E-5. インラインスタイル **3,649 箇所** 対 `className` **720 箇所**。
+      `frontend.md` のベースライン 3,674 からほぼ動いていない。
+      E-1 のシェル化で自然に減る分を先に取り、残りは
+      `component-class-vocabulary` に沿ってクラスへ寄せる
+- [ ] E-6. 140 桁超の行が `Dashboard.tsx` に 103 行、`VensimPreview.tsx` /
+      `UnifiedConfigForm.tsx` に各 91 行。ほぼ E-5 のインラインスタイル由来なので、
+      E-5 の副産物として解消するか確認する
+
+---
+
+## 🟡 F. リポジトリ衛生
+
+- [ ] F-1. **`viwer/`（`viewer` の typo）に 9.2MB の生成 HTML が 2 本コミットされている**。
+      `dist/artifact.html` 4,615,285 B と `dist/index.html` 4,615,467 B は
+      別ハッシュだがサイズ差 182 B のほぼ同一物。コードからの参照は
+      `ic/kicadSexpr.ts:3` のコメント 1 行のみ。
+      参考資料なら `test/` や `native-stack/` と同様に `.gitignore` へ回す
+- [ ] F-2. `docs/assets/EXIF.gif` が **20MB**。`.git` は現在 **435MB**。
+      ドキュメント用 GIF は圧縮するか、`web-assets-dist.sh` と同じ配布方式に寄せる
+- [ ] F-3. リポジトリ最大の追跡ファイルは ruffle の WASM 2 本（各 14MB）と
+      emulatorjs のコア（`ppsspp-assets.zip` 11MB ほか）。これらは
+      `native-stack-dist.sh` / `web-assets-dist.sh` の**外部配布方式に載っていない**。
+      同じ仕組みに寄せられるか判断する
+- [ ] F-4. ルート直下に `.DS_Store` / `rag-dev.env.bak` / `rag-dev.secrets.env` が
+      平文で存在（`.gitignore` 済みで追跡はされていない）。`.bak` は削除、
+      secrets は配置場所を `rag-deploy.toml.example` の記述と揃えるか確認
+
+---
+
+## 🟡 G. ディレクトリ構成
+
+分類自体は適切。`apps/{backend-rs,ai-worker,frontend-web}` と backend 内の
+`api/ ai_chat/ common/ stores/ storage/ vfs/ workers/ bootstrap/ media/` は
+責務で正しく割れている。**非対称な点だけ**が指摘対象。
+
+- [ ] G-1. **`mobile-app/` だけ `apps/` の外**にある。他 3 アプリと同格なのに階層が違う。
+      `apps/mobile-app/` へ移すか、外に置く理由を README に書く
+      （Flutter のツールチェインが `apps/` 配下だと困る等の実務理由があるなら後者）
+- [ ] G-2. `Viewers/Specialized/` は 48 ファイル直置きの中で `ic/` と `vensim/` だけ
+      サブディレクトリ化されている。EDA 系だけ特別扱いになっているので、
+      **サブ化の基準（補助モジュールを持つものは掘る）を決めて明文化**する。
+      48 ファイルを機械的に再分類する必要はない
+- [ ] G-3. 中身の薄いディレクトリ: `media/`（1 ファイル）、`bootstrap/`（2 ファイル）、
+      `benchmarks/`（画像 3 + 音声 1）。`media/metadata_extractor.rs` は
+      `common/` か `stores/media_metadata.rs` の隣が自然か検討する
+
+---
+
+## 参考: 他の未対応項目との関係
+
+本監査は**構造だけ**を見ている。以下は別 doc の担当なので、ここでは扱わない。
+
+| doc | 未対応 |
+|---|---|
+| `docs/problem/vfs-fsevent-coverage.md` | **26 件（丸ごと未着手）** |
+| `docs/problem/vfs-sqlite-busy.md` | **17 件（丸ごと未着手）** |
+| `docs/audit-2026-09-07.md` | 11 件（うち重要度「高」1 件） |
+| `docs/db-design-review-2026-09-07.md` | 7 件 |
+| `docs/problem/frontend.md` | 11 件（完了分は統合時に削除済み） |
+
+C-3 のみ `audit-2026-09-07.md` と突き合わせが必要。

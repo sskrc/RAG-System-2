@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import 'katex/dist/katex.min.css';
 /* eslint-disable @typescript-eslint/ban-ts-comment */
-// @ts-ignore - katex has no type declarations for .mjs files
 import renderMathInElement from 'katex/dist/contrib/auto-render.mjs';
 
 interface LatexPreviewProps {

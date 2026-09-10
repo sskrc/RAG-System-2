@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import {
+    addCalendarMonths,
+    assetMatchesLocalFilters,
+    assetTime,
+    buildGalleryColumns,
+    buildZoomedWidth,
+    calendarDaysForMonth,
+    clamp,
+    dateToInputValue,
+    parseDateInputValue,
+    sortPhotoAssets,
+    upsertPhotoAsset,
+    type AssetFilterSnapshot,
+} from '../photoGallery';
+import type { PhotoAsset } from '../photoShared';
+
+const asset = (over: Partial<PhotoAsset> & { id: number }): PhotoAsset =>
+    ({
+        filename: `photo-${over.id}.jpg`,
+        virtual_path: `/photos/photo-${over.id}.jpg`,
+        media_type: 'image',
+        ...over,
+    }) as PhotoAsset;
+
+const NO_FILTERS: AssetFilterSnapshot = {
+    query: '',
+    camera: '',
+    gpsBounds: null,
+    dateFrom: '',
+    dateTo: '',
+    selectedClusterId: '',
+};
+
+describe('date parsing', () => {
+    it('round-trips a local date through the input value', () => {
+        const date = new Date(2026, 8, 10);
+        expect(dateToInputValue(date)).toBe('2026-09-10');
+        expect(parseDateInputValue('2026-09-10')?.getTime()).toBe(date.getTime());
+    });
+
+    it('rejects a date that does not exist', () => {
+        // `new Date(2026, 1, 30)` silently rolls into March, which would let
+        // the picker filter on a day the user never chose.
+        expect(parseDateInputValue('2026-02-30')).toBeNull();
+        expect(parseDateInputValue('2026-13-01')).toBeNull();
+    });
+
+    it('rejects anything that is not YYYY-MM-DD', () => {
+        for (const bad of ['', '2026-9-10', '10/09/2026', 'yesterday', '2026-09-10T00:00']) {
+            expect(parseDateInputValue(bad), bad).toBeNull();
+        }
+    });
+});
+
+describe('calendar layout', () => {
+    it('always lays out six weeks, so the grid never reflows between months', () => {
+        for (const month of [0, 1, 5, 11]) {
+            expect(calendarDaysForMonth(new Date(2026, month, 1))).toHaveLength(42);
+        }
+    });
+
+    it('starts on the Sunday on or before the first of the month', () => {
+        // 2026-09-01 is a Tuesday, so the grid opens on Sunday 2026-08-30.
+        const days = calendarDaysForMonth(new Date(2026, 8, 1));
+        expect(days[0].key).toBe('2026-08-30');
+        expect(days[0].inMonth).toBe(false);
+        expect(days[2].key).toBe('2026-09-01');
+        expect(days[2].inMonth).toBe(true);
+    });
+
+    it('steps months without drifting across a year boundary', () => {
+        expect(dateToInputValue(addCalendarMonths(new Date(2026, 11, 31), 1))).toBe('2027-01-01');
+        expect(dateToInputValue(addCalendarMonths(new Date(2026, 0, 15), -1))).toBe('2025-12-01');
+    });
+});
+
+describe('zoom', () => {
+    it('clamps to the tile size bounds', () => {
+        expect(clamp(5, 10, 20)).toBe(10);
+        expect(clamp(25, 10, 20)).toBe(20);
+        expect(clamp(15, 10, 20)).toBe(15);
+    });
+
+    it('rounds the zoomed tile width and keeps it in range', () => {
+        expect(buildZoomedWidth(200, 1.5, 120, 260)).toBe(260);
+        expect(buildZoomedWidth(200, 0.1, 120, 260)).toBe(120);
+        expect(buildZoomedWidth(200, 1.001, 120, 260)).toBe(200);
+    });
+
+    it('caps the track width at the container so zooming never scrolls sideways', () => {
+        expect(buildGalleryColumns(200, 2, 120, 260))
+            .toBe('repeat(auto-fill, minmax(min(260px, 100%), 1fr))');
+    });
+});
+
+describe('ordering', () => {
+    it('prefers the capture time over the file mtime', () => {
+        expect(assetTime(asset({ id: 1, captured_at: '2020-01-01T00:00:00Z', modified_at: 2_000_000_000 })))
+            .toBe(Date.parse('2020-01-01T00:00:00Z'));
+    });
+
+    it('falls back to the mtime when there is no capture time', () => {
+        expect(assetTime(asset({ id: 1, modified_at: 1_700_000_000 }))).toBe(1_700_000_000_000);
+        expect(assetTime(asset({ id: 1 }))).toBe(0);
+    });
+
+    it('ignores an unparseable capture time rather than sorting to NaN', () => {
+        expect(assetTime(asset({ id: 1, captured_at: 'not a date', modified_at: 1_700_000_000 })))
+            .toBe(1_700_000_000_000);
+    });
+
+    it('sorts newest first, breaking ties by id', () => {
+        const items = [
+            asset({ id: 1, captured_at: '2020-01-01T00:00:00Z' }),
+            asset({ id: 3, captured_at: '2026-01-01T00:00:00Z' }),
+            asset({ id: 2, captured_at: '2026-01-01T00:00:00Z' }),
+        ];
+        expect(sortPhotoAssets(items).map((a) => a.id)).toEqual([3, 2, 1]);
+    });
+
+    it('does not mutate its input', () => {
+        const items = [asset({ id: 1 }), asset({ id: 2 })];
+        sortPhotoAssets(items);
+        expect(items.map((a) => a.id)).toEqual([1, 2]);
+    });
+});
+
+describe('local filters', () => {
+    it('matches the text query against every searchable field', () => {
+        const item = asset({ id: 1, camera_model: 'X-T5', place_label: 'Chiba' });
+        for (const query of ['photo-1', 'x-t5', 'CHIBA', '/photos/']) {
+            expect(assetMatchesLocalFilters(item, { ...NO_FILTERS, query }), query).toBe(true);
+        }
+        expect(assetMatchesLocalFilters(item, { ...NO_FILTERS, query: 'nikon' })).toBe(false);
+    });
+
+    it('excludes an asset with no capture date from a date range', () => {
+        const undated = asset({ id: 1 });
+        expect(assetMatchesLocalFilters(undated, { ...NO_FILTERS, dateFrom: '2020-01-01' })).toBe(false);
+        expect(assetMatchesLocalFilters(undated, { ...NO_FILTERS, dateTo: '2030-01-01' })).toBe(false);
+    });
+
+    it('handles a bounding box that crosses the antimeridian', () => {
+        const filters = {
+            ...NO_FILTERS,
+            gpsBounds: { min_lat: 0, max_lat: 60, min_lon: 170, max_lon: -170 },
+        };
+        expect(assetMatchesLocalFilters(asset({ id: 1, gps_lat: 30, gps_lon: 179 }), filters)).toBe(true);
+        expect(assetMatchesLocalFilters(asset({ id: 2, gps_lat: 30, gps_lon: -179 }), filters)).toBe(true);
+        expect(assetMatchesLocalFilters(asset({ id: 3, gps_lat: 30, gps_lon: 0 }), filters)).toBe(false);
+    });
+
+    it('excludes an asset with no coordinates from a map filter', () => {
+        const filters = {
+            ...NO_FILTERS,
+            gpsBounds: { min_lat: 0, max_lat: 60, min_lon: 130, max_lon: 150 },
+        };
+        expect(assetMatchesLocalFilters(asset({ id: 1 }), filters)).toBe(false);
+    });
+});
+
+describe('upsertPhotoAsset', () => {
+    const existing = [
+        asset({ id: 1, captured_at: '2026-01-02T00:00:00Z' }),
+        asset({ id: 2, captured_at: '2026-01-01T00:00:00Z' }),
+    ];
+
+    it('replaces an asset in place and re-sorts', () => {
+        const updated = asset({ id: 2, captured_at: '2026-01-03T00:00:00Z' });
+        expect(upsertPhotoAsset(existing, updated).map((a) => a.id)).toEqual([2, 1]);
+    });
+
+    it('drops an asset that the current filters no longer match', () => {
+        // Editing a photo out of the filtered set should remove it from the
+        // grid, not leave a stale tile behind.
+        const filters = { ...NO_FILTERS, query: 'photo-1' };
+        expect(upsertPhotoAsset(existing, asset({ id: 2 }), filters).map((a) => a.id)).toEqual([1]);
+    });
+
+    it('keeps a non-matching asset when the caller insists', () => {
+        const filters = { ...NO_FILTERS, query: 'photo-1' };
+        expect(upsertPhotoAsset(existing, asset({ id: 2 }), filters, true).map((a) => a.id).sort())
+            .toEqual([1, 2]);
+    });
+});

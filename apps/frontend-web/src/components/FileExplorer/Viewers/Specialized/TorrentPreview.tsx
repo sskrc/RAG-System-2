@@ -17,9 +17,10 @@ if (typeof window !== 'undefined') {
     };
 }
 
-// @ts-ignore
+// @ts-expect-error the prebuilt browser bundle has no declarations
 import WebTorrent from 'webtorrent/dist/webtorrent.min.js';
 import { useFileUrls } from '../Common/ShareContext';
+import { apiFetch } from '../../../../lib/api';
 
 interface TorrentPreviewProps {
     fileUuid: string;
@@ -95,8 +96,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
         const loadTorrent = async () => {
             try {
-                const res = await fetch(torrentUrl);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const res = await apiFetch(torrentUrl);
                 const arr = new Uint8Array(await res.arrayBuffer());
                 if (disposed) return;
                 client.add(arr as any, onTorrentReady);

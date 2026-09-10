@@ -22,7 +22,7 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
             top: 0,
             left: 0,
             backgroundColor: 'var(--bg-color)',
-            zIndex: 9999,
+            zIndex: 'var(--z-overlay-backdrop)',
             padding: '24px'
         }}>
             <div className="glass" style={{

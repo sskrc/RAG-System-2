@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { apiFetch } from '../../../../lib/api';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -275,9 +276,8 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             try {
                 const [dxfModule, res] = await Promise.all([
                     import('dxf-parser'),
-                    fetch(buildContentUrl(fileUuid, shareToken)),
+                    apiFetch(buildContentUrl(fileUuid, shareToken)),
                 ]);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const text = await res.text();
                 if (cancelled) return;
 

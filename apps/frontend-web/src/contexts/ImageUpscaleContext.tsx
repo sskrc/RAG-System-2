@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useCallback, useRef, useState, type ReactNode } from 'react';
-import axios from 'axios';
+import { api, isApiError } from '../lib/api';
 import {
     startImageUpscale,
     getJobStatus,
@@ -70,7 +70,7 @@ const mergeImageUpscaleJob = (
         save_to_storage: incoming.save_to_storage ?? existing?.save_to_storage ?? true,
         downloaded: incoming.downloaded ?? existing?.downloaded,
         download_url: incoming.download_url ?? existing?.download_url ?? getDownloadUrl(id),
-        status_url: incoming.status_url ?? existing?.status_url ?? `/api/fs/ai/image-upscale/jobs/${id}`,
+        status_url: incoming.status_url ?? existing?.status_url ?? api.fs(`ai/image-upscale/jobs/${id}`),
         events_url: incoming.events_url ?? existing?.events_url ?? getEventsUrl(id),
         stage: incoming.stage ?? existing?.stage,
         stage_detail: incoming.stage_detail ?? existing?.stage_detail,
@@ -112,7 +112,7 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
             const updatedJob = await getJobStatus(jobId);
             setJobs(prev => prev.map(job => job.id === jobId ? mergeImageUpscaleJob(job, updatedJob) : job));
         } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.status === 404) {
+            if (isApiError(err) && err.status === 404) {
                 // ジョブがサーバーから消えている (保持期限切れ・再起動)。
                 // 終端状態に落とさないと 1 秒ごとのポーリングが永久に続く。
                 setJobs(prev => prev.map(job => job.id === jobId
