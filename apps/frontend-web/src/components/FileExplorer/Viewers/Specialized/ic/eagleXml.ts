@@ -961,8 +961,17 @@ export interface EagleDoc {
 }
 
 export function parseEagle(src: string, filename: string): EagleDoc {
-    const root = parseXml(src);
-    if (root.tag !== 'eagle') throw new Error('not an EAGLE XML file');
+    return parseEagleTree(parseXml(src), filename);
+}
+
+/**
+ * The converter proper, taken from an already-built node tree.
+ *
+ * `eagleBin.ts` decodes the pre-v6 binary format into the same tree, so both
+ * file formats share every line below this point.
+ */
+export function parseEagleTree(root: XmlNode, filename: string): EagleDoc {
+    if (root.tag !== 'eagle') throw new Error('not an EAGLE drawing');
     const version = xAttr(root, 'version', '?');
     const index = newSymbolIndex();
 

@@ -17,8 +17,9 @@ import { newSymbolIndex, parseLibLegacy, parseSymLib, symFind, type KiSymbol, ty
 import { compBB, parseSchematic, schBBox, schHit, type SchDoc } from './ic/kicadSch';
 import { parseNetlistText, type NetlistDoc } from './ic/kicadNetlist';
 import { parseProject, type ProjectSummary } from './ic/kicadProject';
-import { sniffKicad, looksBinary, looksLikeEagle, type KicadKind } from './ic/ecadSniff';
-import { parseEagle, type EaglePackage } from './ic/eagleXml';
+import { sniffKicad, looksBinary, looksLikeEagle, looksLikeEagleBin, type KicadKind } from './ic/ecadSniff';
+import { parseEagle, parseEagleTree, type EagleDoc, type EaglePackage } from './ic/eagleXml';
+import { parseEagleBin } from './ic/eagleBin';
 import {
     defaultPcbOptions, defaultSchOptions, drawLib, drawPcb, drawSch, KICAD_BG, layerRows, libBBox,
     type LibSelection, type PcbOptions, type SchOptions,
@@ -49,8 +50,10 @@ interface EcadPreviewProps {
     shareSubPath?: string;
     shareParentUuid?: string;
     parentIno?: number;
-    /** Already-fetched bytes, handed over by the .sch/.sym/.lib dispatcher. */
+    /** Already-fetched text, handed over by the .sch/.sym/.lib dispatcher. */
     initialText?: string;
+    /** The same, for a pre-v6 EAGLE file, which is binary and has no text form. */
+    initialBytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -67,7 +70,8 @@ interface Sibling { uuid: string; name: string }
 const MAX_SIDE_LIST = 400;
 
 const EcadPreview: React.FC<EcadPreviewProps> = ({
-    fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, compact = false,
+    fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, initialBytes,
+    compact = false,
 }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
@@ -158,14 +162,21 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         (async () => {
             try {
                 let text = initialText;
-                if (text === undefined) {
+                let bytes = initialBytes;
+                if (text === undefined && bytes === undefined) {
                     const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                    text = await res.text();
+                    // Pre-v6 EAGLE is binary, so the bytes are kept whole and only
+                    // decoded once they turn out to be one of the text formats.
+                    const raw = new Uint8Array(await res.arrayBuffer());
+                    if (looksLikeEagleBin(raw)) bytes = raw;
+                    else text = new TextDecoder().decode(raw);
                 }
                 if (cancelled) return;
 
-                if (looksLikeEagle(text)) {
-                    const doc = parseEagle(text, filename);
+                if (bytes !== undefined || (text !== undefined && looksLikeEagle(text))) {
+                    const doc: EagleDoc = bytes !== undefined
+                        ? parseEagleTree(parseEagleBin(bytes), filename)
+                        : parseEagle(text as string, filename);
                     indexRef.current = doc.index;
                     setEagle({ version: doc.version, sheets: doc.sheets ?? [], packages: doc.packages ?? [] });
                     if (doc.kind === 'board' && doc.pcb) {
@@ -207,9 +218,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     return;
                 }
 
-                const k = sniffKicad(filename, text);
+                const k = sniffKicad(filename, text ?? '');
                 if (!k) {
-                    setFallback({ text: text.slice(0, 20000), binary: looksBinary(text) });
+                    const body = text ?? '';
+                    setFallback({ text: body.slice(0, 20000), binary: looksBinary(body) });
                     setKind(null);
                     setLoading(false);
                     return;
@@ -217,22 +229,24 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 setKind(k);
 
                 if (k === 'pcb' || k === 'footprint') {
-                    const P = k === 'pcb' ? parsePCB(text, filename) : parseFootprintFile(text, filename);
+                    const src = text ?? '';
+                    const P = k === 'pcb' ? parsePCB(src, filename) : parseFootprintFile(src, filename);
                     applyLayerVisibility(P, visRef.current);
                     setPcb(P);
                     drawRef.current = { t: 'pcb', st: { pcb: P, vis: visRef.current, net: 0, sel: null, opt: defaultPcbOptions() } };
                     viewRef.current.touched = false;
                     fit(bbOk(P.gbox) ? P.gbox : P.bbox);
                 } else if (k === 'sch') {
-                    const D = parseSchematic(text, filename, indexRef.current);
+                    const D = parseSchematic(text ?? '', filename, indexRef.current);
                     setSch(D);
                     drawRef.current = { t: 'sch', st: { doc: D, index: indexRef.current, opt: defaultSchOptions(), sel: null } };
                     viewRef.current.touched = false;
                     fit(schBBox(D));
                 } else if (k === 'symlib') {
-                    const list = /EESchema-LIBRARY/.test(text.slice(0, 400))
-                        ? parseLibLegacy(text, filename, indexRef.current)
-                        : parseSymLib(parseSexpr(text), filename, indexRef.current);
+                    const src = text ?? '';
+                    const list = /EESchema-LIBRARY/.test(src.slice(0, 400))
+                        ? parseLibLegacy(src, filename, indexRef.current)
+                        : parseSymLib(parseSexpr(src), filename, indexRef.current);
                     setSymbols(list);
                     if (list.length) {
                         const s: LibSelection = { kind: 'sym', sym: list[0], name: list[0].name, src: list[0].src };
@@ -242,9 +256,9 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         fit(libBBox(s, 1, 1));
                     }
                 } else if (k === 'netlist') {
-                    setNetlist(parseNetlistText(text, filename));
+                    setNetlist(parseNetlistText(text ?? '', filename));
                 } else if (k === 'project') {
-                    setProject(parseProject(text));
+                    setProject(parseProject(text ?? ''));
                 }
                 setLoading(false);
             } catch (e) {
@@ -257,7 +271,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         // `pcbOpt` is read only to seed the first draw state; the upkeep effect
         // below keeps it current, so it is deliberately not a dependency.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fileUuid, filename, shareToken, initialText, fit, viewRef]);
+    }, [fileUuid, filename, shareToken, initialText, initialBytes, fit, viewRef]);
 
     /* -------------------------------------------------- sibling files (schematic) */
 

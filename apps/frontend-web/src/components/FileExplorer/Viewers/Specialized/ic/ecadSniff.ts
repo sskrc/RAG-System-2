@@ -22,6 +22,7 @@ const RE = {
     symLegacy: /EESchema-LIBRARY/,
     footprint: /^[\s\r\n]*\(\s*(module|footprint)\b/,
     netlist: /^[\s\r\n]*\(\s*export\b/,
+    legacyProject: /^\s*(update=|version=|last_client=|\[(general|eeschema|pcbnew|cvpcb)\])/m,
 };
 
 /** Extensions that can only be KiCad, so a malformed file is still reported as such. */
@@ -56,8 +57,21 @@ export function sniffKicad(name: string, text: string): KicadKind | null {
         if (owned === 'project') return /^[\s\r\n]*\{/.test(head) ? 'project' : null;
         return owned;
     }
+    // KiCad 4 and 5 wrote the project as a plain `.pro` INI file.
+    if (ext === 'pro' && RE.legacyProject.test(head)) return 'project';
     if (AMBIGUOUS.has(ext)) return null;
     return null;
+}
+
+/**
+ * Autodesk EAGLE's pre-v6 binary format.
+ *
+ * Those files are a run of 24-byte records opening with the one that starts a
+ * drawing, so the first two bytes are enough to tell them apart from anything
+ * text-shaped — which is what the caller needs before it decodes the bytes.
+ */
+export function looksLikeEagleBin(bytes: Uint8Array): boolean {
+    return bytes.length >= 24 && bytes[0] === 0x10 && (bytes[1] & 0x7f) === 0x00;
 }
 
 /** Autodesk EAGLE XML, file format v6 and later. */

@@ -4,7 +4,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { centerMessageStyle, headerBarStyle, TEXT_DIM, TEXT_MAIN } from '../Common/previewPanelStyles';
 import { looksLikeXschem } from './ic/xschemParser';
-import { looksBinary, looksLikeEagle, sniffKicad } from './ic/ecadSniff';
+import { looksBinary, looksLikeEagle, looksLikeEagleBin, sniffKicad } from './ic/ecadSniff';
 import { apiFetch } from '../../../../lib/api';
 
 // Both viewers paint on near-black; repeated here rather than imported so the
@@ -32,7 +32,10 @@ interface EdaSchematicPreviewProps {
     compact?: boolean;
 }
 
-type Verdict = { tool: 'ecad' | 'xschem'; text: string } | { tool: 'raw'; text: string; binary: boolean };
+type Verdict =
+    | { tool: 'ecad' | 'xschem'; text: string }
+    | { tool: 'ecad-bin'; bytes: Uint8Array }
+    | { tool: 'raw'; text: string; binary: boolean };
 
 const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
     const { fileUuid, filename, shareToken } = props;
@@ -48,10 +51,17 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
         (async () => {
             try {
                 const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const text = await res.text();
+                const bytes = new Uint8Array(await res.arrayBuffer());
                 if (cancelledRef.current) return;
-                // KiCad and EAGLE are checked first: their signatures are exact
-                // strings, while the xschem test is a looser line-shape match.
+                // EAGLE up to version 5 wrote a binary file, so that is settled
+                // on the raw bytes before anything tries to read them as text.
+                if (looksLikeEagleBin(bytes)) {
+                    setResult({ key, verdict: { tool: 'ecad-bin', bytes } });
+                    return;
+                }
+                const text = new TextDecoder().decode(bytes);
+                // KiCad and EAGLE XML are checked next: their signatures are
+                // exact strings, while the xschem test is a looser line match.
                 const verdict: Verdict = (sniffKicad(filename, text) || looksLikeEagle(text))
                     ? { tool: 'ecad', text }
                     : looksLikeXschem(text)
@@ -119,9 +129,11 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
 
     return (
         <React.Suspense fallback={fallback}>
-            {verdict.tool === 'ecad'
-                ? <EcadPreview {...props} initialText={verdict.text} />
-                : <XschemPreview {...props} initialText={verdict.text} />}
+            {verdict.tool === 'ecad-bin'
+                ? <EcadPreview {...props} initialBytes={verdict.bytes} />
+                : verdict.tool === 'ecad'
+                    ? <EcadPreview {...props} initialText={verdict.text} />
+                    : <XschemPreview {...props} initialText={verdict.text} />}
         </React.Suspense>
     );
 };

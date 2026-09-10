@@ -294,6 +294,28 @@ describe('parseProject', () => {
 
 const allTexts = (P: ReturnType<typeof parsePCB>) => [...P.byLayer.values()].flatMap(L => L.texts);
 
+describe('the legacy .pro project', () => {
+    const P = parseProject(read('legacy.pro'));
+
+    it('is recognised even though it is an INI file, not JSON', () => {
+        expect(sniffKicad('legacy.pro', read('legacy.pro'))).toBe('project');
+    });
+
+    it('summarises the rules KiCad 4 and 5 spelled differently', () => {
+        expect(P.meta.last_client).toBe('pcbnew');
+        expect(P.rules).toContainEqual(['board_thickness', '1.6 mm']);
+        expect(P.rules).toContainEqual(['min_track_width', '0.15 mm']);
+        expect(P.rules).toContainEqual(['copper_layers', '4']);
+        // A rule left at zero is unset, not a zero-width track.
+        expect(P.rules.map(([k]) => k)).not.toContain('min_microvia_diameter');
+    });
+
+    it('reads the net classes out of their own sections', () => {
+        expect(P.netClasses.map(c => c.name)).toEqual(['Default', 'Power']);
+        expect(P.netClasses[1].trackWidth).toBe(0.6);
+    });
+});
+
 describe('KiCad 8+ footprint fields', () => {
     const P = parsePCB(read('kicad9.kicad_pcb'), 'kicad9.kicad_pcb');
     const texts = allTexts(P);

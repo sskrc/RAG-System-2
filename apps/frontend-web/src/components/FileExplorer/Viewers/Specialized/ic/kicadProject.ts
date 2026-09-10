@@ -1,6 +1,10 @@
-// `.kicad_pro` / `.kicad_prl` are JSON project files. There is no drawing to
-// show, so the viewer summarises the parts an engineer actually looks up:
-// design rules, net classes and the sheet list.
+// KiCad project files. There is no drawing to show, so the viewer summarises
+// the parts an engineer actually looks up: design rules, net classes and the
+// sheet list.
+//
+// `.kicad_pro` / `.kicad_prl` are JSON. KiCad 4 and 5 wrote a plain `.pro`
+// instead, an INI file with the same information under different names; both
+// end up as the same summary.
 
 export interface ProjectNetClass {
     name: string;
@@ -27,7 +31,75 @@ const mm = (v: unknown): string | null => {
     return n === undefined ? null : `${(+n).toFixed(3).replace(/\.?0+$/, '')} mm`;
 };
 
+/** True for the KiCad 4/5 `.pro`, which is an INI file rather than JSON. */
+export const looksLikeLegacyProject = (text: string): boolean =>
+    /^\s*(update=|version=|last_client=|\[(general|eeschema|pcbnew|cvpcb)\])/m.test(text.slice(0, 2000))
+    && !/^\s*\{/.test(text);
+
+/** `key=value` lines grouped by their `[section]`. */
+function readIni(text: string): Map<string, Map<string, string>> {
+    const out = new Map<string, Map<string, string>>();
+    let section = out.set('', new Map()).get('') as Map<string, string>;
+    for (const line of text.split(/\r?\n/)) {
+        const head = /^\[(.*)\]\s*$/.exec(line.trim());
+        if (head) {
+            section = new Map();
+            out.set(head[1], section);
+            continue;
+        }
+        const eq = line.indexOf('=');
+        if (eq > 0) section.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
+    }
+    return out;
+}
+
+function parseLegacyProject(text: string): ProjectSummary {
+    const ini = readIni(text);
+    const top = ini.get('') ?? new Map();
+    const pcb = ini.get('pcbnew') ?? new Map();
+
+    const meta: Record<string, string> = {};
+    const stamp = top.get('update')?.replace(/^"|"$/g, '');
+    if (stamp) meta.update = stamp;
+    if (top.get('last_client')) meta.last_client = top.get('last_client') as string;
+    if (top.get('version')) meta.version = top.get('version') as string;
+
+    const rules: Array<[string, string]> = [];
+    const push = (label: string, key: string, unit = ' mm') => {
+        const v = pcb.get(key);
+        if (v !== undefined && v !== '' && v !== '0') rules.push([label, v + unit]);
+    };
+    push('board_thickness', 'BoardThickness');
+    push('min_track_width', 'MinTrackWidth');
+    push('min_via_diameter', 'MinViaDiameter');
+    push('min_via_drill', 'MinViaDrill');
+    push('min_hole_to_hole', 'MinHoleToHole');
+    push('min_microvia_diameter', 'MinMicroViaDiameter');
+    if (pcb.get('CopperLayerCount')) rules.push(['copper_layers', pcb.get('CopperLayerCount') as string]);
+
+    const netClasses: ProjectNetClass[] = [];
+    for (const [name, body] of ini) {
+        if (!name.startsWith('pcbnew/Netclasses/')) continue;
+        const f = (k: string) => {
+            const v = parseFloat(body.get(k) ?? '');
+            return Number.isFinite(v) ? v : undefined;
+        };
+        netClasses.push({
+            name: body.get('Name') ?? name.slice('pcbnew/Netclasses/'.length),
+            clearance: f('Clearance'), trackWidth: f('TrackWidth'),
+            viaDiameter: f('ViaDiameter'), viaDrill: f('ViaDrill'),
+            // The legacy file lists a class's nets in the netlist, not here.
+            nets: 0,
+        });
+    }
+
+    const raw: Record<string, Record<string, string>> = {};
+    for (const [k, v] of ini) raw[k || '(top)'] = Object.fromEntries(v);
+    return { meta, rules, netClasses, sheets: [], textVars: [], raw };
+}
+
 export function parseProject(text: string): ProjectSummary {
+    if (looksLikeLegacyProject(text)) return parseLegacyProject(text);
     const raw = JSON.parse(text) as Record<string, unknown>;
     const meta: Record<string, string> = {};
     const m = raw.meta as Record<string, unknown> | undefined;
