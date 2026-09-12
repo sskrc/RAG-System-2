@@ -255,7 +255,6 @@ impl GoogleDriveBackend {
             } else {
                 None
             },
-            content_hash: None,
             size: file.size.and_then(|s| s.parse().ok()).unwrap_or(0),
             atime: modified,
             mtime: modified,
@@ -419,30 +418,6 @@ impl MetadataStore for GoogleDriveBackend {
         Ok(self.next_temp_ino.fetch_add(1, Ordering::SeqCst))
     }
 
-    fn get_cas_uuid(&self, _hash: &str) -> Result<Option<String>, BoxError> {
-        Ok(None)
-    }
-
-    fn set_cas_uuid(&self, _hash: String, _uuid: String) -> Result<(), BoxError> {
-        Ok(())
-    }
-
-    fn remove_cas_uuid(&self, _hash: &str) -> Result<(), BoxError> {
-        Ok(())
-    }
-
-    fn get_ref_count(&self, _uuid: &str) -> Result<u64, BoxError> {
-        Ok(0)
-    }
-
-    fn increment_ref_count(&self, _uuid: &str) -> Result<u64, BoxError> {
-        Ok(0)
-    }
-
-    fn decrement_ref_count(&self, _uuid: &str) -> Result<u64, BoxError> {
-        Ok(0)
-    }
-
     fn save_metadata(&self) -> Result<(), BoxError> {
         Ok(())
     }
@@ -451,11 +426,11 @@ impl MetadataStore for GoogleDriveBackend {
         Ok(())
     }
 
-    fn get_cas_blocks(
+    fn list_blob_ids(
         &self,
         _start_after: Option<String>,
         _limit: usize,
-    ) -> Result<Vec<(String, String)>, BoxError> {
+    ) -> Result<Vec<String>, BoxError> {
         Ok(Vec::new())
     }
 

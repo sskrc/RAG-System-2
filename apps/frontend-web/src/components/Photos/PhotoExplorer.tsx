@@ -794,7 +794,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         ? new Date(previewAsset.modified_at * 1000).toISOString()
         : (previewAsset.captured_at || ''),
       file_uuid: previewAsset.file_uuid,
-      content_hash: null,
       acl: { entries: {}, inherit: true, inherit_owner: true },
       owner_uid: 0,
       owner_gid: 0,

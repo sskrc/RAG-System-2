@@ -64,6 +64,8 @@ export interface UnifiedConfig {
   image_ai_processing_enabled: boolean;
   yomitoku_ocr_enabled: boolean;
   whisper_transcription_enabled: boolean;
+  /** FUSE audit level: 'off' | 'write' | 'all' (applies live). */
+  audit_level: string;
   ai_index_device_policy: string;
   ai_index_require_idle: boolean;
   ai_index_idle_grace_seconds: number;
@@ -84,7 +86,6 @@ export interface UnifiedConfig {
   photo_preview_video_crf: number;
   default_language: string;
   instance_name: string;
-  dedup_secure_verify: boolean;
   oidc_issuer_url: string;
   oidc_client_id: string;
   oidc_client_secret: string;
@@ -136,6 +137,7 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   image_ai_processing_enabled: true,
   yomitoku_ocr_enabled: true,
   whisper_transcription_enabled: true,
+  audit_level: 'write',
   ai_index_device_policy: 'auto',
   ai_index_require_idle: true,
   ai_index_idle_grace_seconds: 30,
@@ -157,7 +159,6 @@ export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
   photo_preview_video_crf: 80,
   default_language: lang || 'ja',
   instance_name: 'RAG-System',
-  dedup_secure_verify: true,
   oidc_issuer_url: '',
   oidc_client_id: '',
   oidc_client_secret: '',

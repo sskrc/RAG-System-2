@@ -197,7 +197,6 @@ impl MetadataStore for LocalFSBackend {
             mode: 0o755,
             acl: crate::common::inode::Acl::default(),
             file_uuid: Some(Self::ino_to_url_uuid(ino)),
-            content_hash: None,
             size: attr.len(),
             atime: attr.accessed().unwrap_or(SystemTime::now()),
             mtime: attr.modified().unwrap_or(SystemTime::now()),
@@ -374,43 +373,6 @@ impl MetadataStore for LocalFSBackend {
         Ok(0)
     }
 
-    fn get_cas_uuid(
-        &self,
-        _hash: &str,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(None)
-    }
-
-    fn set_cas_uuid(
-        &self,
-        _hash: String,
-        _uuid: String,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn remove_cas_uuid(&self, _hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn get_ref_count(&self, _uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(0)
-    }
-
-    fn increment_ref_count(
-        &self,
-        _uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(0)
-    }
-
-    fn decrement_ref_count(
-        &self,
-        _uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(0)
-    }
-
     fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
     }
@@ -419,11 +381,11 @@ impl MetadataStore for LocalFSBackend {
         Ok(())
     }
 
-    fn get_cas_blocks(
+    fn list_blob_ids(
         &self,
         _start_after: Option<String>,
         _limit: usize,
-    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Vec::new())
     }
 

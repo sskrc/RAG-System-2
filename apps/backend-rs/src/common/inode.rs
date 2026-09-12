@@ -84,7 +84,6 @@ pub struct Inode {
     pub acl: Acl,                     // New ACL field
     /// Storage blob id (`blobs.blob_id`) for files; None for inline files.
     pub file_uuid: Option<String>,
-    pub content_hash: Option<String>, // Logical content Hash (if known/deduplicated)
     pub size: u64,
     #[serde(with = "system_time_format")]
     pub atime: SystemTime,

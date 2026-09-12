@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use crate::common::audit::{AuditEntry, AuditLevel};
+use crate::common::audit::{AuditEntry, AuditLevelHandle};
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::MetadataStore;
@@ -74,14 +74,12 @@ pub struct VirtualFS {
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
     pub admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
-    pub dedup_sender: std::sync::mpsc::Sender<u64>,
-    pub dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
-    pub dedup_secure_verify: bool,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Audit rows go through this queue to a dedicated thread so a FUSE
     /// callback never performs a synchronous `INSERT` (see `log_action`).
     audit_tx: std::sync::mpsc::SyncSender<AuditEntry>,
-    audit_level: AuditLevel,
+    /// Shared with the config API so a change applies without a remount.
+    audit_level: Arc<AuditLevelHandle>,
     audit_dropped: AtomicU64,
 }
 
@@ -90,22 +88,9 @@ impl VirtualFS {
         metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
         metadata_path: PathBuf,
         admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
-        dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
-        dedup_secure_verify: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-        audit_level: AuditLevel,
+        audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
-        // NOTE: despite the field name, `start_dedup_worker` has never been
-        // wired up (no caller since the first commit); this thread only warms
-        // the recursive-size query for the released inode.
-        let (tx, rx) = std::sync::mpsc::channel();
-        let metadata_clone = metadata.clone();
-        std::thread::spawn(move || {
-            for ino in rx {
-                let _ = metadata_clone.get_recursive_size(ino);
-            }
-        });
-
         let (audit_tx, audit_rx) = std::sync::mpsc::sync_channel::<AuditEntry>(AUDIT_QUEUE_CAPACITY);
         let audit_metadata = metadata.clone();
         std::thread::Builder::new()
@@ -120,9 +105,6 @@ impl VirtualFS {
             open_dirs: Mutex::new(HashMap::new()),
             next_fh: 1,
             admin_uids,
-            dedup_sender: tx,
-            dedup_stats,
-            dedup_secure_verify,
             event_tx,
             audit_tx,
             audit_level,
@@ -177,7 +159,7 @@ impl VirtualFS {
     /// Audit a state-changing operation (create / unlink / rename / write /
     /// setattr / xattr ...). Recorded unless the audit level is `off`.
     pub fn log_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
-        if self.audit_level.logs_writes() {
+        if self.audit_level.get().logs_writes() {
             self.enqueue_audit(uid, gid, action, path, status);
         }
     }
@@ -185,7 +167,7 @@ impl VirtualFS {
     /// Audit a read-side operation (lookup / open for read / read / access).
     /// Recorded only at audit level `all`: these fire once per syscall.
     pub fn log_read_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
-        if self.audit_level.logs_reads() {
+        if self.audit_level.get().logs_reads() {
             self.enqueue_audit(uid, gid, action, path, status);
         }
     }
@@ -374,7 +356,6 @@ impl VirtualFS {
             mode: perm,
             acl,
             file_uuid,
-            content_hash: None,
             size,
             atime: now,
             mtime: now,
@@ -501,33 +482,12 @@ pub fn propagate_visibility_and_notify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::audit::AuditLevel;
     use crate::inode::{Acl, Permission};
     use crate::storage::Storage;
     use std::collections::HashMap;
     use std::fs;
     use std::sync::Arc;
-
-    struct NoOpDedupStatsStore;
-    impl crate::common::dedup::DedupStatsStore for NoOpDedupStatsStore {
-        fn record_dedup(
-            &self,
-            _bytes: u64,
-            _path: &str,
-            _event_type: &str,
-        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-            Ok(())
-        }
-        fn get_stats(&self) -> Result<(u64, u64, u64), Box<dyn std::error::Error + Send + Sync>> {
-            Ok((0, 0, 0))
-        }
-        fn get_events(
-            &self,
-            _limit: usize,
-        ) -> Result<Vec<crate::common::dedup::DedupEvent>, Box<dyn std::error::Error + Send + Sync>>
-        {
-            Ok(vec![])
-        }
-    }
 
     // Helper to create a dummy VirtualFS for tests
     fn create_test_vfs() -> VirtualFS {
@@ -556,17 +516,14 @@ mod tests {
             vec![("Default".to_string(), backend)],
         ));
 
-        let dedup_stats = Arc::new(NoOpDedupStatsStore);
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
         VirtualFS::new(
             routing_store,
             db_path,
             Arc::new(std::sync::RwLock::new(Default::default())),
-            dedup_stats,
-            false,
             event_tx,
-            AuditLevel::Off,
+            Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         )
     }
 
@@ -586,7 +543,6 @@ mod tests {
             mode: 0o644,
             acl,
             file_uuid: None,
-            content_hash: None,
             size: 0,
             atime: std::time::SystemTime::now(),
             mtime: std::time::SystemTime::now(),
@@ -841,7 +797,6 @@ mod tests {
         assert!(store.is_visible_via_descendants(3, 1001).unwrap());
 
         // Setup VFS for check methods
-        let dedup_stats = Arc::new(NoOpDedupStatsStore);
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
         let backend = Arc::new(crate::object_storage_backend::ObjectStorageBackend::new(
             store.clone(),
@@ -857,10 +812,8 @@ mod tests {
             routing_store,
             metadata_path,
             Arc::new(std::sync::RwLock::new(Default::default())),
-            dedup_stats,
-            false,
             event_tx,
-            AuditLevel::Off,
+            Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
 
         let a_ref = store.get_inode(2).unwrap().unwrap();

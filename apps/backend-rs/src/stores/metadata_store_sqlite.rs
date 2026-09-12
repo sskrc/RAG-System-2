@@ -123,7 +123,6 @@ impl SqliteMetadataStore {
                 mode: 0o755,
                 acl: Acl::default(),
                 file_uuid: None,
-                content_hash: None,
                 size: 0,
                 atime: now,
                 mtime: now,
@@ -209,7 +208,7 @@ impl SqliteMetadataStore {
             let sql = format!(
                 "SELECT i.ino, i.kind, i.mode, i.uid, i.gid, i.size,
                         i.atime_ns, i.mtime_ns, i.ctime_ns, i.crtime_ns,
-                        i.blob_id, i.content_hash, i.inline_data,
+                        i.blob_id, i.inline_data,
                         i.acl_inherit, i.acl_inherit_owner, i.symlink_target,
                         (SELECT d.parent_ino FROM dir_entries d WHERE d.child_ino = i.ino
                            ORDER BY d.parent_ino, d.name LIMIT 1),
@@ -222,13 +221,13 @@ impl SqliteMetadataStore {
             let rows = stmt.query_map(params_from_iter(chunk.iter()), |row| {
                 let id: i64 = row.get(0)?;
                 let kind = Self::int_to_kind(row.get(1)?);
-                let inline_data: Option<Vec<u8>> = row.get(12)?;
-                let parent_id: Option<i64> = row.get(16)?;
-                let name: Option<String> = row.get(17)?;
-                let link_count: i64 = row.get(18)?;
+                let inline_data: Option<Vec<u8>> = row.get(11)?;
+                let parent_id: Option<i64> = row.get(15)?;
+                let name: Option<String> = row.get(16)?;
+                let link_count: i64 = row.get(17)?;
                 let mut acl = Acl::default();
-                acl.inherit = row.get::<_, i64>(13)? != 0;
-                acl.inherit_owner = row.get::<_, i64>(14)? != 0;
+                acl.inherit = row.get::<_, i64>(12)? != 0;
+                acl.inherit_owner = row.get::<_, i64>(13)? != 0;
                 let nlink = if kind == FileKind::Directory {
                     1
                 } else {
@@ -250,7 +249,6 @@ impl SqliteMetadataStore {
                     mode: row.get::<_, i64>(2)? as u32,
                     acl,
                     file_uuid: row.get(10)?,
-                    content_hash: row.get(11)?,
                     size: row.get::<_, i64>(5)?.max(0) as u64,
                     atime: Self::int_to_time(row.get(6)?),
                     mtime: Self::int_to_time(row.get(7)?),
@@ -261,7 +259,7 @@ impl SqliteMetadataStore {
                     xattrs: HashMap::new(),
                     flags: 0,
                     inline_pattern: inline_data.and_then(|d| d.first().copied()),
-                    symlink_target: row.get(15)?,
+                    symlink_target: row.get(14)?,
                     storage_mode: Some(crate::common::inode::StorageMode::Object),
                 })
             })?;
@@ -470,7 +468,7 @@ impl MetadataStore for SqliteMetadataStore {
 
         let inline_data: Option<Vec<u8>> = inode.inline_pattern.map(|p| vec![p]);
         // The blob row must exist before the inode can reference it. Size is
-        // kept in step with the inode; hash/ref_count belong to dedup.
+        // kept in step with the inode.
         if let Some(blob_id) = &inode.file_uuid {
             tx.execute(
                 "INSERT INTO blobs (blob_id, size, created_at) VALUES (?1, ?2, ?3)
@@ -481,8 +479,8 @@ impl MetadataStore for SqliteMetadataStore {
         tx.execute(
             "INSERT INTO inodes
                 (ino, kind, mode, uid, gid, size, atime_ns, mtime_ns, ctime_ns, crtime_ns,
-                 blob_id, content_hash, inline_data, acl_inherit, acl_inherit_owner, symlink_target)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                 blob_id, inline_data, acl_inherit, acl_inherit_owner, symlink_target)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(ino) DO UPDATE SET
                 kind = excluded.kind,
                 mode = excluded.mode,
@@ -494,7 +492,6 @@ impl MetadataStore for SqliteMetadataStore {
                 ctime_ns = excluded.ctime_ns,
                 crtime_ns = excluded.crtime_ns,
                 blob_id = excluded.blob_id,
-                content_hash = excluded.content_hash,
                 inline_data = excluded.inline_data,
                 acl_inherit = excluded.acl_inherit,
                 acl_inherit_owner = excluded.acl_inherit_owner,
@@ -511,7 +508,6 @@ impl MetadataStore for SqliteMetadataStore {
                 Self::time_to_int(inode.ctime),
                 Self::time_to_int(inode.crtime),
                 inode.file_uuid,
-                inode.content_hash,
                 inline_data,
                 inode.acl.inherit as i64,
                 inode.acl.inherit_owner as i64,
@@ -909,81 +905,6 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(next)
     }
 
-    // --- CAS / dedup (blobs.hash / blobs.ref_count) -------------------------
-
-    fn get_cas_uuid(&self, hash: &str) -> Result<Option<String>, BoxError> {
-        let conn = self.reader();
-        Ok(conn
-            .query_row(
-                "SELECT blob_id FROM blobs WHERE hash = ?1",
-                params![hash],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    fn set_cas_uuid(&self, hash: String, uuid: String) -> Result<(), BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        // `hash` now fingerprints `uuid`. Another blob that carried this hash
-        // loses it (the hash is UNIQUE); the blob row itself is created if the
-        // dedup worker got here before the inode was saved.
-        tx.execute(
-            "UPDATE blobs SET hash = NULL WHERE hash = ?1 AND blob_id <> ?2",
-            params![hash, uuid],
-        )?;
-        tx.execute(
-            "INSERT INTO blobs (blob_id, hash, size, created_at) VALUES (?2, ?1, 0, ?3)
-             ON CONFLICT(blob_id) DO UPDATE SET hash = excluded.hash",
-            params![hash, uuid, now_secs()],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    fn remove_cas_uuid(&self, hash: &str) -> Result<(), BoxError> {
-        let conn = self.writer();
-        conn.execute("UPDATE blobs SET hash = NULL WHERE hash = ?1", params![hash])?;
-        Ok(())
-    }
-
-    fn get_ref_count(&self, uuid: &str) -> Result<u64, BoxError> {
-        let conn = self.reader();
-        let count: Option<i64> = conn
-            .query_row(
-                "SELECT ref_count FROM blobs WHERE blob_id = ?1",
-                params![uuid],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(count.unwrap_or(0).max(0) as u64)
-    }
-
-    fn increment_ref_count(&self, uuid: &str) -> Result<u64, BoxError> {
-        let conn = self.writer();
-        let count: i64 = conn.query_row(
-            "INSERT INTO blobs (blob_id, size, ref_count, created_at) VALUES (?1, 0, 1, ?2)
-             ON CONFLICT(blob_id) DO UPDATE SET ref_count = ref_count + 1
-             RETURNING ref_count",
-            params![uuid, now_secs()],
-            |row| row.get(0),
-        )?;
-        Ok(count.max(0) as u64)
-    }
-
-    fn decrement_ref_count(&self, uuid: &str) -> Result<u64, BoxError> {
-        let conn = self.writer();
-        let count: Option<i64> = conn
-            .query_row(
-                "UPDATE blobs SET ref_count = max(0, ref_count - 1)
-                 WHERE blob_id = ?1 RETURNING ref_count",
-                params![uuid],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(count.unwrap_or(0).max(0) as u64)
-    }
-
     fn save_metadata(&self) -> Result<(), BoxError> {
         // SQLite commits every transaction immediately.
         Ok(())
@@ -993,38 +914,19 @@ impl MetadataStore for SqliteMetadataStore {
         SqliteMetadataStore::set_next_inode(self, next)
     }
 
-    fn get_cas_blocks(
+    fn list_blob_ids(
         &self,
         start_after: Option<String>,
         limit: usize,
-    ) -> Result<Vec<(String, String)>, BoxError> {
+    ) -> Result<Vec<String>, BoxError> {
         let conn = self.reader();
-        let mut out = Vec::new();
-        if let Some(after) = start_after {
-            let mut stmt = conn.prepare(
-                "SELECT hash, blob_id FROM blobs WHERE hash IS NOT NULL AND hash > ?
-                 ORDER BY hash LIMIT ?",
-            )?;
-            let rows = stmt.query_map(params![after, limit as i64], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
-            for row in rows {
-                out.push(row?);
-            }
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT hash, blob_id FROM blobs WHERE hash IS NOT NULL ORDER BY hash LIMIT ?",
-            )?;
-            let rows =
-                stmt.query_map(params![limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            for row in rows {
-                out.push(row?);
-            }
-        }
-        Ok(out)
+        let mut stmt = conn.prepare_cached(
+            "SELECT blob_id FROM blobs WHERE blob_id > ?1 ORDER BY blob_id LIMIT ?2",
+        )?;
+        let after = start_after.unwrap_or_default();
+        let rows = stmt.query_map(params![after, limit as i64], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
-
-    // --- System params / audit --------------------------------------------
 
     fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
@@ -1377,7 +1279,6 @@ mod tests {
             mode: 0o644,
             acl: Acl::default(),
             file_uuid: None,
-            content_hash: None,
             size: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),
@@ -1678,36 +1579,6 @@ mod tests {
     }
 
     #[test]
-    fn set_cas_uuid_keeps_existing_ref_count() {
-        let store = store();
-        assert_eq!(store.increment_ref_count("uuid-1").unwrap(), 1);
-        assert_eq!(store.increment_ref_count("uuid-1").unwrap(), 2);
-        store
-            .set_cas_uuid("hash-1".to_string(), "uuid-1".to_string())
-            .unwrap();
-        assert_eq!(store.get_ref_count("uuid-1").unwrap(), 2);
-        assert_eq!(
-            store.get_cas_uuid("hash-1").unwrap().as_deref(),
-            Some("uuid-1")
-        );
-        store
-            .set_cas_uuid("hash-1".to_string(), "uuid-1".to_string())
-            .unwrap();
-        assert_eq!(store.get_ref_count("uuid-1").unwrap(), 2);
-        store
-            .set_cas_uuid("hash-1".to_string(), "uuid-2".to_string())
-            .unwrap();
-        assert_eq!(
-            store.get_cas_uuid("hash-1").unwrap().as_deref(),
-            Some("uuid-2")
-        );
-        // The blob keeps its reference count; only the fingerprint moved.
-        assert_eq!(store.get_ref_count("uuid-1").unwrap(), 2);
-        store.remove_cas_uuid("hash-1").unwrap();
-        assert!(store.get_cas_uuid("hash-1").unwrap().is_none());
-    }
-
-    #[test]
     fn file_uuid_lookup_uses_an_index() {
         let store = store();
         let conn = store.writer();
@@ -1772,13 +1643,15 @@ mod tests {
             .unwrap();
         assert_eq!(blob_size, 123);
 
-        // A second inode sharing the blob (dedup) keeps the blob alive.
+        // One blob, one inode: a second inode pointing at the same blob is
+        // refused (idx_inodes_blob is UNIQUE), so in-place writes can never
+        // leak into another file.
         let mut g = create_test_inode(21);
         g.file_uuid = Some("blob-20".to_string());
-        store.save_inode(Arc::new(g)).unwrap();
-        store.remove_inode(20).unwrap();
+        assert!(store.save_inode(Arc::new(g)).is_err());
+        assert!(store.get_inode(21).unwrap().is_none());
         assert!(store.get_inode_by_uuid("blob-20").unwrap().is_some());
-        store.remove_inode(21).unwrap();
+        store.remove_inode(20).unwrap();
         let blobs: i64 = store
             .writer()
             .query_row("SELECT COUNT(*) FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))

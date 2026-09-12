@@ -549,18 +549,6 @@ impl VirtualFS {
                     // the close itself must still succeed: returning without
                     // reply.ok() makes fuser answer EIO on drop.
                     if !inode_arc.name.starts_with(".noscan_benchmark") {
-                        if inode_arc.inline_pattern.is_none() && inode_arc.file_uuid.is_some() {
-                            // Background hook after a write (recursive-size
-                            // warm-up; see the note in VirtualFS::new).
-                            if let Err(e) = self.dedup_sender.send(ino) {
-                                self.log_error(
-                                    ino,
-                                    None,
-                                    None,
-                                    &format!("Failed to queue post-write task for {}: {}", ino, e),
-                                );
-                            }
-                        }
                         self.send_event(FsEvent::FileModified {
                             ino: inode_arc.id,
                             parent_ino: inode_arc.parent_id,

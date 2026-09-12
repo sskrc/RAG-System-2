@@ -2323,7 +2323,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         size: metadata.size,
         mtime: '',
         file_uuid: actualFileUuid,
-        content_hash: null,
         acl: {
             entries: {},
             inherit: false,

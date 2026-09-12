@@ -51,7 +51,6 @@ SQLite の耐久タスクキュー (`task_queue` テーブル、claim/lease/ack 
 | image_upscale_worker | Real-ESRGAN によるアップスケール (x4plus / anime / animevideo) |
 | media_metadata_event_worker | ffprobe (音声/動画) と exiftool (画像/RAW) によるメタデータ・EXIF 抽出 |
 | photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出)、プレビュー生成、類似グループ化 |
-| dedup_worker | コンテンツハッシュによる重複排除 |
 | rebuild_worker | ストレージプールのミラー再構築 |
 | rag_index_worker | RAG インデックス ([ai-features.md](ai-features.md) 参照)。別プロセス (systemd サービス) として動作 |
 

@@ -25,11 +25,37 @@ pub trait AuditStore: Send + Sync {
 /// read / access), which on a busy mount means one row per syscall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
+#[repr(u8)]
 pub enum AuditLevel {
-    Off,
+    Off = 0,
     #[default]
-    Write,
-    All,
+    Write = 1,
+    All = 2,
+}
+
+/// Process-wide, live-switchable audit level. The FUSE layer reads it on every
+/// audited call (one relaxed atomic load); the config API writes it when an
+/// admin changes the setting, so no restart is needed.
+#[derive(Debug)]
+pub struct AuditLevelHandle(std::sync::atomic::AtomicU8);
+
+impl AuditLevelHandle {
+    pub fn new(level: AuditLevel) -> Self {
+        Self(std::sync::atomic::AtomicU8::new(level as u8))
+    }
+
+    pub fn get(&self) -> AuditLevel {
+        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => AuditLevel::Off,
+            2 => AuditLevel::All,
+            _ => AuditLevel::Write,
+        }
+    }
+
+    pub fn set(&self, level: AuditLevel) {
+        self.0
+            .store(level as u8, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl AuditLevel {
@@ -58,5 +84,31 @@ impl AuditLevel {
 
     pub fn logs_reads(self) -> bool {
         self == AuditLevel::All
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audit_level_parses_aliases_and_defaults_to_write() {
+        assert_eq!(AuditLevel::parse("off"), AuditLevel::Off);
+        assert_eq!(AuditLevel::parse("ALL"), AuditLevel::All);
+        assert_eq!(AuditLevel::parse("write-only"), AuditLevel::Write);
+        assert_eq!(AuditLevel::parse("garbage"), AuditLevel::Write);
+        assert_eq!(AuditLevel::default(), AuditLevel::Write);
+    }
+
+    #[test]
+    fn audit_level_handle_switches_live() {
+        let handle = AuditLevelHandle::new(AuditLevel::Write);
+        assert!(handle.get().logs_writes());
+        assert!(!handle.get().logs_reads());
+        handle.set(AuditLevel::All);
+        assert!(handle.get().logs_reads());
+        handle.set(AuditLevel::Off);
+        assert!(!handle.get().logs_writes());
+        assert_eq!(handle.get().as_str(), "off");
     }
 }

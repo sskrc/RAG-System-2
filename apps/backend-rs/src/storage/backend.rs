@@ -47,7 +47,6 @@ pub trait StorageBackend: MetadataStore + Send + Sync {
         inode.size = content.len() as u64;
         inode.mtime = now;
         inode.ctime = now;
-        inode.content_hash = None;
         let updated = Arc::new(inode);
         self.save_inode(updated.clone())?;
         Ok(self.get_inode(ino)?.unwrap_or(updated))

@@ -19,12 +19,12 @@ pub use storage::{
     routing_metadata_store, Storage,
 };
 pub use stores::{
-    config_store, db, dedup_stats, dedup_stats_sqlite, media_metadata, metadata_store_sqlite,
+    config_store, db, media_metadata, metadata_store_sqlite,
     photo_store, task_queue_store,
 };
 pub use vfs::{def, VirtualFS};
 pub use workers::{
-    dedup_worker, ffmpeg_worker, image_upscale_worker, media_metadata_event_worker,
+    ffmpeg_worker, image_upscale_worker, media_metadata_event_worker,
     photo_event_worker, photo_index_worker, photo_preview_worker, photo_similarity_worker,
     rag_event_worker, rebuild_worker, task_queue, thumbnail_worker, whisper_service,
 };

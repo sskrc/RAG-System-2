@@ -1,5 +1,4 @@
 use fs::common::config::Config;
-use fs::common::dedup::DedupStatsStore;
 use fs::config_store::ConfigStore;
 use fs::metadata_store_sqlite::SqliteMetadataStore;
 use fs::storage::Storage;
@@ -239,7 +238,6 @@ fn main() {
             }
 
             config.mount_point = payload.mount_point.clone();
-            config.dedup_secure_verify = Some(payload.dedup_secure_verify);
             config.default_language = Some(payload.default_language);
             config.instance_name = if payload.instance_name.trim().is_empty() {
                 Some("RAG-System".to_string())
@@ -292,6 +290,9 @@ fn main() {
             config.image_ai_processing_enabled = Some(payload.image_ai_processing_enabled);
             config.yomitoku_ocr_enabled = Some(payload.yomitoku_ocr_enabled);
             config.whisper_transcription_enabled = Some(payload.whisper_transcription_enabled);
+            if let Some(level) = payload.audit_level.clone() {
+                config.audit_level = Some(level);
+            }
             config.ai_chat_provider = Some(payload.ai_chat_provider);
             config.ai_caption_provider = Some(payload.ai_caption_provider);
             config.ai_embedding_provider = Some(payload.ai_embedding_provider);
@@ -392,7 +393,7 @@ fn main() {
 
     // One `Database` per file: it owns PRAGMAs and the schema migration.
     // Several backends may point at the same file, and the runtime stores
-    // (photo/media/task/dedup) share backend 0's file, so open each path once.
+    // (photo/media/task) share backend 0's file, so open each path once.
     let mut databases: HashMap<PathBuf, Arc<Database>> = HashMap::new();
     fn open_database(
         databases: &mut HashMap<PathBuf, Arc<Database>>,
@@ -542,10 +543,6 @@ fn main() {
 
     let runtime_db = open_database(&mut databases, &runtime_metadata_db);
 
-    // Initialize Dedup Stats Stores (Simplified for now)
-    let dedup_stats_store: Arc<dyn DedupStatsStore + Send + Sync> = Arc::new(
-        fs::dedup_stats_sqlite::SqliteDedupStatsStore::new(runtime_db.clone()).unwrap(),
-    );
     let photo_store = Arc::new(
         fs::photo_store::PhotoStore::new(runtime_db.clone())
             .expect("Failed to initialize photo metadata store"),
@@ -564,15 +561,17 @@ fn main() {
     let oidc_admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>> =
         Arc::new(std::sync::RwLock::new(std::collections::HashSet::new()));
 
-    let dedup_secure_verify = config.dedup_secure_verify.unwrap_or(true);
     // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all, off.
-    // Read-side auditing means one row per lookup/read, so it is opt-in.
-    let audit_level = config
-        .audit_level
-        .as_deref()
-        .map(fs::common::audit::AuditLevel::parse)
-        .unwrap_or_default();
-    println!("FUSE audit level: {}", audit_level.as_str());
+    // Read-side auditing means one row per lookup/read, so it is opt-in. The
+    // handle is shared with the config API, which switches it live.
+    let audit_level = Arc::new(fs::common::audit::AuditLevelHandle::new(
+        config
+            .audit_level
+            .as_deref()
+            .map(fs::common::audit::AuditLevel::parse)
+            .unwrap_or_default(),
+    ));
+    println!("FUSE audit level: {}", audit_level.get().as_str());
 
     // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
     let task_queue_store = Arc::new(
@@ -606,6 +605,7 @@ fn main() {
     let api_oidc_admin_uids = oidc_admin_uids.clone();
     let api_db_type = db_type.clone();
     let api_mount_point = mountpoint.clone();
+    let api_audit_level = audit_level.clone();
     let api_conversion_manager = conversion_manager.clone();
     let api_image_upscale_manager = image_upscale_manager.clone();
     let api_event_tx = event_tx.clone();
@@ -712,6 +712,7 @@ fn main() {
                 api_conversion_manager,
                 api_image_upscale_manager,
                 api_event_tx,
+                api_audit_level,
             )
             .await
             {
@@ -724,8 +725,6 @@ fn main() {
         routing_store,
         runtime_metadata_db,
         oidc_admin_uids,
-        dedup_stats_store,
-        dedup_secure_verify,
         event_tx,
         audit_level,
     );

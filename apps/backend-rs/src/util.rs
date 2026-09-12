@@ -39,8 +39,8 @@ pub fn is_uniform(data: &[u8]) -> Option<u8> {
 
 /// Whether some inode still points at the blob `uuid`. Used by subscribers of
 /// `FileDeleted { file_uuid }` before discarding per-uuid state (vectors,
-/// thumbnail / preview caches): the same content may be reachable through a
-/// hard link or, if content-addressed dedup is enabled, another file.
+/// thumbnail / preview caches): a hard-linked inode outlives the name that
+/// was removed, and `FileDeleted` fires per name.
 pub fn uuid_still_referenced(
     metadata: &dyn crate::common::metadata::MetadataStore,
     uuid: &str,

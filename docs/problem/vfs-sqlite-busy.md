@@ -287,4 +287,4 @@ FUSE の書き込みチャンクは既定 128KB なので、100MB のファイ�
 - (A)(B)(C) と追記の 3 項目をすべて実装。書き込み接続は `Database::writer()` の 1 本に統一し、全ストアの書き込みトランザクションは `stores::db::begin_write`（`BEGIN IMMEDIATE`）経由。writer 接続の `busy_timeout` は 500ms（`WRITER_BUSY_TIMEOUT`）。
 - `stores/db.rs` に回帰テスト `immediate_write_transactions_are_not_snapshot_invalidated`（DEFERRED の read-then-write が別接続のコミットで `SQLITE_BUSY` になり、IMMEDIATE ではならないことを実証）と `writer_busy_timeout_is_bounded` を追加。
 - FUSE 監査は非同期化 + `FS_AUDIT_LEVEL`（既定 write）。`write` の inode UPDATE はハンドルごと 1 秒スロットル。
-- 残作業: `FS_AUDIT_LEVEL` の Web UI（UnifiedConfigForm）への露出。dedup を配線する場合は [`vfs-fsevent-audit.md`](./vfs-fsevent-audit.md) B-3 の copy-on-write が先。
+- 同日追記: `audit_level` は Web UI（セキュリティ節）から変更でき、`AuditLevelHandle` 経由で再起動なしに反映される。dedup は配線せず削除した（[`vfs-fsevent-audit.md`](./vfs-fsevent-audit.md) B-3）。

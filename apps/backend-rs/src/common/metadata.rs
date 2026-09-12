@@ -227,39 +227,19 @@ pub trait MetadataStore: Send + Sync {
         Ok(())
     }
 
-    fn get_cas_uuid(
-        &self,
-        hash: &str,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>>;
-    fn set_cas_uuid(
-        &self,
-        hash: String,
-        uuid: String,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    fn remove_cas_uuid(&self, hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    fn get_ref_count(&self, uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
-    fn increment_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
-    fn decrement_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
-
     // For transactional/bulk/saving - primarily for JSON impl
     fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
     // Set next inode manually (for initializing root)
     fn set_next_inode(&self, next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
-    // Background Rebuild support
-    fn get_cas_blocks(
+    /// Blob ids in ascending order, `limit` at a time, starting after
+    /// `start_after`. Lets the mirror rebuild worker walk every stored object.
+    fn list_blob_ids(
         &self,
         start_after: Option<String>,
         limit: usize,
-    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>>; // (hash, uuid)
+    ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>>;
 
     fn get_system_param(
         &self,

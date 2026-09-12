@@ -59,7 +59,6 @@ const toSharedInode = (item: SharedItemInfo, path: string, token: string): Inode
         size: Number(item.size) || 0,
         mtime: item.mtime ? new Date(Number(item.mtime) * 1000).toISOString() : '',
         file_uuid: fileUuid,
-        content_hash: null,
         acl: { entries: {}, inherit: true, inherit_owner: true },
         owner_uid: 0,
         owner_gid: 0,

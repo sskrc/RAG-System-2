@@ -1001,7 +1001,6 @@ fn build_album_share_inode(
     inode.kind = crate::common::inode::FileKind::Directory;
     inode.owner_uid = share.created_by;
     inode.file_uuid = None;
-    inode.content_hash = None;
     inode.size = 0;
     let album_time =
         std::time::UNIX_EPOCH + std::time::Duration::from_secs(album.updated_at.max(0) as u64);

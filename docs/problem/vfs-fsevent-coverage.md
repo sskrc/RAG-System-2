@@ -193,8 +193,8 @@ dedup で N 個の inode が1つの uuid を共有している状態で片方を
 オブジェクトストレージのレプリカが複数ある構成では**レプリカ間で内容が食い違う**
 （`replace_file_contents` は全 path に書くので、経路によって挙動が違う）。
 
-- [ ] 書き込み前に `get_ref_count(uuid) > 1` なら新 uuid にコピーしてから書く（copy-on-write）（未対応: 設計変更のため見送り。dedup 未配線のため現状はハードリンクのみが該当）
-- [ ] `open` の書き込みパスもレプリカ全部に反映されるようにする（または単一 path 構成を明示的に強制する）
+- ✅ 書き込み前に `get_ref_count(uuid) > 1` なら新 uuid にコピーしてから書く（copy-on-write） — dedup を削除して blob 共有の経路自体を無くした（vfs-fsevent-audit.md B-3）。`inodes.blob_id` は UNIQUE
+- [ ] `open` の書き込みパスもレプリカ全部に反映されるようにする（または単一 path 構成を明示的に強制する） — 未対応。dedup とは無関係のミラー整合性の問題（`rebuild_worker` も未配線）。別件として扱う
 
 ---
 
@@ -302,4 +302,4 @@ FUSE の書き込みチャンク（既定 128KB）ごとに `update_content_meta
 
 ## 実施記録 (2026-09-12)
 
-(3-d) の copy-on-write 以外を実装。詳細な対応内容と前提の訂正（dedup worker が配線されていない件）は [vfs-fsevent-audit.md](vfs-fsevent-audit.md) の各項目に記載。
+(3-d) の 2 点目（ミラーへの書き込み反映）以外を実装。copy-on-write は dedup 削除で不要になった。詳細な対応内容と前提の訂正（dedup worker が配線されていない件）は [vfs-fsevent-audit.md](vfs-fsevent-audit.md) の各項目に記載。

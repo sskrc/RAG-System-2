@@ -1687,6 +1687,11 @@
         "allow_sharing_desc": "共有リンクの作成とアクセスを許可します。無効化中は既存リンクも一時的に無効になります。",
         "allow_publishing": "公開を許可",
         "allow_publishing_desc": "Web公開の作成とアクセスを許可します。無効化中は既存公開も一時的に無効になります。",
+        "audit_level": "FUSE 監査ログの粒度",
+        "audit_level_desc": "FUSE / SMB 経由の操作をどこまで監査ログに残すか。「すべて」は lookup・open・read・access も記録するため、読み取り 1 回ごとに 1 行増えます。保存すると再起動なしで反映されます。",
+        "audit_level_off": "記録しない",
+        "audit_level_write": "変更操作のみ (既定)",
+        "audit_level_all": "すべての操作 (読み取りを含む)",
         "root_acl_title": "ルート ACL (/)",
         "root_acl_desc": "ルートディレクトリの ACL エントリを管理します。",
         "edit_root_acl": "ルート ACL を編集",
@@ -1905,7 +1910,6 @@
             "backends": "ストレージバックエンド (仮想ルート)",
             "storage": "物理ストレージ (RAID / ストレージプール)",
             "ai": "インテリジェンス (AI Worker)",
-            "external": "外部サービス & パフォーマンス",
             "security": "セキュリティ・システム"
         },
         "fields": {
@@ -1928,7 +1932,6 @@
             "storagePath": "物理パス",
             "group": "グループ (g1, g2...)",
             "addStorage": "ストレージプールを追加",
-            "dedup": "書き込み時の重複排除検証 (セキュア)",
             "adminUsers": "管理者ユーザー名/UID (コンマ区切り)",
             "apiPort": "Core API ポート",
             "oidc": "外部認証 (OIDC / Authentik) を有効化",

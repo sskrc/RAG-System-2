@@ -1,6 +1,6 @@
 //! Single owner of the SQLite metadata database.
 //!
-//! Every runtime store (inodes, photos, media, task queue, dedup stats) lives
+//! Every runtime store (inodes, photos, media, task queue) lives
 //! in the same database file. Before this module each store opened the file on
 //! its own, ran its own `CREATE TABLE IF NOT EXISTS` and `ALTER TABLE` chain,
 //! and chose its own PRAGMAs — so `foreign_keys` was only on for some
@@ -112,7 +112,7 @@ impl From<std::io::Error> for DatabaseError {
 /// One SQLite database file, migrated to the current schema.
 ///
 /// `writer()` is the *only* write connection in the process: every store
-/// (inodes, photos, media, task queue, dedup stats) writes through it, so two
+/// (inodes, photos, media, task queue) writes through it, so two
 /// stores can never race for the SQLite write lock and `SQLITE_BUSY` /
 /// `SQLITE_BUSY_SNAPSHOT` cannot arise between them. Reads run on per-store
 /// `open_reader()` connections, which in WAL mode never wait on the writer.
@@ -259,7 +259,7 @@ mod tests {
             "photo_assets",
             "media_metadata",
             "task_queue",
-            "dedup_events",
+            "audit_logs",
         ] {
             let n: i64 = db
                 .writer()

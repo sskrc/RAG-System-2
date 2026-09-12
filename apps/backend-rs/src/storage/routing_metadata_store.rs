@@ -498,7 +498,6 @@ impl MetadataStore for RoutingMetadataStore {
                 mode: 0o755,
                 acl: crate::common::inode::Acl::default(),
                 file_uuid: None,
-                content_hash: None,
                 size: 0,
                 atime: now,
                 mtime: now,
@@ -532,7 +531,6 @@ impl MetadataStore for RoutingMetadataStore {
                 mode: 0o755,
                 acl: crate::common::inode::Acl::default(),
                 file_uuid: None,
-                content_hash: None,
                 size: 0,
                 atime: now,
                 mtime: now,
@@ -735,61 +733,6 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(Arc::new(self.translate_inode(idx, (*inode).clone())))
     }
 
-    fn get_cas_uuid(
-        &self,
-        hash: &str,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        // Similar to UUID, we check all backends (or specific ones)
-        for backend in &self.backends {
-            if let Some(uuid) = backend.get_cas_uuid(hash)? {
-                return Ok(Some(uuid));
-            }
-        }
-        Ok(None)
-    }
-
-    fn set_cas_uuid(
-        &self,
-        hash: String,
-        uuid: String,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Write to first backend that supports CAS?
-        // For now, write to first.
-        self.backends[0].set_cas_uuid(hash, uuid)
-    }
-
-    fn remove_cas_uuid(&self, hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        for backend in &self.backends {
-            let _ = backend.remove_cas_uuid(hash);
-        }
-        Ok(())
-    }
-
-    fn get_ref_count(&self, uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        for backend in &self.backends {
-            if let Ok(count) = backend.get_ref_count(uuid) {
-                if count > 0 {
-                    return Ok(count);
-                }
-            }
-        }
-        Ok(0)
-    }
-
-    fn increment_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].increment_ref_count(uuid)
-    }
-
-    fn decrement_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].decrement_ref_count(uuid)
-    }
-
     fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         for backend in &self.backends {
             let _ = backend.save_metadata();
@@ -801,12 +744,12 @@ impl MetadataStore for RoutingMetadataStore {
         Ok(())
     }
 
-    fn get_cas_blocks(
+    fn list_blob_ids(
         &self,
-        _start_after: Option<String>,
-        _limit: usize,
-    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.backends[0].get_cas_blocks(_start_after, _limit)
+        start_after: Option<String>,
+        limit: usize,
+    ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.backends[0].list_blob_ids(start_after, limit)
     }
 
     fn get_system_param(

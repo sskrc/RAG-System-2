@@ -45,49 +45,18 @@ impl MetadataStore for ObjectStorageBackend {
     fn next_inode(&self) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.next_inode()
     }
-    fn get_cas_uuid(
-        &self,
-        hash: &str,
-    ) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_cas_uuid(hash)
-    }
-    fn set_cas_uuid(
-        &self,
-        hash: String,
-        uuid: String,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.set_cas_uuid(hash, uuid)
-    }
-    fn remove_cas_uuid(&self, hash: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.remove_cas_uuid(hash)
-    }
-    fn get_ref_count(&self, uuid: &str) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_ref_count(uuid)
-    }
-    fn increment_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.increment_ref_count(uuid)
-    }
-    fn decrement_ref_count(
-        &self,
-        uuid: &str,
-    ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.decrement_ref_count(uuid)
-    }
     fn save_metadata(&self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.save_metadata()
     }
     fn set_next_inode(&self, next: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.set_next_inode(next)
     }
-    fn get_cas_blocks(
+    fn list_blob_ids(
         &self,
         start_after: Option<String>,
         limit: usize,
-    ) -> Result<Vec<(String, String)>, Box<dyn std::error::Error + Send + Sync>> {
-        self.metadata.get_cas_blocks(start_after, limit)
+    ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_blob_ids(start_after, limit)
     }
     fn get_system_param(
         &self,
@@ -366,19 +335,10 @@ impl StorageBackend for ObjectStorageBackend {
         if let Some(inode) = self.metadata.get_inode(ino)? {
             if inode.kind == FileKind::File {
                 if let Some(uuid) = &inode.file_uuid {
-                    // Content-addressed dedup lets several inodes share one
-                    // storage uuid. Only the last reference may delete the
-                    // bytes; earlier ones just drop their count. Without dedup
-                    // the count is 0 or 1 and this is a plain delete.
-                    let refs = self.metadata.get_ref_count(uuid).unwrap_or(0);
-                    if refs > 1 {
-                        let _ = self.metadata.decrement_ref_count(uuid);
-                    } else {
-                        self.storage.delete_physical_file(uuid);
-                        if let Some(hash) = &inode.content_hash {
-                            let _ = self.metadata.remove_cas_uuid(hash);
-                        }
-                    }
+                    // A blob belongs to exactly one inode (hard links share
+                    // the inode, not the blob; see `idx_inodes_blob`), so the
+                    // last name going away deletes the bytes.
+                    self.storage.delete_physical_file(uuid);
                 }
             }
         }
@@ -443,7 +403,6 @@ impl StorageBackend for ObjectStorageBackend {
             mode,
             acl,
             file_uuid: Some(uuid),
-            content_hash: None,
             size,
             atime: now,
             mtime: now,
@@ -497,7 +456,6 @@ impl StorageBackend for ObjectStorageBackend {
         inode.size = content.len() as u64;
         inode.mtime = now;
         inode.ctime = now;
-        inode.content_hash = None;
         inode.file_uuid = Some(uuid);
         inode.inline_pattern = None;
         let updated = Arc::new(inode);
@@ -537,7 +495,6 @@ impl StorageBackend for ObjectStorageBackend {
             mode,
             acl,
             file_uuid: Some(uuid::Uuid::new_v4().to_string()),
-            content_hash: None,
             size: 0,
             atime: now,
             mtime: now,

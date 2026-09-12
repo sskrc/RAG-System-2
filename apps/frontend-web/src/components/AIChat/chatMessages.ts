@@ -51,7 +51,6 @@ export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
     size: file.size ?? 0,
     mtime: '',
     file_uuid: file.uuid?.trim() || null,
-    content_hash: null,
     acl: { entries: {}, inherit: false, inherit_owner: false },
     owner_uid: 0,
     owner_gid: 0,

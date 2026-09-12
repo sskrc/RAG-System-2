@@ -71,7 +71,6 @@ impl ConfigStore {
 
         Ok(Some(Config {
             mount_point: get_s("mount_point").unwrap_or_default(),
-            dedup_secure_verify: get_b("dedup_secure_verify"),
             auth_enabled: get_b("auth_enabled"),
             allow_sharing: get_b("allow_sharing"),
             allow_publishing: get_b("allow_publishing"),
@@ -142,12 +141,13 @@ impl ConfigStore {
         };
 
         upsert("mount_point", Some(config.mount_point.clone()))?;
-        upsert(
-            "dedup_secure_verify",
-            config.dedup_secure_verify.map(|b| b.to_string()),
-        )?;
         // Redis has been replaced by the SQLite-backed task queue.
         tx.execute("DELETE FROM config WHERE key = 'redis_url'", params![])?;
+        // Content-addressed dedup was removed (2026-09-12); drop its knob.
+        tx.execute(
+            "DELETE FROM config WHERE key = 'dedup_secure_verify'",
+            params![],
+        )?;
         const LEGACY_INDEX_CONFIG_KEY: &str = concat!("auto", "_", "index");
         tx.execute(
             "DELETE FROM config WHERE key = ?1",

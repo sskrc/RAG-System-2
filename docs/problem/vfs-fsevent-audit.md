@@ -101,7 +101,7 @@ Web API 側の `create_directory`([`api/files.rs:2110`](../../apps/backend-rs/sr
 
 ### ✅ B-1. dedup worker が `file_uuid` を差し替えるのに無音 — **最重要**
 
-> **対応 (2026-09-12)**: **前提の訂正**: `start_dedup_worker` は初回コミット以来どこからも呼ばれていない。`VirtualFS::new` の `dedup_sender` 受信側は `get_recursive_size` を呼ぶだけのスレッドで、dedup は実運用では一度も動いていない（`blobs.hash` / `content_hash` も常に NULL）。したがってこの競合は現状発生しない。将来配線されたときのために `dedup_worker.rs` は uuid 差し替え時に `FileModified` を送るよう修正済み（`event_tx` 引数を追加）。配線するかどうかは B-3 の CoW と併せて別途判断が必要。
+> **対応 (2026-09-12)**: **前提の訂正**: `start_dedup_worker` は初回コミット以来どこからも呼ばれていない。`VirtualFS::new` の `dedup_sender` 受信側は `get_recursive_size` を呼ぶだけのスレッドで、dedup は実運用では一度も動いていない（`blobs.hash` / `content_hash` も常に NULL）。したがってこの競合は現状発生しない。同日中に dedup そのものを削除した（B-3 参照）。
 
 [`workers/dedup_worker.rs:117-131`](../../apps/backend-rs/src/workers/dedup_worker.rs#L117-L131) は
 CAS ヒット時に `inode.file_uuid` を既存 uuid に差し替え、古い物理ファイルを削除する。
@@ -137,9 +137,9 @@ uuid が変わったときだけ `FsEvent` を出す新バリアントを足す�
 `FileDeleted` 発火側で「この uuid を参照する inode が他に無い」ことを確認するか、
 worker 側で `get_ref_count` / `get_inode_by_uuid` を見る必要がある。
 
-### [ ] B-3. 共有 blob への in-place 書き込み（copy-on-write が無い）
+### ✅ B-3. 共有 blob への in-place 書き込み（copy-on-write が無い）
 
-> **未対応 (2026-09-12)**: 設計変更なので今回は見送り。なお B-1 の訂正どおり dedup は動いていないため、現状この状況になるのは **ハードリンク (`link`) だけ**。dedup を配線する前に必ずここを解決すること。
+> **解消 (2026-09-12)**: copy-on-write を実装するのではなく **dedup を削除**して「別 inode が blob を共有する経路」自体を無くした（`dedup_worker` / `DedupStatsStore` / CAS・ref_count の trait メソッドと列 / `dedup_secure_verify` 設定 / セットアップ画面のトグルを削除、`inodes.blob_id` に UNIQUE インデックス）。理由: dedup は初回コミット以来一度も配線されておらず、有効化するには (1) 単一スレッドの FUSE で open/write 時に GB 級ファイルを丸ごとコピーする CoW、(2) uuid キーの RAG インデックスが重複ファイルの片方の path を失う問題、(3) ref_count のクラッシュ整合性、の 3 つを解く必要があり、個人〜小規模用途の節約量に見合わない。API / WebDAV のコピーは `import_file` で実体を複製する。**ハードリンクは同一 inode の別名**なので片方への書き込みが両方に見えるのは POSIX の正しい挙動で、本項の対象ではない。
 
 [`object_storage_backend.rs:286-350`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L286-L350)
 の `open()` は書き込みでも `inode.file_uuid` の実体を**そのまま**開く。`ref_count` を見ていない。
@@ -154,7 +154,7 @@ worker 側で `get_ref_count` / `get_inode_by_uuid` を見る必要がある。
 
 ### ✅ B-4. 再書き込みごとに `ref_count` が増える(物理ファイルのリーク)
 
-> **対応 (2026-09-12)**: B-1 と同じく dedup 自体が動いていないため現状は発生しない。`register_unique_blob` で `ref_count == 0` のときだけ increment するよう防御的に修正済み。
+> **対応 (2026-09-12)**: B-1 と同じく dedup 自体が動いていないため現状は発生しない。同日中に dedup そのものを削除した（B-3 参照）。`blobs.hash` / `blobs.ref_count` / `inodes.content_hash` 列も撤去。
 
 [`dedup_worker.rs:134-137`](../../apps/backend-rs/src/workers/dedup_worker.rs#L134-L137) の
 「New Unique Content」分岐は、内容が変わるたびに `increment_ref_count(&uuid)` を呼ぶ。
@@ -320,4 +320,6 @@ fuser 0.14 の `Drop for ReplyRaw`
 
 ## 実施記録 (2026-09-12)
 
-B-3 以外を実装（`FsEvent::AttributesChanged` を新設、FE の `useFsWatcher` / `FileExplorer` も対応）。B-1 / B-4 は「dedup worker が配線されていない」という前提の誤りを訂正した上で防御的に修正。SQLite 側は [`vfs-sqlite-busy.md`](./vfs-sqlite-busy.md) を参照。
+全項目を実施（`FsEvent::AttributesChanged` を新設、FE の `useFsWatcher` / `FileExplorer` も対応）。B-1 / B-3 / B-4 は「dedup worker が配線されていない」という前提の誤りを訂正した上で、dedup を削除することで解消。SQLite 側は [`vfs-sqlite-busy.md`](./vfs-sqlite-busy.md) を参照。
+
+同日の追記: 監査レベル `audit_level` は `AuditLevelHandle`（共有 AtomicU8）経由で `VirtualFS` と `PATCH /config` が共有し、Web UI（セキュリティ節の select）から再起動なしで切り替えられる。`rebuild_worker`（ミラー再構築）も `main.rs` から起動されておらず、blob の走査キーを `hash` から `blob_id`（`list_blob_ids`）に変えて動く形にしたが、配線はしていない（FUSE の `open()` 書き込みが mirrors[0] にしか行かない問題と一緒に扱うべき）。

@@ -12,7 +12,6 @@ export interface Inode {
     size: number;
     mtime: string;
     file_uuid: string | null;
-    content_hash: string | null;
     acl: Acl;
     owner_uid: number;
     owner_gid: number;

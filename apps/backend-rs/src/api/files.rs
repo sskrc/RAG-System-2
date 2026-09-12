@@ -517,7 +517,6 @@ mod acl_update_tests {
             mode: if is_dir { 0o755 } else { 0o644 },
             acl: Acl::default(),
             file_uuid: None,
-            content_hash: None,
             size: 0,
             atime: SystemTime::now(),
             mtime: SystemTime::now(),

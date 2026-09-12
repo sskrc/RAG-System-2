@@ -142,7 +142,6 @@ pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiE
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
 pub struct Config {
     pub mount_point: String,
-    pub dedup_secure_verify: Option<bool>,
     pub auth_enabled: Option<bool>,
     pub allow_sharing: Option<bool>,
     pub allow_publishing: Option<bool>,
@@ -218,10 +217,6 @@ impl Config {
             .ok()
             .map(|v| v.trim().trim_end_matches('/').to_string())
             .filter(|v| !v.is_empty());
-
-        let dedup_secure_verify = std::env::var("FS_DEDUP_SECURE_VERIFY")
-            .ok()
-            .and_then(|s| s.parse().ok());
 
         let auth_enabled = std::env::var("FS_AUTH_ENABLED")
             .ok()
@@ -353,7 +348,6 @@ impl Config {
 
         Ok(Self {
             mount_point,
-            dedup_secure_verify,
             auth_enabled,
             allow_sharing,
             allow_publishing,

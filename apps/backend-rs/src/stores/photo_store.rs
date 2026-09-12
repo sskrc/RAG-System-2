@@ -4452,7 +4452,6 @@ mod tests {
             mode: 0o644,
             acl: Acl::default(),
             file_uuid,
-            content_hash: None,
             size,
             atime: SystemTime::UNIX_EPOCH,
             mtime: SystemTime::UNIX_EPOCH,

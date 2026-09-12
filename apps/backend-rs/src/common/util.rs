@@ -88,61 +88,6 @@ pub fn is_text_content(data: &[u8]) -> bool {
     true
 }
 
-/// SHA-256 of a file's contents as lowercase hex, streamed in 1 MiB chunks so
-/// arbitrarily large files never have to be resident in memory.
-pub fn sha256_file_hex(path: &std::path::Path) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
-    const CHUNK: usize = 1 << 20;
-    let file = std::fs::File::open(path)?;
-    let mut reader = std::io::BufReader::with_capacity(CHUNK, file);
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; CHUNK];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex::encode(hasher.finalize()))
-}
-
-/// Byte-for-byte comparison of two files without loading either into memory.
-pub fn files_identical(a: &std::path::Path, b: &std::path::Path) -> std::io::Result<bool> {
-    const CHUNK: usize = 1 << 20;
-    if std::fs::metadata(a)?.len() != std::fs::metadata(b)?.len() {
-        return Ok(false);
-    }
-    let mut ra = std::io::BufReader::with_capacity(CHUNK, std::fs::File::open(a)?);
-    let mut rb = std::io::BufReader::with_capacity(CHUNK, std::fs::File::open(b)?);
-    let mut ba = vec![0u8; CHUNK];
-    let mut bb = vec![0u8; CHUNK];
-    loop {
-        let na = read_full(&mut ra, &mut ba)?;
-        let nb = read_full(&mut rb, &mut bb)?;
-        if na != nb || ba[..na] != bb[..nb] {
-            return Ok(false);
-        }
-        if na == 0 {
-            return Ok(true);
-        }
-    }
-}
-
-/// Fill `buf` as far as possible (short only at EOF).
-fn read_full<R: std::io::Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
-    let mut filled = 0;
-    while filled < buf.len() {
-        let n = reader.read(&mut buf[filled..])?;
-        if n == 0 {
-            break;
-        }
-        filled += n;
-    }
-    Ok(filled)
-}
-
 /// Hash a password for storage using Argon2id with a random per-record salt.
 /// Returns a self-describing PHC string (e.g. `$argon2id$v=19$...`).
 pub fn hash_password(password: &str) -> String {

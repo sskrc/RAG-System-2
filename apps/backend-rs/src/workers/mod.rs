@@ -1,4 +1,3 @@
-pub mod dedup_worker;
 pub mod ffmpeg_worker;
 pub mod image_upscale_worker;
 pub mod media_metadata_event_worker;

@@ -1687,6 +1687,11 @@
         "allow_sharing_desc": "Enable share link creation and access. Existing links are revoked while disabled and restored when re-enabled.",
         "allow_publishing": "Allow Publishing",
         "allow_publishing_desc": "Enable web publish creation and access. Existing pages are revoked while disabled and restored when re-enabled.",
+        "audit_level": "FUSE audit log level",
+        "audit_level_desc": "How much of the FUSE / SMB activity is written to the audit log. \"All\" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.",
+        "audit_level_off": "Off",
+        "audit_level_write": "Write operations only (default)",
+        "audit_level_all": "All operations (including reads)",
         "root_acl_title": "Root ACL (/)",
         "root_acl_desc": "Manage ACL entries for the root directory.",
         "edit_root_acl": "Edit Root ACL",
@@ -1905,7 +1910,6 @@
             "backends": "Storage Backends (Virtual Root)",
             "storage": "Physical Storage (RAID / Storage Pools)",
             "ai": "Intelligence (AI Worker)",
-            "external": "External Services & Performance",
             "security": "Security & System"
         },
         "fields": {
@@ -1928,7 +1932,6 @@
             "storagePath": "Physical Path",
             "group": "Group (g1, g2...)",
             "addStorage": "Add Storage Pool",
-            "dedup": "Secure Deduplication Verification",
             "adminUsers": "Admin Users/UIDs (comma-separated)",
             "apiPort": "Core API Port",
             "oidc": "Enable External Auth (OIDC / Authentik)",

@@ -3,7 +3,6 @@ pub mod app_config;
 pub mod audit;
 pub mod backend_runtime;
 pub mod config;
-pub mod dedup;
 pub mod embedding_native;
 pub mod event;
 pub mod exif_orientation;

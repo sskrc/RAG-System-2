@@ -55,6 +55,8 @@ pub struct ApiState {
     pub image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
     pub ai_client: reqwest::Client,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
+    pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
     pub editor_collab: Arc<editor_collab::CollabManager>,
     pub cookie_key: Key,
     pub internal_token: Option<String>,
@@ -180,6 +182,7 @@ pub async fn start_api_server(
     conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
     image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    audit_level: Arc<crate::common::audit::AuditLevelHandle>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let cookie_key = load_cookie_key();
     let internal_token = std::env::var("FS_INTERNAL_API_TOKEN")
@@ -239,6 +242,7 @@ pub async fn start_api_server(
         image_upscale_manager,
         ai_client,
         event_tx,
+        audit_level,
         editor_collab: editor_collab.clone(),
         cookie_key,
         internal_token,

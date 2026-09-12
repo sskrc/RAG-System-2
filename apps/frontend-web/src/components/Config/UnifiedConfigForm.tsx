@@ -1172,19 +1172,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         />
       </div>
 
-      {mode === 'bootstrap' && (
-        <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
-            <Server size={22} /> {t('setup.sections.external')}
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(300px, 1fr))'), gap: isMobile ? '16px' : '25px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', justifyContent: 'center' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="dedup_secure_verify" checked={config.dedup_secure_verify} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontSize: '13px' }}>{t('setup.fields.dedup')}</div></label>
-            </div>
-          </div>
-        </div>
-      )}
-
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
         <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
           <Shield size={22} /> {t('setup.sections.security')}
@@ -1193,6 +1180,29 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_sharing', 'Allow Sharing')}</div></label>
           <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
           <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
+          <div>
+            <label htmlFor="audit_level" style={{ display: 'block', fontWeight: 600, fontSize: '14px', marginBottom: '6px' }}>
+              {t('settings.audit_level', 'FUSE audit log level')}
+            </label>
+            <select
+              id="audit_level"
+              name="audit_level"
+              className="glass-input"
+              value={config.audit_level}
+              onChange={(e) => {
+                const audit_level = e.target.value;
+                setConfig((prev) => ({ ...prev, audit_level }));
+              }}
+              style={{ padding: '8px', maxWidth: '360px' }}
+            >
+              <option value="off">{t('settings.audit_level_off', 'Off')}</option>
+              <option value="write">{t('settings.audit_level_write', 'Write operations only (default)')}</option>
+              <option value="all">{t('settings.audit_level_all', 'All operations (including reads)')}</option>
+            </select>
+            <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              {t('settings.audit_level_desc', 'How much of the FUSE / SMB activity is written to the audit log. "All" also records lookup, open, read and access, i.e. one row per read. Applies immediately after saving.')}
+            </div>
+          </div>
         </div>
 
         {config.auth_enabled && (

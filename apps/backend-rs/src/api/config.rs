@@ -497,6 +497,14 @@ pub async fn update_config(
             .into_response();
     }
 
+    // The FUSE layer reads the shared handle, so the new level applies
+    // immediately without a remount.
+    if let Some(level) = cfg.audit_level.as_deref() {
+        state
+            .audit_level
+            .set(crate::common::audit::AuditLevel::parse(level));
+    }
+
     if preview_settings_changed {
         crate::api::photos::clear_photo_preview_cache(&state.storage).await;
     }

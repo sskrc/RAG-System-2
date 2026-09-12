@@ -1,6 +1,6 @@
 -- Schema version 1: the whole runtime metadata database in one place.
 --
--- Every store (inodes, photos, media, task queue, dedup stats) shares this
+-- Every store (inodes, photos, media, task queue) shares this
 -- file. No compatibility with databases created before 2026-09-06 is kept;
 -- while the redesign (docs/db-redesign-proposal-2026-09-06.md) is in progress
 -- this file is rewritten in place per stage instead of adding 0002, 0003, ...
@@ -25,14 +25,13 @@
 -- path so path resolution, photo virtual paths and audit paths are one
 -- indexed lookup; it is maintained in the same transaction as dir_entries.
 
--- One stored byte sequence. `blob_id` is the storage uuid used on disk;
--- `hash` is set only when content-addressed dedup has fingerprinted it, and
--- `ref_count` is the dedup reference count (0 when dedup is off).
+-- One stored byte sequence. `blob_id` is the storage uuid used on disk. A
+-- blob is owned by exactly one inode (hard links share the inode, not the
+-- blob); content-addressed dedup was removed in 2026-09 without ever having
+-- been wired up.
 CREATE TABLE blobs (
     blob_id    TEXT    PRIMARY KEY,
-    hash       TEXT    UNIQUE,
     size       INTEGER NOT NULL DEFAULT 0,
-    ref_count  INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
 
@@ -49,16 +48,15 @@ CREATE TABLE inodes (
     crtime_ns         INTEGER NOT NULL,
     blob_id           TEXT REFERENCES blobs(blob_id),  -- content; NULL for inline/empty files and directories without one
     symlink_target    TEXT,
-    content_hash      TEXT,
     inline_data       BLOB,
     acl_inherit       INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit IN (0, 1)),
     acl_inherit_owner INTEGER NOT NULL DEFAULT 0 CHECK (acl_inherit_owner IN (0, 1)),
     CHECK ((kind = 2) = (symlink_target IS NOT NULL))
 );
 -- blob -> inode resolution is the hot path of every /files/{uuid} style API.
--- Deliberately not UNIQUE: content-addressed dedup may point several inodes
--- at one blob.
-CREATE INDEX idx_inodes_blob ON inodes(blob_id);
+-- UNIQUE: one blob, one inode. In-place writes therefore never leak into
+-- another file, which is what lets the FUSE layer skip copy-on-write.
+CREATE UNIQUE INDEX idx_inodes_blob ON inodes(blob_id);
 
 CREATE TABLE dir_entries (
     parent_ino INTEGER NOT NULL REFERENCES inodes(ino) ON DELETE CASCADE,
@@ -495,19 +493,3 @@ CREATE TABLE task_results (
     PRIMARY KEY (parent_id, kind)
 );
 
-------------------------------------------------------------------------
--- Deduplication statistics
-------------------------------------------------------------------------
-
-CREATE TABLE dedup_stats_global (
-    key TEXT PRIMARY KEY,
-    value INTEGER NOT NULL
-);
-
-CREATE TABLE dedup_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp INTEGER NOT NULL,         -- UTC seconds
-    path TEXT NOT NULL,
-    saved_bytes INTEGER NOT NULL,
-    event_type TEXT NOT NULL
-);

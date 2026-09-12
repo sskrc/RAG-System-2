@@ -2106,7 +2106,6 @@ mod tests {
             mode: 0o644,
             acl: Acl::default(),
             file_uuid: None,
-            content_hash: None,
             size: 12,
             atime: now,
             mtime: now,

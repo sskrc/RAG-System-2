@@ -94,7 +94,9 @@ pub struct SetupPayload {
     pub photo_preview_video_crf: u8,
     pub default_language: String,
     pub instance_name: String,
-    pub dedup_secure_verify: bool,
+    /// FUSE audit level (off / write / all); optional so older wizards still work.
+    #[serde(default)]
+    pub audit_level: Option<String>,
     pub oidc_issuer_url: String,
     pub oidc_client_id: String,
     pub oidc_client_secret: String,
@@ -291,7 +293,7 @@ struct SetupDefaultsResponse {
     photo_preview_video_crf: u8,
     default_language: String,
     instance_name: String,
-    dedup_secure_verify: bool,
+    audit_level: String,
     oidc_issuer_url: String,
     oidc_client_id: String,
     oidc_client_secret: String,
@@ -386,7 +388,13 @@ async fn get_setup_defaults() -> impl IntoResponse {
         instance_name: cfg
             .instance_name
             .unwrap_or_else(|| "RAG-System".to_string()),
-        dedup_secure_verify: cfg.dedup_secure_verify.unwrap_or(true),
+        audit_level: cfg
+            .audit_level
+            .as_deref()
+            .map(crate::common::audit::AuditLevel::parse)
+            .unwrap_or_default()
+            .as_str()
+            .to_string(),
         oidc_issuer_url: cfg.oidc_issuer_url.unwrap_or_default(),
         oidc_client_id: cfg.oidc_client_id.unwrap_or_default(),
         oidc_client_secret: cfg.oidc_client_secret.unwrap_or_default(),

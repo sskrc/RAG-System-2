@@ -5,6 +5,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+/// NOTE: not started by `main.rs` today (no caller); kept compiling so the
+/// mirror rebuild can be wired up once FUSE writes fan out to every mirror.
 pub fn start_rebuild_worker(metadata: Arc<dyn MetadataStore + Send + Sync>, storage: Storage) {
     thread::spawn(move || {
         println!("Background Rebuild Worker started.");
@@ -38,29 +40,28 @@ fn rebuild_iteration(
     metadata: &Arc<dyn MetadataStore + Send + Sync>,
     storage: &Storage,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    let last_hash = metadata.get_system_param("rebuild_last_hash")?;
+    // Walk every blob in id order, a page at a time; the cursor survives
+    // restarts in system_kv and wraps around when the end is reached.
+    let last_blob = metadata
+        .get_system_param("rebuild_last_blob")?
+        .filter(|v| !v.is_empty());
 
-    let blocks = metadata.get_cas_blocks(last_hash.clone(), 10)?;
-    if blocks.is_empty() {
-        if last_hash.is_some() {
-            println!("Rebuild worker reached the end of hash list. Resetting for next full scan.");
-            metadata.set_system_param("rebuild_last_hash".to_string(), "".to_string())?;
-            // Clear it
-            // We use empty string or None? set_system_param takes String.
-            // Let's use a special value or just handle it.
-            // Actually, SqliteMetadataStore::get_cas_blocks handles None.
-            // But set_system_param protocol might need a way to delete or set to empty.
+    let blobs = metadata.list_blob_ids(last_blob.clone(), 10)?;
+    if blobs.is_empty() {
+        if last_blob.is_some() {
+            println!("Rebuild worker reached the end of the blob list. Resetting for next full scan.");
+            metadata.set_system_param("rebuild_last_blob".to_string(), "".to_string())?;
         }
         return Ok(false);
     }
 
     println!(
-        "Rebuild iteration: processing {} blocks starting after {:?}",
-        blocks.len(),
-        last_hash
+        "Rebuild iteration: processing {} blobs starting after {:?}",
+        blobs.len(),
+        last_blob
     );
 
-    for (_hash, uuid) in &blocks {
+    for uuid in &blobs {
         let existing_paths = storage.get_existing_paths(uuid);
         if existing_paths.is_empty() {
             continue;
@@ -90,8 +91,8 @@ fn rebuild_iteration(
         }
     }
 
-    if let Some((last, _)) = blocks.last() {
-        metadata.set_system_param("rebuild_last_hash".to_string(), last.clone())?;
+    if let Some(last) = blobs.last() {
+        metadata.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
     }
 
     Ok(true)
