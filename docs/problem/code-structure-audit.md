@@ -38,7 +38,7 @@ Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
 
 ---
 
-## 🔴 A. `process_ingestion` — 980 行の単一関数
+## 🔴 A. `process_ingestion` — 980 行の単一関数 → 167 行に分解済み
 
 `apps/backend-rs/src/workers/rag_index_worker.rs:4892`。本監査の最優先。
 
@@ -56,12 +56,47 @@ Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
   そのあと 650-980 が **4 分岐に共通の末尾**（embed → 次元検査 → point 化 →
   `resolve_virtual_metadata` → Qdrant delete/upsert → summary）。
 
-- [ ] A-1. 4 分岐をそれぞれ関数に切り出す。既に `build_image_units` /
-      `build_document_units` / `build_media_units` があるので、**戻り値を
-      `Vec<IndexUnit>` に揃えて分岐本体をそちらへ寄せる**のが自然な形
-- [ ] A-2. 共通の末尾（650 行目以降）を `finalize_units(...)` として独立させる。
-      分岐ごとに `return false` が散っているので、切り出しの際に
-      エラー経路が `log_index_event` を必ず通ることを確認する
+- [x] ✅ A-1. 修正済み。4 分岐を
+      `build_image_modality` (109 行) / `build_text_modality` (86) /
+      `build_document_modality` (78) / `build_media_modality` (301) に切り出した。
+
+      引数は 10 個あり `file_uuid` / `filename` / `path` / `ext` が全部 `&str` で
+      取り違えてもコンパイルが通るので、`IngestionContext` 構造体にまとめた。
+      戻り値は `Option<ModalityOutcome>` で、**`None` は「その分岐が既に
+      ERROR を `log_index_event` 済み」の意味**に固定した (A-2 の懸念への答え)。
+
+      **`Vec<IndexUnit>` に揃えるだけでは足りなかった**: 分岐は `units` のほかに
+      `stage` も外へ渡す必要がある (末尾の全ログ行が `stage` を出す)。
+      一方 `media_metadata` は調べたところ**末尾から一切読まれておらず**、
+      分岐内だけで閉じていたので `ModalityOutcome` には入れず各分岐のローカルにした。
+- [x] ✅ A-2. 修正済み。末尾 329 行を `finalize_units(ctx, qdrant, units, stage)` に独立させた。
+
+      **エラー経路の確認結果** (機械的に全 `return` を走査):
+
+      | 関数 | 行 | 失敗 return | 直前に `log_index_event` |
+      |---|---|---|---|
+      | `process_ingestion` | 167 | 3 | 2 + ディスパッチの 1 |
+      | `build_image_modality` | 109 | 0 | — |
+      | `build_text_modality` | 86 | 2 | 2 |
+      | `build_document_modality` | 78 | 2 | 2 |
+      | `build_media_modality` | 301 | 0 | — |
+      | `finalize_units` | 345 | 4 | 4 |
+
+      ログを伴わない失敗 return はディスパッチの
+      `let Some(..) = outcome else { return false; }` 1 箇所だけで、これは
+      「分岐側が既にログ済み」という `ModalityResult` の不変条件そのもの。
+      なお**「分岐ごとに `return false` が散っている」という見立ては実測と違い**、
+      `return false` を持つのは text と document だけ (各 2)。
+      image と media は失敗を `None` 値のローカルに畳んで処理を続ける作りだった。
+
+      **`process_ingestion` は 979 行 → 167 行**。
+
+      検証: 元の 979 行と新しい 6 関数を正規化して文つき合わせしたところ、
+      元から消えた文は `let units = if is_image {` と `stage = "chunk";` /
+      `stage = "document";` の 3 つだけ (いずれもディスパッチと関数シグネチャに
+      置き換わったもの)。増えた 109 文はすべて関数シグネチャ・
+      コンテキスト分解・`Some(ModalityOutcome { .. })` の足場で、
+      **ロジック文の増減はゼロ**。
 - [ ] A-3. 上記の後で `rag_index_worker.rs` 自体の分割を判断する
       （`ollama` / `whisper` / `qdrant` / `chunk` は既に関数単位では分離済みなので、
       ファイル分割は A-1・A-2 が済んでから改めて測る）
