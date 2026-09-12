@@ -81,7 +81,7 @@ AI_OLLAMA_NUM_CTX=auto が実は「最大値」 — 常に 32,768 を要求す�
 
 - [x] ✅ 1 チャット文脈の膨張 — 修正済み(2026-09-12)。`tool_result_message` の AI 向け投影で `sources` から source_text/display_text/search_text と null フィールドを落とし summary は 240 字、`workflow_state.found_sources` は source_key/filename/path/unit_type/relevance だけにした。本文は `content` の 1 箇所のみ。UI へ流れる `result.sources` は無変更。テスト: prompt.rs `tool_result_message_carries_each_chunk_body_once`
 - [x] ✅ 4 チャンク重複の退化 — 修正済み(2026-09-12)。`retain_overlap` でオーバーラップを行数に加えて chunk_size/3 文字で打ち切る(最悪でも再出力 1.5 倍)。500 字段落×20 行: 18→7 チャンク(3.55→1.30 倍)、900 字行×30: 30→15 チャンク(3.87→1.0 倍)。短行 3 行オーバーラップは維持。テスト 3 本追加(rag_index_worker.rs tests)
-- [ ] 3 同期 DB アクセスのループ — uuid メモ化 + spawn_blocking
+- [x] ✅ 3 同期 DB アクセスのループ — 修正済み(2026-09-12)。`ProjectionCache`(uuid→現ファイル名/パス、不可視も None で記録)を search_rag 呼び出し単位で共有し、variant・boolean サブクエリ間で同一 uuid を 1 回しか引かない。採点処理全体(`score_variant_hits`)は `tokio::task::spawn_blocking` に移し、同期 SQLite が Tokio ワーカーを塞がないようにした。ACL の Qdrant 事前フィルタ化は未着手(7 と同じ payload 設計判断)
 - [ ] 5 日本語で lexical が死んでいる — CJK 文字 bi-gram
 - [ ] 2 boolean 検索の候補数増幅 — candidate_limit の上限
 - [ ] 6 検索 variant の埋め込み重複 — 一括埋め込み + 近似重複スキップ

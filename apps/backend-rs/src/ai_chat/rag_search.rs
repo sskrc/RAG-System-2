@@ -1,5 +1,6 @@
 use super::*;
 use crate::common::native_binaries;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
 struct RagSearchResult {
@@ -51,10 +52,18 @@ pub(super) async fn rag_search_impl(
         }
     }
 
+    let projections = new_projection_cache();
     let search_result = if expanded_queries.len() == 1 {
         let profile = build_query_profile(&expanded_queries[0], top_k);
-        let mut result =
-            search_units(state, uid, &expanded_queries[0], top_k, Some(profile)).await?;
+        let mut result = search_units(
+            state,
+            uid,
+            &expanded_queries[0],
+            top_k,
+            Some(profile),
+            &projections,
+        )
+        .await?;
         if let Some(obj) = result.stats.as_object_mut() {
             obj.insert("queries".to_string(), json!(queries));
             obj.insert(
@@ -64,7 +73,15 @@ pub(super) async fn rag_search_impl(
         }
         result
     } else {
-        search_units_boolean(state, uid, &expanded_queries, query_match, top_k).await?
+        search_units_boolean(
+            state,
+            uid,
+            &expanded_queries,
+            query_match,
+            top_k,
+            &projections,
+        )
+        .await?
     };
 
     let review_targets = build_rag_review_targets(&search_result.files, 3);
@@ -178,9 +195,18 @@ pub(crate) async fn rag_search_photo_files(
     // RAG ranks units before grouping by file. Over-fetch units so image
     // captions/OCR from one file do not crowd all other photo candidates out.
     let top_k = max_files.saturating_mul(2).clamp(20, 500);
+    let projections = new_projection_cache();
     let mut result = if expanded_queries.len() == 1 {
         let profile = build_query_profile(&expanded_queries[0], top_k);
-        search_units(state, uid, &expanded_queries[0], top_k, Some(profile)).await?
+        search_units(
+            state,
+            uid,
+            &expanded_queries[0],
+            top_k,
+            Some(profile),
+            &projections,
+        )
+        .await?
     } else {
         search_units_boolean(
             state,
@@ -188,6 +214,7 @@ pub(crate) async fn rag_search_photo_files(
             &expanded_queries,
             if query_match_all { "all" } else { "any" },
             top_k,
+            &projections,
         )
         .await?
     };
@@ -219,6 +246,7 @@ async fn search_units(
     query_text: &str,
     top_k: usize,
     query_profile: Option<Value>,
+    projections: &ProjectionCache,
 ) -> Result<RagSearchResult, String> {
     let query_profile = query_profile.unwrap_or_else(|| build_query_profile(query_text, top_k));
     let normalized_query = normalize_whitespace(query_text);
@@ -257,9 +285,9 @@ async fn search_units(
         .and_then(Value::as_str)
         .unwrap_or("semantic")
         .to_string();
-    let mut candidate_map: HashMap<String, Value> = HashMap::new();
     let mut result_count = 0usize;
     let mut variant_errors = Vec::new();
+    let mut variant_hits: Vec<VariantHits> = Vec::new();
 
     for (variant_index, variant) in search_variants.iter().enumerate() {
         let embedding = match embed_query(state, variant).await {
@@ -285,107 +313,34 @@ async fn search_units(
             }
         };
         result_count += points.len();
-        for point in points {
-            let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
-            let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
-                continue;
-            };
-            let mut projected_payload = Value::Object(payload_obj.clone());
-            let file_uuid = field_str(&projected_payload, "uuid")
-                .unwrap_or("")
-                .to_string();
-            if file_uuid.is_empty() {
-                continue;
-            }
-            let Some((current_filename, current_path)) =
-                resolve_current_projection(state, uid, &file_uuid)
-            else {
-                continue;
-            };
-            if let Some(obj) = projected_payload.as_object_mut() {
-                let indexed_path = obj
-                    .get("indexed_path")
-                    .or_else(|| obj.get("path"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                obj.insert(
-                    "filename".to_string(),
-                    Value::String(current_filename.clone()),
-                );
-                obj.insert("path".to_string(), Value::String(current_path.clone()));
-                obj.insert("indexed_path".to_string(), Value::String(indexed_path));
-                obj.insert(
-                    "current_filename".to_string(),
-                    Value::String(current_filename.clone()),
-                );
-                obj.insert("current_path".to_string(), Value::String(current_path));
-            }
-
-            let lexical = lexical_score(variant, &projected_payload);
-            let match_reason = determine_match_reason(variant, &projected_payload);
-            let mut combined_score =
-                dense_score * dense_weight * unit_search_weight(&projected_payload);
-            combined_score += lexical * lexical_weight;
-            combined_score += match match_reason.as_str() {
-                "filename" => 0.18,
-                "path" => 0.16,
-                "ocr" => 0.16,
-                "caption" => 0.12,
-                "text" => 0.08,
-                _ => 0.0,
-            };
-            if matches!(query_kind.as_str(), "detail" | "follow_up")
-                && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
-            {
-                combined_score += 0.04;
-            }
-            combined_score += (0.04 - (variant_index as f64 * 0.01)).max(0.0);
-
-            let source_key = projected_payload
-                .get("source_key")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    format!(
-                        "{}:{}:{}",
-                        file_uuid,
-                        projected_payload
-                            .get("unit_index")
-                            .map(Value::to_string)
-                            .unwrap_or_else(|| "null".to_string()),
-                        projected_payload
-                            .get("unit_type")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unit")
-                    )
-                });
-            let source = build_source(
-                &source_key,
-                &projected_payload,
-                variant,
-                dense_score,
-                lexical,
-                combined_score,
-                &match_reason,
-                &query_kind,
-            );
-            let should_replace = candidate_map
-                .get(&source_key)
-                .map(|current| value_f64(current.get("relevance"), 0.0) < combined_score)
-                .unwrap_or(true);
-            if should_replace {
-                candidate_map.insert(source_key, source);
-            }
-        }
+        variant_hits.push(VariantHits {
+            variant_index,
+            variant: variant.clone(),
+            points,
+        });
     }
 
-    let mut candidates = candidate_map.into_values().collect::<Vec<_>>();
-    candidates.sort_by(|a, b| {
-        value_f64(b.get("relevance"), 0.0)
-            .partial_cmp(&value_f64(a.get("relevance"), 0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // Scoring resolves every hit against the metadata SQLite (synchronous,
+    // one shared reader connection). Keep that off the async workers so a
+    // large candidate set cannot stall SSE streams and file serving.
+    let candidates = {
+        let state = Arc::clone(state);
+        let projections = Arc::clone(projections);
+        let query_kind = query_kind.clone();
+        tokio::task::spawn_blocking(move || {
+            score_variant_hits(
+                &state,
+                uid,
+                variant_hits,
+                dense_weight,
+                lexical_weight,
+                &query_kind,
+                &projections,
+            )
+        })
+        .await
+        .map_err(|error| format!("RAG scoring task failed: {error}"))?
+    };
 
     let mut max_units_per_file = env_usize("AI_INDEX_MAX_UNITS_PER_FILE", 2).max(1);
     if query_profile
@@ -482,6 +437,7 @@ async fn search_units_boolean(
     queries: &[String],
     match_mode: &str,
     top_k: usize,
+    projections: &ProjectionCache,
 ) -> Result<RagSearchResult, String> {
     let normalized_queries = dedupe_strings(
         queries
@@ -491,10 +447,11 @@ async fn search_units_boolean(
             .collect(),
     );
     if normalized_queries.is_empty() {
-        return search_units(state, uid, "", top_k, None).await;
+        return search_units(state, uid, "", top_k, None, projections).await;
     }
     if normalized_queries.len() == 1 {
-        let mut result = search_units(state, uid, &normalized_queries[0], top_k, None).await?;
+        let mut result =
+            search_units(state, uid, &normalized_queries[0], top_k, None, projections).await?;
         if let Some(obj) = result.stats.as_object_mut() {
             obj.insert("queries".to_string(), json!(normalized_queries));
             obj.insert(
@@ -508,7 +465,7 @@ async fn search_units_boolean(
     let candidate_top_k = top_k.saturating_mul(4).max(80).min(320);
     let mut results = Vec::new();
     for query in &normalized_queries {
-        results.push(search_units(state, uid, query, candidate_top_k, None).await?);
+        results.push(search_units(state, uid, query, candidate_top_k, None, projections).await?);
     }
 
     let file_sets = results
@@ -957,6 +914,162 @@ fn qdrant_api_key() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+/// Qdrant hits retrieved for one search variant, scored later in bulk.
+struct VariantHits {
+    variant_index: usize,
+    variant: String,
+    points: Vec<Value>,
+}
+
+/// uuid → (current filename, current path) for content the caller may see;
+/// `None` records "gone or ACL-hidden". One search_rag call resolves each
+/// uuid once instead of once per hit per variant per sub-query. Bound to a
+/// single uid: never share a cache between users.
+type ProjectionCache = Arc<Mutex<HashMap<String, Option<(String, String)>>>>;
+
+fn new_projection_cache() -> ProjectionCache {
+    Arc::new(Mutex::new(HashMap::new()))
+}
+
+fn resolve_current_projection_cached(
+    state: &Arc<ApiState>,
+    uid: u32,
+    file_uuid: &str,
+    cache: &ProjectionCache,
+) -> Option<(String, String)> {
+    if let Some(cached) = cache
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(file_uuid).cloned())
+    {
+        return cached;
+    }
+    let resolved = resolve_current_projection(state, uid, file_uuid);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(file_uuid.to_string(), resolved.clone());
+    }
+    resolved
+}
+
+/// Hybrid scoring of the dense hits: ACL/projection, lexical overlap and
+/// match-reason boosts, deduplicated per `source_key`, best first. Runs on a
+/// blocking thread because the projection lookups are synchronous SQLite.
+fn score_variant_hits(
+    state: &Arc<ApiState>,
+    uid: u32,
+    variant_hits: Vec<VariantHits>,
+    dense_weight: f64,
+    lexical_weight: f64,
+    query_kind: &str,
+    projections: &ProjectionCache,
+) -> Vec<Value> {
+    let mut candidate_map: HashMap<String, Value> = HashMap::new();
+    for batch in variant_hits {
+        let variant = batch.variant.as_str();
+        for point in batch.points {
+            let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
+            let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
+                continue;
+            };
+            let mut projected_payload = Value::Object(payload_obj.clone());
+            let file_uuid = field_str(&projected_payload, "uuid")
+                .unwrap_or("")
+                .to_string();
+            if file_uuid.is_empty() {
+                continue;
+            }
+            let Some((current_filename, current_path)) =
+                resolve_current_projection_cached(state, uid, &file_uuid, projections)
+            else {
+                continue;
+            };
+            if let Some(obj) = projected_payload.as_object_mut() {
+                let indexed_path = obj
+                    .get("indexed_path")
+                    .or_else(|| obj.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                obj.insert(
+                    "filename".to_string(),
+                    Value::String(current_filename.clone()),
+                );
+                obj.insert("path".to_string(), Value::String(current_path.clone()));
+                obj.insert("indexed_path".to_string(), Value::String(indexed_path));
+                obj.insert(
+                    "current_filename".to_string(),
+                    Value::String(current_filename.clone()),
+                );
+                obj.insert("current_path".to_string(), Value::String(current_path));
+            }
+
+            let lexical = lexical_score(variant, &projected_payload);
+            let match_reason = determine_match_reason(variant, &projected_payload);
+            let mut combined_score =
+                dense_score * dense_weight * unit_search_weight(&projected_payload);
+            combined_score += lexical * lexical_weight;
+            combined_score += match match_reason.as_str() {
+                "filename" => 0.18,
+                "path" => 0.16,
+                "ocr" => 0.16,
+                "caption" => 0.12,
+                "text" => 0.08,
+                _ => 0.0,
+            };
+            if matches!(query_kind, "detail" | "follow_up")
+                && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
+            {
+                combined_score += 0.04;
+            }
+            combined_score += (0.04 - (batch.variant_index as f64 * 0.01)).max(0.0);
+
+            let source_key = projected_payload
+                .get("source_key")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}:{}:{}",
+                        file_uuid,
+                        projected_payload
+                            .get("unit_index")
+                            .map(Value::to_string)
+                            .unwrap_or_else(|| "null".to_string()),
+                        projected_payload
+                            .get("unit_type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("unit")
+                    )
+                });
+            let source = build_source(
+                &source_key,
+                &projected_payload,
+                variant,
+                dense_score,
+                lexical,
+                combined_score,
+                &match_reason,
+                query_kind,
+            );
+            let should_replace = candidate_map
+                .get(&source_key)
+                .map(|current| value_f64(current.get("relevance"), 0.0) < combined_score)
+                .unwrap_or(true);
+            if should_replace {
+                candidate_map.insert(source_key, source);
+            }
+        }
+    }
+
+    let mut candidates = candidate_map.into_values().collect::<Vec<_>>();
+    candidates.sort_by(|a, b| {
+        value_f64(b.get("relevance"), 0.0)
+            .partial_cmp(&value_f64(a.get("relevance"), 0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    candidates
 }
 
 fn resolve_current_projection(
