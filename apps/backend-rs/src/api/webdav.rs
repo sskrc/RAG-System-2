@@ -1409,7 +1409,7 @@ async fn create_put_file(
     let acl = super::upload::inherited_acl(&parent);
     let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
-        crate::media::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
+        crate::common::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
 
     let new_inode = match state.metadata.import_file(
         parent.id,

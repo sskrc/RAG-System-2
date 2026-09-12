@@ -324,7 +324,7 @@ pub async fn get_rich_metadata(
 
     // 3. Run unified metadata extractor
     if let Some(new_meta) =
-        crate::media::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
+        crate::common::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
     {
         // Update the DB with the newly extracted metadata
         if let Err(e) = state

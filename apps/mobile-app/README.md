@@ -39,7 +39,7 @@ RAG-System サーバーへ端末の写真/動画を同期する Flutter 製モ�
 Flutter SDK と python3 が必要。プラットフォームディレクトリ (`android/`, `ios/`) はリポジトリに含めず、スクリプトで生成する:
 
 ```bash
-cd mobile-app
+cd apps/mobile-app
 ./setup.sh    # flutter create + 権限/ネットワーク設定のパッチ + pub get
 flutter run   # 実機またはエミュレータで起動
 ```

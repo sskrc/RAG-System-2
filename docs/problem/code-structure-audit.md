@@ -403,16 +403,41 @@ load_public_share(&state, &token, Some(&headers))?
 `api/ ai_chat/ common/ stores/ storage/ vfs/ workers/ bootstrap/ media/` は
 責務で正しく割れている。**非対称な点だけ**が指摘対象。
 
-- [ ] G-1. **`mobile-app/` だけ `apps/` の外**にある。他 3 アプリと同格なのに階層が違う。
-      `apps/mobile-app/` へ移すか、外に置く理由を README に書く
-      （Flutter のツールチェインが `apps/` 配下だと困る等の実務理由があるなら後者）
-- [ ] G-2. `Viewers/Specialized/` は 48 ファイル直置きの中で `ic/` と `vensim/` だけ
-      サブディレクトリ化されている。EDA 系だけ特別扱いになっているので、
-      **サブ化の基準（補助モジュールを持つものは掘る）を決めて明文化**する。
-      48 ファイルを機械的に再分類する必要はない
-- [ ] G-3. 中身の薄いディレクトリ: `media/`（1 ファイル）、`bootstrap/`（2 ファイル）、
-      `benchmarks/`（画像 3 + 音声 1）。`media/metadata_extractor.rs` は
-      `common/` か `stores/media_metadata.rs` の隣が自然か検討する
+- [x] ✅ G-1. 修正済み。`apps/mobile-app/` へ移した。外に置く実務理由は無く、
+      `async-setup.sh:1191` の LXD 同期 tar から除外しているだけで、これは
+      `--exclude='apps/mobile-app'` に書き換えれば同じこと (「dev マシンでビルドし、
+      LXD の中では絶対にビルドしない」という除外理由自体は変わらないので
+      コメントに残した)。他の参照は `mobile-app/README.md` の `cd` 1 行だけ。
+- [x] ✅ G-2. 明文化した → `Viewers/Specialized/README.md`。
+
+      基準は「**そのビューアが自分専用の非コンポーネントモジュール
+      (パーサ / 描画 / シミュレータ) を持つときだけ同名ディレクトリを切る**」。
+      ビューア本体の `.tsx` は直下に置いたままで、掘るのは補助モジュールだけ。
+
+      **実測すると現状は既にこの基準どおりだった**。ローカル import を持つ
+      `.tsx` は `EcadPreview` / `EdaSchematicPreview` / `IcLayoutPreview` /
+      `XschemPreview` (→ `ic/`) と `VensimPreview` (→ `vensim/`) の 5 つだけで、
+      残り 48 ファイルは単体で完結している。つまり「EDA 系だけ特別扱い」ではなく
+      「補助モジュールを持つのがたまたま EDA 系だけ」だった。
+      分類の変更は不要で、足りなかったのは基準が書かれていないことだけ。
+      再分類しない理由 (`Registry.tsx` が拡張子で引くのでディレクトリは
+      実行時に無意味) も README に残した。
+- [x] ✅ G-3. 検討のうえ **`media/` だけ解消**した。
+
+      - **`media/`** → `media/metadata_extractor.rs` を `common/metadata_extractor.rs`
+        へ移し、`media/` を削除した。`common/` には既に `media_types.rs` /
+        `media_values.rs` / `thumbnail.rs` / `exif_orientation.rs` と
+        メディア寄りのユーティリティが揃っており、この 163 行も
+        ffprobe / exiftool を叩くだけの葉ユーティリティ。
+        利用側が stores / api / workers の **7 モジュール 8 箇所**にまたがるので、
+        `stores/media_metadata.rs` の隣 (= 特定の層の持ち物) にするより
+        `common/` が正しい。
+      - **`bootstrap/`** → 変更なし。2 ファイルだが 795 行あり、
+        `setup.rs` と `google_oauth.rs` はどちらも初回セットアップの関心で
+        まとまっている。ファイル数の薄さは問題ではない。
+      - **`benchmarks/`** → 変更なし。`ai_chat/startup_benchmarks.rs` が
+        `sample_path("benchmarks/OCR.jpg")` のように**実行時に相対パスで読む
+        実データ**で、10 箇所から参照されている。動かすとパス解決が壊れる。
 
 ---
 

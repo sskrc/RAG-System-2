@@ -13,6 +13,7 @@ pub mod inode;
 pub mod media_types;
 pub mod media_values;
 pub mod metadata;
+pub mod metadata_extractor;
 pub mod names;
 pub mod pe_icon;
 pub mod native_binaries;

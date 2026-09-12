@@ -473,7 +473,7 @@ pub async fn ensure_media_metadata(
         .get_read_path(&file_uuid)
         .or_else(|| metadata_store.get_local_path(inode.id));
     let raw_metadata = match path {
-        Some(path) => crate::media::metadata_extractor::extract_metadata(&path, &inode.name).await,
+        Some(path) => crate::common::metadata_extractor::extract_metadata(&path, &inode.name).await,
         None => None,
     };
 

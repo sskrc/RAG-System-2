@@ -1039,7 +1039,7 @@ impl ImageUpscaleManager {
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) =
                 resolve_owner(&parent, params.uid, params.user_default_gid);
-            let rich_metadata = crate::media::metadata_extractor::extract_inode_rich_metadata(
+            let rich_metadata = crate::common::metadata_extractor::extract_inode_rich_metadata(
                 params.target_path.as_path(),
                 &params.output_filename,
             )

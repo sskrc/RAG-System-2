@@ -35,7 +35,7 @@ async fn refresh_zip_metadata(
     inode: Arc<crate::common::inode::Inode>,
 ) {
     if let Some(rich_meta) =
-        crate::media::metadata_extractor::extract_inode_rich_metadata(&read_path, &inode.name).await
+        crate::common::metadata_extractor::extract_inode_rich_metadata(&read_path, &inode.name).await
     {
         if let Err(e) = metadata.set_rich_metadata(inode.id, Some(rich_meta)) {
             println!(
