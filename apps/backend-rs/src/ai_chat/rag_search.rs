@@ -276,8 +276,11 @@ async fn search_units(
         ));
     }
 
+    // Profiles carry an explicit candidate_limit; this floor only covers a
+    // profile without one. It used to be top_k*10, which turned the boolean
+    // path's per-query top_k of 80 into 800 points per Qdrant call.
     let candidate_limit =
-        value_usize(query_profile.get("candidate_limit"), 0).max(top_k.saturating_mul(10).max(20));
+        value_usize(query_profile.get("candidate_limit"), 0).max(top_k.saturating_mul(2).max(20));
     let dense_weight = value_f64(query_profile.get("dense_weight"), 1.0);
     let lexical_weight = value_f64(query_profile.get("lexical_weight"), 0.35);
     let query_kind = query_profile
@@ -462,10 +465,29 @@ async fn search_units_boolean(
         return Ok(result);
     }
 
+    // Each sub-query contributes a file set to the AND/OR merge, so it needs
+    // more units than the final top_k. Qdrant is asked for a bounded multiple
+    // of that instead of the default profile's top_k*10 (800 points per
+    // variant per query, of which top_k files survived).
     let candidate_top_k = top_k.saturating_mul(4).max(80).min(320);
+    let candidate_limit = boolean_candidate_limit(candidate_top_k);
     let mut results = Vec::new();
     for query in &normalized_queries {
-        results.push(search_units(state, uid, query, candidate_top_k, None, projections).await?);
+        let mut profile = build_query_profile(query, candidate_top_k);
+        if let Some(obj) = profile.as_object_mut() {
+            obj.insert("candidate_limit".to_string(), json!(candidate_limit));
+        }
+        results.push(
+            search_units(
+                state,
+                uid,
+                query,
+                candidate_top_k,
+                Some(profile),
+                projections,
+            )
+            .await?,
+        );
     }
 
     let file_sets = results
@@ -1128,6 +1150,14 @@ fn build_source(
         "relevance": round4(relevance),
         "query_kind": query_kind,
     })
+}
+
+/// Dense candidates fetched per boolean sub-query. ACL filtering and the
+/// per-file unit cap discard some hits, so fetch a few times the units kept,
+/// bounded so a top_k of 320 (photo explorer) does not pull thousands of
+/// payloads per call.
+fn boolean_candidate_limit(candidate_top_k: usize) -> usize {
+    candidate_top_k.saturating_mul(3).clamp(60, 600)
 }
 
 fn build_query_profile(query_text: &str, top_k: usize) -> Value {
@@ -2009,6 +2039,16 @@ impl IfEmptyThen for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boolean_candidate_limit_is_a_bounded_multiple_of_the_unit_budget() {
+        assert_eq!(boolean_candidate_limit(80), 240);
+        assert_eq!(boolean_candidate_limit(320), 600);
+        assert_eq!(boolean_candidate_limit(1), 60);
+        // 旧挙動: build_query_profile 経由では top_k*10 = 800 になっていた
+        let profile = build_query_profile("会議 議事録", 80);
+        assert_eq!(value_usize(profile.get("candidate_limit"), 0), 800);
+    }
 
     #[test]
     fn tokenize_query_splits_japanese_into_character_bigrams() {
