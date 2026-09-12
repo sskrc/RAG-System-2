@@ -45,7 +45,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
 
     if (rows.length === 0) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e' }}>
+            <div className="viewer-status viewer-status--stacked">
                 <AlertCircle size={28} />
                 <span>{t('preview.jsonl.noRecords', 'JSON レコードが見つかりませんでした')}</span>
             </div>

@@ -166,7 +166,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e', padding: '24px', textAlign: 'center' }}>
+            <div className="viewer-status viewer-status--stacked viewer-status--padded">
                 <AlertCircle size={32} />
                 <span>{error}</span>
             </div>

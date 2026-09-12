@@ -465,6 +465,40 @@ body {
   border-radius: 0 0 8px 8px;
 }
 
+/* A viewer's full-surface status panel: loading, error, or "nothing to show".
+   34 of these were written inline across 30-odd viewers in 11 near-identical
+   spellings. Collecting them matters less for the duplication than for the
+   hardcoded ground: viewers are still dark-fixed, so `#1e1e2e` appears in ~55
+   places, and this is the one that the staged theme migration has to revisit
+   rather than 34. */
+.viewer-status {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  background: #1e1e2e;
+}
+
+/* Icon above the message rather than beside it. */
+.viewer-status--stacked {
+  flex-direction: column;
+}
+
+/* For messages long enough to wrap (an error string, a "format unsupported"). */
+.viewer-status--padded {
+  padding: 24px;
+  text-align: center;
+}
+
+/* Covers a viewer that has already rendered, instead of replacing it. */
+.viewer-status--overlay {
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+
 .text-editor-viewer {
   width: 100%;
   height: 100%;

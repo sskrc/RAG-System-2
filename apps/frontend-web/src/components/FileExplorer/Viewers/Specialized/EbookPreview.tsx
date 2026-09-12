@@ -124,13 +124,13 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff' }}>
                 <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
                 {loading && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e' }}>
+                    <div className="viewer-status viewer-status--overlay">
                         <Loader2 size={24} className="animate-spin" />
                         <span>{t('preview.loadingPreview')}</span>
                     </div>
                 )}
                 {error && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e', padding: '24px', textAlign: 'center' }}>
+                    <div className="viewer-status viewer-status--overlay viewer-status--stacked viewer-status--padded">
                         <AlertCircle size={32} />
                         <span>{error}</span>
                     </div>

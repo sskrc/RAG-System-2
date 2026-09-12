@@ -217,7 +217,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e' }}>
+            <div className="viewer-status">
                 <Loader2 size={24} className="animate-spin" />
                 <span>{t('preview.loadingPreview')}</span>
             </div>
@@ -226,7 +226,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e', padding: '24px', textAlign: 'center' }}>
+            <div className="viewer-status viewer-status--stacked viewer-status--padded">
                 <AlertCircle size={32} />
                 <span>{error}</span>
             </div>

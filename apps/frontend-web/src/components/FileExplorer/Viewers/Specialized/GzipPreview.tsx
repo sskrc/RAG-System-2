@@ -96,7 +96,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e' }}>
+            <div className="viewer-status">
                 <Loader2 size={24} className="animate-spin" />
                 <span>{t('preview.gzip.decompressing', '解凍中…')}</span>
             </div>
@@ -105,7 +105,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (error || !inner) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e2e', padding: '24px', textAlign: 'center' }}>
+            <div className="viewer-status viewer-status--stacked viewer-status--padded">
                 <AlertCircle size={32} />
                 <span>{error || t('preview.gzip.error', '解凍に失敗しました')}</span>
             </div>
