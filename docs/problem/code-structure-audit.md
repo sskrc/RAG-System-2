@@ -92,7 +92,7 @@ Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
 
 ---
 
-## 🟠 C. `api/shares.rs` — 3,677 行で **テスト 0 行**
+## 🟠 C. `api/shares.rs` — 3,677 行で **テスト 0 行** → 5 テスト追加済み
 
 `apps/backend-rs/src/api/shares.rs`。公開共有リンクは**未認証で到達できる最も広い攻撃面**
 なのに、このファイルだけテストが 1 行もない。しかも同型のコピーが並んでいる。
@@ -108,13 +108,49 @@ load_public_share(&state, &token, Some(&headers))?
   → crate::api::files::<内部ハンドラ> へ委譲
 ```
 
-- [ ] C-1. 上記を `delegate_public_share(state, token, headers, query, handler)` 1 つに畳む。
-      **`make_fake_user_headers` の呼び忘れが 1 箇所でもあれば認可が飛ぶ**ので、
-      経路を 1 本にすること自体が防御になる
-- [ ] C-2. C-1 で経路が 1 本になったところにテストを掛ける。最低限、
-      期限切れ / パスワード不一致 / `path` による共有ルート外への脱出の 3 つ
-- [ ] C-3. `docs/audit-2026-09-07.md` の未対応 11 件のうち共有経路に関わるものと
-      重複するか突き合わせる（重複していればそちらに寄せる）
+- [x] ✅ C-1. 修正済み。ただし**畳み方は「ハンドラを渡す」形にしなかった**。
+      委譲先はシグネチャがばらばら (`get_file_thumbnail` だけ引数順が違う、
+      `get_table_data` は `Path((uuid, table))`、AI 系は `&uuid` を直接取る) で、
+      1 つの `handler` 引数に押し込むとボックス化した future が必要になり読みにくい。
+      代わりに**解決部分だけ**を `resolve_public_share_target()` に一本化し、
+      `PublicShareTarget { uuid, owner_headers }` を返す形にした。
+      `owner_headers` を戻り値の中に持たせたのが要点で、
+      `make_fake_user_headers` の呼び忘れという事故の形自体が無くなる。
+
+      指摘は 7 箇所だったが、実際に同じ骨格だったのは **11 ハンドラ**:
+      `thumbnail` / `rich_metadata` / `ocr_metadata` / `metadata` /
+      `detect_rom_type` (`path` キー)、`archive_extract` / `archive_contents` /
+      `sqlite_tables` / `sqlite_table_content` (`subpath` キー)、
+      `ai_summary` / `ai_transcript` (fake headers 不要)。
+      `path` と `subpath` の使い分けは `SharePathKey` で型にして残した。
+- [x] ✅ C-2. 修正済み。`public_share_access_tests` を新設 (テスト 0 行 → 5 テスト)。
+      `ApiState` を実際に組む `test_state()` ヘルパーを置いたので、以後 api 層の
+      テストはここから生やせる。指摘の 3 つを含む:
+
+      1. **期限切れ** — 過去/未来/`None` の 3 通り
+      2. **パスワード不一致** — cookie 無し / 偽造値 / **他の共有トークン用に
+         署名された値**の 3 通りが 401 になること
+      3. **共有ルート外への脱出** — `../outside.txt` ほか 5 通りの `path` と、
+         **共有外ファイルの `uuid` を直接指定する経路**の両方
+
+      3 の後者が本質的に危険な方 (`path` 側は `..` を弾く手前で
+      そもそも lookup が失敗する多重防御になっている)。
+
+      **テストが空回りしていないことを変異テストで確認済み**:
+      `..` の拒否と uuid の部分木チェックを外すと 3 テストが落ちる。
+- [x] ✅ C-3. 突き合わせ済み。重複していたのは `docs/audit-2026-09-07.md` ではなく
+      **`docs/problem/audit-remaining-2026-09-10.md` の項目 9-2**
+      (元文書は 09-10 版に統合済み)。内訳と処理:
+
+      - `get_public_share_*` のコピペ → **C-1 で解消** (9-2 側にも反映済み)
+      - `is_share_valid` / `ensure_page_authorized` / `verify_public_page` の
+        `expires_at` 判定 3 重化 → **`api::util::is_expired()` に集約して解消**。
+        未認証アクセスを止める判定なので、書き写し漏れの失敗方向が fail-open になる
+      - 公開写真エンドポイント 25 個 → **9-2 の見立てと実測が違った**。
+        既に `ensure_photo_share_context` という共有ヘルパー (19 箇所) があり、
+        前置きは 1 行。残る重複は `make_fake_user_headers` + 委譲の 3 箇所だけで、
+        C-1 が対象にした 5 段 × 11 箇所とは深刻度が違う。**9-2 に残す**
+      - `VisibleInode` extractor 化 (9-2 の本筋) は未着手 → **9-2 に残す**
 
 ---
 

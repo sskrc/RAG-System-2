@@ -68,13 +68,21 @@
     同じ `unwrap_or(1000)` が [api/mod.rs:791](../../apps/backend-rs/src/api/mod.rs#L791) と
     `tasks.rs` に計 3 箇所。ヘッダ欠落時に「最初の一般ユーザー」として振る舞う fail-open な既定値。
     extractor 化の際に `Option<u32>` を返して欠落は 401 にする。
-  - **9-2** 期限判定・共有検証のコピペ — `is_share_valid`
-    ([shares.rs:786](../../apps/backend-rs/src/api/shares.rs#L786))、`ensure_page_authorized`
-    ([pages.rs:531](../../apps/backend-rs/src/api/pages.rs#L531))、`verify_public_page`
-    ([pages.rs:482](../../apps/backend-rs/src/api/pages.rs#L482)) に同じ `expires_at` 判定。
-    公開写真エンドポイント 25 個 (`shares.rs` L2191〜L2799) も
-    「`ensure_photo_share_context` → `make_fake_user_headers` → 内部ハンドラ呼び出し」の繰り返しで、
-    extractor があれば `ShareContext` 型 1 つに置き換えられる。
+  - **9-2** 期限判定・共有検証のコピペ — **一部解消済み (2026-09-12)**。
+    `docs/problem/code-structure-audit.md` の C-1 / C-3 で以下を処理した:
+    - ✅ `expires_at` 判定の 3 重化 (`is_share_valid` / `ensure_page_authorized` /
+      `verify_public_page`) → `api::util::is_expired()` に集約
+    - ✅ `get_public_share_*` 11 ハンドラの 5 段の前置きコピペ →
+      `resolve_public_share_target()` に一本化。`make_fake_user_headers` は
+      戻り値 `PublicShareTarget` に内包したので呼び忘れが起きない形になった
+    - ✅ 未認証到達面のテスト 0 件 → `public_share_access_tests` 5 件
+      (期限 / パスワード cookie / path 脱出 / 共有外 uuid。変異テストで有効性確認済み)
+
+    **残り**: 公開写真エンドポイントは実測すると既に `ensure_photo_share_context`
+    (19 箇所) で前置きが 1 行に畳まれており、残る重複は
+    `make_fake_user_headers` + 委譲の 3 箇所のみ。25 個すべてが繰り返し、という
+    見立ては実測と違った。`ShareContext` / `VisibleInode` extractor 化 (本項の本筋)
+    は未着手。
 
 ### B-2. 管理者権限の剥奪が最長 7 日反映されない
 - [ ] 未対応 (重要度: 中)

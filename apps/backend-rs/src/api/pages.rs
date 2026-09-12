@@ -478,14 +478,8 @@ pub async fn verify_public_page(
         }
     };
 
-    if let Some(exp) = page.expires_at {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        if now > exp {
-            return (StatusCode::GONE, "Published page has expired").into_response();
-        }
+    if crate::api::util::is_expired(page.expires_at) {
+        return (StatusCode::GONE, "Published page has expired").into_response();
     }
 
     if let Some(hash) = page.password_hash {
@@ -529,14 +523,8 @@ fn ensure_page_authorized(
     slug: &str,
     headers: &HeaderMap,
 ) -> Result<(), (StatusCode, String)> {
-    if let Some(exp) = page.expires_at {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        if now > exp {
-            return Err((StatusCode::GONE, "Published page has expired".to_string()));
-        }
+    if crate::api::util::is_expired(page.expires_at) {
+        return Err((StatusCode::GONE, "Published page has expired".to_string()));
     }
 
     if page.password_hash.is_some() {

@@ -1,6 +1,23 @@
 use super::ApiState;
 use crate::common::inode::Permission;
 
+/// Has an `expires_at` (UNIX seconds, `None` = never) passed?
+///
+/// One implementation for every expiring public artefact — share links and
+/// published pages alike. These checks gate unauthenticated access, so the
+/// failure mode of a hand-copied one is fail-*open*; keep new expiring things
+/// on this function rather than re-deriving `now > exp`.
+pub fn is_expired(expires_at: Option<u64>) -> bool {
+    let Some(exp) = expires_at else {
+        return false;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    now > exp
+}
+
 pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
     headers
         .get("X-User-ID")

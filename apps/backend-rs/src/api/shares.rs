@@ -789,14 +789,8 @@ fn build_public_share_info(
 }
 
 fn is_share_valid(share: &Share) -> Result<(), (StatusCode, String)> {
-    if let Some(exp) = share.expires_at {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        if now > exp {
-            return Err((StatusCode::GONE, "Share link has expired".to_string()));
-        }
+    if crate::api::util::is_expired(share.expires_at) {
+        return Err((StatusCode::GONE, "Share link has expired".to_string()));
     }
     Ok(())
 }
@@ -1154,6 +1148,70 @@ fn resolve_public_share_inode(
             uid,
         )
     }
+}
+
+/// Which query key carries the path within the share for a given endpoint.
+///
+/// Historical split: the endpoints that address a file directly use `path`,
+/// while the ones that then reach *inside* that file (archive entries, SQLite
+/// tables) use `subpath` and keep `path` for the entry within the container.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SharePathKey {
+    Path,
+    Subpath,
+}
+
+impl SharePathKey {
+    fn as_str(self) -> &'static str {
+        match self {
+            SharePathKey::Path => "path",
+            SharePathKey::Subpath => "subpath",
+        }
+    }
+}
+
+/// A public-share request that has been fully authorised: the token was valid
+/// and unexpired, the password cookie checked, and the requested `uuid`/`path`
+/// resolved to a file that actually lives under the shared root.
+///
+/// `owner_headers` is the only sanctioned way to call an authenticated handler
+/// on behalf of the share owner. Keeping it inside the resolved target — rather
+/// than leaving each handler to remember `make_fake_user_headers` after its own
+/// five-step preamble — is the point: a forgotten call there would hand the
+/// internal handler the *visitor's* headers and drop the share's authorisation.
+pub(crate) struct PublicShareTarget {
+    pub uuid: String,
+    pub owner_headers: axum::http::HeaderMap,
+}
+
+/// The single entry point for "resolve a public-share token + query to a file".
+///
+/// Replaces the copy of `load_public_share` -> `resolve_public_share_inode` ->
+/// `file_uuid.ok_or` -> `make_fake_user_headers` that each delegating handler
+/// used to carry.
+pub(crate) fn resolve_public_share_target(
+    state: &Arc<ApiState>,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+    query: &std::collections::HashMap<String, String>,
+    path_key: SharePathKey,
+) -> Result<PublicShareTarget, (StatusCode, String)> {
+    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
+    let inode = resolve_public_share_inode(
+        state,
+        root_inode,
+        share.created_by,
+        query.get("uuid"),
+        query.get(path_key.as_str()),
+    )?;
+    let uuid = inode.file_uuid.clone().ok_or((
+        StatusCode::BAD_REQUEST,
+        "Item is a directory or missing UUID".to_string(),
+    ))?;
+    Ok(PublicShareTarget {
+        uuid,
+        owner_headers: make_fake_user_headers(headers, share.created_by),
+    })
 }
 
 fn make_fake_user_headers(headers: &axum::http::HeaderMap, uid: u32) -> axum::http::HeaderMap {
@@ -3370,21 +3428,9 @@ pub async fn get_public_share_thumbnail(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     Ok(
-        crate::api::files::get_file_thumbnail(State(state), fake_headers, Path(uuid))
+        crate::api::files::get_file_thumbnail(State(state), target.owner_headers, Path(target.uuid))
             .await
             .into_response(),
     )
@@ -3396,21 +3442,9 @@ pub async fn get_public_share_rich_metadata(
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     Ok(
-        crate::api::media_meta::get_rich_metadata(fake_headers, Path(uuid), State(state))
+        crate::api::media_meta::get_rich_metadata(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3422,21 +3456,9 @@ pub async fn get_public_share_ocr_metadata(
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     Ok(
-        crate::api::media_meta::get_ocr_metadata(fake_headers, Path(uuid), State(state))
+        crate::api::media_meta::get_ocr_metadata(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3448,21 +3470,9 @@ pub async fn get_public_share_metadata(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     Ok(
-        crate::api::files::get_metadata_by_uuid(fake_headers, Path(uuid), State(state))
+        crate::api::files::get_metadata_by_uuid(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3474,25 +3484,14 @@ pub async fn get_public_share_ai_summary(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
 
     let summary_query = crate::api::ai::SummaryQuery {
         mode: query.get("mode").cloned(),
     };
 
     // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::summary_response(&state, &uuid, summary_query).await)
+    Ok(crate::api::ai::summary_response(&state, &target.uuid, summary_query).await)
 }
 
 pub async fn get_public_share_ai_transcript(
@@ -3501,21 +3500,10 @@ pub async fn get_public_share_ai_transcript(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
 
     // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::transcript_response(&state, &uuid).await)
+    Ok(crate::api::ai::transcript_response(&state, &target.uuid).await)
 }
 
 pub async fn get_public_share_archive_extract(
@@ -3534,19 +3522,7 @@ pub async fn get_public_share_archive_extract(
         ))?
         .clone();
 
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("subpath"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
 
     let mut forwarded_query = query.clone();
     forwarded_query.insert("path".to_string(), entry);
@@ -3555,8 +3531,8 @@ pub async fn get_public_share_archive_extract(
     forwarded_query.remove("uuid");
 
     Ok(crate::api::files::get_archive_file_content(
-        fake_headers,
-        Path(uuid),
+        target.owner_headers,
+        Path(target.uuid),
         axum::extract::Query(forwarded_query),
         State(state),
     )
@@ -3570,21 +3546,9 @@ pub async fn get_public_share_archive_contents(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("subpath"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
     Ok(
-        crate::api::files::list_archive_contents(fake_headers, Path(uuid), State(state))
+        crate::api::files::list_archive_contents(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3603,21 +3567,9 @@ pub async fn get_public_share_sqlite_tables(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("subpath"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
     Ok(
-        crate::api::db::list_tables(fake_headers, Path(uuid), State(state))
+        crate::api::db::list_tables(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3629,21 +3581,9 @@ pub async fn get_public_share_sqlite_table_content(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("subpath"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
     Ok(
-        crate::api::db::get_table_data(fake_headers, Path((uuid, table)), State(state))
+        crate::api::db::get_table_data(target.owner_headers, Path((target.uuid, table)), State(state))
             .await
             .into_response(),
     )
@@ -3655,22 +3595,311 @@ pub async fn detect_public_share_rom_type(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
-        &state,
-        root_inode,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let uuid = inode.file_uuid.clone().ok_or((
-        StatusCode::BAD_REQUEST,
-        "Item is a directory or missing UUID".to_string(),
-    ))?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
     Ok(
-        crate::api::files::detect_rom_type(fake_headers, Path(uuid), State(state))
+        crate::api::files::detect_rom_type(target.owner_headers, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
+}
+
+#[cfg(test)]
+mod public_share_access_tests {
+    use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::storage::Storage;
+    use axum_extra::extract::cookie::Key;
+    use std::sync::atomic::AtomicU64;
+    use std::sync::RwLock;
+    use std::time::SystemTime;
+
+    /// A minimal but *real* `ApiState`: the share code reads `metadata`,
+    /// `photo_store` and `admin_uids` directly, so a stub would not exercise
+    /// the traversal we care about here.
+    fn test_state() -> Arc<ApiState> {
+        let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
+        let metadata: Arc<dyn MetadataStore> =
+            Arc::new(crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(db.clone()).unwrap());
+        let (event_tx, _rx) = tokio::sync::broadcast::channel(16);
+        let (photo_similarity_tx, _prx) = tokio::sync::mpsc::channel(16);
+        let config_dir = std::env::temp_dir().join(format!(
+            "rag-share-test-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&config_dir).unwrap();
+
+        Arc::new(ApiState {
+            metadata: metadata.clone(),
+            config_store: Arc::new(
+                crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
+            ),
+            storage: Storage::empty(),
+            media_metadata_store: Arc::new(
+                crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),
+            ),
+            photo_store: Arc::new(crate::stores::photo_store::PhotoStore::new(db.clone()).unwrap()),
+            photo_similarity_tx,
+            task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(Arc::new(
+                crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap(),
+            ))),
+            admin_uids: std::collections::HashSet::new(),
+            oidc_admin_uids: Arc::new(RwLock::new(std::collections::HashSet::new())),
+            db_type: "sqlite".to_string(),
+            mount_point: "/mnt/rag".to_string(),
+            ai_processing_enabled: false,
+            conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
+                metadata.clone(),
+                event_tx.clone(),
+                1,
+            )),
+            image_upscale_manager: Arc::new(
+                crate::workers::image_upscale_worker::ImageUpscaleManager::new(
+                    metadata.clone(),
+                    event_tx.clone(),
+                ),
+            ),
+            ai_client: reqwest::Client::new(),
+            event_tx,
+            audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
+            editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
+            cookie_key: Key::generate(),
+            internal_token: None,
+            wopi_token_secret: "test-secret".to_string(),
+            branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(
+                config_dir.join("branding"),
+            )),
+            startup_benchmarks: Arc::new(RwLock::new(Default::default())),
+            startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
+        })
+    }
+
+    fn make_inode(id: u64, parent_id: u64, name: &str, kind: FileKind, owner_uid: u32) -> Inode {
+        let is_dir = matches!(kind, FileKind::Directory);
+        Inode {
+            id,
+            parent_id,
+            name: name.to_string(),
+            kind,
+            owner_uid,
+            owner_gid: owner_uid,
+            mode: if is_dir { 0o755 } else { 0o644 },
+            acl: Acl::default(),
+            file_uuid: Some(format!("uuid-{id}")),
+            size: 0,
+            atime: SystemTime::now(),
+            mtime: SystemTime::now(),
+            ctime: SystemTime::now(),
+            crtime: SystemTime::now(),
+            nlink: 1,
+            rdev: 0,
+            xattrs: Default::default(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        }
+    }
+
+    fn share_with(expires_at: Option<u64>, password_hash: Option<String>) -> Share {
+        Share {
+            token: "tok".to_string(),
+            inode_id: Some(2),
+            password_hash,
+            expires_at,
+            created_at: 0,
+            created_by: 1000,
+            allow_write: false,
+            allow_photo_mode: false,
+            photo_album_id: None,
+        }
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    // ---------------------------------------------------------------- expiry
+
+    #[test]
+    fn expired_share_is_gone_and_unexpired_is_ok() {
+        let expired = share_with(Some(now_secs() - 60), None);
+        let err = is_share_valid(&expired).unwrap_err();
+        assert_eq!(err.0, StatusCode::GONE, "expired share must not resolve");
+
+        assert!(is_share_valid(&share_with(Some(now_secs() + 3600), None)).is_ok());
+        assert!(is_share_valid(&share_with(None, None)).is_ok(), "no expiry = never expires");
+    }
+
+    // -------------------------------------------------------------- password
+
+    #[test]
+    fn password_share_requires_a_matching_signed_cookie() {
+        let share = share_with(None, Some("argon2-hash".to_string()));
+        let token = "tok";
+
+        // No cookie at all.
+        let err = ensure_share_cookie(&share, token, &axum::http::HeaderMap::new()).unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+
+        // A cookie whose value was not signed for this token (forged/replayed).
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("share_{token}=not-a-valid-token").parse().unwrap(),
+        );
+        let err = ensure_share_cookie(&share, token, &headers).unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED, "forged cookie must not pass");
+
+        // The value signed for *another* share's token must not unlock this one.
+        let other = crate::common::util::sign_access_token("different-token");
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("share_{token}={other}").parse().unwrap(),
+        );
+        let err = ensure_share_cookie(&share, token, &headers).unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED, "cookie is bound to its own token");
+
+        // The correctly signed value passes.
+        let good = crate::common::util::sign_access_token(token);
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            format!("share_{token}={good}").parse().unwrap(),
+        );
+        assert!(ensure_share_cookie(&share, token, &headers).is_ok());
+
+        // A share without a password never demands a cookie.
+        assert!(ensure_share_cookie(&share_with(None, None), token, &axum::http::HeaderMap::new()).is_ok());
+    }
+
+    // ------------------------------------------------------- escaping a share
+
+    /// root(1) -> shared(2, dir) -> inside(3, file)
+    ///         -> outside(4, file)
+    ///
+    /// The share targets inode 2, so `inside` is reachable and `outside` is not.
+    fn seed_tree(state: &Arc<ApiState>) {
+        let uid = 1000;
+        for (id, parent, name, kind) in [
+            (2u64, ROOT_INODE, "shared", FileKind::Directory),
+            (3, 2, "inside.txt", FileKind::File),
+            (4, ROOT_INODE, "outside.txt", FileKind::File),
+        ] {
+            state
+                .metadata
+                .save_inode(Arc::new(make_inode(id, parent, name, kind, uid)))
+                .unwrap();
+            state.metadata.link_child(parent, name, id).unwrap();
+        }
+    }
+
+    fn shared_root(state: &Arc<ApiState>) -> Arc<Inode> {
+        Arc::new((*state.metadata.get_inode(2).unwrap().unwrap()).clone())
+    }
+
+    #[test]
+    fn path_traversal_out_of_the_share_is_rejected() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        // The file that really is inside the share resolves.
+        let ok = resolve_shared_inode(&state, root.clone(), Some(&"inside.txt".to_string()), 1000)
+            .expect("a file inside the share must resolve");
+        assert_eq!(ok.id, 3);
+
+        // Every spelling of "climb out of the share" is refused.
+        for attempt in [
+            "../outside.txt",
+            "..",
+            "./../outside.txt",
+            "inside.txt/../../outside.txt",
+            "/../outside.txt",
+        ] {
+            let err = resolve_shared_inode(&state, root.clone(), Some(&attempt.to_string()), 1000)
+                .err()
+                .unwrap_or_else(|| panic!("{attempt} must not resolve"));
+            assert_eq!(err.0, StatusCode::BAD_REQUEST, "{attempt}");
+        }
+
+        // A name that simply is not in the share is a 404, not a silent root hit.
+        let err = resolve_shared_inode(&state, root, Some(&"outside.txt".to_string()), 1000)
+            .err()
+            .expect("a sibling of the share root must not resolve");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn uuid_outside_the_share_subtree_is_rejected() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        // The uuid of a file inside the share resolves.
+        let ok = resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-3", 1000)
+            .expect("a uuid inside the share must resolve");
+        assert_eq!(ok.id, 3);
+
+        // The uuid of a file outside it must not, even though the visitor
+        // knows the uuid and the share owner can read the file.
+        let err = resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-4", 1000)
+            .err()
+            .expect("a uuid outside the share must not resolve");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+
+        // An unknown uuid is a 404 rather than a panic.
+        let err = resolve_shared_inode_by_uuid(&state, root, "uuid-does-not-exist", 1000)
+            .err()
+            .expect("unknown uuid must not resolve");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn resolve_public_share_inode_prefers_uuid_and_still_confines_it() {
+        let state = test_state();
+        seed_tree(&state);
+        let root = shared_root(&state);
+
+        // uuid wins over path when both are present...
+        let got = resolve_public_share_inode(
+            &state,
+            root.clone(),
+            1000,
+            Some(&"uuid-3".to_string()),
+            Some(&"inside.txt".to_string()),
+        )
+        .unwrap();
+        assert_eq!(got.id, 3);
+
+        // ...but the uuid branch is confined to the share just the same, so
+        // passing an outside uuid cannot be used to bypass the path check.
+        let err = resolve_public_share_inode(
+            &state,
+            root.clone(),
+            1000,
+            Some(&"uuid-4".to_string()),
+            Some(&"inside.txt".to_string()),
+        )
+        .err()
+        .expect("an outside uuid must not resolve even with a valid path alongside");
+        assert_eq!(err.0, StatusCode::NOT_FOUND);
+
+        // A blank uuid falls through to the path branch rather than resolving
+        // the share root by accident.
+        let got = resolve_public_share_inode(
+            &state,
+            root,
+            1000,
+            Some(&"   ".to_string()),
+            Some(&"inside.txt".to_string()),
+        )
+        .unwrap();
+        assert_eq!(got.id, 3);
+    }
 }
