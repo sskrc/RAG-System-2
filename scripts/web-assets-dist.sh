@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # web-assets-dist.sh — フロントエンドの大きなベンダリング済みランタイムの配布物管理
 #
-# Scratch エディター (scratch-gui スタンドアロンビルド, 約55MB) のように
+# Scratch エディター (約 55MB) / EmulatorJS のコア (約 295MB) / Ruffle (約 28MB) のように
 # git に載せたくない静的アセットを GitHub Releases から取得する。
 # リポジトリには web-assets.manifest.json (タグ + sha256 + 展開先) だけをコミットする。
 # 仕組みは scripts/native-stack-dist.sh と同じ (fetch はスキップ判定付きで冪等)。
@@ -29,6 +29,8 @@ MARKER_NAME=".dist-release"
 # 追加するときはここに 1 行足して pack → upload → manifest をコミットする。
 declare -A TARGETS=(
   ["scratch-gui-standalone.tar.gz"]="apps/frontend-web/public/libs/scratch/gui"
+  ["emulatorjs.tar.gz"]="apps/frontend-web/public/emulatorjs"
+  ["ruffle.tar.gz"]="apps/frontend-web/public/libs/ruffle"
 )
 
 log() { printf '[web-assets-dist] %s\n' "$*" >&2; }
@@ -153,7 +155,7 @@ cmd_upload() {
   if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
     log "リリース $tag を作成します ($repo)"
     gh release create "$tag" -R "$repo" --title "web-assets $tag" \
-      --notes "Vendored frontend runtimes (Scratch editor bundle). scripts/web-assets-dist.sh ensure で取得します。" \
+      --notes "Vendored frontend runtimes (Scratch editor / EmulatorJS cores / Ruffle). scripts/web-assets-dist.sh ensure で取得します。" \
       "${assets[@]}"
   else
     log "リリース $tag に ${#assets[@]} 個のアセットをアップロードします"

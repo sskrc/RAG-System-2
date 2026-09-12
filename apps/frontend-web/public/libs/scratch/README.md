@@ -14,7 +14,7 @@ GitHub Releases and fetched by `scripts/web-assets-dist.sh ensure`, which
 records which tag is currently extracted. To refresh the bundle, replace the
 files under `gui/`, then run `pack <tag>`, `upload`, and commit the manifest.
 
-Origin: copied from the reference viewer in `viwer/scratch/gui/` (not tracked).
+Origin: copied from the reference viewer in `viewer/scratch/gui/` (not tracked).
 
 Trimming applied to keep the repository small:
 

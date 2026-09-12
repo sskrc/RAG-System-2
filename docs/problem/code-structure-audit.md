@@ -189,20 +189,30 @@ load_public_share(&state, &token, Some(&headers))?
 
 ## 🟡 F. リポジトリ衛生
 
-- [ ] F-1. **`viwer/`（`viewer` の typo）に 9.2MB の生成 HTML が 2 本コミットされている**。
-      `dist/artifact.html` 4,615,285 B と `dist/index.html` 4,615,467 B は
-      別ハッシュだがサイズ差 182 B のほぼ同一物。コードからの参照は
-      `ic/kicadSexpr.ts:3` のコメント 1 行のみ。
-      参考資料なら `test/` や `native-stack/` と同様に `.gitignore` へ回す
-- [ ] F-2. `docs/assets/EXIF.gif` が **20MB**。`.git` は現在 **435MB**。
-      ドキュメント用 GIF は圧縮するか、`web-assets-dist.sh` と同じ配布方式に寄せる
-- [ ] F-3. リポジトリ最大の追跡ファイルは ruffle の WASM 2 本（各 14MB）と
-      emulatorjs のコア（`ppsspp-assets.zip` 11MB ほか）。これらは
-      `native-stack-dist.sh` / `web-assets-dist.sh` の**外部配布方式に載っていない**。
-      同じ仕組みに寄せられるか判断する
-- [ ] F-4. ルート直下に `.DS_Store` / `rag-dev.env.bak` / `rag-dev.secrets.env` が
-      平文で存在（`.gitignore` 済みで追跡はされていない）。`.bak` は削除、
-      secrets は配置場所を `rag-deploy.toml.example` の記述と揃えるか確認
+- [x] ✅ F-1. 修正済み。`viwer/` → `viewer/` に改名 (typo 解消) し、`viewer/dist/` の
+      生成 HTML 2 本 (計 9.2MB) を untrack + `.gitignore` 化した。手書きの原本である
+      `viewer/viewer_template.html` (153KB) は `ic/kicadSexpr.ts:3` のコメントが
+      参照元として指しているので追跡を維持。参照 2 箇所 (`kicadSexpr.ts`,
+      `public/libs/scratch/README.md`) の綴りも更新済み。
+- [x] ✅ F-2. 修正済み。1920x1080 / 243 フレーム (実質 60fps) の 20,034,197 B を
+      960x540 / 12fps・128 色に再エンコードして **3,090,870 B (1/6.5)** に圧縮。
+      再生時間は 4.05 秒 → 4.08 秒で変わらず、EXIF シートと地図の可読性も確認済み。
+      他の `docs/assets/*.png` (最大 3.0MB) と同程度に収まったので配布方式には回さない。
+- [x] ✅ F-3. 修正済み。**寄せられる**と判断して実行した。実測では emulatorjs が
+      227 ファイル **295MB**、ruffle が 5 ファイル **28MB** で、合わせて追跡分の
+      74% を占めていた。どちらも `first commit` / 一括追加のまま手を入れていない
+      純粋なベンダリング物なので、`web-assets-dist.sh` の `TARGETS` に 2 行足して
+      scratch-gui と同じ GitHub Releases 配布に移行し、`.gitignore` + untrack した。
+      リリース `web-assets-20260912` に 3 アーカイブをアップロード済み。
+      **検証**: 実ディレクトリを退避 → `ensure` で再取得 → `diff -rq` で
+      `.dist-release` マーカー以外は完全一致することを確認済み。
+      なお既存の `.git` (399MB) 自体は履歴書き換えをしないと縮まない (別作業)。
+- [x] ✅ F-4. 修正済み。`.DS_Store` と `rag-dev.env.bak` を削除した。後者は
+      TOML 移行 (2026-08-04) 前の旧 `.env` 形式で **149 キー**を平文で保持したまま
+      放置されていたもので、現行の `rag-dev.toml` + `rag-dev.secrets.env` に
+      完全に置き換わっている。`rag-dev.secrets.env` の配置は
+      `async-setup.sh:807` の `${CONFIG_FILE%.toml}.secrets.env` 規約どおりで
+      **正しい**ため変更不要 (確認のみ)。
 
 ---
 

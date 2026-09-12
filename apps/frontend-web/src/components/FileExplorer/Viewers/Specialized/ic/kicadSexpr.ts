@@ -1,6 +1,6 @@
 // KiCad S-expression reader and the geometry helpers shared by the board,
 // schematic and symbol parsers. Ported from the reference single-file viewer in
-// `viwer/viewer_template.html`.
+// `viewer/viewer_template.html`.
 //
 // Quoted strings and bare symbols are both kept as plain strings — KiCad never
 // needs to tell them apart, and doing so would double every accessor below.
