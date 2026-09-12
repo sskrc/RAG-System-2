@@ -1,0 +1,774 @@
+//! Face rows and clusters, and the manual corrections that reshape them.
+//!
+//! Split out of the former single stores/photo_store.rs (5,401 lines).
+
+use super::*;
+
+impl PhotoStore {
+    pub fn list_asset_faces(
+        &self,
+        asset_id: i64,
+    ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            asset_face_select_sql(
+                "WHERE f.asset_id = ?1 ORDER BY COALESCE(f.frame_ms, 0), f.id ASC",
+            )
+            .as_str(),
+        )?;
+        let faces = stmt
+            .query_map(params![asset_id], map_asset_face)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(faces)
+    }
+
+    pub fn list_faces_for_cluster(
+        &self,
+        cluster_id: i64,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            asset_face_select_sql(
+                r#"
+                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = ?1
+                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
+                ORDER BY COALESCE(f.frame_ms, 0), f.updated_at DESC, f.id ASC
+                LIMIT ?2 OFFSET ?3
+                "#,
+            )
+            .as_str(),
+        )?;
+        let faces = stmt
+            .query_map(
+                params![cluster_id, limit.clamp(1, 1000), offset.max(0)],
+                map_asset_face,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(faces)
+    }
+
+    pub fn get_face(
+        &self,
+        face_id: i64,
+    ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let face = conn
+            .query_row(
+                asset_face_select_sql("WHERE f.id = ?1").as_str(),
+                params![face_id],
+                map_asset_face,
+            )
+            .optional()?;
+        Ok(face)
+    }
+
+    pub fn list_face_clusters(
+        &self,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(face_cluster_select_sql("WHERE c.status != 'hidden' ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ?1 OFFSET ?2").as_str())?;
+        let clusters = stmt
+            .query_map(
+                params![limit.clamp(1, 500), offset.max(0)],
+                map_face_cluster,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(clusters)
+    }
+
+    pub fn get_face_cluster(
+        &self,
+        cluster_id: i64,
+    ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let cluster = conn
+            .query_row(
+                face_cluster_select_sql("WHERE c.id = ?1").as_str(),
+                params![cluster_id],
+                map_face_cluster,
+            )
+            .optional()?;
+        Ok(cluster)
+    }
+
+    pub fn set_face_manual_status(
+        &self,
+        face_id: i64,
+        status: &str,
+        uid: u32,
+        note: Option<String>,
+    ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
+        let normalized_status = match status {
+            "ignored" | "not_a_face" | "confirmed" => status,
+            _ => return Err("invalid face manual status".into()),
+        };
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let Some((asset_id, from_cluster_id)) = load_face_cluster_context(&tx, face_id)? else {
+            return Ok(None);
+        };
+        let now = unix_now();
+        let manual_cluster_id = if normalized_status == "confirmed" {
+            from_cluster_id
+        } else {
+            None
+        };
+        tx.execute(
+            r#"
+            UPDATE photo_asset_faces
+            SET manual_cluster_id = ?1,
+                manual_status = ?2,
+                updated_at = ?3
+            WHERE id = ?4
+            "#,
+            params![manual_cluster_id, normalized_status, now, face_id],
+        )?;
+        record_face_correction(
+            &tx,
+            face_id,
+            from_cluster_id,
+            manual_cluster_id,
+            normalized_status,
+            uid,
+            note.as_deref(),
+            now,
+        )?;
+        if let Some(cluster_id) = from_cluster_id {
+            recalculate_face_cluster(&tx, cluster_id, now)?;
+        }
+        if let Some(cluster_id) = manual_cluster_id {
+            recalculate_face_cluster(&tx, cluster_id, now)?;
+        }
+        tx.commit()?;
+        drop(conn);
+        self.list_asset_faces(asset_id)
+            .map(|faces| faces.into_iter().find(|face| face.id == face_id))
+    }
+
+    pub fn move_face_to_cluster(
+        &self,
+        face_id: i64,
+        target_cluster_id: Option<i64>,
+        uid: u32,
+        note: Option<String>,
+    ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let Some((asset_id, from_cluster_id, embedding_model, embedding_blob)) =
+            load_face_move_context(&tx, face_id)?
+        else {
+            return Ok(None);
+        };
+        let now = unix_now();
+        let to_cluster_id = match target_cluster_id {
+            Some(cluster_id) => {
+                ensure_cluster_exists(&tx, cluster_id)?;
+                cluster_id
+            }
+            None => create_face_cluster(
+                &tx,
+                embedding_model.as_deref(),
+                embedding_blob.as_deref().unwrap_or(&[]),
+                asset_id,
+                now,
+            )?,
+        };
+        tx.execute(
+            r#"
+            UPDATE photo_asset_faces
+            SET manual_cluster_id = ?1,
+                manual_status = 'moved',
+                updated_at = ?2
+            WHERE id = ?3
+            "#,
+            params![to_cluster_id, now, face_id],
+        )?;
+        record_face_correction(
+            &tx,
+            face_id,
+            from_cluster_id,
+            Some(to_cluster_id),
+            "move",
+            uid,
+            note.as_deref(),
+            now,
+        )?;
+        if let Some(cluster_id) = from_cluster_id {
+            recalculate_face_cluster(&tx, cluster_id, now)?;
+        }
+        recalculate_face_cluster(&tx, to_cluster_id, now)?;
+        tx.commit()?;
+        drop(conn);
+        self.list_asset_faces(asset_id)
+            .map(|faces| faces.into_iter().find(|face| face.id == face_id))
+    }
+
+    pub fn merge_clusters(
+        &self,
+        target_cluster_id: i64,
+        source_cluster_ids: Vec<i64>,
+        uid: u32,
+        note: Option<String>,
+    ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut source_cluster_ids = source_cluster_ids
+            .into_iter()
+            .filter(|id| *id != target_cluster_id)
+            .collect::<Vec<_>>();
+        source_cluster_ids.sort_unstable();
+        source_cluster_ids.dedup();
+        if source_cluster_ids.is_empty() {
+            return self.get_face_cluster(target_cluster_id);
+        }
+
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        ensure_cluster_exists(&tx, target_cluster_id)?;
+        let now = unix_now();
+        for source_id in &source_cluster_ids {
+            ensure_cluster_exists(&tx, *source_id)?;
+            let mut stmt = tx.prepare(
+                r#"
+                SELECT id
+                FROM photo_asset_faces
+                WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
+                  AND manual_status NOT IN ('not_a_face', 'ignored')
+                "#,
+            )?;
+            let face_ids = stmt
+                .query_map(params![source_id], |row| row.get::<_, i64>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            drop(stmt);
+            for face_id in face_ids {
+                tx.execute(
+                    "UPDATE photo_asset_faces SET manual_cluster_id = ?1, manual_status = 'moved', updated_at = ?2 WHERE id = ?3",
+                    params![target_cluster_id, now, face_id],
+                )?;
+                record_face_correction(
+                    &tx,
+                    face_id,
+                    Some(*source_id),
+                    Some(target_cluster_id),
+                    "merge",
+                    uid,
+                    note.as_deref(),
+                    now,
+                )?;
+            }
+            tx.execute(
+                r#"
+                INSERT OR IGNORE INTO photo_person_clusters (person_id, cluster_id, relation, created_at)
+                SELECT person_id, ?1, relation, ?2 FROM photo_person_clusters WHERE cluster_id = ?3
+                "#,
+                params![target_cluster_id, now, source_id],
+            )?;
+            tx.execute(
+                "DELETE FROM photo_person_clusters WHERE cluster_id = ?1",
+                params![source_id],
+            )?;
+            tx.execute(
+                "UPDATE photo_face_clusters SET status = 'hidden', updated_at = ?1 WHERE id = ?2",
+                params![now, source_id],
+            )?;
+            recalculate_face_cluster(&tx, *source_id, now)?;
+        }
+        recalculate_face_cluster(&tx, target_cluster_id, now)?;
+        tx.commit()?;
+        drop(conn);
+        self.get_face_cluster(target_cluster_id)
+    }
+
+    pub fn split_faces(
+        &self,
+        face_ids: Vec<i64>,
+        uid: u32,
+        note: Option<String>,
+    ) -> Result<Option<PhotoFaceCluster>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut face_ids = face_ids;
+        face_ids.sort_unstable();
+        face_ids.dedup();
+        if face_ids.is_empty() {
+            return Ok(None);
+        }
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let Some((asset_id, first_cluster_id, embedding_model, embedding_blob)) =
+            load_face_move_context(&tx, face_ids[0])?
+        else {
+            return Ok(None);
+        };
+        let now = unix_now();
+        let new_cluster_id = create_face_cluster(
+            &tx,
+            embedding_model.as_deref(),
+            embedding_blob.as_deref().unwrap_or(&[]),
+            asset_id,
+            now,
+        )?;
+        let mut affected = HashSet::new();
+        if let Some(cluster_id) = first_cluster_id {
+            affected.insert(cluster_id);
+        }
+        for face_id in &face_ids {
+            if let Some((_, from_cluster_id)) = load_face_cluster_context(&tx, *face_id)? {
+                if let Some(cluster_id) = from_cluster_id {
+                    affected.insert(cluster_id);
+                }
+                tx.execute(
+                    "UPDATE photo_asset_faces SET manual_cluster_id = ?1, manual_status = 'moved', updated_at = ?2 WHERE id = ?3",
+                    params![new_cluster_id, now, face_id],
+                )?;
+                record_face_correction(
+                    &tx,
+                    *face_id,
+                    from_cluster_id,
+                    Some(new_cluster_id),
+                    "split",
+                    uid,
+                    note.as_deref(),
+                    now,
+                )?;
+            }
+        }
+        for cluster_id in affected {
+            recalculate_face_cluster(&tx, cluster_id, now)?;
+        }
+        recalculate_face_cluster(&tx, new_cluster_id, now)?;
+        tx.commit()?;
+        drop(conn);
+        self.get_face_cluster(new_cluster_id)
+    }
+}
+
+pub(super) fn extract_face_keys(query: &str) -> Vec<String> {
+    query
+        .split(|ch: char| {
+            ch.is_whitespace() || matches!(ch, ',' | ';' | '"' | '\'' | '(' | ')' | '[' | ']')
+        })
+        .filter_map(|part| {
+            let value = part
+                .strip_prefix("face=")
+                .or_else(|| part.strip_prefix("{face="))
+                .unwrap_or(part)
+                .trim_matches(|ch| matches!(ch, '{' | '}' | '"' | '\''));
+            if value.starts_with("face_") {
+                Some(value.to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+pub(super) fn face_cluster_select_sql(tail: &str) -> String {
+    format!(
+        r#"
+        SELECT
+            c.id,
+            c.cluster_key,
+            c.representative_asset_id,
+            c.representative_face_id,
+            c.embedding_model,
+            c.face_count,
+            (
+                SELECT COUNT(DISTINCT f.asset_id)
+                FROM photo_asset_faces f
+                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = c.id
+                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
+            ) AS asset_count,
+            c.status,
+            (
+                SELECT pc.person_id
+                FROM photo_person_clusters pc
+                WHERE pc.cluster_id = c.id
+                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) AS person_id,
+            (
+                SELECT p.display_name
+                FROM photo_person_clusters pc
+                JOIN photo_people p ON p.id = pc.person_id
+                WHERE pc.cluster_id = c.id
+                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) AS person_name,
+            c.created_at,
+            c.updated_at
+        FROM photo_face_clusters c
+        {tail}
+        "#
+    )
+}
+
+pub(super) fn map_face_cluster(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoFaceCluster> {
+    Ok(PhotoFaceCluster {
+        id: row.get(0)?,
+        cluster_key: row.get(1)?,
+        representative_asset_id: row.get(2)?,
+        representative_face_id: row.get(3)?,
+        embedding_model: row.get(4)?,
+        face_count: row.get(5)?,
+        asset_count: row.get(6)?,
+        status: row.get(7)?,
+        person_id: row.get(8)?,
+        person_name: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+    })
+}
+
+pub(super) fn asset_face_select_sql(tail: &str) -> String {
+    format!(
+        r#"
+        SELECT
+            f.id,
+            f.asset_id,
+            f.frame_ms,
+            f.cluster_id,
+            c.cluster_key,
+            COALESCE(f.manual_cluster_id, f.cluster_id) AS effective_cluster_id,
+            ec.cluster_key AS effective_cluster_key,
+            (
+                SELECT pc.person_id
+                FROM photo_person_clusters pc
+                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) AS person_id,
+            (
+                SELECT p.display_name
+                FROM photo_person_clusters pc
+                JOIN photo_people p ON p.id = pc.person_id
+                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) AS person_name,
+            EXISTS(
+                SELECT 1
+                FROM photo_person_clusters pc
+                JOIN photo_unnamed_people unnamed ON unnamed.person_id = pc.person_id
+                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                LIMIT 1
+            ) AS person_is_unnamed,
+            f.detector_face_id,
+            f.bbox_x,
+            f.bbox_y,
+            f.bbox_w,
+            f.bbox_h,
+            f.confidence,
+            f.embedding_model,
+            f.manual_cluster_id,
+            f.manual_status,
+            f.created_at,
+            f.updated_at
+        FROM photo_asset_faces f
+        LEFT JOIN photo_face_clusters c ON c.id = f.cluster_id
+        LEFT JOIN photo_face_clusters ec ON ec.id = COALESCE(f.manual_cluster_id, f.cluster_id)
+        {tail}
+        "#
+    )
+}
+
+pub(super) fn map_asset_face(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAssetFace> {
+    Ok(PhotoAssetFace {
+        id: row.get(0)?,
+        asset_id: row.get(1)?,
+        frame_ms: row.get(2)?,
+        cluster_id: row.get(3)?,
+        cluster_key: row.get(4)?,
+        effective_cluster_id: row.get(5)?,
+        effective_cluster_key: row.get(6)?,
+        person_id: row.get(7)?,
+        person_name: row.get(8)?,
+        person_is_unnamed: row.get(9)?,
+        detector_face_id: row.get(10)?,
+        bbox_x: row.get(11)?,
+        bbox_y: row.get(12)?,
+        bbox_w: row.get(13)?,
+        bbox_h: row.get(14)?,
+        confidence: row.get(15)?,
+        embedding_model: row.get(16)?,
+        manual_cluster_id: row.get(17)?,
+        manual_status: row.get(18)?,
+        created_at: row.get(19)?,
+        updated_at: row.get(20)?,
+    })
+}
+
+pub(super) fn load_manual_face_overrides(
+    conn: &Connection,
+    asset_id: i64,
+) -> rusqlite::Result<HashMap<String, (Option<i64>, String)>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT detector_face_id, manual_cluster_id, manual_status
+        FROM photo_asset_faces
+        WHERE asset_id = ?1
+          AND detector_face_id IS NOT NULL
+          AND manual_status != 'none'
+        "#,
+    )?;
+    let mut overrides = HashMap::new();
+    let rows = stmt.query_map(params![asset_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<i64>>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (detector_face_id, manual_cluster_id, manual_status) = row?;
+        overrides.insert(detector_face_id, (manual_cluster_id, manual_status));
+    }
+    Ok(overrides)
+}
+
+pub(super) fn load_face_cluster_context(
+    conn: &Connection,
+    face_id: i64,
+) -> rusqlite::Result<Option<(i64, Option<i64>)>> {
+    conn.query_row(
+        r#"
+        SELECT asset_id, COALESCE(manual_cluster_id, cluster_id)
+        FROM photo_asset_faces
+        WHERE id = ?1
+        "#,
+        params![face_id],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)),
+    )
+    .optional()
+}
+
+pub(super) fn load_face_move_context(
+    conn: &Connection,
+    face_id: i64,
+) -> rusqlite::Result<Option<(i64, Option<i64>, Option<String>, Option<Vec<u8>>)>> {
+    conn.query_row(
+        r#"
+        SELECT asset_id, COALESCE(manual_cluster_id, cluster_id), embedding_model, embedding
+        FROM photo_asset_faces
+        WHERE id = ?1
+        "#,
+        params![face_id],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<Vec<u8>>>(3)?,
+            ))
+        },
+    )
+    .optional()
+}
+
+pub(super) fn ensure_cluster_exists(conn: &Connection, cluster_id: i64) -> rusqlite::Result<()> {
+    let exists = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM photo_face_clusters WHERE id = ?1)",
+        params![cluster_id],
+        |row| row.get::<_, i64>(0),
+    )? != 0;
+    if exists {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    }
+}
+
+pub(super) fn record_face_correction(
+    conn: &Connection,
+    face_id: i64,
+    from_cluster_id: Option<i64>,
+    to_cluster_id: Option<i64>,
+    action: &str,
+    uid: u32,
+    note: Option<&str>,
+    now: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        r#"
+        INSERT INTO photo_face_corrections (
+            face_id, from_cluster_id, to_cluster_id, action, created_by, created_at, note
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "#,
+        params![
+            face_id,
+            from_cluster_id,
+            to_cluster_id,
+            action,
+            uid as i64,
+            now,
+            clean_string_ref(note),
+        ],
+    )?;
+    Ok(())
+}
+
+pub(super) fn distinct_effective_cluster_ids(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT DISTINCT COALESCE(manual_cluster_id, cluster_id)
+        FROM photo_asset_faces
+        WHERE asset_id = ?1 AND COALESCE(manual_cluster_id, cluster_id) IS NOT NULL
+        "#,
+    )?;
+    let cluster_ids = stmt
+        .query_map(params![asset_id], |row| row.get::<_, i64>(0))?
+        .collect();
+    cluster_ids
+}
+
+pub(super) fn find_or_create_face_cluster(
+    conn: &Connection,
+    embedding_model: Option<&str>,
+    embedding_blob: &[u8],
+    representative_asset_id: i64,
+    now: i64,
+) -> rusqlite::Result<i64> {
+    let Some(embedding) = blob_to_f32_vec(embedding_blob) else {
+        return create_face_cluster(
+            conn,
+            embedding_model,
+            embedding_blob,
+            representative_asset_id,
+            now,
+        );
+    };
+
+    let mut best: Option<(i64, f32)> = None;
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, embedding
+        FROM photo_face_clusters
+        WHERE status = 'active'
+          AND (
+            embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
+          )
+          AND embedding IS NOT NULL
+        "#,
+    )?;
+    let rows = stmt.query_map(params![embedding_model], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+    })?;
+    for row in rows {
+        let (cluster_id, cluster_blob) = row?;
+        let Some(cluster_embedding) = blob_to_f32_vec(&cluster_blob) else {
+            continue;
+        };
+        let Some(score) = cosine_similarity(&embedding, &cluster_embedding) else {
+            continue;
+        };
+        if best.map_or(true, |(_, best_score)| score > best_score) {
+            best = Some((cluster_id, score));
+        }
+    }
+
+    if let Some((cluster_id, score)) = best {
+        if score >= FACE_CLUSTER_COSINE_THRESHOLD {
+            return Ok(cluster_id);
+        }
+    }
+
+    create_face_cluster(
+        conn,
+        embedding_model,
+        embedding_blob,
+        representative_asset_id,
+        now,
+    )
+}
+
+pub(super) fn create_face_cluster(
+    conn: &Connection,
+    embedding_model: Option<&str>,
+    embedding_blob: &[u8],
+    representative_asset_id: i64,
+    now: i64,
+) -> rusqlite::Result<i64> {
+    let raw = uuid::Uuid::new_v4().simple().to_string();
+    let cluster_key = format!("face_{}", &raw[..12]);
+    conn.execute(
+        r#"
+        INSERT INTO photo_face_clusters (
+            cluster_key, representative_asset_id, embedding_model, embedding,
+            face_count, status, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, 0, 'active', ?5, ?5)
+        "#,
+        params![
+            cluster_key,
+            representative_asset_id,
+            embedding_model,
+            embedding_blob,
+            now
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: i64) -> rusqlite::Result<()> {
+    let face_count = conn.query_row(
+        r#"
+        SELECT COUNT(*)
+        FROM photo_asset_faces
+        WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
+          AND manual_status NOT IN ('not_a_face', 'ignored')
+        "#,
+        params![cluster_id],
+        |row| row.get::<_, i64>(0),
+    )?;
+    let representative = conn
+        .query_row(
+            r#"
+            SELECT id, asset_id
+            FROM photo_asset_faces
+            WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
+              AND manual_status NOT IN ('not_a_face', 'ignored')
+            ORDER BY confidence DESC NULLS LAST, id ASC
+            LIMIT 1
+            "#,
+            params![cluster_id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    let (representative_face_id, representative_asset_id) = representative
+        .map(|(face_id, asset_id)| (Some(face_id), Some(asset_id)))
+        .unwrap_or((None, None));
+    conn.execute(
+        r#"
+        UPDATE photo_face_clusters
+        SET face_count = ?1,
+            representative_face_id = ?2,
+            representative_asset_id = ?3,
+            updated_at = ?4
+        WHERE id = ?5
+        "#,
+        params![
+            face_count,
+            representative_face_id,
+            representative_asset_id,
+            now,
+            cluster_id
+        ],
+    )?;
+    Ok(())
+}
+
+pub(super) fn load_asset_cluster_keys(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT DISTINCT c.cluster_key
+        FROM photo_asset_faces f
+        JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)
+        WHERE f.asset_id = ?1
+          AND f.manual_status NOT IN ('not_a_face', 'ignored')
+        ORDER BY c.cluster_key ASC
+        "#,
+    )?;
+    let cluster_keys = stmt
+        .query_map(params![asset_id], |row| row.get::<_, String>(0))?
+        .collect();
+    cluster_keys
+}

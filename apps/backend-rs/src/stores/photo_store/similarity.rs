@@ -1,0 +1,702 @@
+//! Similarity groups: embedding cosine, perceptual hash, and pending-group upkeep.
+//!
+//! Split out of the former single stores/photo_store.rs (5,401 lines).
+
+use super::*;
+
+impl PhotoStore {
+    pub fn refresh_similarity_for_asset_by_id(
+        &self,
+        asset_id: i64,
+    ) -> Result<Option<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let exists = tx
+            .query_row(
+                "SELECT 1 FROM photo_assets WHERE ino = ?1",
+                params![asset_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            tx.commit()?;
+            return Ok(None);
+        }
+        let similarity_group_id = refresh_similarity_for_asset(&tx, asset_id, unix_now())?;
+        tx.commit()?;
+        Ok(similarity_group_id)
+    }
+
+    pub fn list_similarity_groups(
+        &self,
+        status: Option<String>,
+        limit: i64,
+    ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let status = clean_optional(status);
+        if status.as_deref().map_or(true, |status| status == "pending") {
+            prune_invalid_pending_similarity_groups(&conn)?;
+            backfill_missing_pending_similarity_groups(&conn, limit.clamp(1, 200) as usize)?;
+        }
+        let mut sql = String::from(
+            r#"
+            SELECT id, group_key, reason, time_window_seconds,
+                   representative_asset_id, score, status, created_at, updated_at
+            FROM photo_similarity_groups
+            WHERE 1 = 1
+            "#,
+        );
+        let mut params_vec: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(status) = status {
+            sql.push_str(" AND status = ?");
+            params_vec.push(Box::new(status));
+        }
+        sql.push_str(" ORDER BY updated_at DESC, score DESC LIMIT ?");
+        params_vec.push(Box::new(limit.clamp(1, 200)));
+        let params_ref = params_vec.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_ref), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<f64>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, i64>(8)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut groups = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (
+                id,
+                group_key,
+                reason,
+                time_window_seconds,
+                representative_asset_id,
+                score,
+                status,
+                created_at,
+                updated_at,
+            ) = row;
+            groups.push(PhotoSimilarityGroup {
+                id,
+                group_key,
+                reason,
+                time_window_seconds,
+                representative_asset_id,
+                score,
+                status,
+                created_at,
+                updated_at,
+                items: load_similarity_items(&conn, id)?,
+            });
+        }
+        Ok(groups)
+    }
+
+    pub fn update_similarity_group_status(
+        &self,
+        group_id: i64,
+        status: String,
+    ) -> Result<Option<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
+        let status = match status.as_str() {
+            "pending" | "notified" | "accepted" | "dismissed" => status,
+            _ => return Err("invalid similarity group status".into()),
+        };
+        let conn = self.writer();
+        let changed = conn.execute(
+            "UPDATE photo_similarity_groups SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            params![status, unix_now(), group_id],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        drop(conn);
+        let group = self
+            .list_similarity_groups(None, 500)?
+            .into_iter()
+            .find(|group| group.id == group_id);
+        Ok(group)
+    }
+}
+
+pub(super) const FACE_CLUSTER_COSINE_THRESHOLD: f32 = 0.55;
+const SIMILARITY_TIME_WINDOW_SECONDS: i64 = 60 * 60;
+const SIMILARITY_PHASH_STRICT_DISTANCE_THRESHOLD: u32 = 6;
+const SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD: u32 = 16;
+const SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD: u32 = 1;
+pub(super) const SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD: f32 = 0.960;
+const SIMILARITY_ASPECT_RATIO_TOLERANCE: f64 = 0.08;
+
+pub(super) fn load_similarity_items(
+    conn: &Connection,
+    group_id: i64,
+) -> rusqlite::Result<Vec<PhotoSimilarityItem>> {
+    let sql = format!(
+        r#"
+        SELECT {}, i.score, i.rank
+        FROM photo_similarity_items i
+        JOIN photo_asset_view a ON a.ino = i.asset_id
+        WHERE i.group_id = ?1
+        ORDER BY COALESCE(i.rank, 0) ASC, i.score DESC
+        "#,
+        asset_select_columns("a.")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let items = stmt
+        .query_map(params![group_id], |row| {
+            let score_index = ASSET_SELECT_COLUMNS.len();
+            Ok(PhotoSimilarityItem {
+                asset: map_asset(row)?,
+                score: row.get(score_index)?,
+                rank: row.get(score_index + 1)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(items)
+}
+
+pub(super) struct SimilarityPruneItem {
+    asset_id: i64,
+    rank: Option<i64>,
+    perceptual_hash: Option<String>,
+    image_embedding: Option<Vec<u8>>,
+    width: Option<i64>,
+    height: Option<i64>,
+}
+
+pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusqlite::Result<()> {
+    let mut groups: HashMap<i64, Vec<SimilarityPruneItem>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT
+                g.id,
+                i.asset_id,
+                i.rank,
+                a.perceptual_hash,
+                a.image_embedding,
+                a.width,
+                a.height
+            FROM photo_similarity_groups g
+            JOIN photo_similarity_items i ON i.group_id = g.id
+            JOIN photo_asset_view a ON a.ino = i.asset_id
+            WHERE g.status = 'pending'
+              AND g.reason = 'near_duplicate'
+            ORDER BY g.id ASC, COALESCE(i.rank, 0) ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                SimilarityPruneItem {
+                    asset_id: row.get(1)?,
+                    rank: row.get(2)?,
+                    perceptual_hash: row.get(3)?,
+                    image_embedding: row.get(4)?,
+                    width: row.get(5)?,
+                    height: row.get(6)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (group_id, item) = row?;
+            groups.entry(group_id).or_default().push(item);
+        }
+    }
+
+    // 双方向登録で残った冗長グループ(メンバー集合が他グループの
+    // 部分集合または同一)を削除対象にする。同一集合は古い方を残す
+    let mut member_sets: Vec<(i64, HashSet<i64>)> = groups
+        .iter()
+        .map(|(group_id, items)| {
+            (
+                *group_id,
+                items.iter().map(|item| item.asset_id).collect(),
+            )
+        })
+        .collect();
+    member_sets.sort_by(|left, right| {
+        right.1.len().cmp(&left.1.len()).then(left.0.cmp(&right.0))
+    });
+    let mut invalid_group_ids = Vec::new();
+    let mut kept_indices: Vec<usize> = Vec::new();
+    for idx in 0..member_sets.len() {
+        let (group_id, members) = &member_sets[idx];
+        if kept_indices
+            .iter()
+            .any(|&kept| members.is_subset(&member_sets[kept].1))
+        {
+            invalid_group_ids.push(*group_id);
+        } else {
+            kept_indices.push(idx);
+        }
+    }
+    for group_id in &invalid_group_ids {
+        groups.remove(group_id);
+    }
+
+    let mut score_updates = Vec::new();
+    for (group_id, items) in groups {
+        let Some(anchor) = items.iter().find(|item| item.rank == Some(0)).or_else(|| {
+            items
+                .iter()
+                .min_by_key(|item| item.rank.unwrap_or(i64::MAX))
+        }) else {
+            invalid_group_ids.push(group_id);
+            continue;
+        };
+        let Some(anchor_hash) = anchor.perceptual_hash.as_deref() else {
+            invalid_group_ids.push(group_id);
+            continue;
+        };
+        let anchor_embedding = anchor
+            .image_embedding
+            .as_ref()
+            .and_then(|blob| blob_to_f32_vec(blob));
+        let mut best_score: Option<f32> = None;
+        for candidate in &items {
+            if candidate.asset_id == anchor.asset_id {
+                continue;
+            }
+            let Some(candidate_hash) = candidate.perceptual_hash.as_deref() else {
+                continue;
+            };
+            if !aspect_ratio_similar(
+                anchor.width,
+                anchor.height,
+                candidate.width,
+                candidate.height,
+            ) {
+                continue;
+            }
+            let embedding_score = match (&anchor_embedding, candidate.image_embedding.as_ref()) {
+                (Some(left), Some(blob)) => blob_to_f32_vec(blob)
+                    .and_then(|right| cosine_similarity(left, &right))
+                    .filter(|score| *score >= SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+                _ => None,
+            };
+            if let Some(score) =
+                perceptual_similarity_score(anchor_hash, candidate_hash, embedding_score)
+            {
+                best_score = Some(best_score.map_or(score, |current| current.max(score)));
+            }
+        }
+        if let Some(score) = best_score {
+            score_updates.push((group_id, score));
+        } else {
+            invalid_group_ids.push(group_id);
+        }
+    }
+
+    for (group_id, score) in score_updates {
+        conn.execute(
+            "UPDATE photo_similarity_groups SET score = ?1 WHERE id = ?2",
+            params![score as f64, group_id],
+        )?;
+    }
+    for group_id in invalid_group_ids {
+        conn.execute(
+            "DELETE FROM photo_similarity_groups WHERE id = ?1",
+            params![group_id],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn backfill_missing_pending_similarity_groups(
+    conn: &Connection,
+    target_group_count: usize,
+) -> rusqlite::Result<()> {
+    let pending_count = conn.query_row(
+        "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+        [],
+        |row| row.get::<_, i64>(0),
+    )? as usize;
+    if pending_count >= target_group_count {
+        return Ok(());
+    }
+
+    let mut assets = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            r#"
+            SELECT id
+            FROM photo_asset_view
+            WHERE perceptual_hash IS NOT NULL
+              AND COALESCE(captured_at, modified_at) IS NOT NULL
+            ORDER BY COALESCE(last_indexed_at, updated_at, id) DESC
+            LIMIT ?1
+            "#,
+        )?;
+        let rows = stmt.query_map(
+            params![(target_group_count as i64 * 12).clamp(50, 1000)],
+            |row| row.get::<_, i64>(0),
+        )?;
+        for row in rows {
+            assets.push(row?);
+        }
+    }
+
+    let mut created = 0usize;
+    let now = unix_now();
+    for asset_id in assets {
+        if pending_count + created >= target_group_count {
+            break;
+        }
+        if asset_has_pending_similarity_group(conn, asset_id)? {
+            continue;
+        }
+        if refresh_similarity_for_asset(conn, asset_id, now)?.is_some() {
+            created += 1;
+        }
+    }
+
+    Ok(())
+}
+
+pub(super) fn asset_has_pending_similarity_group(conn: &Connection, asset_id: i64) -> rusqlite::Result<bool> {
+    let count = conn.query_row(
+        r#"
+        SELECT COUNT(*)
+        FROM photo_similarity_items i
+        JOIN photo_similarity_groups g ON g.id = i.group_id
+        WHERE i.asset_id = ?1
+          AND g.status = 'pending'
+        "#,
+        params![asset_id],
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(count > 0)
+}
+
+pub(super) fn f32_vec_to_blob(values: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(values.len() * 4);
+    for value in values {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+
+pub(super) fn blob_to_f32_vec(blob: &[u8]) -> Option<Vec<f32>> {
+    if blob.len() % 4 != 0 {
+        return None;
+    }
+    Some(
+        blob.chunks_exact(4)
+            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+            .collect(),
+    )
+}
+
+pub(super) fn cosine_similarity(a: &[f32], b: &[f32]) -> Option<f32> {
+    if a.len() != b.len() || a.is_empty() {
+        return None;
+    }
+    let mut dot = 0.0f32;
+    let mut norm_a = 0.0f32;
+    let mut norm_b = 0.0f32;
+    for (left, right) in a.iter().zip(b.iter()) {
+        dot += left * right;
+        norm_a += left * left;
+        norm_b += right * right;
+    }
+    if norm_a <= f32::EPSILON || norm_b <= f32::EPSILON {
+        return None;
+    }
+    Some(dot / (norm_a.sqrt() * norm_b.sqrt()))
+}
+
+pub(super) fn refresh_similarity_for_asset(
+    conn: &Connection,
+    asset_id: i64,
+    now: i64,
+) -> rusqlite::Result<Option<i64>> {
+    let current = conn
+        .query_row(
+            r#"
+            SELECT
+                perceptual_hash,
+                image_embedding,
+                width,
+                height,
+                COALESCE(captured_at, modified_at)
+            FROM photo_asset_view
+            WHERE ino = ?1
+            "#,
+            params![asset_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<Vec<u8>>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    delete_pending_similarity_groups_for_asset(conn, asset_id)?;
+    let Some((Some(phash), image_embedding_blob, width, height, Some(anchor_time))) = current
+    else {
+        return Ok(None);
+    };
+    let image_embedding = image_embedding_blob
+        .as_ref()
+        .and_then(|blob| blob_to_f32_vec(blob));
+
+    let mut candidates = Vec::new();
+    let mut sql = String::from(
+        r#"
+        SELECT
+            id,
+            perceptual_hash,
+            image_embedding,
+            width,
+            height,
+            COALESCE(captured_at, modified_at)
+        FROM photo_asset_view
+        WHERE id != ?1
+          AND perceptual_hash IS NOT NULL
+        "#,
+    );
+    let mut params_vec: Vec<Box<dyn ToSql>> = vec![Box::new(asset_id)];
+    sql.push_str(" AND COALESCE(captured_at, modified_at) BETWEEN ?2 AND ?3");
+    params_vec.push(Box::new(anchor_time - SIMILARITY_TIME_WINDOW_SECONDS));
+    params_vec.push(Box::new(anchor_time + SIMILARITY_TIME_WINDOW_SECONDS));
+    sql.push_str(" LIMIT 200");
+
+    let params_ref = params_vec.iter().map(|p| &**p);
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(params_ref), |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<Vec<u8>>>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+            row.get::<_, Option<i64>>(4)?,
+        ))
+    })?;
+    for row in rows {
+        let (
+            candidate_id,
+            candidate_hash,
+            candidate_embedding_blob,
+            candidate_width,
+            candidate_height,
+        ) = row?;
+        let Some(candidate_hash) = candidate_hash else {
+            continue;
+        };
+        if !aspect_ratio_similar(width, height, candidate_width, candidate_height) {
+            continue;
+        }
+        let embedding_score = match (&image_embedding, candidate_embedding_blob.as_ref()) {
+            (Some(left), Some(blob)) => blob_to_f32_vec(blob)
+                .and_then(|right| cosine_similarity(left, &right))
+                .filter(|score| *score >= SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+            _ => None,
+        };
+        let score = perceptual_similarity_score(&phash, &candidate_hash, embedding_score);
+        if let Some(score) = score {
+            candidates.push((candidate_id, score));
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+
+    candidates.sort_by(|left, right| right.1.total_cmp(&left.1));
+    let top_candidates: Vec<(i64, f32)> = candidates.into_iter().take(20).collect();
+    let mut member_ids: HashSet<i64> = top_candidates.iter().map(|(id, _)| *id).collect();
+    member_ids.insert(asset_id);
+
+    // 1↔2 の双方向登録で同一ペアが2グループ表示されるのを防ぐ:
+    // 既存 pending グループが新メンバー集合を包含していれば作成をスキップし、
+    // 逆に既存側が部分集合なら新グループで置き換える
+    let mut existing_groups: HashMap<i64, HashSet<i64>> = HashMap::new();
+    {
+        let placeholders = vec!["?"; member_ids.len()].join(", ");
+        let sql = format!(
+            r#"
+            SELECT g.id, i.asset_id
+            FROM photo_similarity_groups g
+            JOIN photo_similarity_items i ON i.group_id = g.id
+            WHERE g.status = 'pending'
+              AND g.reason = 'near_duplicate'
+              AND g.id IN (
+                  SELECT DISTINCT group_id
+                  FROM photo_similarity_items
+                  WHERE asset_id IN ({placeholders})
+              )
+            "#
+        );
+        let member_params: Vec<i64> = member_ids.iter().copied().collect();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(member_params.iter()), |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        for row in rows {
+            let (group_id, member_id) = row?;
+            existing_groups.entry(group_id).or_default().insert(member_id);
+        }
+    }
+    if let Some((existing_id, _)) = existing_groups
+        .iter()
+        .find(|(_, members)| member_ids.is_subset(members))
+    {
+        return Ok(Some(*existing_id));
+    }
+    for (group_id, members) in &existing_groups {
+        if members.is_subset(&member_ids) {
+            conn.execute(
+                "DELETE FROM photo_similarity_groups WHERE id = ?1",
+                params![group_id],
+            )?;
+        }
+    }
+
+    let best_score = top_candidates
+        .first()
+        .map(|(_, score)| *score as f64)
+        .unwrap_or(0.0);
+    let hash_prefix = perceptual_hash_key(&phash).unwrap_or_else(|| {
+        phash
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .take(12)
+            .collect()
+    });
+    let group_key = format!("similar_{}_{}", asset_id, hash_prefix);
+    conn.execute(
+        "DELETE FROM photo_similarity_groups WHERE group_key = ?1",
+        params![group_key],
+    )?;
+    conn.execute(
+        r#"
+        INSERT INTO photo_similarity_groups (
+            group_key, reason, time_window_seconds, representative_asset_id,
+            score, status, created_at, updated_at
+        ) VALUES (?1, 'near_duplicate', ?2, ?3, ?4, 'pending', ?5, ?5)
+        "#,
+        params![
+            group_key,
+            SIMILARITY_TIME_WINDOW_SECONDS,
+            asset_id,
+            best_score,
+            now,
+        ],
+    )?;
+    let group_id = conn.last_insert_rowid();
+    conn.execute(
+        r#"
+        INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
+        VALUES (?1, ?2, 1.0, 0, ?3)
+        "#,
+        params![group_id, asset_id, now],
+    )?;
+    for (rank, (candidate_id, score)) in top_candidates.into_iter().enumerate() {
+        conn.execute(
+            r#"
+            INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            "#,
+            params![group_id, candidate_id, score as f64, rank as i64 + 1, now],
+        )?;
+    }
+    Ok(Some(group_id))
+}
+
+pub(super) fn delete_pending_similarity_groups_for_asset(
+    conn: &Connection,
+    asset_id: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        r#"
+        DELETE FROM photo_similarity_groups
+        WHERE status = 'pending'
+          AND representative_asset_id = ?1
+        "#,
+        params![asset_id],
+    )?;
+    Ok(())
+}
+
+pub(super) fn perceptual_similarity_score(
+    left_hash: &str,
+    right_hash: &str,
+    embedding_score: Option<f32>,
+) -> Option<f32> {
+    let (algorithm, distance) = hamming_perceptual_hash(left_hash, right_hash)?;
+    let accepted = match algorithm.as_str() {
+        "phash64" => {
+            distance <= SIMILARITY_PHASH_STRICT_DISTANCE_THRESHOLD
+                || (distance <= SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD
+                    && embedding_score.is_some())
+        }
+        "ahash64" => distance <= SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD,
+        _ => false,
+    };
+    if !accepted {
+        return None;
+    }
+
+    let hash_score = 1.0 - (distance as f32 / 64.0);
+    Some(match embedding_score {
+        Some(embedding_score) => (hash_score * 0.75 + embedding_score * 0.25).min(1.0),
+        None => hash_score,
+    })
+}
+
+pub(super) fn hamming_perceptual_hash(left: &str, right: &str) -> Option<(String, u32)> {
+    let (left_algorithm, left_bits) = parse_perceptual_hash(left)?;
+    let (right_algorithm, right_bits) = parse_perceptual_hash(right)?;
+    if left_algorithm != right_algorithm {
+        return None;
+    }
+    Some((left_algorithm, (left_bits ^ right_bits).count_ones()))
+}
+
+pub(super) fn parse_perceptual_hash(value: &str) -> Option<(String, u64)> {
+    let value = value.trim();
+    let (algorithm, hex) = if let Some((algorithm, hex)) = value.split_once(':') {
+        (algorithm.trim().to_ascii_lowercase(), hex.trim())
+    } else {
+        ("ahash64".to_string(), value)
+    };
+    if hex.len() != 16 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bits = u64::from_str_radix(hex, 16).ok()?;
+    Some((algorithm, bits))
+}
+
+pub(super) fn perceptual_hash_key(value: &str) -> Option<String> {
+    let (algorithm, bits) = parse_perceptual_hash(value)?;
+    Some(format!("{}_{:012x}", algorithm, bits >> 16))
+}
+
+pub(super) fn aspect_ratio_similar(
+    left_width: Option<i64>,
+    left_height: Option<i64>,
+    right_width: Option<i64>,
+    right_height: Option<i64>,
+) -> bool {
+    let (Some(left_width), Some(left_height), Some(right_width), Some(right_height)) =
+        (left_width, left_height, right_width, right_height)
+    else {
+        return true;
+    };
+    if left_width <= 0 || left_height <= 0 || right_width <= 0 || right_height <= 0 {
+        return true;
+    }
+    let left = left_width as f64 / left_height as f64;
+    let right = right_width as f64 / right_height as f64;
+    ((left - right).abs() / left.max(right)) <= SIMILARITY_ASPECT_RATIO_TOLERANCE
+}

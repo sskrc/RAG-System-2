@@ -68,7 +68,7 @@ Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
 
 ---
 
-## 🔴 B. `api/photos.rs` — 5,101 行・47 ハンドラ
+## 🔴 B. `api/photos.rs` — 5,101 行・47 ハンドラ → 9 モジュールに分割済み
 
 `apps/backend-rs/src/api/photos.rs`。他の `api/*.rs` は素直に分かれているので**ここだけ異質**。
 構造体 51 個、`pub async fn` 47 個。ドメインは既にきれいに区切れている:
@@ -84,11 +84,53 @@ Rust 76,972 行 / TS・TSX 92,255 行の規模でこの数字なので、
 | similarity | 2372-2443 | `list_similarity_groups` `patch_similarity_group` |
 | albums | 2443-2740 | `list_albums` `create_album` `add_album_items` ほか |
 
-- [ ] B-1. `api/photos/` ディレクトリ化し、上表どおり `assets.rs` / `people.rs` /
-      `faces.rs` / `albums.rs` / `places.rs` に割る。`mod.rs` は DTO 共有と
-      ルータ登録だけを持つ
-- [ ] B-2. `stores/photo_store.rs`（実コード 4,406 行 / fn 156 個）も同じ境界で
-      割れるか併せて確認する。B-1 と同じ切り口が使えるなら一緒に動かす
+- [x] ✅ B-1. 修正済み。`api/photos/` に 9 モジュール + `mod.rs`。
+      `mod.rs` には DTO 50 個と `ensure_enabled` / `asset_response` /
+      `similarity_group_response` だけが残り、あとは再エクスポート。
+      ルータ (`api/mod.rs`) は**無変更**。
+
+      | | 行 | |
+      |---|---|---|
+      | `preview.rs` | 1,436 | プレビュー / 高画質 / 顔サムネ生成とキャッシュ |
+      | `assets.rs` | 823 | 一覧・詳細・検索・インデックス投入 |
+      | `places.rs` | 648 | カメラ / 場所ファセットと Nominatim 逆ジオコーディング |
+      | `people.rs` | 394 | 人物と人物グループ |
+      | `albums.rs` | 368 | アルバム CRUD |
+      | `faces.rs` | 351 | 顔クラスタと類似グループ |
+      | `events.rs` | 263 | SSE ストリームと `PhotoEvent` の emit / match |
+      | `settings.rs` | 204 | 写真インデックスのディレクトリ / 拡張子ルール |
+      | `visibility.rs` | 135 | uid ごとの可視性ゲート |
+
+      **監査の区画表は 2,740 行までしか見ていなかった**。実際には後半 2,300 行が
+      プレビュー生成・逆ジオコーディング・イベント照合のヘルパー群で、
+      提案の 5 分割ではそこが宙に浮く。実測に合わせて 9 分割にした。
+
+      検証: 分割前後で `fn` / `struct` / `const` / `static` 名 **234 個が完全一致**。
+- [x] ✅ B-2. 修正済み。**同じ切り口が使えた**ので一緒に動かした。
+      `stores/photo_store/` に 8 モジュール + `mod.rs`。
+      `impl PhotoStore` の 66 メソッドを境界ごとに分けて各モジュールへ置き、
+      `mod.rs` には DTO 17 個 + `writer` / `reader` / `new` だけを残した
+      (`mod.rs` 1,363 行のうち 988 行はテストなので、実コードは約 375 行)。
+
+      | | 行 | |
+      |---|---|---|
+      | `people.rs` | 1,026 | 人物・人物グループ (多親グラフ含む) |
+      | `faces.rs` | 774 | 顔行とクラスタ、手動補正 |
+      | `assets.rs` | 752 | upsert / 参照 / 巨大な絞り込みクエリ |
+      | `similarity.rs` | 702 | 埋め込みコサイン・知覚ハッシュ・pending 群の保守 |
+      | `albums.rs` | 361 | アルバムと順序付きメンバーシップ |
+      | `settings.rs` | 311 | ユーザーごとのインデックス規則 |
+      | `places.rs` | 99 | 逆ジオコーディングのメタデータ |
+      | `sql.rs` | 96 | 共通の SQL / 文字列ヘルパー |
+
+      **`writer()` / `reader()` の可視性は広げずに済んだ**。Rust の私的項目は
+      「定義モジュールとその子孫」から見えるので、`mod.rs` に private のまま置けば
+      子モジュールの `impl PhotoStore` から `self.writer()` を呼べる
+      ([[vfs-fsevent-sqlite-writer]] の「書き込みは `Database::writer()` 1 本」という
+      不変条件を緩めていない)。子モジュール間で共有するフリー関数だけ
+      `pub(super)` にした (= `photo_store` の外へは出ない)。
+
+      検証: 分割前後で名前 **184 個が完全一致**。
 
 ---
 

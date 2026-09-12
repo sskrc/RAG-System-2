@@ -1,0 +1,1363 @@
+use crate::common::media_values::{
+    capture_epoch, capture_epoch_upper_bound, capture_text, format_exposure_time,
+    format_f_number, format_focal_length, format_iso,
+};
+use crate::stores::db::Database;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+
+mod assets;
+mod albums;
+mod faces;
+mod people;
+mod similarity;
+mod places;
+mod settings;
+mod sql;
+
+// Private glob imports, not re-exports: they put every submodule's helpers in
+// scope here, and each submodule's `use super::*` picks them back up — so the
+// modules can call each other exactly as they did when this was one file,
+// without widening anything beyond `photo_store`.
+use assets::*;
+use faces::*;
+use settings::*;
+use similarity::*;
+use sql::*;
+
+pub use places::geocode_cache_key;
+
+
+// photo root 概念は廃止。写真インデックスは (photo explorer 有効時)
+// オブジェクトストレージ上の全メディアを常に対象とする。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhotoAsset {
+    pub id: i64,
+    pub file_uuid: String,
+    pub ino: u64,
+    pub virtual_path: String,
+    pub filename: String,
+    pub media_type: String,
+    pub mime: Option<String>,
+    pub extension: String,
+    pub size: u64,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub captured_at: Option<String>,
+    pub modified_at: Option<i64>,
+    pub gps_lat: Option<f64>,
+    pub gps_lon: Option<f64>,
+    pub gps_alt: Option<f64>,
+    pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub iso: Option<String>,
+    pub f_number: Option<String>,
+    pub exposure_time: Option<String>,
+    pub focal_length: Option<String>,
+    pub orientation: Option<String>,
+    pub has_faces: bool,
+    pub face_count: i64,
+    pub photo_index_status: String,
+    pub last_indexed_at: Option<i64>,
+    pub last_error: Option<String>,
+    pub derivative_status: String,
+    pub derivative_error: Option<String>,
+    pub derivative_updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PhotoGeocodeMetadata {
+    pub cache_key: String,
+    pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PhotoAssetUpsert {
+    pub file_uuid: String,
+    pub ino: u64,
+    pub virtual_path: String,
+    pub filename: String,
+    pub media_type: String,
+    pub mime: Option<String>,
+    pub extension: String,
+    pub size: u64,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub captured_at: Option<String>,
+    pub modified_at: Option<i64>,
+    pub gps_lat: Option<f64>,
+    pub gps_lon: Option<f64>,
+    pub gps_alt: Option<f64>,
+    pub place_label: Option<String>,
+    pub full_address: Option<String>,
+    pub postal_code: Option<String>,
+    pub camera_make: Option<String>,
+    pub camera_model: Option<String>,
+    pub lens_model: Option<String>,
+    pub iso: Option<String>,
+    pub f_number: Option<String>,
+    pub exposure_time: Option<String>,
+    pub focal_length: Option<String>,
+    pub orientation: Option<String>,
+    pub photo_index_status: String,
+    pub last_error: Option<String>,
+}
+
+impl PhotoAssetUpsert {
+    pub fn from_media_metadata(metadata: &crate::stores::media_metadata::MediaMetadata) -> Self {
+        // photo_assets is a Photo Explorer projection, not the metadata source
+        // of truth. Keeping these columns locally makes timeline/filter queries
+        // fast while RAG remains free to read media_metadata directly.
+        Self {
+            file_uuid: metadata.file_uuid.clone(),
+            ino: metadata.ino,
+            virtual_path: metadata.virtual_path.clone(),
+            filename: metadata.filename.clone(),
+            media_type: metadata.media_type.clone(),
+            mime: metadata.mime.clone(),
+            extension: metadata.extension.clone(),
+            size: metadata.size,
+            width: metadata.width,
+            height: metadata.height,
+            duration_ms: metadata.duration_ms,
+            captured_at: metadata.captured_at.clone(),
+            modified_at: metadata.modified_at,
+            gps_lat: metadata.gps_lat,
+            gps_lon: metadata.gps_lon,
+            gps_alt: metadata.gps_alt,
+            place_label: metadata.place_label.clone(),
+            full_address: metadata.full_address.clone(),
+            postal_code: metadata.postal_code.clone(),
+            camera_make: metadata.camera_make.clone(),
+            camera_model: metadata.camera_model.clone(),
+            lens_model: metadata.lens_model.clone(),
+            iso: metadata.iso.clone(),
+            f_number: metadata.f_number.clone(),
+            exposure_time: metadata.exposure_time.clone(),
+            focal_length: metadata.focal_length.clone(),
+            orientation: metadata.orientation.clone(),
+            photo_index_status: "metadata".to_string(),
+            last_error: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhotoIndexFaceInput {
+    pub frame_ms: Option<i64>,
+    pub detector_face_id: Option<String>,
+    pub bbox_x: f64,
+    pub bbox_y: f64,
+    pub bbox_w: f64,
+    pub bbox_h: f64,
+    pub confidence: Option<f64>,
+    pub embedding_model: Option<String>,
+    pub embedding: Option<Vec<f32>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PhotoIndexResult {
+    pub task_id: Option<String>,
+    pub file_uuid: Option<String>,
+    pub ino: Option<u64>,
+    pub size: Option<u64>,
+    pub modified_at: Option<i64>,
+    pub status: Option<String>,
+    pub error: Option<String>,
+    pub image_embedding_model: Option<String>,
+    pub image_embedding: Option<Vec<f32>>,
+    pub perceptual_hash: Option<String>,
+    #[serde(default)]
+    pub faces: Vec<PhotoIndexFaceInput>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoIndexApplySummary {
+    pub asset: PhotoAsset,
+    pub face_count: usize,
+    pub cluster_keys: Vec<String>,
+    pub similarity_group_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PhotoAssetQuery {
+    pub media_type: Option<String>,
+    pub q: Option<String>,
+    pub file_uuids: Vec<String>,
+    pub camera: Option<String>,
+    pub cameras: Vec<String>,
+    pub camera_match_all: bool,
+    pub place: Option<String>,
+    pub places: Vec<String>,
+    pub place_match_all: bool,
+    pub gps_bounds: Option<PhotoGpsBounds>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub dir_prefixes: Vec<String>,
+    pub person_ids: Vec<i64>,
+    pub person_match_all: bool,
+    pub person_id_groups: Vec<Vec<i64>>,
+    pub cluster_ids: Vec<i64>,
+    pub cluster_keys: Vec<String>,
+    pub album_id: Option<i64>,
+    pub album_owner_uid: Option<u32>,
+    pub index_uid: Option<u32>,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PhotoGpsBounds {
+    pub min_lat: f64,
+    pub max_lat: f64,
+    pub min_lon: f64,
+    pub max_lon: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PhotoUserIndexSettings {
+    pub uid: u32,
+    pub mode: String,
+    pub directory_rules: HashMap<String, bool>,
+    pub extension_rules: HashMap<String, bool>,
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoPerson {
+    pub id: i64,
+    pub display_name: String,
+    pub is_unnamed: bool,
+    pub normalized_name: String,
+    pub aliases: Vec<String>,
+    pub primary_cluster_id: Option<i64>,
+    pub representative_face_id: Option<i64>,
+    pub cluster_ids: Vec<i64>,
+    pub cluster_keys: Vec<String>,
+    pub asset_count: i64,
+    pub face_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoPersonGroup {
+    pub id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub parent_group_ids: Vec<i64>,
+    pub child_group_ids: Vec<i64>,
+    pub members: Vec<i64>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoFaceCluster {
+    pub id: i64,
+    pub cluster_key: String,
+    pub representative_asset_id: Option<i64>,
+    pub representative_face_id: Option<i64>,
+    pub embedding_model: Option<String>,
+    pub face_count: i64,
+    pub asset_count: i64,
+    pub status: String,
+    pub person_id: Option<i64>,
+    pub person_name: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoAssetFace {
+    pub id: i64,
+    pub asset_id: i64,
+    pub frame_ms: Option<i64>,
+    pub cluster_id: Option<i64>,
+    pub cluster_key: Option<String>,
+    pub effective_cluster_id: Option<i64>,
+    pub effective_cluster_key: Option<String>,
+    pub person_id: Option<i64>,
+    pub person_name: Option<String>,
+    pub person_is_unnamed: bool,
+    pub detector_face_id: Option<String>,
+    pub bbox_x: f64,
+    pub bbox_y: f64,
+    pub bbox_w: f64,
+    pub bbox_h: f64,
+    pub confidence: Option<f64>,
+    pub embedding_model: Option<String>,
+    pub manual_cluster_id: Option<i64>,
+    pub manual_status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoSimilarityItem {
+    pub asset: PhotoAsset,
+    pub score: Option<f64>,
+    pub rank: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoSimilarityGroup {
+    pub id: i64,
+    pub group_key: String,
+    pub reason: String,
+    pub time_window_seconds: Option<i64>,
+    pub representative_asset_id: Option<i64>,
+    pub score: Option<f64>,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub items: Vec<PhotoSimilarityItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PhotoAlbum {
+    pub id: i64,
+    pub owner_uid: u32,
+    pub title: String,
+    pub description: Option<String>,
+    pub cover_asset_id: Option<i64>,
+    pub item_count: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+pub struct PhotoStore {
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
+    /// Reads run on their own connection so they never queue behind
+    /// the writer's mutex (see `reader`).
+    read_conn: Mutex<Connection>,
+}
+
+impl PhotoStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
+    /// Lock the read-only connection.
+    ///
+    /// In WAL mode readers never block on the writer — but only if they do
+    /// not share the writer's `Mutex`. Routing the read paths here keeps a
+    /// long write (a transcript upsert, an index result, a queue claim) from
+    /// stalling every concurrent read behind it.
+    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.read_conn.lock().unwrap()
+    }
+
+    /// Schema and PRAGMAs are owned by [`Database`].
+    pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let read_conn = db.open_reader()?;
+        Ok(Self {
+            db,
+            read_conn: Mutex::new(read_conn),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode};
+    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::stores::media_metadata::{MediaMetadata, MediaMetadataStore};
+    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
+    use std::time::SystemTime;
+
+    /// The three stores an asset spans: its inode (path/name), its content
+    /// metadata, and the photo row itself.
+    struct Fixture {
+        store: PhotoStore,
+        media: MediaMetadataStore,
+        inodes: SqliteMetadataStore,
+    }
+
+    fn fixture() -> Fixture {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let inodes = SqliteMetadataStore::new(db.clone()).unwrap();
+        // Directories created by `ensure_dir` must not collide with the small
+        // inode numbers tests hand-pick for their assets.
+        inodes.set_next_inode(1_000_000).unwrap();
+        Fixture {
+            store: PhotoStore::new(db.clone()).unwrap(),
+            media: MediaMetadataStore::new(db).unwrap(),
+            inodes,
+        }
+    }
+
+    fn test_inode(id: u64, kind: FileKind, file_uuid: Option<String>, size: u64) -> Inode {
+        Inode {
+            id,
+            parent_id: 0,
+            name: String::new(),
+            kind,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid,
+            size,
+            atime: SystemTime::UNIX_EPOCH,
+            mtime: SystemTime::UNIX_EPOCH,
+            ctime: SystemTime::UNIX_EPOCH,
+            crtime: SystemTime::UNIX_EPOCH,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(crate::common::inode::StorageMode::Object),
+        }
+    }
+
+    impl Fixture {
+        /// Create the directories of `path`, returning the ino of the last one.
+        fn ensure_dir(&self, path: &str) -> u64 {
+            let mut current = ROOT_INODE;
+            for part in path.split('/').filter(|p| !p.is_empty()) {
+                current = match self.inodes.lookup(current, part).unwrap() {
+                    Some(ino) => ino,
+                    None => {
+                        let ino = self.inodes.next_inode().unwrap();
+                        self.inodes
+                            .save_inode(Arc::new(test_inode(ino, FileKind::Directory, None, 0)))
+                            .unwrap();
+                        self.inodes.link_child(current, part, ino).unwrap();
+                        ino
+                    }
+                };
+            }
+            current
+        }
+
+        /// Seed the inode, the content metadata and the photo row for `asset`,
+        /// the way ingest does in production.
+        fn seed(
+            &self,
+            asset: PhotoAssetUpsert,
+        ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
+            let dir = match asset.virtual_path.rfind('/') {
+                Some(0) | None => "/".to_string(),
+                Some(idx) => asset.virtual_path[..idx].to_string(),
+            };
+            let parent = self.ensure_dir(&dir);
+            if self.inodes.get_inode(asset.ino)?.is_none() {
+                self.inodes.save_inode(Arc::new(test_inode(
+                    asset.ino,
+                    FileKind::File,
+                    Some(asset.file_uuid.clone()),
+                    asset.size,
+                )))?;
+                self.inodes
+                    .link_child(parent, &asset.filename, asset.ino)?;
+            }
+            let now = unix_now();
+            self.media.upsert(&MediaMetadata {
+                file_uuid: asset.file_uuid.clone(),
+                ino: asset.ino,
+                virtual_path: asset.virtual_path.clone(),
+                filename: asset.filename.clone(),
+                media_type: asset.media_type.clone(),
+                mime: asset.mime.clone(),
+                extension: asset.extension.clone(),
+                size: asset.size,
+                width: asset.width,
+                height: asset.height,
+                duration_ms: asset.duration_ms,
+                captured_at: asset.captured_at.clone(),
+                modified_at: asset.modified_at,
+                gps_lat: asset.gps_lat,
+                gps_lon: asset.gps_lon,
+                gps_alt: asset.gps_alt,
+                place_label: asset.place_label.clone(),
+                full_address: asset.full_address.clone(),
+                postal_code: asset.postal_code.clone(),
+                camera_make: asset.camera_make.clone(),
+                camera_model: asset.camera_model.clone(),
+                lens_model: asset.lens_model.clone(),
+                iso: asset.iso.clone(),
+                f_number: asset.f_number.clone(),
+                exposure_time: asset.exposure_time.clone(),
+                focal_length: asset.focal_length.clone(),
+                orientation: asset.orientation.clone(),
+                raw_metadata: None,
+                extracted_at: Some(now),
+                updated_at: now,
+            })?;
+            self.store.upsert_asset(asset)
+        }
+    }
+
+    fn test_asset_upsert(file_uuid: &str, ino: u64, filename: &str) -> PhotoAssetUpsert {
+        PhotoAssetUpsert {
+            file_uuid: file_uuid.to_string(),
+            ino,
+            virtual_path: format!("/photos/{filename}"),
+            filename: filename.to_string(),
+            media_type: "image".to_string(),
+            mime: Some("image/jpeg".to_string()),
+            extension: "jpg".to_string(),
+            size: 2048,
+            width: Some(1600),
+            height: Some(1200),
+            duration_ms: None,
+            captured_at: Some("2026-07-06T12:00:00Z".to_string()),
+            modified_at: Some(1_783_334_400),
+            gps_lat: None,
+            gps_lon: None,
+            gps_alt: None,
+            place_label: None,
+            full_address: None,
+            postal_code: None,
+            camera_make: None,
+            camera_model: None,
+            lens_model: None,
+            iso: None,
+            f_number: None,
+            exposure_time: None,
+            focal_length: None,
+            orientation: None,
+            photo_index_status: "metadata".to_string(),
+            last_error: None,
+        }
+    }
+
+    #[test]
+    fn asset_paths_follow_the_inode_tree() {
+        let fx = fixture();
+        let mut inside = test_asset_upsert("uuid-inside", 11, "a.jpg");
+        inside.virtual_path = "/trips/2026/a.jpg".to_string();
+        let mut nested = test_asset_upsert("uuid-nested", 12, "b.jpg");
+        nested.virtual_path = "/trips/2026/day1/b.jpg".to_string();
+        let mut sibling = test_asset_upsert("uuid-sibling", 13, "c.jpg");
+        sibling.virtual_path = "/trips/2026-old/c.jpg".to_string();
+        let mut elsewhere = test_asset_upsert("uuid-elsewhere", 14, "d.jpg");
+        elsewhere.virtual_path = "/other/d.jpg".to_string();
+        for asset in [inside, nested, sibling, elsewhere] {
+            fx.seed(asset).unwrap();
+        }
+        assert_eq!(fx.store.count_assets_under_path("/trips/2026").unwrap(), 2);
+
+        // Renaming the directory in the tree is enough: paths are derived.
+        let trips = fx.inodes.lookup(ROOT_INODE, "trips").unwrap().unwrap();
+        fx.inodes
+            .rename_entry(trips, "2026", trips, "2027")
+            .unwrap();
+
+        let mut paths: Vec<(String, String)> = fx
+            .store
+            .list_all_assets()
+            .unwrap()
+            .into_iter()
+            .map(|asset| (asset.file_uuid, asset.virtual_path))
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![
+                ("uuid-elsewhere".to_string(), "/other/d.jpg".to_string()),
+                ("uuid-inside".to_string(), "/trips/2027/a.jpg".to_string()),
+                ("uuid-nested".to_string(), "/trips/2027/day1/b.jpg".to_string()),
+                ("uuid-sibling".to_string(), "/trips/2026-old/c.jpg".to_string()),
+            ]
+        );
+        assert_eq!(fx.store.count_assets_under_path("/trips/2026").unwrap(), 0);
+        assert_eq!(fx.store.count_assets_under_path("/trips/2027").unwrap(), 2);
+
+        // Directory filter uses the derived paths too.
+        let under = fx
+            .store
+            .list_assets(PhotoAssetQuery {
+                dir_prefixes: vec!["/trips/2027".to_string()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(under.len(), 2);
+        let listed = fx.store.get_asset(11).unwrap().unwrap();
+        assert_eq!(listed.filename, "a.jpg");
+        assert_eq!(listed.id, 11);
+    }
+
+    #[test]
+    fn geocode_metadata_is_persisted_on_photo_assets() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut input = test_asset_upsert("tokyo", 100, "tokyo.jpg");
+        input.gps_lat = Some(35.685_175);
+        input.gps_lon = Some(139.752_8);
+        let asset = fx.seed(input).unwrap();
+        assert!(asset.full_address.is_none());
+
+        let cache_key = geocode_cache_key(35.685_175, 139.752_8);
+        store
+            .upsert_geocode_metadata(&PhotoGeocodeMetadata {
+                cache_key,
+                place_label: Some("東京都千代田区".to_string()),
+                full_address: Some("東京都千代田区千代田1-1".to_string()),
+                postal_code: Some("100-8111".to_string()),
+            })
+            .unwrap();
+
+        let updated = store.get_asset(asset.id).unwrap().unwrap();
+        assert_eq!(updated.place_label.as_deref(), Some("東京都千代田区"));
+        assert_eq!(
+            updated.full_address.as_deref(),
+            Some("東京都千代田区千代田1-1")
+        );
+        assert_eq!(updated.postal_code.as_deref(), Some("100-8111"));
+        assert!(store.list_place_geocode_candidates().unwrap().is_empty());
+    }
+
+    #[test]
+    fn person_match_all_requires_every_person_in_the_same_asset() {
+        let fx = fixture();
+        let store = &fx.store;
+        let together = fx.seed(test_asset_upsert("together", 101, "together.jpg"))
+            .unwrap();
+        let alice_only = fx.seed(test_asset_upsert("alice", 102, "alice.jpg"))
+            .unwrap();
+        let bob_only = fx.seed(test_asset_upsert("bob", 103, "bob.jpg"))
+            .unwrap();
+
+        let now = unix_now();
+        let conn = store.writer();
+        conn.execute(
+            "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('alice-cluster', ?1, ?1)",
+            params![now],
+        )
+        .unwrap();
+        let alice_cluster = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('bob-cluster', ?1, ?1)",
+            params![now],
+        )
+        .unwrap();
+        let bob_cluster = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO photo_people (display_name, normalized_name, created_at, updated_at) VALUES ('Alice', 'alice', ?1, ?1)",
+            params![now],
+        )
+        .unwrap();
+        let alice = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO photo_people (display_name, normalized_name, created_at, updated_at) VALUES ('Bob', 'bob', ?1, ?1)",
+            params![now],
+        )
+        .unwrap();
+        let bob = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (?1, ?2, ?3)",
+            params![alice, alice_cluster, now],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (?1, ?2, ?3)",
+            params![bob, bob_cluster, now],
+        )
+        .unwrap();
+        for (asset_id, cluster_id) in [
+            (together.id, alice_cluster),
+            (together.id, alice_cluster),
+            (together.id, bob_cluster),
+            (alice_only.id, alice_cluster),
+            (bob_only.id, bob_cluster),
+        ] {
+            conn.execute(
+                "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at) VALUES (?1, ?2, 0.1, 0.1, 0.2, 0.2, ?3, ?3)",
+                params![asset_id, cluster_id, now],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let any = store
+            .list_assets(PhotoAssetQuery {
+                person_ids: vec![alice, bob],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(any.len(), 3);
+
+        let all = store
+            .list_assets(PhotoAssetQuery {
+                person_ids: vec![alice, bob],
+                person_match_all: true,
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].file_uuid, "together");
+
+        let grouped_all = store
+            .list_assets(PhotoAssetQuery {
+                person_id_groups: vec![vec![alice], vec![bob]],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(grouped_all.len(), 1);
+        assert_eq!(grouped_all[0].file_uuid, "together");
+    }
+
+    #[test]
+    fn combined_metadata_filters_support_partial_place_or_camera_and_date_range() {
+        let fx = fixture();
+        let store = &fx.store;
+
+        let mut chiba = test_asset_upsert("chiba", 201, "chiba.jpg");
+        chiba.camera_make = Some("nubia".to_string());
+        chiba.camera_model = Some("nubia Z80 Ultra".to_string());
+        chiba.place_label = Some("日本, 千葉県, 千葉市, 千葉港".to_string());
+        chiba.captured_at = Some("2026-05-10T12:00:00Z".to_string());
+        fx.seed(chiba).unwrap();
+
+        let mut kanagawa = test_asset_upsert("kanagawa", 202, "kanagawa.jpg");
+        kanagawa.camera_make = Some("Apple".to_string());
+        kanagawa.camera_model = Some("iPhone 16 Pro".to_string());
+        kanagawa.place_label = Some("日本, 神奈川県, 横浜市".to_string());
+        kanagawa.captured_at = Some("2026-06-10T12:00:00Z".to_string());
+        fx.seed(kanagawa).unwrap();
+
+        let mut tokyo = test_asset_upsert("tokyo", 203, "tokyo.jpg");
+        tokyo.camera_make = Some("nubia".to_string());
+        tokyo.camera_model = Some("nubia Z80 Ultra".to_string());
+        tokyo.place_label = Some("日本, 東京都".to_string());
+        tokyo.captured_at = Some("2025-05-10T12:00:00Z".to_string());
+        fx.seed(tokyo).unwrap();
+
+        let place_or_camera_or = store
+            .list_assets(PhotoAssetQuery {
+                cameras: vec!["nubia Z80 Ultra".into(), "iPhone 16 Pro".into()],
+                places: vec!["千葉県".into(), "神奈川県".into()],
+                date_from: Some("2026-01-01".into()),
+                date_to: Some("2026-12-31".into()),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            place_or_camera_or
+                .iter()
+                .map(|asset| asset.file_uuid.as_str())
+                .collect::<HashSet<_>>(),
+            HashSet::from(["chiba", "kanagawa"])
+        );
+
+        let camera_terms_all = store
+            .list_assets(PhotoAssetQuery {
+                cameras: vec!["nubia".into(), "Z80".into()],
+                camera_match_all: true,
+                places: vec!["千葉".into()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(camera_terms_all.len(), 1);
+        assert_eq!(camera_terms_all[0].file_uuid, "chiba");
+
+        let rag_candidates_intersect_metadata = store
+            .list_assets(PhotoAssetQuery {
+                file_uuids: vec!["chiba".into(), "tokyo".into()],
+                places: vec!["千葉県".into()],
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(rag_candidates_intersect_metadata.len(), 1);
+        assert_eq!(rag_candidates_intersect_metadata[0].file_uuid, "chiba");
+    }
+
+    #[test]
+    fn load_similarity_items_reads_score_after_all_asset_columns() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
+            .unwrap();
+        let now = unix_now();
+        let conn = store.writer();
+        conn.execute(
+            r#"
+            INSERT INTO photo_similarity_groups (
+                group_key, reason, time_window_seconds, representative_asset_id,
+                score, status, created_at, updated_at
+            ) VALUES ('test-group', 'near_duplicate', 60, ?1, 0.87, 'pending', ?2, ?2)
+            "#,
+            rusqlite::params![asset.id, now],
+        )
+        .unwrap();
+        let group_id = conn.last_insert_rowid();
+        conn.execute(
+            r#"
+            INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
+            VALUES (?1, ?2, 0.87, 2, ?3)
+            "#,
+            rusqlite::params![group_id, asset.id, now],
+        )
+        .unwrap();
+
+        let items = load_similarity_items(&conn, group_id).unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].asset.derivative_status, "pending");
+        assert_eq!(items[0].score, Some(0.87));
+        assert_eq!(items[0].rank, Some(2));
+    }
+
+    #[test]
+    fn refresh_similarity_does_not_create_mirrored_duplicate_groups() {
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("dup-a", 401, "dup-a.jpg"))
+            .unwrap();
+        let second = fx.seed(test_asset_upsert("dup-b", 402, "dup-b.jpg"))
+            .unwrap();
+        {
+            let conn = store.writer();
+            conn.execute(
+                "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
+                [],
+            )
+            .unwrap();
+        }
+
+        let first_group = store.refresh_similarity_for_asset_by_id(first.id).unwrap();
+        assert!(first_group.is_some());
+        // 逆方向 (2 に対する類似として 1) は既存グループに包含されるので再利用される
+        let second_group = store.refresh_similarity_for_asset_by_id(second.id).unwrap();
+        assert_eq!(second_group, first_group);
+
+        let conn = store.writer();
+        let pending: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, 1);
+    }
+
+    #[test]
+    fn prune_removes_mirrored_duplicate_similarity_groups() {
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("mirror-a", 501, "mirror-a.jpg"))
+            .unwrap();
+        let second = fx.seed(test_asset_upsert("mirror-b", 502, "mirror-b.jpg"))
+            .unwrap();
+        let now = unix_now();
+        {
+            let conn = store.writer();
+            conn.execute(
+                "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
+                [],
+            )
+            .unwrap();
+            // 双方向登録で残ってしまった鏡像グループを再現する
+            for (key, representative, other) in [
+                ("mirror-group-a", first.id, second.id),
+                ("mirror-group-b", second.id, first.id),
+            ] {
+                conn.execute(
+                    r#"
+                    INSERT INTO photo_similarity_groups (
+                        group_key, reason, time_window_seconds, representative_asset_id,
+                        score, status, created_at, updated_at
+                    ) VALUES (?1, 'near_duplicate', 3600, ?2, 0.9, 'pending', ?3, ?3)
+                    "#,
+                    params![key, representative, now],
+                )
+                .unwrap();
+                let group_id = conn.last_insert_rowid();
+                for (asset_id, rank) in [(representative, 0), (other, 1)] {
+                    conn.execute(
+                        r#"
+                        INSERT INTO photo_similarity_items (group_id, asset_id, score, rank, created_at)
+                        VALUES (?1, ?2, 0.9, ?3, ?4)
+                        "#,
+                        params![group_id, asset_id, rank, now],
+                    )
+                    .unwrap();
+                }
+            }
+        }
+
+        let groups = store.list_similarity_groups(None, 10).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].items.len(), 2);
+    }
+
+    #[test]
+    fn photo_album_crud_preserves_order_and_isolates_owners() {
+        let fx = fixture();
+        let store = &fx.store;
+        let first = fx.seed(test_asset_upsert("album-first", 301, "first.jpg"))
+            .unwrap();
+        let second = fx.seed(test_asset_upsert("album-second", 302, "second.jpg"))
+            .unwrap();
+
+        let album = store
+            .create_album(1000, "旅行".to_string(), Some("夏休み".to_string()))
+            .unwrap();
+        assert_eq!(album.item_count, 0);
+        assert!(store.get_album(album.id, 2000).unwrap().is_none());
+        assert!(store.list_albums(2000, 20, 0).unwrap().is_empty());
+
+        assert_eq!(
+            store
+                .add_album_items(album.id, 1000, &[second.id, first.id, second.id])
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store.add_album_items(album.id, 1000, &[second.id]).unwrap(),
+            0
+        );
+        let assets = store.list_album_assets(album.id, 1000, 20, 0).unwrap();
+        assert_eq!(
+            assets.iter().map(|asset| asset.id).collect::<Vec<_>>(),
+            vec![second.id, first.id]
+        );
+        assert_eq!(
+            store.list_album_asset_ids(album.id, 1000).unwrap(),
+            vec![second.id, first.id]
+        );
+        let scoped_assets = store
+            .list_assets(PhotoAssetQuery {
+                album_id: Some(album.id),
+                album_owner_uid: Some(1000),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            scoped_assets
+                .iter()
+                .map(|asset| asset.id)
+                .collect::<HashSet<_>>(),
+            HashSet::from([first.id, second.id])
+        );
+        assert!(store
+            .list_assets(PhotoAssetQuery {
+                album_id: Some(album.id),
+                album_owner_uid: Some(2000),
+                limit: 20,
+                ..Default::default()
+            })
+            .unwrap()
+            .is_empty());
+
+        // No explicit cover set: defaults to the first item in the album.
+        let defaulted = store.get_album(album.id, 1000).unwrap().unwrap();
+        assert_eq!(defaulted.cover_asset_id, Some(second.id));
+
+        let covered = store
+            .set_album_cover(album.id, 1000, Some(first.id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(covered.cover_asset_id, Some(first.id));
+        assert!(store
+            .set_album_cover(album.id, 2000, Some(second.id))
+            .unwrap()
+            .is_none());
+
+        // Clearing the explicit cover falls back to the default again.
+        let cleared = store
+            .set_album_cover(album.id, 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cleared.cover_asset_id, Some(second.id));
+
+        store
+            .set_album_cover(album.id, 1000, Some(second.id))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            store
+                .remove_album_items(album.id, 1000, &[second.id])
+                .unwrap(),
+            1
+        );
+        // Removing the explicit cover falls back to the remaining first item.
+        let after_remove = store.get_album(album.id, 1000).unwrap().unwrap();
+        assert_eq!(after_remove.cover_asset_id, Some(first.id));
+        assert_eq!(after_remove.item_count, 1);
+
+        store.delete_asset(first.id).unwrap();
+        assert_eq!(
+            store.get_album(album.id, 1000).unwrap().unwrap().item_count,
+            0
+        );
+        assert!(store.delete_album(album.id, 1000).unwrap());
+        assert!(store.get_album(album.id, 1000).unwrap().is_none());
+    }
+
+    #[test]
+    fn person_groups_support_multiple_memberships_parents_and_unbounded_depth() {
+        let fx = fixture();
+        let store = &fx.store;
+        let alice = store
+            .create_person("Alice".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        let root_family = store
+            .create_person_group("Family".to_string(), None, Vec::new(), vec![alice.id])
+            .unwrap();
+        let root_friends = store
+            .create_person_group("Friends".to_string(), None, Vec::new(), vec![alice.id])
+            .unwrap();
+        let child = store
+            .create_person_group(
+                "Tokyo".to_string(),
+                None,
+                vec![root_family.id, root_friends.id],
+                Vec::new(),
+            )
+            .unwrap();
+        let grandchild = store
+            .create_person_group("School".to_string(), None, vec![child.id], Vec::new())
+            .unwrap();
+
+        let groups = store.list_person_groups().unwrap();
+        let loaded_child = groups.iter().find(|group| group.id == child.id).unwrap();
+        assert_eq!(
+            loaded_child.parent_group_ids,
+            vec![root_family.id, root_friends.id]
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|group| { group.members.contains(&alice.id) })
+                .count(),
+            2
+        );
+
+        let cycle =
+            store.update_person_group(root_family.id, None, None, Some(vec![grandchild.id]), None);
+        assert!(cycle.is_err());
+        assert!(cycle.unwrap_err().to_string().contains("cycle"));
+
+        assert!(store.delete_person_group(child.id).unwrap());
+        let groups = store.list_person_groups().unwrap();
+        let loaded_grandchild = groups
+            .iter()
+            .find(|group| group.id == grandchild.id)
+            .unwrap();
+        assert!(loaded_grandchild.parent_group_ids.is_empty());
+        assert!(store
+            .list_people()
+            .unwrap()
+            .iter()
+            .any(|person| person.id == alice.id));
+    }
+
+    #[test]
+    fn exclusive_person_group_actions_move_members_between_groups() {
+        let fx = fixture();
+        let store = &fx.store;
+        let alice = store
+            .create_person("Alice".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        let bob = store
+            .create_person("Bob".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        let first = store
+            .create_person_group("First".to_string(), None, Vec::new(), vec![alice.id])
+            .unwrap();
+        let second = store
+            .create_person_group("Second".to_string(), None, Vec::new(), vec![bob.id])
+            .unwrap();
+
+        store
+            .move_people_to_person_group(second.id, vec![alice.id])
+            .unwrap()
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != first.id));
+        let loaded_second = groups.iter().find(|group| group.id == second.id).unwrap();
+        assert!(loaded_second.members.contains(&alice.id));
+        assert!(loaded_second.members.contains(&bob.id));
+
+        let third = store
+            .create_person_group_with_exclusive_members(
+                "Third".to_string(),
+                None,
+                Vec::new(),
+                vec![alice.id, bob.id],
+            )
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != second.id));
+        assert_eq!(
+            groups
+                .iter()
+                .find(|group| group.id == third.id)
+                .unwrap()
+                .members
+                .len(),
+            2
+        );
+
+        let fourth = store
+            .create_person_group("Fourth".to_string(), None, Vec::new(), Vec::new())
+            .unwrap();
+        store
+            .update_person_group_with_exclusive_members(
+                fourth.id,
+                None,
+                None,
+                None,
+                Some(vec![alice.id]),
+            )
+            .unwrap()
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|group| group.members.contains(&alice.id))
+                .count(),
+            1
+        );
+        assert!(groups
+            .iter()
+            .find(|group| group.id == fourth.id)
+            .unwrap()
+            .members
+            .contains(&alice.id));
+        assert!(groups
+            .iter()
+            .find(|group| group.id == third.id)
+            .unwrap()
+            .members
+            .contains(&bob.id));
+
+        store
+            .unassign_people_from_person_groups(vec![bob.id])
+            .unwrap();
+        let groups = store.list_person_groups().unwrap();
+        assert!(groups.iter().all(|group| group.id != third.id));
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|group| group.members.contains(&bob.id))
+                .count(),
+            0
+        );
+
+        let unnamed = store
+            .create_unnamed_person("face_internal".to_string(), Vec::new(), Vec::new())
+            .unwrap();
+        assert!(unnamed.is_unnamed);
+        assert!(!alice.is_unnamed);
+        let renamed = store
+            .update_person(
+                unnamed.id,
+                Some("Named person".to_string()),
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(!renamed.is_unnamed);
+    }
+
+    #[test]
+    fn face_correction_actions_release_connection_before_reloading_results() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert(
+                "face-corrections",
+                501,
+                "face-corrections.jpg",
+            ))
+            .unwrap();
+        let now = unix_now();
+        let (cluster_ids, face_ids) = {
+            let conn = store.writer();
+            let mut cluster_ids = Vec::new();
+            let mut face_ids = Vec::new();
+            for index in 0..3 {
+                conn.execute(
+                    "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES (?1, ?2, ?2)",
+                    params![format!("correction-cluster-{index}"), now],
+                )
+                .unwrap();
+                let cluster_id = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO photo_asset_faces (asset_id, cluster_id, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at) VALUES (?1, ?2, 0.1, 0.1, 0.2, 0.2, ?3, ?3)",
+                    params![asset.id, cluster_id, now],
+                )
+                .unwrap();
+                cluster_ids.push(cluster_id);
+                face_ids.push(conn.last_insert_rowid());
+            }
+            (cluster_ids, face_ids)
+        };
+
+        let confirmed = store
+            .set_face_manual_status(face_ids[0], "confirmed", 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(confirmed.manual_status, "confirmed");
+
+        let moved = store
+            .move_face_to_cluster(face_ids[0], Some(cluster_ids[1]), 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved.effective_cluster_id, Some(cluster_ids[1]));
+
+        let merged = store
+            .merge_clusters(cluster_ids[1], vec![cluster_ids[2]], 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(merged.id, cluster_ids[1]);
+
+        let split = store
+            .split_faces(vec![face_ids[0]], 1000, None)
+            .unwrap()
+            .unwrap();
+        assert_ne!(split.id, cluster_ids[1]);
+        assert_eq!(split.face_count, 1);
+        assert_eq!(store.list_asset_faces(asset.id).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn assigning_a_face_cluster_moves_it_between_people() {
+        let fx = fixture();
+        let store = &fx.store;
+        let now = unix_now();
+        let cluster_id = {
+            let conn = store.writer();
+            conn.execute(
+                "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('movable-cluster', ?1, ?1)",
+                params![now],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+        let alice = store
+            .create_person("Alice".to_string(), Vec::new(), vec![cluster_id])
+            .unwrap();
+        let bob = store
+            .create_person("Bob".to_string(), Vec::new(), vec![cluster_id])
+            .unwrap();
+
+        let people = store.list_people().unwrap();
+        assert!(people
+            .iter()
+            .find(|person| person.id == alice.id)
+            .unwrap()
+            .cluster_ids
+            .is_empty());
+        assert_eq!(
+            people
+                .iter()
+                .find(|person| person.id == bob.id)
+                .unwrap()
+                .cluster_ids,
+            vec![cluster_id]
+        );
+
+        store
+            .assign_cluster_to_person(alice.id, cluster_id, "confirmed")
+            .unwrap();
+        let people = store.list_people().unwrap();
+        assert_eq!(
+            people
+                .iter()
+                .find(|person| person.id == alice.id)
+                .unwrap()
+                .cluster_ids,
+            vec![cluster_id]
+        );
+        assert!(people
+            .iter()
+            .find(|person| person.id == bob.id)
+            .unwrap()
+            .cluster_ids
+            .is_empty());
+    }
+
+    #[test]
+    fn perceptual_similarity_requires_hash_gate_for_phash() {
+        assert!(perceptual_similarity_score(
+            "phash64:ffffffffffffffff",
+            "phash64:0000000000000000",
+            Some(1.0),
+        )
+        .is_none());
+
+        assert!(perceptual_similarity_score(
+            "phash64:ffffffffffffffff",
+            "phash64:fffffffffffffff0",
+            None,
+        )
+        .is_some());
+
+        assert!(perceptual_similarity_score(
+            "phash64:ffffffffffffffff",
+            "phash64:ffffffffffffff00",
+            None,
+        )
+        .is_none());
+
+        assert!(perceptual_similarity_score(
+            "phash64:ffffffffffffffff",
+            "phash64:ffffffffffffff00",
+            Some(SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+        )
+        .is_some());
+    }
+
+    #[test]
+    fn perceptual_similarity_treats_legacy_hashes_as_strict_only() {
+        assert!(
+            perceptual_similarity_score("ffffffffffffffff", "fffffffffffffffe", None).is_some()
+        );
+        assert!(
+            perceptual_similarity_score("ffffffffffffffff", "fffffffffffffff0", Some(1.0))
+                .is_none()
+        );
+        assert!(hamming_perceptual_hash("ffffffffffffffff", "phash64:ffffffffffffffff").is_none());
+    }
+
+    #[test]
+    fn aspect_ratio_filter_allows_unknowns_and_rejects_clear_mismatch() {
+        assert!(aspect_ratio_similar(Some(4000), Some(3000), None, None));
+        assert!(aspect_ratio_similar(
+            Some(4000),
+            Some(3000),
+            Some(2000),
+            Some(1500)
+        ));
+        assert!(!aspect_ratio_similar(
+            Some(4000),
+            Some(3000),
+            Some(3000),
+            Some(4000)
+        ));
+    }
+}

@@ -1,0 +1,96 @@
+//! Small SQL and string helpers shared by the other modules in here.
+//!
+//! Split out of the former single stores/photo_store.rs (5,401 lines).
+
+use super::*;
+
+pub(super) fn append_placeholders(sql: &mut String, count: usize) {
+    for index in 0..count {
+        if index > 0 {
+            sql.push_str(", ");
+        }
+        sql.push('?');
+    }
+}
+
+pub(super) fn append_text_match_group(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    values: &[String],
+    match_all: bool,
+    columns: &[&str],
+) {
+    if values.is_empty() || columns.is_empty() {
+        return;
+    }
+    sql.push_str(" AND (");
+    for (value_index, value) in values.iter().enumerate() {
+        if value_index > 0 {
+            sql.push_str(if match_all { " AND " } else { " OR " });
+        }
+        sql.push('(');
+        for (column_index, column) in columns.iter().enumerate() {
+            if column_index > 0 {
+                sql.push_str(" OR ");
+            }
+            sql.push_str(column);
+            sql.push_str(" LIKE ?");
+        }
+        sql.push(')');
+        let pattern = like_pattern(value);
+        for _ in columns {
+            params.push(Box::new(pattern.clone()));
+        }
+    }
+    sql.push(')');
+}
+
+pub(super) fn dedupe_strings(values: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for value in values {
+        let value = value.trim().to_string();
+        if value.is_empty() || !seen.insert(value.clone()) {
+            continue;
+        }
+        out.push(value);
+    }
+    out
+}
+
+pub(super) fn clean_string(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+pub(super) fn clean_string_ref(value: Option<&str>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+pub(super) fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+pub(super) fn bool_to_i64(value: bool) -> i64 {
+    if value {
+        1
+    } else {
+        0
+    }
+}
+
+pub(super) fn clean_optional(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+pub(super) fn like_pattern(value: &str) -> String {
+    format!("%{}%", value.replace('%', "\\%").replace('_', "\\_"))
+}

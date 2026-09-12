@@ -1,0 +1,752 @@
+//! Asset rows: upsert, lookup, the big filtered list query, and index results.
+//!
+//! Split out of the former single stores/photo_store.rs (5,401 lines).
+
+use super::*;
+
+impl PhotoStore {
+    pub fn delete_assets_by_ino(
+        &self,
+        ino: u64,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let changed = conn.execute(
+            "DELETE FROM photo_assets WHERE ino = ?1",
+            params![ino as i64],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn delete_asset(
+        &self,
+        asset_id: i64,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let changed = conn.execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?;
+        Ok(changed > 0)
+    }
+
+    pub fn list_all_assets(
+        &self,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(asset_select_sql("ORDER BY id ASC").as_str())?;
+        let assets = stmt
+            .query_map([], map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+
+    /// Register (or refresh) the Photo Explorer row for one file. Content
+    /// metadata is expected to be in `media_metadata` already (the media
+    /// event worker writes it); this only records the photo-specific state
+    /// and applies any cached reverse-geocode result to the content row.
+    pub fn upsert_asset(
+        &self,
+        asset: PhotoAssetUpsert,
+    ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
+        let now = unix_now();
+        let geocode_key = asset
+            .gps_lat
+            .zip(asset.gps_lon)
+            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
+            .map(|(lat, lon)| geocode_cache_key(lat, lon));
+        let conn = self.writer();
+        conn.execute(
+            r#"
+            INSERT INTO photo_assets (
+                ino, blob_id, extension, geocode_cache_key,
+                photo_index_status, last_indexed_at, last_error, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+            ON CONFLICT(ino) DO UPDATE SET
+                blob_id = excluded.blob_id,
+                extension = excluded.extension,
+                geocode_cache_key = excluded.geocode_cache_key,
+                photo_index_status = excluded.photo_index_status,
+                last_indexed_at = excluded.last_indexed_at,
+                last_error = excluded.last_error,
+                updated_at = excluded.updated_at
+            "#,
+            params![
+                asset.ino as i64,
+                asset.file_uuid,
+                asset.extension,
+                geocode_key,
+                asset.photo_index_status,
+                Some(now),
+                asset.last_error,
+                now,
+            ],
+        )?;
+        if let Some(key) = &geocode_key {
+            conn.execute(
+                "UPDATE media_metadata
+                 SET place_label = COALESCE((
+                        SELECT g.place_label FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), place_label),
+                     full_address = COALESCE((
+                        SELECT g.full_address FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), full_address),
+                     postal_code = COALESCE((
+                        SELECT g.postal_code FROM photo_geocode_cache g WHERE g.cache_key = ?1
+                     ), postal_code)
+                 WHERE blob_id = ?2",
+                params![key, asset.file_uuid],
+            )?;
+        }
+        drop(conn);
+        self.get_asset(asset.ino as i64)?
+            .ok_or_else(|| "upserted photo asset not found".into())
+    }
+
+    pub fn get_asset(
+        &self,
+        id: i64,
+    ) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let asset = conn
+            .query_row(
+                asset_select_sql("WHERE ino = ?1").as_str(),
+                params![id],
+                map_asset,
+            )
+            .optional()?;
+        Ok(asset)
+    }
+
+    pub fn get_asset_by_file_uuid(
+        &self,
+        file_uuid: &str,
+    ) -> Result<Option<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let asset = conn
+            .query_row(
+                asset_select_sql("WHERE file_uuid = ?1").as_str(),
+                params![file_uuid],
+                map_asset,
+            )
+            .optional()?;
+        Ok(asset)
+    }
+
+    pub fn list_assets_by_file_uuid(
+        &self,
+        file_uuid: &str,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            asset_select_sql(
+                "WHERE file_uuid = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
+            )
+            .as_str(),
+        )?;
+        let assets = stmt
+            .query_map(params![file_uuid], map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+
+    pub fn list_assets_by_ino(
+        &self,
+        ino: u64,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            asset_select_sql(
+                "WHERE ino = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
+            )
+            .as_str(),
+        )?;
+        let assets = stmt
+            .query_map(params![ino as i64], map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+
+    /// Number of assets whose path is below `dir`. Paths are derived from the
+    /// inode tree, so a directory rename needs no rewrite here; this only lets
+    /// the event worker report how many assets moved.
+    pub fn count_assets_under_path(
+        &self,
+        dir: &str,
+    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let dir = dir.trim_end_matches('/');
+        if dir.is_empty() {
+            return Ok(0);
+        }
+        let conn = self.reader();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM photo_assets a
+             JOIN inode_paths p ON p.ino = a.ino
+             WHERE p.path >= ?1 || '/' AND p.path < ?1 || '0'",
+            params![dir],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as usize)
+    }
+
+    pub fn mark_asset_index_queued(
+        &self,
+        asset_id: i64,
+        task_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        conn.execute(
+            r#"
+            UPDATE photo_assets
+            SET photo_index_status = 'queued',
+                photo_index_task_id = ?1,
+                last_error = NULL,
+                updated_at = ?2
+            WHERE ino = ?3
+            "#,
+            params![task_id, unix_now(), asset_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_asset_orientation(
+        &self,
+        asset_id: i64,
+        orientation: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        conn.execute(
+            "UPDATE media_metadata SET orientation = ?1, updated_at = ?2
+             WHERE blob_id = (SELECT blob_id FROM photo_assets WHERE ino = ?3)",
+            params![orientation, unix_now(), asset_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_asset_derivative_status(
+        &self,
+        asset_id: i64,
+        status: &str,
+        error: Option<&str>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        conn.execute(
+            r#"
+            UPDATE photo_assets
+            SET derivative_status = ?1,
+                derivative_error = ?2,
+                derivative_updated_at = ?3,
+                updated_at = ?3
+            WHERE ino = ?4
+            "#,
+            params![status, error, unix_now(), asset_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn apply_index_result(
+        &self,
+        asset_id: i64,
+        result: PhotoIndexResult,
+    ) -> Result<PhotoIndexApplySummary, Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let now = unix_now();
+
+        let current = tx
+            .query_row(
+                r#"
+                SELECT file_uuid, ino, size, modified_at
+                FROM photo_asset_view
+                WHERE ino = ?1
+                "#,
+                params![asset_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)? as u64,
+                        row.get::<_, i64>(2)? as u64,
+                        row.get::<_, Option<i64>>(3)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or_else(|| "photo asset not found".to_string())?;
+
+        let (current_uuid, current_ino, current_size, current_modified_at) = current;
+        if result
+            .file_uuid
+            .as_ref()
+            .is_some_and(|uuid| uuid != &current_uuid)
+        {
+            return Err("stale photo index result: file_uuid changed".into());
+        }
+        if result.ino.is_some_and(|ino| ino != current_ino) {
+            return Err("stale photo index result: inode changed".into());
+        }
+        if result.size.is_some_and(|size| size != current_size) {
+            return Err("stale photo index result: file size changed".into());
+        }
+        if result.modified_at.is_some()
+            && current_modified_at.is_some()
+            && result.modified_at != current_modified_at
+        {
+            return Err("stale photo index result: modified time changed".into());
+        }
+
+        let old_cluster_ids = distinct_effective_cluster_ids(&tx, asset_id)?;
+        let manual_overrides = load_manual_face_overrides(&tx, asset_id)?;
+        tx.execute(
+            "DELETE FROM photo_asset_faces WHERE asset_id = ?1",
+            params![asset_id],
+        )?;
+
+        let mut affected_cluster_ids = old_cluster_ids;
+        for face in &result.faces {
+            let embedding_blob = face.embedding.as_ref().map(|v| f32_vec_to_blob(v));
+            let cluster_id = if let Some(blob) = embedding_blob.as_ref() {
+                let cluster_id = find_or_create_face_cluster(
+                    &tx,
+                    face.embedding_model.as_deref(),
+                    blob,
+                    asset_id,
+                    now,
+                )?;
+                if !affected_cluster_ids.contains(&cluster_id) {
+                    affected_cluster_ids.push(cluster_id);
+                }
+                Some(cluster_id)
+            } else {
+                None
+            };
+            let detector_face_id = clean_string_ref(face.detector_face_id.as_deref());
+            let manual_override = detector_face_id
+                .as_ref()
+                .and_then(|id| manual_overrides.get(id));
+            let manual_cluster_id = manual_override.and_then(|(cluster_id, _)| *cluster_id);
+            let manual_status = manual_override
+                .map(|(_, status)| status.as_str())
+                .unwrap_or("none");
+            if let Some(cluster_id) = manual_cluster_id {
+                if !affected_cluster_ids.contains(&cluster_id) {
+                    affected_cluster_ids.push(cluster_id);
+                }
+            }
+
+            tx.execute(
+                r#"
+                INSERT INTO photo_asset_faces (
+                    asset_id, frame_ms, cluster_id, detector_face_id,
+                    bbox_x, bbox_y, bbox_w, bbox_h, confidence,
+                    embedding_model, embedding, manual_cluster_id, manual_status, created_at, updated_at
+                ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14
+                )
+                "#,
+                params![
+                    asset_id,
+                    face.frame_ms,
+                    cluster_id,
+                    detector_face_id,
+                    face.bbox_x,
+                    face.bbox_y,
+                    face.bbox_w,
+                    face.bbox_h,
+                    face.confidence,
+                    clean_string_ref(face.embedding_model.as_deref()),
+                    embedding_blob,
+                    manual_cluster_id,
+                    manual_status,
+                    now,
+                ],
+            )?;
+        }
+
+        for cluster_id in affected_cluster_ids {
+            recalculate_face_cluster(&tx, cluster_id, now)?;
+        }
+
+        let status = clean_string(result.status).unwrap_or_else(|| {
+            if result.error.is_some() {
+                "error".to_string()
+            } else {
+                "ready".to_string()
+            }
+        });
+        let image_embedding_blob = result.image_embedding.as_ref().map(|v| f32_vec_to_blob(v));
+        let perceptual_hash = clean_string(result.perceptual_hash);
+        tx.execute(
+            r#"
+            UPDATE photo_assets
+            SET image_embedding_model = ?1,
+                image_embedding = ?2,
+                perceptual_hash = ?3,
+                photo_index_task_id = COALESCE(?4, photo_index_task_id),
+                has_faces = ?5,
+                face_count = ?6,
+                photo_index_status = ?7,
+                last_indexed_at = ?8,
+                last_error = ?9,
+                updated_at = ?8
+            WHERE ino = ?10
+            "#,
+            params![
+                clean_string(result.image_embedding_model),
+                image_embedding_blob,
+                perceptual_hash,
+                clean_string(result.task_id),
+                bool_to_i64(!result.faces.is_empty()),
+                result.faces.len() as i64,
+                status,
+                now,
+                clean_string(result.error),
+                asset_id,
+            ],
+        )?;
+
+        let cluster_keys = load_asset_cluster_keys(&tx, asset_id)?;
+        tx.commit()?;
+        drop(conn);
+
+        let asset = self
+            .get_asset(asset_id)?
+            .ok_or_else(|| "photo asset disappeared after index apply".to_string())?;
+        Ok(PhotoIndexApplySummary {
+            asset,
+            face_count: result.faces.len(),
+            cluster_keys,
+            similarity_group_id: None,
+        })
+    }
+
+    pub fn list_assets(
+        &self,
+        query: PhotoAssetQuery,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = asset_select_sql("WHERE 1 = 1");
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+
+        if let Some(uid) = query.index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+
+        if let Some(media_type) = clean_optional(query.media_type) {
+            sql.push_str(" AND media_type = ?");
+            params.push(Box::new(media_type));
+        }
+
+        let file_uuids = dedupe_strings(query.file_uuids);
+        if !file_uuids.is_empty() {
+            sql.push_str(" AND file_uuid IN (");
+            append_placeholders(&mut sql, file_uuids.len());
+            sql.push(')');
+            for file_uuid in file_uuids {
+                params.push(Box::new(file_uuid));
+            }
+        }
+
+        if let (Some(album_id), Some(owner_uid)) = (query.album_id, query.album_owner_uid) {
+            sql.push_str(
+                " AND id IN (
+                    SELECT i.asset_id
+                    FROM photo_album_items i
+                    JOIN photo_albums album ON album.id = i.album_id
+                    WHERE i.album_id = ? AND album.owner_uid = ?
+                )",
+            );
+            params.push(Box::new(album_id));
+            params.push(Box::new(owner_uid as i64));
+        }
+
+        if let Some(date_from) = clean_optional(query.date_from)
+            .as_deref()
+            .and_then(capture_epoch)
+        {
+            sql.push_str(" AND captured_at >= ?");
+            params.push(Box::new(date_from));
+        }
+
+        if let Some(date_to) = clean_optional(query.date_to)
+            .as_deref()
+            .and_then(capture_epoch_upper_bound)
+        {
+            sql.push_str(" AND captured_at <= ?");
+            params.push(Box::new(date_to));
+        }
+
+        let mut cameras = dedupe_strings(query.cameras);
+        if let Some(camera) = clean_optional(query.camera) {
+            cameras.push(camera);
+        }
+        cameras = dedupe_strings(cameras);
+        append_text_match_group(
+            &mut sql,
+            &mut params,
+            &cameras,
+            query.camera_match_all,
+            &["camera_make", "camera_model", "lens_model"],
+        );
+
+        let mut places = dedupe_strings(query.places);
+        if let Some(place) = clean_optional(query.place) {
+            places.push(place);
+        }
+        places = dedupe_strings(places);
+        append_text_match_group(
+            &mut sql,
+            &mut params,
+            &places,
+            query.place_match_all,
+            &["place_label", "full_address", "postal_code", "virtual_path"],
+        );
+
+        if let Some(bounds) = query.gps_bounds {
+            sql.push_str(
+                " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND gps_lat >= ? AND gps_lat <= ?",
+            );
+            params.push(Box::new(bounds.min_lat));
+            params.push(Box::new(bounds.max_lat));
+            if bounds.min_lon <= bounds.max_lon {
+                sql.push_str(" AND gps_lon >= ? AND gps_lon <= ?");
+            } else {
+                // The selected area crosses the antimeridian.
+                sql.push_str(" AND (gps_lon >= ? OR gps_lon <= ?)");
+            }
+            params.push(Box::new(bounds.min_lon));
+            params.push(Box::new(bounds.max_lon));
+        }
+
+        let dir_prefixes = normalize_dir_prefixes(query.dir_prefixes);
+        if !dir_prefixes.is_empty() && !dir_prefixes.iter().any(|prefix| prefix == "/") {
+            sql.push_str(" AND (");
+            for (idx, _) in dir_prefixes.iter().enumerate() {
+                if idx > 0 {
+                    sql.push_str(" OR ");
+                }
+                // Range on the inode_paths primary key ('0' is the character
+                // after '/'), instead of a LIKE that cannot use the index.
+                sql.push_str(
+                    "EXISTS (SELECT 1 FROM inode_paths p WHERE p.ino = photo_asset_view.ino
+                             AND (p.path = ? OR (p.path >= ? || '/' AND p.path < ? || '0')))",
+                );
+            }
+            sql.push(')');
+            for prefix in dir_prefixes {
+                let dir = prefix.trim_end_matches('/').to_string();
+                params.push(Box::new(dir.clone()));
+                params.push(Box::new(dir.clone()));
+                params.push(Box::new(dir));
+            }
+        }
+
+        let mut cluster_keys = query.cluster_keys;
+        if let Some(q) = clean_optional(query.q) {
+            sql.push_str(
+                " AND (filename LIKE ? OR virtual_path LIKE ? OR place_label LIKE ? OR full_address LIKE ? OR postal_code LIKE ? OR camera_make LIKE ? OR camera_model LIKE ? OR lens_model LIKE ?)",
+            );
+            let pattern = like_pattern(&q);
+            for _ in 0..8 {
+                params.push(Box::new(pattern.clone()));
+            }
+            cluster_keys.extend(extract_face_keys(&q));
+        }
+
+        let mut person_ids = query.person_ids;
+        person_ids.sort_unstable();
+        person_ids.dedup();
+        if !person_ids.is_empty() {
+            // A photo can contain several faces for one person. Count distinct
+            // people so "all" means every requested person is in the same asset.
+            sql.push_str(" AND id IN (SELECT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND pc.person_id IN (");
+            append_placeholders(&mut sql, person_ids.len());
+            sql.push_str(") GROUP BY f.asset_id");
+            if query.person_match_all {
+                sql.push_str(" HAVING COUNT(DISTINCT pc.person_id) = ?");
+            }
+            sql.push(')');
+            for person_id in &person_ids {
+                params.push(Box::new(*person_id));
+            }
+            if query.person_match_all {
+                params.push(Box::new(person_ids.len() as i64));
+            }
+        }
+
+        // Each group represents one requested person name. A group can contain
+        // several IDs when a partial name or alias is ambiguous; matching every
+        // group means "佐藤 AND 鈴木" without requiring every person named 佐藤.
+        for mut person_id_group in query.person_id_groups {
+            person_id_group.sort_unstable();
+            person_id_group.dedup();
+            if person_id_group.is_empty() {
+                continue;
+            }
+            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND pc.person_id IN (");
+            append_placeholders(&mut sql, person_id_group.len());
+            sql.push_str("))");
+            for person_id in person_id_group {
+                params.push(Box::new(person_id));
+            }
+        }
+
+        if !query.cluster_ids.is_empty() {
+            sql.push_str(" AND id IN (SELECT DISTINCT asset_id FROM photo_asset_faces WHERE manual_status NOT IN ('not_a_face', 'ignored') AND COALESCE(manual_cluster_id, cluster_id) IN (");
+            append_placeholders(&mut sql, query.cluster_ids.len());
+            sql.push_str("))");
+            for cluster_id in query.cluster_ids {
+                params.push(Box::new(cluster_id));
+            }
+        }
+
+        cluster_keys = dedupe_strings(cluster_keys);
+        if !cluster_keys.is_empty() {
+            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND c.cluster_key IN (");
+            append_placeholders(&mut sql, cluster_keys.len());
+            sql.push_str("))");
+            for cluster_key in cluster_keys {
+                params.push(Box::new(cluster_key));
+            }
+        }
+
+        // Sort by the effective capture time: captured_at when present and
+        // parseable, otherwise modified_at. Sorting the raw string instead
+        // would rank every captured asset above every non-captured one and
+        // break the timeline's date ordering.
+        sql.push_str(
+            " ORDER BY COALESCE(captured_at, modified_at, 0) DESC, id DESC LIMIT ? OFFSET ?",
+        );
+        params.push(Box::new(query.limit.clamp(1, 500)));
+        params.push(Box::new(query.offset.max(0)));
+
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let assets = stmt
+            .query_map(params_from_iter(params_ref), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+
+    pub fn list_assets_for_index_catalog(
+        &self,
+        index_uid: Option<u32>,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = asset_select_sql("WHERE 1 = 1");
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        sql.push_str(" ORDER BY virtual_path COLLATE NOCASE ASC, id ASC");
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let assets = stmt
+            .query_map(params_from_iter(params_ref), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(assets)
+    }
+}
+
+pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
+    "id",
+    "file_uuid",
+    "ino",
+    "virtual_path",
+    "filename",
+    "media_type",
+    "mime",
+    "extension",
+    "size",
+    "width",
+    "height",
+    "duration_ms",
+    "captured_at",
+    "modified_at",
+    "gps_lat",
+    "gps_lon",
+    "gps_alt",
+    "place_label",
+    "full_address",
+    "postal_code",
+    "camera_make",
+    "camera_model",
+    "lens_model",
+    "iso",
+    "f_number",
+    "exposure_time",
+    "focal_length",
+    "orientation",
+    "has_faces",
+    "face_count",
+    "photo_index_status",
+    "last_indexed_at",
+    "last_error",
+    "derivative_status",
+    "derivative_error",
+    "derivative_updated_at",
+];
+
+
+pub(super) fn asset_dir_path(path: &str) -> String {
+    let normalized = normalize_index_dir_path(path).unwrap_or_else(|| "/".to_string());
+    match normalized.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(index) => normalized[..index].to_string(),
+    }
+}
+
+pub(super) fn asset_select_sql(tail: &str) -> String {
+    format!(
+        r#"
+        SELECT {}
+        FROM photo_asset_view
+        {tail}
+        "#,
+        asset_select_columns("")
+    )
+}
+
+pub(super) fn asset_select_columns(prefix: &str) -> String {
+    ASSET_SELECT_COLUMNS
+        .iter()
+        .map(|column| format!("{}{}", prefix, column))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset> {
+    Ok(PhotoAsset {
+        id: row.get(0)?,
+        file_uuid: row.get(1)?,
+        ino: row.get::<_, i64>(2)? as u64,
+        virtual_path: row.get(3)?,
+        filename: row.get(4)?,
+        media_type: row.get(5)?,
+        mime: row.get(6)?,
+        extension: row.get(7)?,
+        size: row.get::<_, i64>(8)? as u64,
+        width: row.get(9)?,
+        height: row.get(10)?,
+        duration_ms: row.get(11)?,
+        captured_at: row.get::<_, Option<i64>>(12)?.map(capture_text),
+        modified_at: row.get(13)?,
+        gps_lat: row.get(14)?,
+        gps_lon: row.get(15)?,
+        gps_alt: row.get(16)?,
+        place_label: row.get(17)?,
+        full_address: row.get(18)?,
+        postal_code: row.get(19)?,
+        camera_make: row.get(20)?,
+        camera_model: row.get(21)?,
+        lens_model: row.get(22)?,
+        iso: row.get::<_, Option<f64>>(23)?.map(format_iso),
+        f_number: row.get::<_, Option<f64>>(24)?.map(format_f_number),
+        exposure_time: row.get::<_, Option<f64>>(25)?.map(format_exposure_time),
+        focal_length: row.get::<_, Option<f64>>(26)?.map(format_focal_length),
+        orientation: row.get(27)?,
+        has_faces: row.get::<_, i64>(28)? != 0,
+        face_count: row.get(29)?,
+        photo_index_status: row.get(30)?,
+        last_indexed_at: row.get(31)?,
+        last_error: row.get(32)?,
+        derivative_status: row.get(33)?,
+        derivative_error: row.get(34)?,
+        derivative_updated_at: row.get(35)?,
+    })
+}
