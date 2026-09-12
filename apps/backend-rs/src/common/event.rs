@@ -43,6 +43,13 @@ pub enum FsEvent {
         ino: u64,
         parent_ino: u64,
     },
+    /// Inode metadata changed without touching content or permissions
+    /// (utimens, flags, non-ACL xattrs, WebDAV dead properties). Content
+    /// pipelines (RAG / thumbnails / photo) ignore it; listing clients refresh.
+    AttributesChanged {
+        ino: u64,
+        parent_ino: u64,
+    },
     SummaryUpdate {
         file_uuid: String,
         event: SummaryEvent,

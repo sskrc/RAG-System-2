@@ -194,6 +194,9 @@
 ## Whisper 文字起こしを有効にするか
 #FS_WHISPER_TRANSCRIPTION_ENABLED = "true"
 
+## FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
+#FS_AUDIT_LEVEL = "write"
+
 ## サムネイル生成の並列数 (空=自動)
 #FS_THUMBNAIL_WORKERS = ""
 

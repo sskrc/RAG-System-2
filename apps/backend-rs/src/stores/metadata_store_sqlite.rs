@@ -77,7 +77,9 @@ fn placeholders(n: usize) -> String {
 }
 
 pub struct SqliteMetadataStore {
-    conn: Mutex<Connection>,
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
     /// Second connection used only for reads. In WAL mode readers never block
     /// on the writer, but only if they do not share the writer's `Mutex`; the
     /// heavy `save_inode` transactions otherwise stall every `get_inode`.
@@ -91,19 +93,20 @@ impl SqliteMetadataStore {
         self.read_conn.lock().unwrap()
     }
 
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
     fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap()
+        self.db.writer()
     }
 
     /// Schema and PRAGMAs are owned by [`Database`]; this only opens the
-    /// store's connections and seeds the root inode.
+    /// store's read connection and seeds the root inode.
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
-        let conn = db.open_connection()?;
-        prune_audit_logs(&conn)?;
+        prune_audit_logs(&db.writer())?;
         let read_conn = db.open_reader()?;
 
         let store = Self {
-            conn: Mutex::new(conn),
+            db,
             read_conn: Mutex::new(read_conn),
             last_audit_prune: AtomicI64::new(now_secs()),
         };
@@ -463,7 +466,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn save_inode(&self, inode: Arc<Inode>) -> Result<(), BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
 
         let inline_data: Option<Vec<u8>> = inode.inline_pattern.map(|p| vec![p]);
         // The blob row must exist before the inode can reference it. Size is
@@ -598,7 +601,7 @@ impl MetadataStore for SqliteMetadataStore {
         // visibility set cascade from this row. The blob (and with it the
         // media metadata) goes when no inode references it any more.
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let blob: Option<String> = tx
             .query_row(
                 "SELECT blob_id FROM inodes WHERE ino = ?1",
@@ -642,7 +645,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn link_child(&self, parent: u64, name: &str, child: u64) -> Result<(), BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if Self::entry_child(&tx, parent, name)?.is_some() {
             return Err(format!("'{name}' already exists in directory {parent}").into());
         }
@@ -660,7 +663,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn unlink_child(&self, parent: u64, name: &str) -> Result<Option<u64>, BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some(child) = Self::entry_child(&tx, parent, name)? else {
             return Ok(None);
         };
@@ -687,7 +690,7 @@ impl MetadataStore for SqliteMetadataStore {
             return Ok(());
         }
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some(child) = Self::entry_child(&tx, old_parent, old_name)? else {
             return Err(format!("'{old_name}' not found in directory {old_parent}").into());
         };
@@ -778,7 +781,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn refresh_visibility(&self, from: u64) -> Result<Vec<(u64, u64)>, BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let mut changed = Vec::new();
         let mut seen: HashSet<u64> = HashSet::new();
         // (node, must_propagate): the starting node always pushes its parents,
@@ -811,7 +814,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn rebuild_visibility(&self) -> Result<(), BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute("DELETE FROM inode_visibility", [])?;
         // Deepest directories first so each parent sees finished children.
         let dirs: Vec<u64> = {
@@ -879,7 +882,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn next_inode(&self) -> Result<u64, BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let current: Option<i64> = tx
             .query_row("SELECT next FROM inode_sequence WHERE id = 1", [], |row| {
                 row.get(0)
@@ -921,7 +924,7 @@ impl MetadataStore for SqliteMetadataStore {
 
     fn set_cas_uuid(&self, hash: String, uuid: String) -> Result<(), BoxError> {
         let mut conn = self.writer();
-        let tx = conn.transaction()?;
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         // `hash` now fingerprints `uuid`. Another blob that carried this hash
         // loses it (the hash is UNIQUE); the blob row itself is created if the
         // dedup worker got here before the inode was saved.
@@ -1044,32 +1047,49 @@ impl MetadataStore for SqliteMetadataStore {
     }
 
     fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
-        let conn = self.writer();
-        let ts = entry
-            .timestamp
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64;
-        conn.execute(
-            "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                ts,
-                entry.uid,
-                entry.gid,
-                entry.action,
-                entry.path,
-                entry.status,
-                entry.detail,
-            ],
-        )?;
-        // Retention sweep, at most once per interval, on the writer we hold.
+        self.log_audit_batch(vec![entry])
+    }
+
+    fn log_audit_batch(
+        &self,
+        entries: Vec<crate::common::audit::AuditEntry>,
+    ) -> Result<(), BoxError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for entry in entries {
+                let ts = entry
+                    .timestamp
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs() as i64;
+                stmt.execute(params![
+                    ts,
+                    entry.uid,
+                    entry.gid,
+                    entry.action,
+                    entry.path,
+                    entry.status,
+                    entry.detail,
+                ])?;
+            }
+        }
+        // Retention sweep, at most once per interval, inside the same
+        // transaction on the writer we hold.
         let now = now_secs();
         let last = self.last_audit_prune.load(Ordering::Relaxed);
         if now - last >= AUDIT_PRUNE_INTERVAL_SECS {
             self.last_audit_prune.store(now, Ordering::Relaxed);
-            prune_audit_logs(&conn)?;
+            prune_audit_logs(&tx)?;
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1423,7 +1443,7 @@ mod tests {
 
         // Permissions are stored in their stable lowercase form.
         let stored: Vec<String> = {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             let mut stmt = conn
                 .prepare("SELECT permission FROM acls WHERE ino = 100 ORDER BY permission")
                 .unwrap();
@@ -1559,9 +1579,7 @@ mod tests {
         store.remove_inode(a).unwrap();
         assert!(store.get_inode(f).unwrap().is_none());
         let rows: i64 = store
-            .conn
-            .lock()
-            .unwrap()
+            .writer()
             .query_row("SELECT COUNT(*) FROM inode_paths", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 1, "only the root path remains");
@@ -1692,7 +1710,7 @@ mod tests {
     #[test]
     fn file_uuid_lookup_uses_an_index() {
         let store = store();
-        let conn = store.conn.lock().unwrap();
+        let conn = store.writer();
         let mut stmt = conn
             .prepare("EXPLAIN QUERY PLAN SELECT ino FROM inodes WHERE blob_id = 'x'")
             .unwrap();
@@ -1749,9 +1767,7 @@ mod tests {
         f.size = 123;
         store.save_inode(Arc::new(f)).unwrap();
         let blob_size: i64 = store
-            .conn
-            .lock()
-            .unwrap()
+            .writer()
             .query_row("SELECT size FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(blob_size, 123);
@@ -1764,9 +1780,7 @@ mod tests {
         assert!(store.get_inode_by_uuid("blob-20").unwrap().is_some());
         store.remove_inode(21).unwrap();
         let blobs: i64 = store
-            .conn
-            .lock()
-            .unwrap()
+            .writer()
             .query_row("SELECT COUNT(*) FROM blobs WHERE blob_id = 'blob-20'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(blobs, 0, "orphan blob removed with its last inode");
@@ -1833,7 +1847,7 @@ mod tests {
     fn audit_log_retention_prunes_old_rows() {
         let store = store();
         {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             conn.execute(
                 "INSERT INTO audit_logs (timestamp, uid, gid, action, path, status, detail)
                  VALUES (?1, 0, 0, 'old', '/', 0, NULL), (?2, 0, 0, 'new', '/', 0, NULL)",

@@ -16,3 +16,47 @@ pub struct AuditEntry {
 pub trait AuditStore: Send + Sync {
     fn log_action(&self, entry: AuditEntry) -> Result<(), Box<dyn std::error::Error>>;
 }
+
+/// Which FUSE operations are written to `audit_logs`.
+///
+/// `Write` (default) records operations that change the tree or content
+/// (create / mkdir / unlink / rename / write / setattr / xattr ...). `All`
+/// additionally records read-side operations (lookup / open for read /
+/// read / access), which on a busy mount means one row per syscall.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AuditLevel {
+    Off,
+    #[default]
+    Write,
+    All,
+}
+
+impl AuditLevel {
+    /// Parse the setting value (`off` / `write` / `all`; `write-only` and
+    /// `writes` are accepted as aliases of `write`). Unknown values map to
+    /// the default so a typo in an env file never disables the audit trail.
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "false" | "0" => AuditLevel::Off,
+            "all" | "read" | "reads" | "full" => AuditLevel::All,
+            _ => AuditLevel::Write,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AuditLevel::Off => "off",
+            AuditLevel::Write => "write",
+            AuditLevel::All => "all",
+        }
+    }
+
+    pub fn logs_writes(self) -> bool {
+        self != AuditLevel::Off
+    }
+
+    pub fn logs_reads(self) -> bool {
+        self == AuditLevel::All
+    }
+}

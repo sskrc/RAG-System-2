@@ -32,9 +32,9 @@ fn fs_event_visible(state: &ApiState, uid: u32, event: &crate::common::event::Fs
         | FsEvent::FileDeleted { parent_ino, .. }
         | FsEvent::DirectoryCreated { parent_ino, .. }
         | FsEvent::DirectoryDeleted { parent_ino, .. } => visible(*parent_ino),
-        FsEvent::FileModified { ino, parent_ino } | FsEvent::AclUpdated { ino, parent_ino } => {
-            visible(*ino) || visible(*parent_ino)
-        }
+        FsEvent::FileModified { ino, parent_ino }
+        | FsEvent::AclUpdated { ino, parent_ino }
+        | FsEvent::AttributesChanged { ino, parent_ino } => visible(*ino) || visible(*parent_ino),
         FsEvent::Renamed {
             old_parent_ino,
             new_parent_ino,

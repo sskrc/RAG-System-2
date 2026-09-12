@@ -23,6 +23,8 @@ pub struct AppConfig {
     pub image_ai_processing_enabled: bool,
     pub yomitoku_ocr_enabled: bool,
     pub whisper_transcription_enabled: bool,
+    /// FUSE audit level (`off` / `write` / `all`).
+    pub audit_level: String,
     pub ai_chat_provider: String,
     pub ai_caption_provider: String,
     pub ai_embedding_provider: String,
@@ -68,6 +70,7 @@ impl Default for AppConfig {
             image_ai_processing_enabled: true,
             yomitoku_ocr_enabled: true,
             whisper_transcription_enabled: true,
+            audit_level: crate::common::audit::AuditLevel::default().as_str().to_string(),
             ai_chat_provider: "ollama".to_string(),
             ai_caption_provider: "ollama".to_string(),
             ai_embedding_provider: "flagembedding".to_string(),

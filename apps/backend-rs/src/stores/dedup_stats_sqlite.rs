@@ -5,7 +5,9 @@ use std::error::Error;
 use std::sync::{Arc, Mutex};
 
 pub struct SqliteDedupStatsStore {
-    conn: Mutex<Connection>,
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
     /// Reads run on their own connection so they never queue behind
     /// the writer's mutex (see `reader`).
     read_conn: Mutex<Connection>,
@@ -19,6 +21,12 @@ fn now_secs() -> i64 {
 }
 
 impl SqliteDedupStatsStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
     /// Lock the read-only connection.
     ///
     /// In WAL mode readers never block on the writer — but only if they do
@@ -31,10 +39,9 @@ impl SqliteDedupStatsStore {
 
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn Error>> {
-        let conn = db.open_connection()?;
         let read_conn = db.open_reader()?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            db,
             read_conn: Mutex::new(read_conn),
         })
     }
@@ -46,8 +53,8 @@ impl SqliteDedupStatsStore {
         count: u64,
         events: Vec<DedupEvent>,
     ) -> Result<(), Box<dyn Error>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
 
         tx.execute(
             "INSERT OR REPLACE INTO dedup_stats_global (key, value) VALUES ('saved_bytes', ?)",
@@ -78,8 +85,8 @@ impl DedupStatsStore for SqliteDedupStatsStore {
         path: &str,
         event_type: &str,
     ) -> Result<(), Box<dyn Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?; // Use transaction for atomicity
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?; // Use transaction for atomicity
 
         // 1. Log event
         tx.execute(

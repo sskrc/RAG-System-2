@@ -115,17 +115,14 @@ impl VirtualFS {
                     }
 
                     if new_visible != old_visible && inode.parent_id != 0 {
-                        let affected =
-                            VirtualFS::propagate_visibility(&*self.metadata, inode.parent_id);
-                        for (a_ino, a_parent_ino) in affected {
-                            let _ = self
-                                .event_tx
-                                .send(crate::common::event::FsEvent::AclUpdated {
-                                    ino: a_ino,
-                                    parent_ino: a_parent_ino,
-                                });
-                        }
+                        self.refresh_visibility_from(inode.parent_id);
                     }
+                    // The inode's own permissions changed even when the
+                    // visible-principal set did not (e.g. Write granted).
+                    self.send_event(crate::common::event::FsEvent::AclUpdated {
+                        ino,
+                        parent_ino: inode.parent_id,
+                    });
                 } else {
                     reply.error(libc::ENOENT);
                     return;
@@ -162,12 +159,14 @@ impl VirtualFS {
             return;
         }
 
+        let parent_ino = inode.parent_id;
         inode.xattrs.insert(name_string, value.to_vec());
         if let Err(_) = self.metadata.save_inode(Arc::new(inode)) {
             reply.error(libc::EIO);
             return;
         }
         self.save_metadata();
+        self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
         reply.ok();
     }
 
@@ -218,16 +217,12 @@ impl VirtualFS {
                 }
 
                 if new_visible != old_visible && parent_id != 0 {
-                    let affected = VirtualFS::propagate_visibility(&*self.metadata, parent_id);
-                    for (a_ino, a_parent_ino) in affected {
-                        let _ = self
-                            .event_tx
-                            .send(crate::common::event::FsEvent::AclUpdated {
-                                ino: a_ino,
-                                parent_ino: a_parent_ino,
-                            });
-                    }
+                    self.refresh_visibility_from(parent_id);
                 }
+                self.send_event(crate::common::event::FsEvent::AclUpdated {
+                    ino,
+                    parent_ino: parent_id,
+                });
 
                 self.save_metadata();
                 reply.ok();
@@ -247,11 +242,13 @@ impl VirtualFS {
         let mut inode = (*inode_arc).clone();
 
         if inode.xattrs.remove(name_str).is_some() {
+            let parent_ino = inode.parent_id;
             if let Err(_) = self.metadata.save_inode(Arc::new(inode)) {
                 reply.error(libc::EIO);
                 return;
             }
             self.save_metadata();
+            self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
             reply.ok();
         } else {
             #[cfg(target_os = "linux")]

@@ -245,7 +245,11 @@ pub async fn start_photo_preview_worker(
             FsEvent::PhotoUpdate {
                 event: PhotoEvent::AssetDeleted { file_uuid, .. },
             } => {
-                crate::api::photos::remove_cached_photo_previews(&storage, &file_uuid).await;
+                // Previews are keyed by uuid; another inode (hard link) may
+                // still present the same content.
+                if !crate::util::uuid_still_referenced(metadata.as_ref(), &file_uuid) {
+                    crate::api::photos::remove_cached_photo_previews(&storage, &file_uuid).await;
+                }
             }
             FsEvent::FileCreated { ino, .. }
             | FsEvent::FileModified { ino, .. }

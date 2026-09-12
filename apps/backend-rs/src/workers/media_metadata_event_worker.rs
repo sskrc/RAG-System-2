@@ -36,7 +36,19 @@ pub async fn start_media_metadata_event_worker(
     let (queue_tx, mut queue_rx) = mpsc::channel(MEDIA_EVENT_QUEUE_CAPACITY);
 
     tokio::spawn(async move {
-        while let Ok(event) = event_rx.recv().await {
+        loop {
+            // `Lagged` is recoverable; only `Closed` ends the dispatcher.
+            let event = match event_rx.recv().await {
+                Ok(event) => event,
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    eprintln!(
+                        "Media metadata event worker lagged behind the event bus; {} events dropped",
+                        missed
+                    );
+                    continue;
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            };
             let item = match event {
                 FsEvent::FileCreated { ino, .. }
                 | FsEvent::FileModified { ino, .. }

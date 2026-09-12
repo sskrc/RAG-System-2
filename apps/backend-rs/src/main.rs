@@ -565,6 +565,14 @@ fn main() {
         Arc::new(std::sync::RwLock::new(std::collections::HashSet::new()));
 
     let dedup_secure_verify = config.dedup_secure_verify.unwrap_or(true);
+    // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all, off.
+    // Read-side auditing means one row per lookup/read, so it is opt-in.
+    let audit_level = config
+        .audit_level
+        .as_deref()
+        .map(fs::common::audit::AuditLevel::parse)
+        .unwrap_or_default();
+    println!("FUSE audit level: {}", audit_level.as_str());
 
     // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
     let task_queue_store = Arc::new(
@@ -719,6 +727,7 @@ fn main() {
         dedup_stats_store,
         dedup_secure_verify,
         event_tx,
+        audit_level,
     );
 
     println!("Mounting filesystem at: {}", mountpoint);

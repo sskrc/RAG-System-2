@@ -1039,6 +1039,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 case 'directory_created':
                 case 'file_modified':
                 case 'acl_updated':
+                case 'attributes_changed':
                     if (typeof event.ino !== 'number') break;
                     if (recentlyUploadedInosRef.current.has(event.ino)) {
                         break;

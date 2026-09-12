@@ -2111,7 +2111,7 @@ pub async fn create_directory(
     // 5. Propagate Visibility
     let direct_users = crate::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
     if !direct_users.is_empty() {
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), payload.parent_id);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, payload.parent_id);
     }
 
     // 5. Broadcast Event
@@ -2397,7 +2397,7 @@ pub async fn delete_file(
     // 3. Update Parent
     if inode.parent_id != 0 {
         let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
 
     // 4. Broadcast Event (file targets already emitted their FileDeleted —
@@ -2405,11 +2405,10 @@ pub async fn delete_file(
     if inode.kind == crate::common::inode::FileKind::Directory {
         let _ = state
             .event_tx
-            .send(crate::common::event::FsEvent::FileDeleted {
+            .send(crate::common::event::FsEvent::DirectoryDeleted {
                 ino,
                 parent_ino: inode.parent_id,
                 name: inode.name.clone(),
-                file_uuid: None,
             });
     }
 
@@ -2815,8 +2814,8 @@ pub async fn batch_move_files(
             {
                 continue;
             }
-            crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), old_parent_ino);
-            crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
+            crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
+            crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
 
             // Broadcast Event
             let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {

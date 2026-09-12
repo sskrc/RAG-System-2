@@ -15,9 +15,10 @@
 //! not provided (decision of 2026-09-06): a file that already has tables but no
 //! `user_version` is rejected with a clear error instead of being patched.
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Numbered migrations, applied in order. `user_version` records the last one
 /// applied. While the schema is being redesigned (2026-09) `0001_init.sql` is
@@ -31,6 +32,33 @@ const CONNECTION_PRAGMAS: &str = "PRAGMA foreign_keys = ON;
      PRAGMA busy_timeout = 5000;
      PRAGMA synchronous = NORMAL;
      PRAGMA cache_size = -2000;";
+
+/// How long the shared writer waits for a *foreign* holder of the SQLite
+/// write lock (another process, an operator's `sqlite3` shell). Writers inside
+/// this process are serialized by the `writer()` mutex and never reach the
+/// busy handler. The FUSE dispatch thread runs its metadata writes on this
+/// connection and fuser processes requests one at a time, so a stall here is
+/// a stall of the whole mount: keep it far below the 5 s the other
+/// connections use, and let the caller fail (EIO) rather than freeze.
+const WRITER_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Begin a write transaction on `conn` with `BEGIN IMMEDIATE`.
+///
+/// rusqlite's default `transaction()` is DEFERRED: the write lock is taken at
+/// the first write statement. In WAL mode a transaction that has already read
+/// (`SELECT` then `DELETE`, the shape of `unlink_child` / `rename_entry` /
+/// `link_child` / ...) and then finds another connection committed in between
+/// gets `SQLITE_BUSY_SNAPSHOT` *immediately* — the busy handler is skipped by
+/// design, so `busy_timeout` never helps. Taking the lock up front removes the
+/// snapshot upgrade entirely; any wait happens at BEGIN, under the busy
+/// handler and its (bounded, see `WRITER_BUSY_TIMEOUT`) timeout.
+///
+/// Every store's write transaction goes through here, write-first ones
+/// included: on the single shared writer the lock is held for the same span
+/// either way, and one rule is easier to keep than a per-site classification.
+pub fn begin_write(conn: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
+    conn.transaction_with_behavior(TransactionBehavior::Immediate)
+}
 
 #[derive(Debug)]
 pub enum DatabaseError {
@@ -83,10 +111,14 @@ impl From<std::io::Error> for DatabaseError {
 
 /// One SQLite database file, migrated to the current schema.
 ///
-/// `writer()` is the shared write connection. Stores that still run their
-/// reads and writes over one private connection (photo/media/task/dedup, as of
-/// stage 1) obtain it with `open_connection()`; separating their read paths
-/// onto `open_reader()` connections is stage-2 work.
+/// `writer()` is the *only* write connection in the process: every store
+/// (inodes, photos, media, task queue, dedup stats) writes through it, so two
+/// stores can never race for the SQLite write lock and `SQLITE_BUSY` /
+/// `SQLITE_BUSY_SNAPSHOT` cannot arise between them. Reads run on per-store
+/// `open_reader()` connections, which in WAL mode never wait on the writer.
+///
+/// Do not hold the writer guard while calling into another store: they all
+/// share this one mutex.
 pub struct Database {
     path: PathBuf,
     writer: Mutex<Connection>,
@@ -116,6 +148,7 @@ impl Database {
         conn.execute_batch("PRAGMA journal_mode = WAL;")?;
         Self::configure(&conn)?;
         Self::migrate(&mut conn, &path)?;
+        conn.busy_timeout(WRITER_BUSY_TIMEOUT)?;
         Ok(Self {
             path,
             writer: Mutex::new(conn),
@@ -143,8 +176,9 @@ impl Database {
         self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// A new read/write connection with the standard PRAGMAs. Used by stores
-    /// that keep a private connection for both reads and writes.
+    /// A new read/write connection with the standard PRAGMAs. Production
+    /// stores do not use this any more (they write through `writer()`); it is
+    /// kept for tests and one-off tooling that need an independent writer.
     pub fn open_connection(&self) -> Result<Connection, DatabaseError> {
         let conn = Connection::open(&self.path)?;
         Self::configure(&conn)?;
@@ -255,6 +289,66 @@ mod tests {
         assert!(reader
             .execute("INSERT INTO system_kv (key, value) VALUES ('x', 'y')", [])
             .is_err());
+    }
+
+    /// The failure mode behind `git clone` on the FUSE mount: a DEFERRED
+    /// transaction that reads first is invalidated by a concurrent commit and
+    /// fails at its first write with SQLITE_BUSY_SNAPSHOT, instantly, without
+    /// consulting the busy handler. `begin_write` (IMMEDIATE) cannot be
+    /// invalidated: the competing writer is the one that waits.
+    #[test]
+    fn immediate_write_transactions_are_not_snapshot_invalidated() {
+        let db = Database::open_temp().unwrap();
+        let mut a = db.open_connection().unwrap();
+        let b = db.open_connection().unwrap();
+        b.busy_timeout(Duration::from_millis(20)).unwrap();
+
+        // DEFERRED read-then-write loses to an interleaved commit.
+        let tx = a.transaction().unwrap();
+        let _: i64 = tx
+            .query_row("SELECT COUNT(*) FROM system_kv", [], |r| r.get(0))
+            .unwrap();
+        b.execute("INSERT INTO system_kv (key, value) VALUES ('b1', 'x')", [])
+            .unwrap();
+        let err = tx
+            .execute("INSERT INTO system_kv (key, value) VALUES ('a1', 'x')", [])
+            .unwrap_err();
+        let code = match &err {
+            rusqlite::Error::SqliteFailure(e, _) => e.code,
+            other => panic!("unexpected error {other:?}"),
+        };
+        assert_eq!(code, rusqlite::ErrorCode::DatabaseBusy, "{err}");
+        drop(tx);
+
+        // IMMEDIATE takes the lock up front: the same interleaving now makes
+        // the *other* writer wait (and, with its short timeout, fail), while
+        // this transaction reads, writes and commits untouched.
+        let tx = begin_write(&mut a).unwrap();
+        let _: i64 = tx
+            .query_row("SELECT COUNT(*) FROM system_kv", [], |r| r.get(0))
+            .unwrap();
+        assert!(b
+            .execute("INSERT INTO system_kv (key, value) VALUES ('b2', 'x')", [])
+            .is_err());
+        tx.execute("INSERT INTO system_kv (key, value) VALUES ('a2', 'x')", [])
+            .unwrap();
+        tx.commit().unwrap();
+        let n: i64 = a
+            .query_row("SELECT COUNT(*) FROM system_kv WHERE key IN ('a2','b1')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn writer_busy_timeout_is_bounded() {
+        let db = Database::open_temp().unwrap();
+        let ms: i64 = db
+            .writer()
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ms as u128, WRITER_BUSY_TIMEOUT.as_millis());
     }
 
     #[test]

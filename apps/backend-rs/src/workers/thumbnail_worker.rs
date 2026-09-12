@@ -139,6 +139,17 @@ pub async fn start_thumbnail_worker(
 
         let ino = match event {
             FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => ino,
+            FsEvent::FileDeleted {
+                file_uuid: Some(uuid),
+                ..
+            } => {
+                // Thumbnails are keyed by uuid: only remove them once no
+                // inode (hard link) refers to that content any more.
+                if !crate::util::uuid_still_referenced(metadata.as_ref(), &uuid) {
+                    remove_cached_thumbnails(&storage, &uuid).await;
+                }
+                continue;
+            }
             _ => continue,
         };
 

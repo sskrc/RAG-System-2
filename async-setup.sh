@@ -218,6 +218,7 @@ FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効に�
 FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
+FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cba|true|写真エクスプローラ機能を有効にするか

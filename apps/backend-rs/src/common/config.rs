@@ -158,6 +158,8 @@ pub struct Config {
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
     pub whisper_transcription_enabled: Option<bool>,
+    /// FUSE audit level: `off` / `write` (default) / `all`. See `AuditLevel`.
+    pub audit_level: Option<String>,
     pub ai_chat_provider: Option<String>,
     pub ai_caption_provider: Option<String>,
     pub ai_embedding_provider: Option<String>,
@@ -268,6 +270,10 @@ impl Config {
         let whisper_transcription_enabled = std::env::var("FS_WHISPER_TRANSCRIPTION_ENABLED")
             .ok()
             .and_then(|s| s.parse().ok());
+        let audit_level = std::env::var("FS_AUDIT_LEVEL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let ai_chat_provider = std::env::var("AI_CHAT_PROVIDER").ok();
         let ai_caption_provider = std::env::var("AI_CAPTION_PROVIDER").ok();
         let ai_embedding_provider = std::env::var("AI_EMBEDDING_PROVIDER").ok();
@@ -363,6 +369,7 @@ impl Config {
             image_ai_processing_enabled,
             yomitoku_ocr_enabled,
             whisper_transcription_enabled,
+            audit_level,
             ai_chat_provider,
             ai_caption_provider,
             ai_embedding_provider,

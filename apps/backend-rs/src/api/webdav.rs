@@ -855,6 +855,7 @@ async fn handle_proppatch(
 
     if failed.is_none() {
         staged.ctime = SystemTime::now();
+        let (ino, parent_ino) = (staged.id, staged.parent_id);
         if let Err(e) = state.metadata.save_inode(Arc::new(staged)) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -862,6 +863,10 @@ async fn handle_proppatch(
             )
                 .into_response();
         }
+        // Dead properties changed: announce like any other inode write.
+        let _ = state
+            .event_tx
+            .send(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
 
         if prefer_contains(headers, "return=minimal") {
             return empty_response(StatusCode::NO_CONTENT);
@@ -1906,8 +1911,8 @@ fn move_inode_to_destination(
         .rename_entry(old_parent_ino, &old_name, dest_parent_ino, dest_name)
         .map_err(|e| DavError::internal(e.to_string()))?;
     if old_parent_ino != dest_parent_ino {
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), old_parent_ino);
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
     }
 
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
@@ -2081,15 +2086,7 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
         return;
     }
 
-    let affected = crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), parent_id);
-    for (a_ino, a_parent_ino) in affected {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::AclUpdated {
-                ino: a_ino,
-                parent_ino: a_parent_ino,
-            });
-    }
+    crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
 }
 
 #[cfg(test)]

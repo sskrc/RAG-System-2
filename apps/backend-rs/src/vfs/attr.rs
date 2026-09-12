@@ -1,3 +1,4 @@
+use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
 use crate::def::VirtualFS;
 use crate::inode::FileKind;
@@ -62,6 +63,7 @@ impl VirtualFS {
                 }
 
                 if let Ok(Some(child_ino)) = self.metadata.lookup(parent, name_str) {
+                    self.flush_pending_size_for_ino(child_ino);
                     if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
                         // Visibility Check
                         if self.is_visible(&child_inode, req.uid(), req.gid()) {
@@ -79,6 +81,7 @@ impl VirtualFS {
     }
 
     pub fn getattr(&mut self, req: &Request, ino: u64, reply: ReplyAttr) {
+        self.flush_pending_size_for_ino(ino);
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             if self.is_visible(&inode, req.uid(), req.gid()) {
                 let attr = Self::file_attr(ino, &inode);
@@ -134,7 +137,8 @@ impl VirtualFS {
         }
     }
 
-    pub fn truncate(&mut self, ino: u64, size: u64) -> Result<(), i32> {
+    /// Returns `true` when the content length actually changed.
+    pub fn truncate(&mut self, ino: u64, size: u64) -> Result<bool, i32> {
         let inode_arc = self
             .metadata
             .get_inode(ino)
@@ -143,7 +147,9 @@ impl VirtualFS {
         let inode = (*inode_arc).clone();
 
         if inode.size == size {
-            return Ok(());
+            // POSIX: truncate to the current length still updates mtime/ctime.
+            self.update_content_metadata(ino, None)?;
+            return Ok(false);
         }
 
         if let Some(pattern) = inode.inline_pattern {
@@ -151,12 +157,14 @@ impl VirtualFS {
                 let mut materialized = inode.clone();
                 self.materialize_inline_file(&mut materialized)?;
             } else {
-                return self.update_content_metadata(ino, Some(size));
+                self.update_content_metadata(ino, Some(size))?;
+                return Ok(true);
             }
         }
 
         self.metadata.truncate(ino, size).map_err(|_| libc::EIO)?;
-        self.update_content_metadata(ino, Some(size))
+        self.update_content_metadata(ino, Some(size))?;
+        Ok(true)
     }
 
     pub fn chmod(&mut self, ino: u64, mode: u32) {
@@ -221,6 +229,9 @@ impl VirtualFS {
         flags: Option<u32>,
         reply: ReplyAttr,
     ) {
+        // Sizes still buffered by open write handles must be on the row before
+        // a truncate is applied on top of them or attributes are reported.
+        self.flush_pending_size_for_ino(ino);
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             // Visibility check first
             if !self.is_visible(&inode, req.uid(), req.gid()) {
@@ -256,23 +267,36 @@ impl VirtualFS {
             return;
         }
 
+        // What changed, so the matching FsEvent can be broadcast below. Every
+        // other inode-writing path emits one; setattr used to be silent.
+        let mut permission_changed = false;
+        let mut content_changed = false;
+        let mut attrs_changed = false;
+
         if let Some(m) = mode {
             self.chmod(ino, m);
+            permission_changed = true;
         }
 
         if uid.is_some() || gid.is_some() {
             self.chown(ino, uid, gid);
+            permission_changed = true;
         }
 
         if let Some(s) = size {
-            if let Err(err) = self.truncate(ino, s) {
-                reply.error(err);
-                return;
+            match self.truncate(ino, s) {
+                Ok(true) => content_changed = true,
+                Ok(false) => attrs_changed = true,
+                Err(err) => {
+                    reply.error(err);
+                    return;
+                }
             }
         }
 
         if atime.is_some() || mtime.is_some() {
             self.utimens(ino, atime, mtime);
+            attrs_changed = true;
         }
 
         if ctime.is_some() || crtime.is_some() || flags.is_some() {
@@ -289,14 +313,39 @@ impl VirtualFS {
                     inode.ctime = SystemTime::now();
                 }
                 let _ = self.metadata.save_inode(Arc::new(inode));
+                attrs_changed = true;
             }
         }
 
-        if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-            let attr = Self::file_attr(ino, &inode);
-            reply.attr(&TTL, &attr);
-        } else {
-            reply.error(ENOENT);
+        let inode = match self.metadata.get_inode(ino) {
+            Ok(Some(inode)) => inode,
+            _ => {
+                reply.error(ENOENT);
+                return;
+            }
+        };
+        let parent_ino = inode.parent_id;
+
+        if permission_changed {
+            // mode / owner feed is_visible(); refresh the ghost-visibility
+            // index exactly like setxattr(system.acl) does.
+            if parent_ino != 0 {
+                self.refresh_visibility_from(parent_ino);
+            }
+            self.send_event(FsEvent::AclUpdated { ino, parent_ino });
         }
+        if content_changed {
+            // truncate(2) by path: no release will follow, so announce the
+            // new content here. ftruncate on a write handle is covered by
+            // that handle's release.
+            if !self.has_writable_handle(ino) {
+                self.send_event(FsEvent::FileModified { ino, parent_ino });
+            }
+        } else if attrs_changed && !permission_changed {
+            self.send_event(FsEvent::AttributesChanged { ino, parent_ino });
+        }
+
+        let attr = Self::file_attr(ino, &inode);
+        reply.attr(&TTL, &attr);
     }
 }

@@ -43,6 +43,11 @@ fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
     app.whisper_transcription_enabled = cfg
         .whisper_transcription_enabled
         .unwrap_or(app.whisper_transcription_enabled);
+    if let Some(value) = cfg.audit_level {
+        app.audit_level = crate::common::audit::AuditLevel::parse(&value)
+            .as_str()
+            .to_string();
+    }
     if let Some(value) = cfg.ai_chat_provider {
         app.ai_chat_provider = value;
     }
@@ -238,6 +243,7 @@ pub struct PatchConfig {
     pub image_ai_processing_enabled: Option<bool>,
     pub yomitoku_ocr_enabled: Option<bool>,
     pub whisper_transcription_enabled: Option<bool>,
+    pub audit_level: Option<String>,
     pub ai_chat_provider: Option<String>,
     pub ai_caption_provider: Option<String>,
     pub ai_embedding_provider: Option<String>,
@@ -349,6 +355,14 @@ pub async fn update_config(
     }
     if let Some(val) = payload.whisper_transcription_enabled {
         cfg.whisper_transcription_enabled = Some(val);
+    }
+    if let Some(val) = payload.audit_level {
+        // Normalize so the stored value is always one of off / write / all.
+        cfg.audit_level = Some(
+            crate::common::audit::AuditLevel::parse(&val)
+                .as_str()
+                .to_string(),
+        );
     }
     if let Some(val) = payload.ai_chat_provider {
         cfg.ai_chat_provider = Some(val);

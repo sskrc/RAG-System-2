@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 
 export interface FsEvent {
-    type: 'file_created' | 'file_deleted' | 'file_modified' | 'directory_created' | 'directory_deleted' | 'renamed' | 'acl_updated';
+    type: 'file_created' | 'file_deleted' | 'file_modified' | 'directory_created' | 'directory_deleted' | 'renamed' | 'acl_updated' | 'attributes_changed';
     ino?: number;
     parent_ino?: number;
     name?: string;
@@ -73,7 +73,8 @@ export const useFsWatcher = (currentIno: number, onEvent: (events: FsEvent[]) =>
                     event.old_parent_ino === ino ||
                     event.new_parent_ino === ino ||
                     (event.type === 'file_modified' && event.ino === ino) ||
-                    (event.type === 'acl_updated' && (event.ino === ino || event.parent_ino === ino));
+                    ((event.type === 'acl_updated' || event.type === 'attributes_changed') &&
+                        (event.ino === ino || event.parent_ino === ino));
 
                 if (isAffected) {
                     pendingEventsRef.current.push(event);

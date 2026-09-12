@@ -149,13 +149,13 @@ photo/media/thumbnail の各 event worker は拡張子でフィルタするの�
 
 ### (A) 応急 — IMMEDIATE + 短い予算のバックオフ再試行
 
-- [ ] `db.rs` に書き込み用トランザクションのヘルパ（例 `write_tx(|tx| ...)`）を追加し、`TransactionBehavior::Immediate` で開始する
-- [ ] 同ヘルパに `SQLITE_BUSY` / `SQLITE_BUSY_SNAPSHOT` の指数バックオフ再試行を入れる。
+- ✅ `db.rs` に書き込み用トランザクションのヘルパ（例 `write_tx(|tx| ...)`）を追加し、`TransactionBehavior::Immediate` で開始する — `stores::db::begin_write(&mut conn)` を追加（`BEGIN IMMEDIATE`）。クロージャ形式にしなかったのは、IMMEDIATE なら BEGIN 時点で書き込みロックを取るため本文の再実行が不要で、既存の早期 return を書き換えずに済むから
+- ✅ 同ヘルパに `SQLITE_BUSY` / `SQLITE_BUSY_SNAPSHOT` の指数バックオフ再試行を入れる。 — IMMEDIATE では BUSY_SNAPSHOT は構造的に出ず、BUSY は BEGIN 時に busy handler（SQLite 内蔵の指数バックオフ）で待つ。予算は共有 writer 接続の `busy_timeout` を **500ms** に下げて実現（`WRITER_BUSY_TIMEOUT`）。同一プロセス内の書き手は (B) の Mutex で直列化されるので、この待ちに入るのは他プロセスだけ
       **予算は `busy_timeout` の 5s ではなく 200〜500ms 程度**（FUSE 単一スレッドのため。上「制約」参照）
-- [ ] `metadata_store_sqlite.rs` の read-then-write **6 箇所**をヘルパ経由に置き換える（601 / 645 / 663 / 690 / 781 / 882）
-- [ ] `photo_store.rs` の read-then-write **14 箇所**をヘルパ経由に置き換える
-- [ ] `task_queue_store.rs` の read-then-write **2 箇所**をヘルパ経由に置き換える（228 / 311）
-- [ ] vfs 側は再試行を尽くしたときだけ EIO を返す（現状は 1 回の Err で即 EIO）
+- ✅ `metadata_store_sqlite.rs` の read-then-write **6 箇所**をヘルパ経由に置き換える（601 / 645 / 663 / 690 / 781 / 882） — 全 10 箇所を `begin_write` に統一（write-first も含めた。単一 writer 上ではロック保持時間の差が無く、規約が 1 つの方が保ちやすい）
+- ✅ `photo_store.rs` の read-then-write **14 箇所**をヘルパ経由に置き換える — 全 18 箇所
+- ✅ `task_queue_store.rs` の read-then-write **2 箇所**をヘルパ経由に置き換える（228 / 311） — 全 5 箇所（dedup_stats の 2 箇所も）
+- ✅ vfs 側は再試行を尽くしたときだけ EIO を返す（現状は 1 回の Err で即 EIO） — 待ちはストア側（busy handler 500ms）で行い、それでも Err のときだけ EIO になる。vfs 側のコードは変更なし
 
 write-first の 12 箇所は `busy_timeout` が既に効いているので **(A) の対象外**。
 機械的に全 35 箇所を置換すると、書き込みロックの保持時間だけ伸びて利益がない。
@@ -167,9 +167,9 @@ write-first の 12 箇所は `busy_timeout` が既に効いているので **(A)
 `SQLITE_BUSY_SNAPSHOT` は構造的に発生しない。仕組みは `Database::writer()` として既に存在し、
 [`db.rs:85-89`](../../apps/backend-rs/src/stores/db.rs#L85-L89) が宣言した本来の姿でもある。
 
-- [ ] 各ストアの書き込み経路を `open_connection()` の private コネクションから `Database::writer()` に移す
-- [ ] 読み取り経路は `open_reader()`（WAL の読み取りはライタをブロックしない）に寄せる
-- [ ] 移行後、(A) の再試行ラッパは他プロセス（将来の分離ノード等）に備えた保険として残す
+- ✅ 各ストアの書き込み経路を `open_connection()` の private コネクションから `Database::writer()` に移す — metadata / photo / media / task_queue / dedup_stats の 5 ストアとも `conn: Mutex<Connection>` を `db: Arc<Database>` に置き換え、`writer()` は `db.writer()` を返す。`open_connection()` の本番利用はゼロ（テスト用に残置）。**共有 Mutex なので writer guard を持ったまま他ストアを呼ばないこと**
+- ✅ 読み取り経路は `open_reader()`（WAL の読み取りはライタをブロックしない）に寄せる — 既に各ストアが `reader()`（`open_reader()`）を持っていたので変更不要
+- ✅ 移行後、(A) の再試行ラッパは他プロセス（将来の分離ノード等）に備えた保険として残す — `begin_write` + `WRITER_BUSY_TIMEOUT` として残る
 
 |  | (A) IMMEDIATE + 再試行 | (B) `Database::writer()` に 1 本化 |
 | --- | --- | --- |
@@ -188,13 +188,13 @@ write-first の 12 箇所は `busy_timeout` が既に効いているので **(A)
 ただし [`config_store.rs:114`](../../apps/backend-rs/src/stores/config_store.rs#L114) は `Database` を経由せず
 生の `Connection::open` を使うため、**`busy_timeout` が 0 のまま**。これは独立した実バグ。
 
-- [ ] `config_store.rs` の全 `Connection::open` に `CONNECTION_PRAGMAS` 相当（少なくとも `busy_timeout`）を適用する
+- ✅ `config_store.rs` の全 `Connection::open` に `CONNECTION_PRAGMAS` 相当（少なくとも `busy_timeout`）を適用する — `open_config_connection()` で `busy_timeout = 5000`
 
 ### 回帰テスト
 
-- [ ] `/mnt/rag` 上での `git clone`（ローカルリポジトリ版で 100% 再現するもの）を検証手順に追加
-- [ ] 書き込み負荷（dedup が回る大量ファイル作成）をかけながらの並行 `unlink` を検証手順に追加
-- [ ] 修正後にマウント全体のフリーズが発生していないこと（`unlink` の p99 レイテンシ）を確認
+- ✅ `/mnt/rag` 上での `git clone`（ローカルリポジトリ版で 100% 再現するもの）を検証手順に追加 — 2026-09-12 に rag-system-dev で実施: 30 ファイルのローカルリポジトリを 3 回 clone して 3/3 成功。修正前バイナリでは単純な create→unlink ループでさえ 22 回目で EIO（`unlink_child failed: database is locked`）
+- ✅ 書き込み負荷（dedup が回る大量ファイル作成）をかけながらの並行 `unlink` を検証手順に追加 — 1 MiB × 300 ファイルを書く並行プロセス下で create→unlink 300 回、EIO 0（dedup は未配線なので「dedup が回る負荷」は現状存在しない。下の訂正 #8）
+- ✅ 修正後にマウント全体のフリーズが発生していないこと（`unlink` の p99 レイテンシ）を確認 — create→unlink 500 回: p50 0.66ms / p99 9.0ms / max 17ms。負荷下 300 回: p50 0.79ms / p99 8.1ms / max 24ms
 
 進捗はこのファイルのチェックボックスを 1 件直すごとに ✅ へ更新すること（先回りして付けない）。
 
@@ -265,12 +265,12 @@ FUSE の書き込みチャンクは既定 128KB なので、100MB のファイ�
 
 したがって (A)/(B) と並行して、発生源を削る対策が必要:
 
-- [ ] audit ログを非同期化する（チャネルに投げて別スレッドがバッチ INSERT する）。
+- ✅ audit ログを非同期化する（チャネルに投げて別スレッドがバッチ INSERT する）。 — `VirtualFS` 内の `sync_channel(65536)` → `fuse-audit` スレッドが最大 512 件を 1 トランザクションで INSERT（`MetadataStore::log_audit_batch`）。満杯時はドロップして計数・警告
       FUSE コールバックから同期 DB 書き込みを外すことが本質
-- [ ] 読み取り系（`lookup` / `open` / `read` / `access`）の監査を設定でオフにできるようにする。
+- ✅ 読み取り系（`lookup` / `open` / `read` / `access`）の監査を設定でオフにできるようにする。 — `FS_AUDIT_LEVEL` = off / write(既定) / all。`settings_table`・`docs/settings-reference.toml`・`Config`・`ConfigStore`・`AppConfig`・`/config` API に追加（Web UI のフォームは未追加）。read/write はチャンクごとではなくハンドルごとに 1 行
       `settings_table` に 1 行追加（監査レベル: off / write-only / all、既定は write-only）
-- [ ] `write` の inode 更新を `release` / 一定間隔まで遅延させ、チャンクごとの `UPDATE` をやめる
-- [ ] (B) 実施後に「read 主体のワークロード（`find /mnt/rag`、大きいファイルの連続読み）で
+- ✅ `write` の inode 更新を `release` / 一定間隔まで遅延させ、チャンクごとの `UPDATE` をやめる — ハンドルごとに 1 秒に 1 回 + flush/fsync/release/fallocate と同 inode の getattr/lookup/setattr で強制フラッシュ
+- ✅ (B) 実施後に「read 主体のワークロード（`find /mnt/rag`、大きいファイルの連続読み）で — `find /mnt/rag -maxdepth 3 -type f` は修正前後とも 0.00〜0.01s（98 エントリ）。監査レベル既定 `write` では read 系の INSERT 自体が無くなった
       p99 レイテンシが悪化していないこと」を回帰テストに追加する
 
 ### 訂正表 #7 の更新
@@ -278,3 +278,13 @@ FUSE の書き込みチャンクは既定 128KB なので、100MB のファイ�
 | # | これまでの記述 | 実際 |
 | --- | --- | --- |
 | 7' | 常時の競合相手は `dedup_worker.rs:131` の `record_dedup()` | 不足。`record_dedup()` は dedup 発火時のみ。**量の主役は `log_audit` で、read/lookup/open/access ごとに 1 INSERT**。次に `write` のチャンクごとの `save_inode` |
+| 8 | `dedup_worker.rs:131` の `record_dedup()` が「確認できた常時の競合相手」 | **誤り。** `start_dedup_worker` は初回コミット以来どこからも呼ばれておらず（`VirtualFS` の `dedup_sender` は再帰サイズ計算スレッド行き）、`record_dedup()` は一度も発火していない。競合相手は `log_audit` と `write` ごとの `save_inode`、および photo/media/task の各ストアの private 接続 |
+
+---
+
+## 実施記録 (2026-09-12)
+
+- (A)(B)(C) と追記の 3 項目をすべて実装。書き込み接続は `Database::writer()` の 1 本に統一し、全ストアの書き込みトランザクションは `stores::db::begin_write`（`BEGIN IMMEDIATE`）経由。writer 接続の `busy_timeout` は 500ms（`WRITER_BUSY_TIMEOUT`）。
+- `stores/db.rs` に回帰テスト `immediate_write_transactions_are_not_snapshot_invalidated`（DEFERRED の read-then-write が別接続のコミットで `SQLITE_BUSY` になり、IMMEDIATE ではならないことを実証）と `writer_busy_timeout_is_bounded` を追加。
+- FUSE 監査は非同期化 + `FS_AUDIT_LEVEL`（既定 write）。`write` の inode UPDATE はハンドルごと 1 秒スロットル。
+- 残作業: `FS_AUDIT_LEVEL` の Web UI（UnifiedConfigForm）への露出。dedup を配線する場合は [`vfs-fsevent-audit.md`](./vfs-fsevent-audit.md) B-3 の copy-on-write が先。

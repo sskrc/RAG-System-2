@@ -366,13 +366,21 @@ pub struct PhotoAlbum {
 }
 
 pub struct PhotoStore {
-    conn: Mutex<Connection>,
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
     /// Reads run on their own connection so they never queue behind
     /// the writer's mutex (see `reader`).
     read_conn: Mutex<Connection>,
 }
 
 impl PhotoStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
     /// Lock the read-only connection.
     ///
     /// In WAL mode readers never block on the writer — but only if they do
@@ -385,10 +393,9 @@ impl PhotoStore {
 
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = db.open_connection()?;
         let read_conn = db.open_reader()?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            db,
             read_conn: Mutex::new(read_conn),
         })
     }
@@ -397,7 +404,7 @@ impl PhotoStore {
         &self,
         ino: u64,
     ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let changed = conn.execute(
             "DELETE FROM photo_assets WHERE ino = ?1",
             params![ino as i64],
@@ -409,7 +416,7 @@ impl PhotoStore {
         &self,
         asset_id: i64,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let changed = conn.execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?;
         Ok(changed > 0)
     }
@@ -473,7 +480,7 @@ impl PhotoStore {
         description: Option<String>,
     ) -> Result<PhotoAlbum, Box<dyn std::error::Error + Send + Sync>> {
         let now = unix_now();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             r#"
             INSERT INTO photo_albums (
@@ -494,7 +501,7 @@ impl PhotoStore {
         title: String,
         description: Option<String>,
     ) -> Result<Option<PhotoAlbum>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let changed = conn.execute(
             r#"
             UPDATE photo_albums
@@ -514,7 +521,7 @@ impl PhotoStore {
         album_id: i64,
         owner_uid: u32,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let changed = conn.execute(
             "DELETE FROM photo_albums WHERE id = ?1 AND owner_uid = ?2",
             params![album_id, owner_uid as i64],
@@ -535,8 +542,8 @@ impl PhotoStore {
             .filter(|asset_id| *asset_id > 0 && seen.insert(*asset_id))
             .collect::<Vec<_>>();
 
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if !album_owned_by(&tx, album_id, owner_uid)? {
             return Err("photo album not found".into());
         }
@@ -585,8 +592,8 @@ impl PhotoStore {
         asset_ids.sort_unstable();
         asset_ids.dedup();
 
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if !album_owned_by(&tx, album_id, owner_uid)? {
             return Err("photo album not found".into());
         }
@@ -627,8 +634,8 @@ impl PhotoStore {
         owner_uid: u32,
         asset_id: Option<i64>,
     ) -> Result<Option<PhotoAlbum>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if !album_owned_by(&tx, album_id, owner_uid)? {
             return Ok(None);
         }
@@ -753,8 +760,8 @@ impl PhotoStore {
         &self,
         metadata: &PhotoGeocodeMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             "INSERT INTO photo_geocode_cache (
                 cache_key, place_label, full_address, postal_code, resolved_at
@@ -864,8 +871,8 @@ impl PhotoStore {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let mode = normalize_index_mode(&mode);
         let now = unix_now();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             r#"
             INSERT INTO photo_user_index_settings (uid, mode, updated_at)
@@ -961,7 +968,7 @@ impl PhotoStore {
             .zip(asset.gps_lon)
             .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
             .map(|(lat, lon)| geocode_cache_key(lat, lon));
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             r#"
             INSERT INTO photo_assets (
@@ -1100,7 +1107,7 @@ impl PhotoStore {
         asset_id: i64,
         task_id: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             r#"
             UPDATE photo_assets
@@ -1120,7 +1127,7 @@ impl PhotoStore {
         asset_id: i64,
         orientation: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "UPDATE media_metadata SET orientation = ?1, updated_at = ?2
              WHERE blob_id = (SELECT blob_id FROM photo_assets WHERE ino = ?3)",
@@ -1135,7 +1142,7 @@ impl PhotoStore {
         status: &str,
         error: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             r#"
             UPDATE photo_assets
@@ -1155,8 +1162,8 @@ impl PhotoStore {
         asset_id: i64,
         result: PhotoIndexResult,
     ) -> Result<PhotoIndexApplySummary, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let now = unix_now();
 
         let current = tx
@@ -1329,8 +1336,8 @@ impl PhotoStore {
         &self,
         asset_id: i64,
     ) -> Result<Option<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let exists = tx
             .query_row(
                 "SELECT 1 FROM photo_assets WHERE ino = ?1",
@@ -1743,8 +1750,8 @@ impl PhotoStore {
         let name = clean_group_name(name)?;
         let description = clean_optional(description);
         let now = unix_now();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             r#"
             INSERT INTO photo_person_groups (
@@ -1811,8 +1818,8 @@ impl PhotoStore {
         members: Option<Vec<i64>>,
         exclusive_members: bool,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some(current) = load_person_group(&tx, group_id)? else {
             return Ok(None);
         };
@@ -1853,8 +1860,8 @@ impl PhotoStore {
         group_id: i64,
         person_ids: Vec<i64>,
     ) -> Result<Option<PhotoPersonGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if load_person_group(&tx, group_id)?.is_none() {
             return Ok(None);
         }
@@ -1869,8 +1876,8 @@ impl PhotoStore {
         &self,
         person_ids: Vec<i64>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         unassign_people_from_person_groups(&tx, &person_ids, unix_now())?;
         tx.commit()?;
         Ok(())
@@ -1880,7 +1887,7 @@ impl PhotoStore {
         &self,
         group_id: i64,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         Ok(conn.execute(
             "DELETE FROM photo_person_groups WHERE id = ?1",
             params![group_id],
@@ -1921,8 +1928,8 @@ impl PhotoStore {
         let aliases_json = serde_json::to_string(&aliases)?;
         let primary_cluster_id = cluster_ids.first().copied();
         let now = unix_now();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             r#"
             INSERT INTO photo_people (
@@ -1959,7 +1966,7 @@ impl PhotoStore {
         primary_cluster_id: Option<i64>,
         cluster_ids: Option<Vec<i64>>,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let Some(current) = load_person(&conn, person_id)? else {
             return Ok(None);
         };
@@ -2045,8 +2052,8 @@ impl PhotoStore {
         cluster_id: i64,
         relation: &str,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         if load_person(&tx, person_id)?.is_none() {
             return Ok(None);
         }
@@ -2087,12 +2094,12 @@ impl PhotoStore {
         target_person_id: i64,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
         if source_person_id == target_person_id {
-            let conn = self.conn.lock().unwrap();
+            let conn = self.writer();
             return load_person(&conn, target_person_id).map_err(|e| e.into());
         }
 
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some(source) = load_person(&tx, source_person_id)? else {
             return Ok(None);
         };
@@ -2165,8 +2172,8 @@ impl PhotoStore {
             "ignored" | "not_a_face" | "confirmed" => status,
             _ => return Err("invalid face manual status".into()),
         };
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some((asset_id, from_cluster_id)) = load_face_cluster_context(&tx, face_id)? else {
             return Ok(None);
         };
@@ -2215,8 +2222,8 @@ impl PhotoStore {
         uid: u32,
         note: Option<String>,
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some((asset_id, from_cluster_id, embedding_model, embedding_blob)) =
             load_face_move_context(&tx, face_id)?
         else {
@@ -2283,8 +2290,8 @@ impl PhotoStore {
             return self.get_face_cluster(target_cluster_id);
         }
 
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         ensure_cluster_exists(&tx, target_cluster_id)?;
         let now = unix_now();
         for source_id in &source_cluster_ids {
@@ -2352,8 +2359,8 @@ impl PhotoStore {
         if face_ids.is_empty() {
             return Ok(None);
         }
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some((asset_id, first_cluster_id, embedding_model, embedding_blob)) =
             load_face_move_context(&tx, face_ids[0])?
         else {
@@ -2406,7 +2413,7 @@ impl PhotoStore {
         status: Option<String>,
         limit: i64,
     ) -> Result<Vec<PhotoSimilarityGroup>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let status = clean_optional(status);
         if status.as_deref().map_or(true, |status| status == "pending") {
             prune_invalid_pending_similarity_groups(&conn)?;
@@ -2482,7 +2489,7 @@ impl PhotoStore {
             "pending" | "notified" | "accepted" | "dismissed" => status,
             _ => return Err("invalid similarity group status".into()),
         };
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let changed = conn.execute(
             "UPDATE photo_similarity_groups SET status = ?1, updated_at = ?2 WHERE id = ?3",
             params![status, unix_now(), group_id],
@@ -4672,7 +4679,7 @@ mod tests {
             .unwrap();
 
         let now = unix_now();
-        let conn = store.conn.lock().unwrap();
+        let conn = store.writer();
         conn.execute(
             "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('alice-cluster', ?1, ?1)",
             params![now],
@@ -4828,7 +4835,7 @@ mod tests {
         let asset = fx.seed(test_asset_upsert("photo-1", 100, "photo-1.jpg"))
             .unwrap();
         let now = unix_now();
-        let conn = store.conn.lock().unwrap();
+        let conn = store.writer();
         conn.execute(
             r#"
             INSERT INTO photo_similarity_groups (
@@ -4866,7 +4873,7 @@ mod tests {
         let second = fx.seed(test_asset_upsert("dup-b", 402, "dup-b.jpg"))
             .unwrap();
         {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             conn.execute(
                 "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
                 [],
@@ -4880,7 +4887,7 @@ mod tests {
         let second_group = store.refresh_similarity_for_asset_by_id(second.id).unwrap();
         assert_eq!(second_group, first_group);
 
-        let conn = store.conn.lock().unwrap();
+        let conn = store.writer();
         let pending: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM photo_similarity_groups WHERE status = 'pending'",
@@ -4901,7 +4908,7 @@ mod tests {
             .unwrap();
         let now = unix_now();
         {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             conn.execute(
                 "UPDATE photo_assets SET perceptual_hash = 'phash64:00000000000000ff'",
                 [],
@@ -5228,7 +5235,7 @@ mod tests {
             .unwrap();
         let now = unix_now();
         let (cluster_ids, face_ids) = {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             let mut cluster_ids = Vec::new();
             let mut face_ids = Vec::new();
             for index in 0..3 {
@@ -5282,7 +5289,7 @@ mod tests {
         let store = &fx.store;
         let now = unix_now();
         let cluster_id = {
-            let conn = store.conn.lock().unwrap();
+            let conn = store.writer();
             conn.execute(
                 "INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('movable-cluster', ?1, ?1)",
                 params![now],

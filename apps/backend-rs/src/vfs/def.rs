@@ -1,13 +1,31 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
-    time::SystemTime,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant, SystemTime},
 };
 
+use crate::common::audit::{AuditEntry, AuditLevel};
+use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::MetadataStore;
 use fuser::FileAttr;
+
+/// A FUSE `write` updates the inode row (size / mtime) at most this often per
+/// open handle; the final state is always written on flush / fsync / release
+/// and whenever an attribute read for the inode needs it. Without this a
+/// 100 MB copy issued ~800 `UPDATE inodes` (one per 128 KiB chunk).
+pub const WRITE_METADATA_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Bounded queue between the FUSE dispatch thread and the audit writer
+/// thread. When it is full the entry is dropped (and counted) rather than
+/// stalling the mount: the audit trail is best-effort under overload.
+const AUDIT_QUEUE_CAPACITY: usize = 65_536;
+/// Rows written per transaction by the audit thread.
+const AUDIT_BATCH_MAX: usize = 512;
 
 pub struct DirEntrySnapshot {
     pub name: String,
@@ -18,6 +36,28 @@ pub struct DirEntrySnapshot {
 pub struct OpenedFile {
     pub ino: u64,
     pub file: Box<dyn crate::backend::BackendFile>,
+    /// Opened with write access: `release` emits `FileModified` for it, so
+    /// `setattr(size)` on the same inode does not have to.
+    pub writable: bool,
+    /// Size reached by writes that have not been persisted to the inode row
+    /// yet (see `WRITE_METADATA_FLUSH_INTERVAL`).
+    pub pending_size: Option<u64>,
+    pub last_meta_flush: Instant,
+    /// `read` / `write` are audited once per handle, not once per chunk.
+    pub audited: bool,
+}
+
+impl OpenedFile {
+    pub fn new(ino: u64, file: Box<dyn crate::backend::BackendFile>, writable: bool) -> Self {
+        Self {
+            ino,
+            file,
+            writable,
+            pending_size: None,
+            last_meta_flush: Instant::now(),
+            audited: false,
+        }
+    }
 }
 
 pub struct OpenedDir {
@@ -38,6 +78,11 @@ pub struct VirtualFS {
     pub dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
     pub dedup_secure_verify: bool,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// Audit rows go through this queue to a dedicated thread so a FUSE
+    /// callback never performs a synchronous `INSERT` (see `log_action`).
+    audit_tx: std::sync::mpsc::SyncSender<AuditEntry>,
+    audit_level: AuditLevel,
+    audit_dropped: AtomicU64,
 }
 
 impl VirtualFS {
@@ -48,7 +93,11 @@ impl VirtualFS {
         dedup_stats: Arc<dyn crate::common::dedup::DedupStatsStore>,
         dedup_secure_verify: bool,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+        audit_level: AuditLevel,
     ) -> Self {
+        // NOTE: despite the field name, `start_dedup_worker` has never been
+        // wired up (no caller since the first commit); this thread only warms
+        // the recursive-size query for the released inode.
         let (tx, rx) = std::sync::mpsc::channel();
         let metadata_clone = metadata.clone();
         std::thread::spawn(move || {
@@ -56,6 +105,13 @@ impl VirtualFS {
                 let _ = metadata_clone.get_recursive_size(ino);
             }
         });
+
+        let (audit_tx, audit_rx) = std::sync::mpsc::sync_channel::<AuditEntry>(AUDIT_QUEUE_CAPACITY);
+        let audit_metadata = metadata.clone();
+        std::thread::Builder::new()
+            .name("fuse-audit".into())
+            .spawn(move || Self::run_audit_writer(audit_metadata, audit_rx))
+            .expect("failed to spawn the FUSE audit thread");
 
         Self {
             metadata,
@@ -68,6 +124,31 @@ impl VirtualFS {
             dedup_stats,
             dedup_secure_verify,
             event_tx,
+            audit_tx,
+            audit_level,
+            audit_dropped: AtomicU64::new(0),
+        }
+    }
+
+    /// Drain the audit queue into `audit_logs` in batches. Blocks on the first
+    /// entry, then takes whatever else is already queued (up to
+    /// `AUDIT_BATCH_MAX`) so a burst of lookups becomes one transaction.
+    fn run_audit_writer(
+        metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
+        rx: std::sync::mpsc::Receiver<AuditEntry>,
+    ) {
+        while let Ok(first) = rx.recv() {
+            let mut batch = Vec::with_capacity(64);
+            batch.push(first);
+            while batch.len() < AUDIT_BATCH_MAX {
+                match rx.try_recv() {
+                    Ok(entry) => batch.push(entry),
+                    Err(_) => break,
+                }
+            }
+            if let Err(e) = metadata.log_audit_batch(batch) {
+                tracing::warn!("audit log batch write failed: {}", e);
+            }
         }
     }
 
@@ -93,8 +174,24 @@ impl VirtualFS {
             .map_err(|_| libc::EIO)
     }
 
+    /// Audit a state-changing operation (create / unlink / rename / write /
+    /// setattr / xattr ...). Recorded unless the audit level is `off`.
     pub fn log_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
-        let entry = crate::common::audit::AuditEntry {
+        if self.audit_level.logs_writes() {
+            self.enqueue_audit(uid, gid, action, path, status);
+        }
+    }
+
+    /// Audit a read-side operation (lookup / open for read / read / access).
+    /// Recorded only at audit level `all`: these fire once per syscall.
+    pub fn log_read_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
+        if self.audit_level.logs_reads() {
+            self.enqueue_audit(uid, gid, action, path, status);
+        }
+    }
+
+    fn enqueue_audit(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
+        let entry = AuditEntry {
             id: None,
             timestamp: SystemTime::now(),
             uid,
@@ -104,7 +201,80 @@ impl VirtualFS {
             status,
             detail: None,
         };
-        let _ = self.metadata.log_audit(entry);
+        if self.audit_tx.try_send(entry).is_err() {
+            let dropped = self.audit_dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped % 10_000 == 0 {
+                tracing::warn!(
+                    "audit queue full; {} FUSE audit entries dropped so far",
+                    dropped
+                );
+            }
+        }
+    }
+
+    /// Broadcast `AclUpdated` for every directory whose descendant-visibility
+    /// set changed (the return value of `propagate_visibility`).
+    pub fn notify_visibility_changes(&self, affected: Vec<(u64, u64)>) {
+        broadcast_visibility_changes(&self.event_tx, affected);
+    }
+
+    /// `propagate_visibility` + `notify_visibility_changes` in one call.
+    pub fn refresh_visibility_from(&self, from: u64) {
+        let affected = Self::propagate_visibility(&*self.metadata, from);
+        self.notify_visibility_changes(affected);
+    }
+
+    pub fn send_event(&self, event: FsEvent) {
+        let _ = self.event_tx.send(event);
+    }
+
+    /// Persist the size reached by writes on `fh` (see
+    /// `WRITE_METADATA_FLUSH_INTERVAL`). `force` bypasses the interval.
+    /// Returns the size now recorded, if a flush happened.
+    pub fn flush_handle_size(&self, fh: u64, force: bool) -> Result<Option<u64>, i32> {
+        let (ino, size) = {
+            let mut open_files = self.open_files.lock().unwrap();
+            let Some(opened) = open_files.get_mut(&fh) else {
+                return Ok(None);
+            };
+            let Some(size) = opened.pending_size else {
+                return Ok(None);
+            };
+            if !force && opened.last_meta_flush.elapsed() < WRITE_METADATA_FLUSH_INTERVAL {
+                return Ok(None);
+            }
+            opened.pending_size = None;
+            opened.last_meta_flush = Instant::now();
+            (opened.ino, size)
+        };
+        self.update_content_metadata(ino, Some(size))?;
+        Ok(Some(size))
+    }
+
+    /// Persist pending write sizes of every handle open on `ino`, so that an
+    /// attribute read (getattr / lookup / setattr) sees the real size.
+    pub fn flush_pending_size_for_ino(&self, ino: u64) {
+        let handles: Vec<u64> = {
+            let open_files = self.open_files.lock().unwrap();
+            open_files
+                .iter()
+                .filter(|(_, f)| f.ino == ino && f.pending_size.is_some())
+                .map(|(fh, _)| *fh)
+                .collect()
+        };
+        for fh in handles {
+            let _ = self.flush_handle_size(fh, true);
+        }
+    }
+
+    /// Whether some handle on `ino` is open for writing (its `release` will
+    /// emit `FileModified`).
+    pub fn has_writable_handle(&self, ino: u64) -> bool {
+        self.open_files
+            .lock()
+            .unwrap()
+            .values()
+            .any(|f| f.ino == ino && f.writable)
     }
 
     pub fn log_event(
@@ -303,31 +473,29 @@ impl VirtualFS {
     pub fn materialize_inline_file(&self, inode: &mut Inode) -> Result<(), i32> {
         self.metadata.materialize(inode.id).map_err(|_| libc::EIO)
     }
+}
 
-    pub fn increment_ref(&self, hash: &str, uuid: &str) {
-        let _ = self
-            .metadata
-            .set_cas_uuid(hash.to_string(), uuid.to_string());
-        let _ = self.metadata.increment_ref_count(uuid);
-        self.save_metadata(); // CRITICAL: Must save immediately
+/// Broadcast `AclUpdated` for every `(ino, parent_ino)` pair returned by
+/// `VirtualFS::propagate_visibility`. Shared by the FUSE layer and the Web /
+/// WebDAV / AI-chat code paths so that shrinking ghost visibility is announced
+/// exactly like growing it.
+pub fn broadcast_visibility_changes(
+    event_tx: &tokio::sync::broadcast::Sender<FsEvent>,
+    affected: Vec<(u64, u64)>,
+) {
+    for (ino, parent_ino) in affected {
+        let _ = event_tx.send(FsEvent::AclUpdated { ino, parent_ino });
     }
+}
 
-    pub fn decrement_ref(&self, hash: &str) -> u32 {
-        if let Ok(Some(uuid)) = self.metadata.get_cas_uuid(hash) {
-            match self.metadata.decrement_ref_count(&uuid) {
-                Ok(count) => {
-                    if count == 0 {
-                        let _ = self.metadata.remove_cas_uuid(hash);
-                    }
-                    self.save_metadata(); // CRITICAL: Must save immediately
-                    count as u32
-                }
-                Err(_) => 0,
-            }
-        } else {
-            0
-        }
-    }
+/// `propagate_visibility` followed by `broadcast_visibility_changes`.
+pub fn propagate_visibility_and_notify(
+    metadata: &dyn MetadataStore,
+    event_tx: &tokio::sync::broadcast::Sender<FsEvent>,
+    from: u64,
+) {
+    let affected = VirtualFS::propagate_visibility(metadata, from);
+    broadcast_visibility_changes(event_tx, affected);
 }
 
 #[cfg(test)]
@@ -398,6 +566,7 @@ mod tests {
             dedup_stats,
             false,
             event_tx,
+            AuditLevel::Off,
         )
     }
 
@@ -691,6 +860,7 @@ mod tests {
             dedup_stats,
             false,
             event_tx,
+            AuditLevel::Off,
         );
 
         let a_ref = store.get_inode(2).unwrap().unwrap();

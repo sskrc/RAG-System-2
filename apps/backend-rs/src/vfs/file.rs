@@ -1,12 +1,12 @@
+use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
-use crate::def::VirtualFS;
+use crate::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::inode::FileKind;
 use crate::util::TTL;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
 use libc::{EEXIST, EISDIR, ENOENT, ENOTDIR};
 use std::ffi::OsStr;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 const READ_MASK: i32 = 4;
 const WRITE_MASK: i32 = 2;
@@ -141,19 +141,15 @@ impl VirtualFS {
             return;
         }
 
-        // Propagate visibility
-        Self::propagate_visibility(&*self.metadata, parent);
+        self.refresh_visibility_from(parent);
 
         let inode = self.metadata.get_inode(ino).unwrap().unwrap();
 
-        // Broadcast Event
-        let _ = self
-            .event_tx
-            .send(crate::common::event::FsEvent::FileCreated {
-                ino,
-                parent_ino: parent,
-                name: name_str,
-            });
+        self.send_event(FsEvent::FileCreated {
+            ino,
+            parent_ino: parent,
+            name: name_str,
+        });
 
         let attr = Self::file_attr(ino, &inode);
         reply.entry(&TTL, &attr, 0);
@@ -276,16 +272,7 @@ impl VirtualFS {
             return;
         }
 
-        // Propagate visibility
-        let affected = Self::propagate_visibility(&*self.metadata, parent);
-        for (a_ino, a_parent_ino) in affected {
-            let _ = self
-                .event_tx
-                .send(crate::common::event::FsEvent::AclUpdated {
-                    ino: a_ino,
-                    parent_ino: a_parent_ino,
-                });
-        }
+        self.refresh_visibility_from(parent);
 
         let inode = self.metadata.get_inode(ino).unwrap().unwrap();
         let attr = Self::file_attr(ino, &inode);
@@ -304,15 +291,10 @@ impl VirtualFS {
             Ok(backend_file) => {
                 let fh = self.next_fh;
                 self.next_fh += 1;
+                let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 {
                     let mut open_files = self.open_files.lock().unwrap();
-                    open_files.insert(
-                        fh,
-                        crate::def::OpenedFile {
-                            ino,
-                            file: backend_file,
-                        },
-                    );
+                    open_files.insert(fh, crate::def::OpenedFile::new(ino, backend_file, writable));
                 }
                 reply.created(&TTL, &attr, 0, fh, flags as u32);
             }
@@ -369,14 +351,9 @@ impl VirtualFS {
 
                 let fh = self.next_fh;
                 self.next_fh += 1;
+                let writable = (access_mask & WRITE_MASK) != 0;
                 let mut open_files = self.open_files.lock().unwrap();
-                open_files.insert(
-                    fh,
-                    crate::def::OpenedFile {
-                        ino,
-                        file: backend_file,
-                    },
-                );
+                open_files.insert(fh, crate::def::OpenedFile::new(ino, backend_file, writable));
                 reply.opened(fh, flags as u32);
             }
             Err(e) => {
@@ -387,7 +364,7 @@ impl VirtualFS {
 
     pub fn read(
         &mut self,
-        _req: &Request,
+        req: &Request,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -414,6 +391,10 @@ impl VirtualFS {
         let mut open_files = self.open_files.lock().unwrap();
         if let Some(opened) = open_files.get_mut(&fh) {
             use std::io::{Read, Seek, SeekFrom};
+            if !opened.audited {
+                opened.audited = true;
+                self.log_read_action(req.uid(), req.gid(), "read", &format!("ino:{}", ino), 0);
+            }
             let file = &mut opened.file;
             if let Err(e) = file.seek(SeekFrom::Start(offset as u64)) {
                 reply.error(e.raw_os_error().unwrap_or(libc::EIO));
@@ -435,7 +416,7 @@ impl VirtualFS {
 
     pub fn write(
         &mut self,
-        _req: &Request,
+        req: &Request,
         ino: u64,
         fh: u64,
         offset: i64,
@@ -470,29 +451,45 @@ impl VirtualFS {
         let mut open_files = self.open_files.lock().unwrap();
         if let Some(opened) = open_files.get_mut(&fh) {
             use std::io::{Seek, SeekFrom, Write};
-            let file = &mut opened.file;
-            if let Err(e) = file.seek(SeekFrom::Start(offset as u64)) {
+            if !opened.audited {
+                opened.audited = true;
+                self.log_action(req.uid(), req.gid(), "write", &format!("ino:{}", ino), 0);
+            }
+            if let Err(e) = opened.file.seek(SeekFrom::Start(offset as u64)) {
                 reply.error(e.raw_os_error().unwrap_or(libc::EIO));
                 return;
             }
-            match file.write(data) {
+            match opened.file.write(data) {
                 Ok(n) => {
                     if n > 0 {
+                        // Track the size on the handle and persist it at most
+                        // once per WRITE_METADATA_FLUSH_INTERVAL (release /
+                        // flush / fsync / getattr force the final value), so
+                        // a large copy is not one UPDATE per 128 KiB chunk.
                         let far_end = (offset as u64) + (n as u64);
-                        let new_size = match self.metadata.get_inode(ino) {
-                            Ok(Some(inode_arc)) => Some(inode_arc.size.max(far_end)),
-                            Ok(None) => {
-                                reply.error(libc::ENOENT);
-                                return;
-                            }
-                            Err(_) => {
-                                reply.error(libc::EIO);
-                                return;
-                            }
+                        let base = match opened.pending_size {
+                            Some(size) => size,
+                            None => match self.metadata.get_inode(ino) {
+                                Ok(Some(inode_arc)) => inode_arc.size,
+                                Ok(None) => {
+                                    reply.error(libc::ENOENT);
+                                    return;
+                                }
+                                Err(_) => {
+                                    reply.error(libc::EIO);
+                                    return;
+                                }
+                            },
                         };
-                        if let Err(err) = self.update_content_metadata(ino, new_size) {
-                            reply.error(err);
-                            return;
+                        opened.pending_size = Some(base.max(far_end));
+                        let due =
+                            opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL;
+                        drop(open_files);
+                        if due {
+                            if let Err(err) = self.flush_handle_size(fh, true) {
+                                reply.error(err);
+                                return;
+                            }
                         }
                     }
                     reply.written(n as u32);
@@ -516,48 +513,59 @@ impl VirtualFS {
         _flush: bool,
         reply: ReplyEmpty,
     ) {
-        let mut open_files = self.open_files.lock().unwrap();
+        let removed = self.open_files.lock().unwrap().remove(&fh);
 
-        // Remove file handle first
-        if let Some(opened) = open_files.remove(&fh) {
-            let ino = opened.ino;
-            let file = opened.file;
+        if let Some(opened) = removed {
+            let crate::def::OpenedFile {
+                ino,
+                file,
+                writable,
+                pending_size,
+                ..
+            } = opened;
             let access_mask = match flags & libc::O_ACCMODE {
                 libc::O_RDONLY => READ_MASK,
                 libc::O_WRONLY => WRITE_MASK,
                 libc::O_RDWR => READ_MASK | WRITE_MASK,
                 _ => READ_MASK,
             };
+            drop(file); // Close the handle before anything looks at the file.
 
-            if (access_mask & WRITE_MASK) != 0 {
-                // Was open for write. Calculate Hash.
-                drop(file); // Close handle
+            // Size reached by throttled writes (see VirtualFS::write).
+            if let Some(size) = pending_size {
+                if let Err(err) = self.update_content_metadata(ino, Some(size)) {
+                    self.log_error(
+                        ino,
+                        None,
+                        None,
+                        &format!("release: failed to persist size {}: errno {}", size, err),
+                    );
+                }
+            }
 
+            if writable || (access_mask & WRITE_MASK) != 0 {
                 if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                    if inode_arc.inline_pattern.is_some() {
-                        // Metadata only, no dedupe needed
-                    } else if inode_arc.file_uuid.is_some() {
-                        // Skip background tasks for benchmark files to avoid overhead and clutter
-                        if inode_arc.name.starts_with(".noscan_benchmark") {
-                            return;
+                    // Benchmark files opt out of every background task, but
+                    // the close itself must still succeed: returning without
+                    // reply.ok() makes fuser answer EIO on drop.
+                    if !inode_arc.name.starts_with(".noscan_benchmark") {
+                        if inode_arc.inline_pattern.is_none() && inode_arc.file_uuid.is_some() {
+                            // Background hook after a write (recursive-size
+                            // warm-up; see the note in VirtualFS::new).
+                            if let Err(e) = self.dedup_sender.send(ino) {
+                                self.log_error(
+                                    ino,
+                                    None,
+                                    None,
+                                    &format!("Failed to queue post-write task for {}: {}", ino, e),
+                                );
+                            }
                         }
-
-                        // BACKGROUND DEDUP: Send to worker
-                        if let Err(e) = self.dedup_sender.send(ino) {
-                            self.log_error(
-                                ino,
-                                None,
-                                None,
-                                &format!("Failed to queue dedup task for {}: {}", ino, e),
-                            );
-                        }
-                    }
-                    let _ = self
-                        .event_tx
-                        .send(crate::common::event::FsEvent::FileModified {
+                        self.send_event(FsEvent::FileModified {
                             ino: inode_arc.id,
                             parent_ino: inode_arc.parent_id,
                         });
+                    }
                 }
             }
         }
@@ -572,6 +580,10 @@ impl VirtualFS {
         _lock_owner: u64,
         reply: ReplyEmpty,
     ) {
+        if let Err(err) = self.flush_handle_size(fh, true) {
+            reply.error(err);
+            return;
+        }
         let mut open_files = self.open_files.lock().unwrap();
         if let Some(opened) = open_files.get_mut(&fh) {
             match opened.file.sync_all() {
@@ -592,6 +604,10 @@ impl VirtualFS {
     }
 
     pub fn fsync(&mut self, _req: &Request, ino: u64, fh: u64, _datasync: bool, reply: ReplyEmpty) {
+        if let Err(err) = self.flush_handle_size(fh, true) {
+            reply.error(err);
+            return;
+        }
         let mut open_files = self.open_files.lock().unwrap();
         if let Some(opened) = open_files.get_mut(&fh) {
             match opened.file.sync_all() {
@@ -623,33 +639,49 @@ impl VirtualFS {
         mode: i32,
         reply: ReplyEmpty,
     ) {
-        let mut open_files = self.open_files.lock().unwrap();
-        if let Some(opened) = open_files.get_mut(&fh) {
-            match opened.file.fallocate(mode, offset, length) {
-                Ok(_) => {
-                    if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                        let mut inode = (*inode_arc).clone();
-                        let keep_size = (mode & libc::FALLOC_FL_KEEP_SIZE) != 0;
-                        if !keep_size {
-                            let new_len = (offset + length) as u64;
-                            if new_len > inode.size {
-                                inode.size = new_len;
-                            }
-                        }
-                        inode.ctime = SystemTime::now();
-                        inode.mtime = SystemTime::now();
-                        let _ = self.metadata.save_inode(Arc::new(inode));
-                    }
-                    reply.ok();
-                }
-                Err(e) => {
-                    reply.error(e.raw_os_error().unwrap_or(libc::EIO));
+        let result = {
+            let mut open_files = self.open_files.lock().unwrap();
+            match open_files.get_mut(&fh) {
+                Some(opened) => opened.file.fallocate(mode, offset, length),
+                None => {
+                    reply.error(libc::EBADF);
+                    return;
                 }
             }
-        } else {
-            // Fallback: Open a temporary handle if fh is invalid (some clients might do this)
-            // But usually we should have fh.
-            reply.error(libc::EBADF);
+        };
+        match result {
+            Ok(_) => {
+                // Bring the row up to date with buffered writes first, then
+                // apply the allocation on top of it.
+                if let Err(err) = self.flush_handle_size(fh, true) {
+                    reply.error(err);
+                    return;
+                }
+                let keep_size = (mode & libc::FALLOC_FL_KEEP_SIZE) != 0;
+                let new_size = if keep_size {
+                    None
+                } else {
+                    let new_len = (offset + length) as u64;
+                    match self.metadata.get_inode(ino) {
+                        Ok(Some(inode_arc)) if new_len > inode_arc.size => Some(new_len),
+                        _ => None,
+                    }
+                };
+                if let Err(err) = self.update_content_metadata(ino, new_size) {
+                    reply.error(err);
+                    return;
+                }
+                if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
+                    self.send_event(FsEvent::FileModified {
+                        ino,
+                        parent_ino: inode_arc.parent_id,
+                    });
+                }
+                reply.ok();
+            }
+            Err(e) => {
+                reply.error(e.raw_os_error().unwrap_or(libc::EIO));
+            }
         }
     }
 
@@ -734,18 +766,22 @@ impl VirtualFS {
             let _ = self.metadata.remove_inode(ino);
         }
 
-        // Propagate visibility removal
-        Self::propagate_visibility(&*self.metadata, parent);
+        self.refresh_visibility_from(parent);
 
-        // Broadcast Event (uuid lets the RAG event worker queue rag_delete)
-        let _ = self
-            .event_tx
-            .send(crate::common::event::FsEvent::FileDeleted {
-                ino,
-                parent_ino: parent,
-                name: name_str,
-                file_uuid: inode.file_uuid.clone(),
-            });
+        // The uuid tells the RAG event worker to queue rag_delete. While other
+        // hard links keep the inode alive the content still exists, so the
+        // uuid must not be announced as deleted.
+        let file_uuid = if other_links_remain {
+            None
+        } else {
+            inode.file_uuid.clone()
+        };
+        self.send_event(FsEvent::FileDeleted {
+            ino,
+            parent_ino: parent,
+            name: name_str,
+            file_uuid,
+        });
 
         reply.ok();
     }
@@ -757,9 +793,25 @@ impl VirtualFS {
         name: &OsStr,
         newparent: u64,
         newname: &OsStr,
-        _flags: u32,
+        flags: u32,
         reply: ReplyEmpty,
     ) {
+        // renameat2(2) flags. RENAME_EXCHANGE (swap) and RENAME_WHITEOUT are
+        // not implemented; silently treating them as a plain rename would
+        // destroy one side of the exchange.
+        const RENAME_NOREPLACE: u32 = 1;
+        const RENAME_EXCHANGE: u32 = 2;
+        const RENAME_WHITEOUT: u32 = 4;
+        if flags & (RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
+            reply.error(libc::EINVAL);
+            return;
+        }
+        if flags & !(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
+            reply.error(libc::EINVAL);
+            return;
+        }
+        let noreplace = flags & RENAME_NOREPLACE != 0;
+
         let name_str = match name.to_str() {
             Some(s) => s.to_string(),
             None => {
@@ -863,6 +915,10 @@ impl VirtualFS {
                 reply.ok();
                 return;
             }
+            if noreplace {
+                reply.error(EEXIST);
+                return;
+            }
             // Target exists. Check if it is a directory and not empty.
             if let Ok(Some(existing_inode_arc)) = self.metadata.get_inode(existing_ino) {
                 let existing_inode = (*existing_inode_arc).clone();
@@ -890,11 +946,32 @@ impl VirtualFS {
                     }
                 }
 
-                // Replace the existing target.
+                // Replace the existing target. Announce it exactly like
+                // unlink / rmdir would: without the event the replaced file's
+                // vectors, thumbnails and photo asset live on forever.
                 let _ = self.metadata.unlink_child(newparent, &newname_str);
-                if existing_inode.nlink <= 1 {
+                let last_link = existing_inode.nlink <= 1;
+                if last_link {
                     let _ = self.metadata.remove_inode_data(existing_ino);
                     let _ = self.metadata.remove_inode(existing_ino);
+                }
+                if existing_inode.kind == FileKind::Directory {
+                    self.send_event(FsEvent::DirectoryDeleted {
+                        ino: existing_ino,
+                        parent_ino: newparent,
+                        name: newname_str.clone(),
+                    });
+                } else {
+                    self.send_event(FsEvent::FileDeleted {
+                        ino: existing_ino,
+                        parent_ino: newparent,
+                        name: newname_str.clone(),
+                        file_uuid: if last_link {
+                            existing_inode.file_uuid.clone()
+                        } else {
+                            None
+                        },
+                    });
                 }
             }
         }
@@ -911,13 +988,12 @@ impl VirtualFS {
         self.save_metadata();
 
         // Visibility follows the subtree: refresh both sides of the move.
-        Self::propagate_visibility(&*self.metadata, parent);
+        self.refresh_visibility_from(parent);
         if parent != newparent {
-            Self::propagate_visibility(&*self.metadata, newparent);
+            self.refresh_visibility_from(newparent);
         }
 
-        // Broadcast Event
-        let _ = self.event_tx.send(crate::common::event::FsEvent::Renamed {
+        self.send_event(FsEvent::Renamed {
             ino,
             old_parent_ino: parent,
             new_parent_ino: newparent,

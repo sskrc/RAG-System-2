@@ -21,7 +21,9 @@ pub const DEFAULT_MAX_ATTEMPTS: i64 = 5;
 const FAILED_TASK_TTL_SECONDS: i64 = 7 * 24 * 3600;
 
 pub struct TaskQueueStore {
-    conn: Mutex<Connection>,
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
     /// Reads run on their own connection so they never queue behind
     /// the writer's mutex (see `reader`).
     read_conn: Mutex<Connection>,
@@ -35,6 +37,12 @@ fn now_epoch() -> i64 {
 }
 
 impl TaskQueueStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
     /// Lock the read-only connection.
     ///
     /// In WAL mode readers never block on the writer — but only if they do
@@ -47,10 +55,9 @@ impl TaskQueueStore {
 
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = db.open_connection()?;
         let read_conn = db.open_reader()?;
         let store = Self {
-            conn: Mutex::new(conn),
+            db,
             read_conn: Mutex::new(read_conn),
         };
         store.prune_failed()?;
@@ -66,7 +73,7 @@ impl TaskQueueStore {
         let payload = serde_json::to_string(task)
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             r#"
             INSERT INTO task_queue (id, queue, task_type, payload, status, attempts,
@@ -102,8 +109,8 @@ impl TaskQueueStore {
             return Ok(None);
         }
         let now = now_epoch();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
 
         // Reclaim expired leases; park tasks that keep expiring.
         tx.execute(
@@ -161,7 +168,7 @@ impl TaskQueueStore {
     }
 
     pub fn complete(&self, task_id: &str) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;
         conn.execute(
             "DELETE FROM task_results WHERE parent_id = ?1",
@@ -181,8 +188,8 @@ impl TaskQueueStore {
         children: &[(String, Task)],
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             "DELETE FROM task_results WHERE parent_id = ?1",
             params![parent_id],
@@ -224,8 +231,8 @@ impl TaskQueueStore {
     /// the last outstanding child.
     pub fn complete_child(&self, child_id: &str, result: &str) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         Self::complete_child_in_tx(&tx, child_id, result, now)?;
         tx.commit()?;
         Ok(())
@@ -295,7 +302,7 @@ impl TaskQueueStore {
         requeue: bool,
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let mut conn = self.conn.lock().unwrap();
+        let mut conn = self.writer();
         // A child task that is out of retries must not be parked as 'failed'
         // (that would leave the parent waiting forever): record the error as
         // its result so the parent finalizes with a warning instead.
@@ -308,7 +315,7 @@ impl TaskQueueStore {
             .optional()?;
         if let Some((Some(_), attempts)) = child {
             if !requeue || attempts >= DEFAULT_MAX_ATTEMPTS {
-                let tx = conn.transaction()?;
+                let tx = crate::stores::db::begin_write(&mut conn)?;
                 let result = serde_json::json!({"error": error_message}).to_string();
                 Self::complete_child_in_tx(&tx, task_id, &result, now)?;
                 tx.commit()?;
@@ -341,7 +348,7 @@ impl TaskQueueStore {
     /// (used when work is deferred, e.g. the idle gate is closed).
     pub fn release(&self, task_id: &str, delay_seconds: u64) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
                     lease_expires_at = NULL,
@@ -361,7 +368,7 @@ impl TaskQueueStore {
         lease_seconds: u64,
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         for task_id in task_ids {
             conn.execute(
                 "UPDATE task_queue SET lease_expires_at = ?3, updated_at = ?4
@@ -406,8 +413,8 @@ impl TaskQueueStore {
         lease_seconds: u64,
     ) -> Result<Option<u64>, rusqlite::Error> {
         let now = now_epoch();
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
             "DELETE FROM queue_slots WHERE expires_at < ?1",
             params![now],
@@ -468,7 +475,7 @@ impl TaskQueueStore {
     /// status to the chat UI).
     pub fn group_slot_count(&self, group: &str) -> Result<i64, rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM queue_slots WHERE expires_at < ?1",
             params![now],
@@ -481,7 +488,7 @@ impl TaskQueueStore {
     }
 
     pub fn release_slot(&self, group: &str, holder: &str) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM queue_slots WHERE group_name = ?1 AND holder = ?2",
             params![group, holder],
@@ -500,7 +507,7 @@ impl TaskQueueStore {
         lease_seconds: u64,
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "INSERT INTO queue_slots (group_name, holder, expires_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(group_name, holder) DO UPDATE SET expires_at = excluded.expires_at",
@@ -522,7 +529,7 @@ impl TaskQueueStore {
         linger_seconds: u64,
     ) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         if linger_seconds == 0 {
             conn.execute(
                 "DELETE FROM queue_slots WHERE group_name = ?1 AND holder = ?2",
@@ -545,7 +552,7 @@ impl TaskQueueStore {
     /// Whether any live priority claim exists for `group`.
     pub fn group_priority_active(&self, group: &str) -> Result<bool, rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM queue_slots WHERE expires_at < ?1",
             params![now],
@@ -562,7 +569,7 @@ impl TaskQueueStore {
     pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
         use serde_json::json;
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
 
         let mut queues = Vec::new();
         {
@@ -763,7 +770,7 @@ impl TaskQueueStore {
     /// waiting for the leases to expire.
     pub fn reset_worker(&self, worker: &str) -> Result<(), rusqlite::Error> {
         let now = now_epoch();
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
                     lease_expires_at = NULL, updated_at = ?2
@@ -776,7 +783,7 @@ impl TaskQueueStore {
 
     fn prune_failed(&self) -> Result<(), rusqlite::Error> {
         let cutoff = now_epoch() - FAILED_TASK_TTL_SECONDS;
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM task_queue WHERE status = 'failed' AND updated_at < ?1",
             params![cutoff],

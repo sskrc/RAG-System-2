@@ -107,6 +107,24 @@ async fn enqueue_rag_delete(
     ino: u64,
     file_uuid: &str,
 ) {
+    // A uuid can be shared by several inodes (hard links; content-addressed
+    // dedup if it is ever enabled). The vectors belong to the content, so
+    // they stay as long as any inode still points at it. The surviving
+    // file keeps whatever `path` payload was indexed — the same trade-off
+    // as same-name moves (see the module doc).
+    if crate::util::uuid_still_referenced(metadata, file_uuid) {
+        crate::util::log_event(
+            metadata,
+            "AI_index",
+            "DELETE_SKIPPED",
+            "INFO",
+            ino,
+            Some(file_uuid),
+            None,
+            "Content still referenced by another inode; RAG vectors kept",
+        );
+        return;
+    }
     let task = Task {
         id: uuid::Uuid::new_v4().to_string(),
         task_type: "rag_delete".to_string(),

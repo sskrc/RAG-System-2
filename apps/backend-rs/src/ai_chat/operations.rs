@@ -128,8 +128,8 @@ pub(super) async fn execute_move_file(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "moved inode not found".to_string())?;
     if inode.parent_id != dest_parent_ino {
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), dest_parent_ino);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
     }
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: moved.id,
@@ -170,18 +170,17 @@ pub(super) async fn execute_delete_file(
     let inode = inode_arc.as_ref().clone();
     if inode.parent_id != 0 {
         let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
-        crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), inode.parent_id);
+        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
     // File targets already emitted FileDeleted (with uuid) inside
     // delete_recursive; only announce directory deletions here.
     if inode.kind == FileKind::Directory {
         let _ = state
             .event_tx
-            .send(crate::common::event::FsEvent::FileDeleted {
+            .send(crate::common::event::FsEvent::DirectoryDeleted {
                 ino: inode.id,
                 parent_ino: inode.parent_id,
                 name: inode.name.clone(),
-                file_uuid: None,
             });
     }
     Ok(json!({

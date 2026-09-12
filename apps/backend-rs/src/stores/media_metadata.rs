@@ -69,13 +69,21 @@ pub struct MediaMetadataQuery {
 }
 
 pub struct MediaMetadataStore {
-    conn: Mutex<Connection>,
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with every other store on the same file).
+    db: Arc<Database>,
     /// Reads run on their own connection so they never queue behind
     /// the writer's mutex (see `reader`).
     read_conn: Mutex<Connection>,
 }
 
 impl MediaMetadataStore {
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.db.writer()
+    }
+
     /// Lock the read-only connection.
     ///
     /// In WAL mode readers never block on the writer — but only if they do
@@ -91,10 +99,9 @@ impl MediaMetadataStore {
     /// file_uuid; inode-derived presentation fields (filename, virtual_path)
     /// are resolved from the inode store when needed.
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = db.open_connection()?;
         let read_conn = db.open_reader()?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            db,
             read_conn: Mutex::new(read_conn),
         })
     }
@@ -103,7 +110,7 @@ impl MediaMetadataStore {
         &self,
         metadata: &MediaMetadata,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         // The blob row normally exists already (the inode store creates it);
         // make sure of it so the FK holds when metadata arrives first.
         conn.execute(
@@ -189,7 +196,7 @@ impl MediaMetadataStore {
         file_uuid: &str,
         orientation: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -218,7 +225,7 @@ impl MediaMetadataStore {
     /// Drop the metadata of the blob behind `ino`. Rows also disappear on
     /// their own when the blob is removed with its last inode.
     pub fn delete_by_ino(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM media_metadata
              WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
@@ -234,7 +241,7 @@ impl MediaMetadataStore {
         transcription_json: &Value,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = ino; // transcriptions are a property of the content, not the tree position
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
             params![file_uuid, unix_now()],
@@ -286,7 +293,7 @@ impl MediaMetadataStore {
         &self,
         ino: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.writer();
         conn.execute(
             "DELETE FROM media_transcriptions
              WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",

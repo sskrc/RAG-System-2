@@ -108,18 +108,17 @@ impl VirtualFS {
             reply.error(libc::EIO);
             return;
         }
-        // Propagate visibility
-        let affected = VirtualFS::propagate_visibility(&*self.metadata, parent);
-        for (a_ino, a_parent_ino) in affected {
-            let _ = self
-                .event_tx
-                .send(crate::common::event::FsEvent::AclUpdated {
-                    ino: a_ino,
-                    parent_ino: a_parent_ino,
-                });
-        }
-
+        self.refresh_visibility_from(parent);
         self.save_metadata();
+
+        // A new name appeared in the directory: same announcement as mknod /
+        // create so listing clients refresh (symlinks carry no content, so
+        // the content pipelines skip them on their own).
+        self.send_event(crate::common::event::FsEvent::FileCreated {
+            ino,
+            parent_ino: parent,
+            name: name_str,
+        });
 
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             let attr = Self::file_attr(ino, &inode);
@@ -216,18 +215,15 @@ impl VirtualFS {
             return;
         }
 
-        // Propagate visibility
-        let affected = VirtualFS::propagate_visibility(&*self.metadata, newparent);
-        for (a_ino, a_parent_ino) in affected {
-            let _ = self
-                .event_tx
-                .send(crate::common::event::FsEvent::AclUpdated {
-                    ino: a_ino,
-                    parent_ino: a_parent_ino,
-                });
-        }
-
+        self.refresh_visibility_from(newparent);
         self.save_metadata();
+
+        // The existing inode gained a name in `newparent`.
+        self.send_event(crate::common::event::FsEvent::FileCreated {
+            ino,
+            parent_ino: newparent,
+            name: name_str,
+        });
 
         if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
             let attr = Self::file_attr(ino, &inode);

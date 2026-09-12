@@ -873,15 +873,7 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
         return;
     }
 
-    let affected = crate::def::VirtualFS::propagate_visibility(state.metadata.as_ref(), parent_id);
-    for (a_ino, a_parent_ino) in affected {
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::AclUpdated {
-                ino: a_ino,
-                parent_ino: a_parent_ino,
-            });
-    }
+    crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
 }
 
 pub(crate) fn upload_temp_root() -> PathBuf {

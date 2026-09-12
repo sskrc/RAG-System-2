@@ -6,9 +6,19 @@ pub struct ConfigStore {
     path: PathBuf,
 }
 
+/// The system-config database is opened per call with a bare `Connection`
+/// (it is not managed by `stores::db::Database`), so it needs its own
+/// `busy_timeout`: without it a concurrent writer surfaces as an immediate
+/// "database is locked" instead of a short wait.
+fn open_config_connection(path: &std::path::Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+    Ok(conn)
+}
+
 impl ConfigStore {
     pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = Connection::open(&path)?;
+        let conn = open_config_connection(&path)?;
 
         conn.execute(
             "CREATE TABLE IF NOT EXISTS config (
@@ -33,7 +43,7 @@ impl ConfigStore {
     }
 
     pub fn load(&self) -> Result<Option<Config>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = Connection::open(&self.path)?;
+        let conn = open_config_connection(&self.path)?;
         let mut stmt = conn.prepare("SELECT key, value FROM config")?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -77,6 +87,7 @@ impl ConfigStore {
             image_ai_processing_enabled: get_b("image_ai_processing_enabled"),
             yomitoku_ocr_enabled: get_b("yomitoku_ocr_enabled"),
             whisper_transcription_enabled: get_b("whisper_transcription_enabled"),
+            audit_level: get_s("audit_level"),
             ai_chat_provider: get_s("ai_chat_provider"),
             ai_caption_provider: get_s("ai_caption_provider"),
             ai_embedding_provider: get_s("ai_embedding_provider"),
@@ -112,7 +123,7 @@ impl ConfigStore {
     }
 
     pub fn save(&self, config: &Config) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut conn = Connection::open(&self.path)?;
+        let mut conn = open_config_connection(&self.path)?;
         let tx = conn.transaction()?;
 
         let upsert = |k: &str, v: Option<String>| -> rusqlite::Result<()> {
@@ -208,6 +219,7 @@ impl ConfigStore {
             "whisper_transcription_enabled",
             config.whisper_transcription_enabled.map(|b| b.to_string()),
         )?;
+        upsert("audit_level", config.audit_level.clone())?;
         upsert("ai_chat_provider", config.ai_chat_provider.clone())?;
         upsert("ai_caption_provider", config.ai_caption_provider.clone())?;
         upsert(

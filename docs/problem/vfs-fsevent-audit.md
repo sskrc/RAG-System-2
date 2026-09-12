@@ -1,7 +1,7 @@
 # VFS / FUSE — FsEvent 網羅性と「DB 直接操作」の監査
 
 調査日: 2026-09-10 / 対象: `apps/backend-rs/src/vfs/` 全体 + FsEvent の発火側・購読側全経路
-関連: [`vfs-sqlite-busy.md`](./vfs-sqlite-busy.md)（同じ VFS の SQLite 競合問題。未着手）
+関連: [`vfs-sqlite-busy.md`](./vfs-sqlite-busy.md)（同じ VFS の SQLite 競合問題。2026-09-12 実装済み）
 
 ## 結論(要約)
 
@@ -21,7 +21,9 @@
 
 ## A. FsEvent が出ていない FUSE 操作
 
-### [ ] A-1. `setattr` が一切イベントを出さない — **最重要**
+### ✅ A-1. `setattr` が一切イベントを出さない — **最重要**
+
+> **対応 (2026-09-12)**: `attr.rs` の `setattr` が変更内容ごとに発火するようにした。size 変更 → `FileModified`（ただし同じ inode を書き込みで開いているハンドルがあれば release 側に任せて二重発火しない）、mode/owner 変更 → `AclUpdated` + 親からの可視性再計算、utimens/flags → 新設の `AttributesChanged`（内容・権限は不変のメタデータ更新。RAG/サムネイル/写真は無視し、FE は再描画のみ）。
 
 [`vfs/attr.rs:198-292`](../../apps/backend-rs/src/vfs/attr.rs#L198-L292) の `setattr` に `event_tx` の
 呼び出しが 1 つも無い。内訳:
@@ -41,7 +43,9 @@
 [`xattr.rs:123`](../../apps/backend-rs/src/vfs/xattr.rs#L123)（`setxattr system.acl`）は
 `AclUpdated` を出す。**同じ意味の操作で片方だけ無音**という非対称。
 
-### [ ] A-2. `rename` の上書き先 inode が無音で消える
+### ✅ A-2. `rename` の上書き先 inode が無音で消える
+
+> **対応 (2026-09-12)**: 上書き先を消した直後に `FileDeleted`（ハードリンク残存時は `file_uuid: None`）または `DirectoryDeleted` を送る。
 
 [`vfs/file.rs:894-901`](../../apps/backend-rs/src/vfs/file.rs#L894-L901) は上書き対象を
 `unlink_child` → `remove_inode_data` → `remove_inode` で消すが、**`FileDeleted` を出さない**。
@@ -53,12 +57,16 @@ WebDAV / Web API の同等パスは正しい（[`webdav.rs:1706`](../../apps/bac
 [`upload.rs:726`](../../apps/backend-rs/src/api/upload.rs#L726) はどちらも `delete_recursive` を通し、
 そこがファイル単位の `FileDeleted`(uuid 付き) を出す）。**FUSE だけが例外**。
 
-### [ ] A-3. `fallocate` が無音
+### ✅ A-3. `fallocate` が無音
+
+> **対応 (2026-09-12)**: `update_content_metadata` 経由に統一し `FileModified` を送る。
 
 [`vfs/file.rs:630-643`](../../apps/backend-rs/src/vfs/file.rs#L630-L643) は `save_inode` で size/mtime を
 書き換えるだけ。`FileModified` なし。
 
-### [ ] A-4. `symlink` / `link` が `FileCreated` を出さない
+### ✅ A-4. `symlink` / `link` が `FileCreated` を出さない
+
+> **対応 (2026-09-12)**: どちらも成功時に `FileCreated` を送る。
 
 - [`vfs/link.rs:106-120`](../../apps/backend-rs/src/vfs/link.rs#L106-L120) — symlink は
   `AclUpdated`(可視性伝播分) だけ
@@ -68,14 +76,18 @@ WebDAV / Web API の同等パスは正しい（[`webdav.rs:1706`](../../apps/bac
 （[`api/system.rs:31`](../../apps/backend-rs/src/api/system.rs#L31) 経由のフロント fs-watcher）に
 届かない。同じ「エントリ追加」である `mknod` / `create` / `mkdir` は出している。
 
-### [ ] A-5. `mknod` だけ可視性伝播の `AclUpdated` を捨てている
+### ✅ A-5. `mknod` だけ可視性伝播の `AclUpdated` を捨てている
+
+> **対応 (2026-09-12)**: `VirtualFS::refresh_visibility_from` / `def::propagate_visibility_and_notify` を追加し、mknod・unlink・rename・`api/files.rs`（create_directory / delete / batch move）・WebDAV MOVE・ai_chat の move/delete の全 8 箇所をこれ経由に統一。
 
 [`vfs/file.rs:137`](../../apps/backend-rs/src/vfs/file.rs#L137) は `propagate_visibility` の戻り値
 （変化した祖先ディレクトリ）を破棄。`create`([`file.rs:277-286`](../../apps/backend-rs/src/vfs/file.rs#L277-L286)) /
 `mkdir` / `symlink` / `link` / `rmdir` は全部ループして `AclUpdated` を出しているので、ここだけ抜けている。
 Web API 側の `create_directory`([`api/files.rs:2110`](../../apps/backend-rs/src/api/files.rs#L2110)) も同じ抜け。
 
-### [ ] A-6. `setxattr` / `removexattr` の非 ACL xattr が無音
+### ✅ A-6. `setxattr` / `removexattr` の非 ACL xattr が無音
+
+> **対応 (2026-09-12)**: 非 ACL xattr と WebDAV PROPPATCH は `AttributesChanged` を送る（`FileModified` だと Finder の PROPPATCH ごとに再インデックスが走るため別バリアントにした）。ACL 側も従来の伝播分に加えて当該 inode 自身の `AclUpdated` を送るようにした。
 
 [`xattr.rs:155`](../../apps/backend-rs/src/vfs/xattr.rs#L155),
 [`xattr.rs:250`](../../apps/backend-rs/src/vfs/xattr.rs#L250)。
@@ -87,7 +99,9 @@ Web API 側の `create_directory`([`api/files.rs:2110`](../../apps/backend-rs/sr
 
 ## B. FsEvent を通らずに inode / blob の同一性を書き換える箇所
 
-### [ ] B-1. dedup worker が `file_uuid` を差し替えるのに無音 — **最重要**
+### ✅ B-1. dedup worker が `file_uuid` を差し替えるのに無音 — **最重要**
+
+> **対応 (2026-09-12)**: **前提の訂正**: `start_dedup_worker` は初回コミット以来どこからも呼ばれていない。`VirtualFS::new` の `dedup_sender` 受信側は `get_recursive_size` を呼ぶだけのスレッドで、dedup は実運用では一度も動いていない（`blobs.hash` / `content_hash` も常に NULL）。したがってこの競合は現状発生しない。将来配線されたときのために `dedup_worker.rs` は uuid 差し替え時に `FileModified` を送るよう修正済み（`event_tx` 引数を追加）。配線するかどうかは B-3 の CoW と併せて別途判断が必要。
 
 [`workers/dedup_worker.rs:117-131`](../../apps/backend-rs/src/workers/dedup_worker.rs#L117-L131) は
 CAS ヒット時に `inode.file_uuid` を既存 uuid に差し替え、古い物理ファイルを削除する。
@@ -106,7 +120,9 @@ CAS ヒット時に `inode.file_uuid` を既存 uuid に差し替え、古い物
 対策の方向: dedup 完了時に `FileModified` を出して再インデックスさせる、または
 uuid が変わったときだけ `FsEvent` を出す新バリアントを足す。
 
-### [ ] B-2. `FileDeleted` → `rag_delete` が「まだ生きている uuid」を消す
+### ✅ B-2. `FileDeleted` → `rag_delete` が「まだ生きている uuid」を消す
+
+> **対応 (2026-09-12)**: 購読側で `util::uuid_still_referenced`（= `get_inode_by_uuid` が Some）を確認し、他の inode がまだ参照していれば `rag_delete`・サムネイル削除・写真プレビュー削除をスキップする（FUSE/WebDAV/API/ai_chat の全経路を 1 箇所で救う）。発火側も `unlink` でハードリンク残存時は `file_uuid: None` にした。
 
 [`rag_event_worker.rs:65-70`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L65-L70) は
 `file_uuid` を無条件に `rag_delete` へ渡す。しかし uuid は複数 inode で共有されうる:
@@ -123,6 +139,8 @@ worker 側で `get_ref_count` / `get_inode_by_uuid` を見る必要がある。
 
 ### [ ] B-3. 共有 blob への in-place 書き込み（copy-on-write が無い）
 
+> **未対応 (2026-09-12)**: 設計変更なので今回は見送り。なお B-1 の訂正どおり dedup は動いていないため、現状この状況になるのは **ハードリンク (`link`) だけ**。dedup を配線する前に必ずここを解決すること。
+
 [`object_storage_backend.rs:286-350`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L286-L350)
 の `open()` は書き込みでも `inode.file_uuid` の実体を**そのまま**開く。`ref_count` を見ていない。
 同型: [`replace_file_contents`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L464)（エディタ保存）、
@@ -134,7 +152,9 @@ worker 側で `get_ref_count` / `get_inode_by_uuid` を見る必要がある。
 そちらにはイベントが飛ばないので RAG / サムネイル / 写真アセットが実体とズレる。
 （データ破壊系。A/B とは別クラスの問題として扱うべき）
 
-### [ ] B-4. 再書き込みごとに `ref_count` が増える(物理ファイルのリーク)
+### ✅ B-4. 再書き込みごとに `ref_count` が増える(物理ファイルのリーク)
+
+> **対応 (2026-09-12)**: B-1 と同じく dedup 自体が動いていないため現状は発生しない。`register_unique_blob` で `ref_count == 0` のときだけ increment するよう防御的に修正済み。
 
 [`dedup_worker.rs:134-137`](../../apps/backend-rs/src/workers/dedup_worker.rs#L134-L137) の
 「New Unique Content」分岐は、内容が変わるたびに `increment_ref_count(&uuid)` を呼ぶ。
@@ -149,7 +169,9 @@ inode が 1 つしか無くても 2 回書けば `ref_count = 2` になり、削
 
 ## C. 購読側の欠陥(イベントは正しく出ているのに処理されない)
 
-### [ ] C-1. `Lagged` で photo / media worker が**永久に死ぬ** — **最重要**
+### ✅ C-1. `Lagged` で photo / media worker が**永久に死ぬ** — **最重要**
+
+> **対応 (2026-09-12)**: 両 worker の dispatcher を `Lagged` → 警告ログ + continue、`Closed` → break に修正。
 
 ```rust
 // workers/photo_event_worker.rs:54
@@ -172,20 +194,26 @@ dispatcher が内部 mpsc（4096）を埋めて `send().await` でブロック�
 [`photo_preview_worker.rs:204`](../../apps/backend-rs/src/workers/photo_preview_worker.rs#L204) は
 `Lagged` を `continue` している。SSE 側（`BroadcastStream` + `filter_map`）も問題ない。
 
-### [ ] C-2. `thumbnail_worker` が `FileDeleted` を購読していない
+### ✅ C-2. `thumbnail_worker` が `FileDeleted` を購読していない
+
+> **対応 (2026-09-12)**: `FileDeleted { file_uuid: Some }` で（uuid が他 inode から参照されていなければ）`remove_cached_thumbnails` を呼ぶ。
 
 [`thumbnail_worker.rs:141`](../../apps/backend-rs/src/workers/thumbnail_worker.rs#L141) は
 `FileCreated` / `FileModified` のみ。削除されたファイルのサムネイルキャッシュが残る。
 （uuid キーなので誤配信は無いが、消えない）
 
-### [ ] C-3. ディレクトリ rename/move で配下の RAG `path` が stale（既知・文書化済み）
+### ✅ C-3. ディレクトリ rename/move で配下の RAG `path` が stale（既知・文書化済み）
+
+> **対応 (2026-09-12)**: **仕様として確定**: 同名移動・ディレクトリ移動は Qdrant の `path` payload を更新しない（GPU パイプライン全体の再実行を避けるため。`rag_event_worker.rs` の doc comment のとおり）。B-2 で「共有 uuid の片方削除」も同じ扱い（生存側の path は再インデックスしない）に揃えた。payload だけ書き換える軽量タスク `rag_repath` は未実装の改善候補。
 
 [`rag_event_worker.rs:24-26`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L24-L26) の
 doc comment が自認済み。`Renamed` は**名前が変わったときだけ**再インデックスするので、
 ディレクトリ移動では配下の `path` メタデータが Qdrant に古いまま残る。
 写真側は `AssetsMoved` で対応済み（[`photo_event_worker.rs:61`](../../apps/backend-rs/src/workers/photo_event_worker.rs#L61)）。
 
-### [ ] C-4. ディレクトリ削除のイベント型が経路によって違う
+### ✅ C-4. ディレクトリ削除のイベント型が経路によって違う
+
+> **対応 (2026-09-12)**: `api/files.rs` と `ai_chat/operations.rs` のディレクトリ削除を `DirectoryDeleted` に統一。
 
 - FUSE `rmdir` → `DirectoryDeleted`（[`dir.rs:343`](../../apps/backend-rs/src/vfs/dir.rs#L343)）
 - WebDAV DELETE → `DirectoryDeleted`（[`webdav.rs:1577`](../../apps/backend-rs/src/api/webdav.rs#L1577)）
@@ -200,13 +228,17 @@ doc comment が自認済み。`Renamed` は**名前が変わったときだけ**
 `fuser::mount2` は単一スレッドループなので、コールバック内のブロックは**マウント全体の停止**になる
 （詳細は [`vfs-sqlite-busy.md` の「制約」](./vfs-sqlite-busy.md)）。
 
-### [ ] D-1. `setlk(sleep=true)` がブロッキング `F_OFD_SETLKW` を直接呼ぶ
+### ✅ D-1. `setlk(sleep=true)` がブロッキング `F_OFD_SETLKW` を直接呼ぶ
+
+> **対応 (2026-09-12)**: `sleep` のときは fd を `dup` してヘルパースレッドで `F_OFD_SETLKW` を待ち、そこから reply する（OFD ロックは open file description に付くので dup でも同じロック）。ディスパッチスレッドはブロックしない。
 
 [`vfs/lock.rs:88`](../../apps/backend-rs/src/vfs/lock.rs#L88)。`cmd = 38` (`F_OFD_SETLKW`) を
 コールバック内で同期実行する。競合するロックがあると**`/mnt/rag` 全体が固まる**。
 FUSE のプロトコルとしては「ロック待ちのリクエストは保留して後で応答」が正しい。
 
-### [ ] D-2. read / lookup ごとに audit ログを同期 INSERT する
+### ✅ D-2. read / lookup ごとに audit ログを同期 INSERT する
+
+> **対応 (2026-09-12)**: 監査は `VirtualFS` 内の有界キュー（65536 件、満杯時はドロップして計数）→ 専用スレッドが最大 512 件ずつ 1 トランザクションで INSERT（`MetadataStore::log_audit_batch` 追加）。加えて監査レベル設定 `FS_AUDIT_LEVEL` = off / write(既定) / all を追加（`settings_table`・`Config`・`ConfigStore`・`AppConfig`・`/config` API）。既定では lookup/open(RDONLY)/read/access を記録しない。read/write は per-chunk ではなくハンドルごとに 1 行。
 
 [`vfs/fuse.rs`](../../apps/backend-rs/src/vfs/fuse.rs) は `lookup` / `open` / `read` / `write` /
 `access` すべてで `log_action` を呼び、
@@ -215,7 +247,9 @@ FUSE のプロトコルとしては「ロック待ちのリクエストは保留
 `vfs-sqlite-busy.md` の `SQLITE_BUSY_SNAPSHOT` の主要な発生源でもある
 （あの文書は dedup worker を競合相手として挙げているが、audit ログの方が桁違いに多い）。
 
-### [ ] D-3. `write` ごとに `save_inode`（DB UPDATE）が走る
+### ✅ D-3. `write` ごとに `save_inode`（DB UPDATE）が走る
+
+> **対応 (2026-09-12)**: `OpenedFile` にサイズを溜め、ハンドルごとに 1 秒に 1 回だけ `UPDATE inodes`。flush / fsync / release / fallocate、および同じ inode の getattr / lookup / setattr で強制フラッシュするので stat は常に正しいサイズを返す。
 
 [`vfs/file.rs:487`](../../apps/backend-rs/src/vfs/file.rs#L487) の `update_content_metadata` は
 FUSE write（既定 128KB）ごとに inode 行を UPDATE する。size/mtime は release まで遅延させられる。
@@ -224,7 +258,9 @@ FUSE write（既定 128KB）ごとに inode 行を UPDATE する。size/mtime �
 
 ## E. その他の実バグ
 
-### [ ] E-1. `release` の早期 return が `reply.ok()` を飛ばして EIO を返す
+### ✅ E-1. `release` の早期 return が `reply.ok()` を飛ばして EIO を返す
+
+> **対応 (2026-09-12)**: ベンチマークファイルはバックグラウンド処理だけをスキップし、必ず `reply.ok()` する。
 
 [`vfs/file.rs:544-546`](../../apps/backend-rs/src/vfs/file.rs#L544-L546):
 
@@ -239,7 +275,9 @@ fuser 0.14 の `Drop for ReplyRaw`
 `close()` が必ず EIO になる。同時に `FileModified` もスキップされる。
 `return` ではなく `reply.ok()` へ落とす必要がある。
 
-### [ ] E-2. `rename` が `flags` を完全に無視する
+### ✅ E-2. `rename` が `flags` を完全に無視する
+
+> **対応 (2026-09-12)**: `RENAME_NOREPLACE` は既存時 `EEXIST`、`RENAME_EXCHANGE` / `RENAME_WHITEOUT` / 未知フラグは `EINVAL`。
 
 [`vfs/file.rs:760`](../../apps/backend-rs/src/vfs/file.rs#L760) は `_flags: u32`。
 
@@ -249,12 +287,16 @@ fuser 0.14 の `Drop for ReplyRaw`
 
 未対応なら `EINVAL` を返すのが正しい。
 
-### [ ] E-3. `truncate` で size 不変のとき mtime を更新しない
+### ✅ E-3. `truncate` で size 不変のとき mtime を更新しない
+
+> **対応 (2026-09-12)**: 同サイズでも mtime/ctime を更新し、`AttributesChanged` を送る。
 
 [`vfs/attr.rs:141-143`](../../apps/backend-rs/src/vfs/attr.rs#L141-L143) は `inode.size == size` で
 早期 return。POSIX では同サイズへの truncate でも mtime/ctime は更新される。
 
-### [ ] E-4. `vfs/def.rs` の `increment_ref` / `decrement_ref` は死んだコード
+### ✅ E-4. `vfs/def.rs` の `increment_ref` / `decrement_ref` は死んだコード
+
+> **対応 (2026-09-12)**: 削除。
 
 [`def.rs:306-329`](../../apps/backend-rs/src/vfs/def.rs#L306-L329)。呼び出し元が 1 つも無い
 （refcount は dedup worker と `remove_inode_data` が直接扱う）。
@@ -275,3 +317,7 @@ fuser 0.14 の `Drop for ReplyRaw`
 7. **B-3**（copy-on-write。設計変更なので別提案として）
 
 進捗はこのファイルのチェックボックスを 1 件直すごとに ✅ へ更新すること(先回りして付けない)。
+
+## 実施記録 (2026-09-12)
+
+B-3 以外を実装（`FsEvent::AttributesChanged` を新設、FE の `useFsWatcher` / `FileExplorer` も対応）。B-1 / B-4 は「dedup worker が配線されていない」という前提の誤りを訂正した上で防御的に修正。SQLite 側は [`vfs-sqlite-busy.md`](./vfs-sqlite-busy.md) を参照。

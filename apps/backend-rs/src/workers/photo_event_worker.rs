@@ -51,7 +51,22 @@ pub async fn start_photo_event_worker(
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
 
     let dispatcher = tokio::spawn(async move {
-        while let Ok(event) = event_rx.recv().await {
+        loop {
+            // `Lagged` only means events were dropped; the receiver stays
+            // usable. A `while let Ok(..)` here ended the dispatcher (and
+            // photo indexing) for good on the first bulk import.
+            let event = match event_rx.recv().await {
+                Ok(event) => event,
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    eprintln!(
+                        "Photo event worker lagged behind the event bus; {} events dropped \
+                         (affected files are picked up by the next scan or modification)",
+                        missed
+                    );
+                    continue;
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            };
             match event {
                 FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {

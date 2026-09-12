@@ -8,7 +8,7 @@ use tracing::instrument;
 impl Filesystem for VirtualFS {
     #[instrument(skip(self, req, reply))]
     fn lookup(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEntry) {
-        self.log_action(
+        self.log_read_action(
             req.uid(),
             req.gid(),
             "lookup",
@@ -131,7 +131,13 @@ impl Filesystem for VirtualFS {
 
     #[instrument(skip(self, req, reply))]
     fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
-        self.log_action(req.uid(), req.gid(), "open", &format!("ino:{}", ino), 0);
+        // Opening for write is a state change (O_TRUNC, later writes); a
+        // read-only open is read-side and only audited at level `all`.
+        if (flags & libc::O_ACCMODE) == libc::O_RDONLY {
+            self.log_read_action(req.uid(), req.gid(), "open", &format!("ino:{}", ino), 0);
+        } else {
+            self.log_action(req.uid(), req.gid(), "open", &format!("ino:{}", ino), 0);
+        }
         VirtualFS::open(self, req, ino, flags, reply);
     }
 
@@ -161,7 +167,7 @@ impl Filesystem for VirtualFS {
         lock_owner: Option<u64>,
         reply: ReplyWrite,
     ) {
-        self.log_action(req.uid(), req.gid(), "write", &format!("ino:{}", ino), 0);
+        // Audited once per handle inside VirtualFS::write, not per chunk.
         VirtualFS::write(
             self,
             req,
@@ -188,7 +194,7 @@ impl Filesystem for VirtualFS {
         lock_owner: Option<u64>,
         reply: ReplyData,
     ) {
-        self.log_action(req.uid(), req.gid(), "read", &format!("ino:{}", ino), 0);
+        // Audited once per handle inside VirtualFS::read, not per chunk.
         VirtualFS::read(self, req, ino, fh, offset, size, flags, lock_owner, reply);
     }
 
@@ -214,7 +220,7 @@ impl Filesystem for VirtualFS {
     }
 
     fn access(&mut self, req: &Request, ino: u64, mask: i32, reply: ReplyEmpty) {
-        self.log_action(
+        self.log_read_action(
             req.uid(),
             req.gid(),
             "access",

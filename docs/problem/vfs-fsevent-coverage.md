@@ -37,7 +37,7 @@ FsEvent を出さずにストアを書き換える経路が複数ある」**。�
 `RENAME_EXCHANGE` を使うのは coreutils の `mv --exchange`、一部のエディタ、`renameat2` を直接叩くツール。
 未対応なら `EINVAL` を返すのが正しい。
 
-- [ ] `rename` で `flags` を検査し、`RENAME_NOREPLACE` は既存時に `EEXIST`、`RENAME_EXCHANGE` は `EINVAL` を返す
+- ✅ `rename` で `flags` を検査し、`RENAME_NOREPLACE` は既存時に `EEXIST`、`RENAME_EXCHANGE` は `EINVAL` を返す — 実装済み（`RENAME_WHITEOUT` と未知フラグも `EINVAL`）
 
 ---
 
@@ -58,8 +58,8 @@ FsEvent を出さずにストアを書き換える経路が複数ある」**。�
   同じ意味を持つ `setxattr system.acl`（[`vfs/xattr.rs:123`](../../apps/backend-rs/src/vfs/xattr.rs#L123)）は
   ちゃんと `AclUpdated` を出しているので、POSIX 経路だけが抜けている
 
-- [ ] `setattr` の size 変更時に `FileModified` を送る
-- [ ] `setattr` の mode/uid/gid 変更時に `AclUpdated` を送る（`propagate_visibility` の結果も併せて配る）
+- ✅ `setattr` の size 変更時に `FileModified` を送る — 実装済み（同 inode を書き込みで開いたハンドルがあれば release に任せる）
+- ✅ `setattr` の mode/uid/gid 変更時に `AclUpdated` を送る（`propagate_visibility` の結果も併せて配る） — 実装済み。utimens / flags は新設の `AttributesChanged`
 
 ### (2-b) `fallocate` が inode を直接書き換えてイベントを出さない
 
@@ -67,7 +67,7 @@ FsEvent を出さずにストアを書き換える経路が複数ある」**。�
 `fallocate` でファイルを伸ばした後に閉じれば `release` が `FileModified` を出すので実害は小さいが、
 `update_content_metadata` を使わず自前で inode を組み立てている点も他と不整合。
 
-- [ ] `fallocate` を `update_content_metadata` 経由に統一し、`FileModified` を送る
+- ✅ `fallocate` を `update_content_metadata` 経由に統一し、`FileModified` を送る — 実装済み
 
 ### (2-c) `rename` の上書き先に `FileDeleted` が飛ばない ★重要
 
@@ -80,7 +80,7 @@ FsEvent を出さずにストアを書き換える経路が複数ある」**。�
 同じ状況の WebDAV MOVE は [`api/webdav.rs:1706`](../../apps/backend-rs/src/api/webdav.rs#L1706) で
 `delete_recursive`（= 1ファイルごとに `FileDeleted` を出す）を呼んでおり、**FUSE 側だけが例外**。
 
-- [ ] `rename` の上書き経路で、消した inode の `FileDeleted { file_uuid }` を送る
+- ✅ `rename` の上書き経路で、消した inode の `FileDeleted { file_uuid }` を送る — 実装済み（ディレクトリなら `DirectoryDeleted`、ハードリンク残存なら `file_uuid: None`）
 
 ### (2-d) `symlink` / `link` が `FileCreated` を出さない
 
@@ -92,7 +92,7 @@ FsEvent を出さずにストアを書き換える経路が複数ある」**。�
 symlink は中身がないので RAG 対象外で問題ないが、hard link は既存ファイルの新しい名前なので
 （uuid ベースの RAG では再インデックス不要とはいえ）UI 更新のために通知は必要。
 
-- [ ] `symlink` / `link` の成功時に `FileCreated` を送る
+- ✅ `symlink` / `link` の成功時に `FileCreated` を送る — 実装済み
 
 ### (2-e) `unlink` が hard link 残存時にも `file_uuid` 付きで `FileDeleted` を出す ★重要
 
@@ -102,7 +102,7 @@ symlink は中身がないので RAG 対象外で問題ないが、hard link は
 [`workers/rag_event_worker.rs:67`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L67) は
 `file_uuid: Some(_)` を見て即 `rag_delete` を積むので、**まだ存在するファイルのベクタが消える**。
 
-- [ ] `other_links_remain` のときは `file_uuid: None` で送る
+- ✅ `other_links_remain` のときは `file_uuid: None` で送る — 実装済み
 
 ### (2-f) 削除・移動系で `propagate_visibility` の結果を捨てている
 
@@ -120,7 +120,7 @@ symlink は中身がないので RAG 対象外で問題ないが、hard link は
 「作ると通知されるが、消す・動かすと通知されない」という非対称。ゴースト可視性が縮んだ側の
 ディレクトリがクライアントに残り続ける。
 
-- [ ] 上記 8 箇所で `affected` を `AclUpdated` として配る（ヘルパ関数に切り出すのが妥当）
+- ✅ 上記 8 箇所で `affected` を `AclUpdated` として配る（ヘルパ関数に切り出すのが妥当） — 実装済み（`VirtualFS::refresh_visibility_from` / `def::propagate_visibility_and_notify`）
 
 ### (2-g) `release` が benchmark ファイルで `reply.ok()` を返さない
 
@@ -130,7 +130,7 @@ symlink は中身がないので RAG 対象外で問題ないが、hard link は
 fuser の `Drop for ReplyRaw` は未応答の reply を **EIO で返す**ため、
 **ベンチマークファイルの `close()` が必ず EIO になる**。
 
-- [ ] `return` を `reply.ok(); return;` に直す（または `FileModified` だけスキップする形に組み替える）
+- ✅ `return` を `reply.ok(); return;` に直す（または `FileModified` だけスキップする形に組み替える） — 実装済み（バックグラウンド処理だけスキップ）
 
 ---
 
@@ -157,8 +157,8 @@ fuser の `Drop for ReplyRaw` は未応答の reply を **EIO で返す**ため�
 **dedup が終わる前に読んだ場合、削除済み uuid でインデックスされる**。
 大きいファイル（sha256 に時間がかかる）ほど当たりやすい。
 
-- [ ] dedup が uuid を差し替えたら `FileModified` を送る（後段が新 uuid で再インデックスする）
-- [ ] もしくは dedup 完了を待ってから `FileModified` を送るよう `release` の順序を変える
+- ✅ dedup が uuid を差し替えたら `FileModified` を送る（後段が新 uuid で再インデックスする） — `dedup_worker.rs` に実装済み。**ただし `start_dedup_worker` は初回コミット以来呼び出し元が無く、dedup は実運用で動いていない**（`VirtualFS` の `dedup_sender` は再帰サイズ計算スレッド行き）。配線は B-3 の CoW 解決後に別途判断
+- ✅ もしくは dedup 完了を待ってから `FileModified` を送るよう `release` の順序を変える — 不要（上の方式を採用）
 
 ### (3-b) dedup worker の ref_count が上書き保存ごとに増える
 
@@ -168,14 +168,14 @@ fuser の `Drop for ReplyRaw` は未応答の reply を **EIO で返す**ため�
 削除時に [`object_storage_backend.rs:368`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L368) が
 `refs > 1` を見て decrement だけして帰るので、**物理ファイルが永久に残る**。
 
-- [ ] 新規コンテンツ経路では、その inode が既にこの uuid を参照済みかを見て increment を1回に限定する
+- ✅ 新規コンテンツ経路では、その inode が既にこの uuid を参照済みかを見て increment を1回に限定する — 実装済み（`register_unique_blob`: `ref_count == 0` のときだけ increment）。同じく現状は動いていないコード
 
 ### (3-c) WebDAV PROPPATCH が無音
 
 [`api/webdav.rs:858`](../../apps/backend-rs/src/api/webdav.rs#L858) は `save_inode` で
 プロパティと ctime を書き換えるがイベントなし。影響は UI 更新の遅延のみ。
 
-- [ ] PROPPATCH 後に `FileModified` を送る
+- ✅ PROPPATCH 後に `FileModified` を送る — `AttributesChanged` を送るよう実装（`FileModified` だと Finder の PROPPATCH ごとに再インデックスが走るため）
 
 ### (3-d) CoW がないので dedup された「別のファイル」が無音で書き換わる ★重要（本件の範囲外だがデータ破損級）
 
@@ -193,7 +193,7 @@ dedup で N 個の inode が1つの uuid を共有している状態で片方を
 オブジェクトストレージのレプリカが複数ある構成では**レプリカ間で内容が食い違う**
 （`replace_file_contents` は全 path に書くので、経路によって挙動が違う）。
 
-- [ ] 書き込み前に `get_ref_count(uuid) > 1` なら新 uuid にコピーしてから書く（copy-on-write）
+- [ ] 書き込み前に `get_ref_count(uuid) > 1` なら新 uuid にコピーしてから書く（copy-on-write）（未対応: 設計変更のため見送り。dedup 未配線のため現状はハードリンクのみが該当）
 - [ ] `open` の書き込みパスもレプリカ全部に反映されるようにする（または単一 path 構成を明示的に強制する）
 
 ---
@@ -219,8 +219,8 @@ dispatcher が下流 mpsc（容量 4096）で詰まると `recv()` が呼ばれ�
 `photo_preview_worker`（[`:204`](../../apps/backend-rs/src/workers/photo_preview_worker.rs#L204)）は
 正しく `Lagged` を continue している。SSE 側は `BroadcastStream` + `filter_map` なので影響なし。
 
-- [ ] `photo_event_worker` の recv ループを `Lagged` continue + 警告ログに直す
-- [ ] `media_metadata_event_worker` の recv ループを同様に直す
+- ✅ `photo_event_worker` の recv ループを `Lagged` continue + 警告ログに直す — 実装済み
+- ✅ `media_metadata_event_worker` の recv ループを同様に直す — 実装済み
 
 ### (4-b) `thumbnail_worker` が `FileDeleted` を処理しない
 
@@ -230,8 +230,8 @@ dispatcher が下流 mpsc（容量 4096）で詰まると `recv()` が呼ばれ�
 `photo_event_worker` の Delete も DB 行を消すだけで `remove_cached_photo_previews` を呼んでいない
 （[`:242-268`](../../apps/backend-rs/src/workers/photo_event_worker.rs#L242-L268)）。
 
-- [ ] `thumbnail_worker` で `FileDeleted` を受けて `remove_cached_thumbnails` を呼ぶ
-- [ ] `photo_event_worker` の Delete で `remove_cached_photo_previews` を呼ぶ
+- ✅ `thumbnail_worker` で `FileDeleted` を受けて `remove_cached_thumbnails` を呼ぶ — 実装済み（uuid が他 inode から未参照のときのみ）
+- ✅ `photo_event_worker` の Delete で `remove_cached_photo_previews` を呼ぶ — 既に `PhotoEvent::AssetDeleted` 経由で `photo_preview_worker` が削除していた（見落とし）。そこに uuid 共有ガードを追加
 
 ### (4-c) `FileDeleted` → `rag_delete` が uuid 共有を考慮しない ★重要
 
@@ -240,7 +240,7 @@ uuid だけで Qdrant のベクタを消す。dedup で uuid を共有してい�
 つまり**同じ内容のファイルを2つ置いて片方を削除すると、残った方が RAG から消える**。
 photo 側は ino キーなので同じ問題はない（`list_assets_by_ino`）。
 
-- [ ] `rag_delete` を積む前に `get_ref_count(uuid)` / 同 uuid の inode 残存を確認する
+- ✅ `rag_delete` を積む前に `get_ref_count(uuid)` / 同 uuid の inode 残存を確認する — 実装済み（`util::uuid_still_referenced` = `get_inode_by_uuid`）
 
 ### (4-d) `Renamed` はディレクトリ配下の path メタデータを直せない（既知・仕様）
 
@@ -249,7 +249,7 @@ photo 側は ino キーなので同じ問題はない（`list_assets_by_ino`）�
 （再インデックスは whisper / frame caption を含む GPU パイプライン全体をやり直すため、意図的に避けている）。
 photo 側は `AssetsMoved` で `virtual_path` を書き換えて対応済み。
 
-- [ ] Qdrant の payload だけを更新する軽量タスク（`rag_repath`）を追加するか、この制約を仕様として明記する
+- ✅ Qdrant の payload だけを更新する軽量タスク（`rag_repath`）を追加するか、この制約を仕様として明記する — 仕様として明記（vfs-fsevent-audit.md C-3）。`rag_repath` は未実装の改善候補
 
 ---
 
@@ -266,7 +266,7 @@ photo 側は `AssetsMoved` で `virtual_path` を書き換えて対応済み。
 加えて対象は「backend の共有 blob の fd」なので、dedup で uuid を共有した無関係な
 ファイル同士がロックを取り合う。inline ファイル（`as_raw_fd()` が `None`）は `EBADF` になる。
 
-- [ ] `setlk` のブロッキング待ちを禁止する（`sleep` でも非ブロッキングで試して `EAGAIN`）か、ロックを自前テーブルで管理する
+- ✅ `setlk` のブロッキング待ちを禁止する（`sleep` でも非ブロッキングで試して `EAGAIN`）か、ロックを自前テーブルで管理する — dup した fd でヘルパースレッドが `F_OFD_SETLKW` を待ち、そこから reply する方式で実装（セマンティクスを保ったままディスパッチスレッドを止めない）
 
 ### (5-b) read / lookup ごとに audit ログを同期 INSERT している ★重要
 
@@ -287,15 +287,19 @@ FUSE の書き込みチャンク（既定 128KB）ごとに `update_content_meta
 
 ## 6. 軽微 / デッドコード
 
-- [ ] [`vfs/def.rs:307`](../../apps/backend-rs/src/vfs/def.rs#L307) `increment_ref` と
+- ✅ [`vfs/def.rs:307`](../../apps/backend-rs/src/vfs/def.rs#L307) `increment_ref` と
       [`:315`](../../apps/backend-rs/src/vfs/def.rs#L315) `decrement_ref` は呼び出し元がゼロ。削除する
-- [ ] ディレクトリ削除のイベント種別が経路で違う:
+- ✅ ディレクトリ削除のイベント種別が経路で違う:
       FUSE `rmdir` と WebDAV DELETE は `DirectoryDeleted`、
       [`api/files.rs:2405`](../../apps/backend-rs/src/api/files.rs#L2405) は `FileDeleted` を送る。統一する
-- [ ] [`vfs/attr.rs:143`](../../apps/backend-rs/src/vfs/attr.rs#L143) `truncate` は
+- ✅ [`vfs/attr.rs:143`](../../apps/backend-rs/src/vfs/attr.rs#L143) `truncate` は
       `inode.size == size` で早期 return するため mtime が更新されない（POSIX では更新される）
-- [ ] `setxattr` / `removexattr` の非 ACL xattr は無音。xattr を UI に出す予定があるなら要検討
+- ✅ `setxattr` / `removexattr` の非 ACL xattr は無音。xattr を UI に出す予定があるなら要検討 — `AttributesChanged` を送るよう実装
 
 ---
 
 進捗はこのファイルのチェックボックスを 1 件直すごとに ✅ へ更新すること（先回りして付けない）。
+
+## 実施記録 (2026-09-12)
+
+(3-d) の copy-on-write 以外を実装。詳細な対応内容と前提の訂正（dedup worker が配線されていない件）は [vfs-fsevent-audit.md](vfs-fsevent-audit.md) の各項目に記載。
