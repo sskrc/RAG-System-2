@@ -1527,14 +1527,71 @@ fn lexical_score(query: &str, payload: &Value) -> f64 {
     hits as f64 / tokens.len().max(1) as f64
 }
 
+/// Lexical tokens for `lexical_score` / `determine_match_reason`.
+///
+/// Whitespace/punctuation splitting alone leaves a Japanese phrase as a single
+/// token (`char::is_alphanumeric` is true for kanji and kana), so lexical
+/// scoring degraded to "whole phrase present or not". CJK runs are therefore
+/// expanded into character bi-grams; Latin/digit runs stay whole words.
 fn tokenize_query(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|ch: char| {
-            !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':' | '@' | '#'))
-        })
-        .filter(|token| token.chars().count() >= 2)
-        .map(str::to_string)
-        .collect()
+    let mut tokens = Vec::new();
+    for word in text.to_lowercase().split(|ch: char| {
+        !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/' | ':' | '@' | '#'))
+    }) {
+        if word.is_empty() {
+            continue;
+        }
+        let mut run: Vec<char> = Vec::new();
+        let mut run_is_cjk = false;
+        let flush = |run: &mut Vec<char>, run_is_cjk: bool, tokens: &mut Vec<String>| {
+            if run.is_empty() {
+                return;
+            }
+            if run_is_cjk {
+                if run.len() == 1 {
+                    // A lone kanji ("山") still matters in Japanese; kana alone does not.
+                    if is_han(run[0]) {
+                        tokens.push(run.iter().collect());
+                    }
+                } else {
+                    tokens.extend(
+                        run.windows(2)
+                            .map(|pair| pair.iter().collect::<String>()),
+                    );
+                }
+            } else if run.len() >= 2 {
+                tokens.push(run.iter().collect());
+            }
+            run.clear();
+        };
+        for ch in word.chars() {
+            let cjk = is_cjk(ch);
+            if !run.is_empty() && cjk != run_is_cjk {
+                flush(&mut run, run_is_cjk, &mut tokens);
+            }
+            run_is_cjk = cjk;
+            run.push(ch);
+        }
+        flush(&mut run, run_is_cjk, &mut tokens);
+    }
+    dedupe_strings(tokens)
+}
+
+fn is_han(ch: char) -> bool {
+    matches!(ch as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F)
+}
+
+fn is_cjk(ch: char) -> bool {
+    is_han(ch)
+        || matches!(ch as u32,
+            0x3040..=0x309F   // hiragana
+            | 0x30A0..=0x30FF // katakana
+            | 0x31F0..=0x31FF // katakana phonetic extensions
+            | 0xFF66..=0xFF9F // half-width katakana
+            | 0x3005..=0x3007 // 々 〆 〇
+            | 0xAC00..=0xD7AF // hangul syllables
+        )
 }
 
 fn unit_search_weight(payload: &Value) -> f64 {
@@ -1946,5 +2003,44 @@ impl IfEmptyThen for String {
         } else {
             self
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokenize_query_splits_japanese_into_character_bigrams() {
+        let tokens = tokenize_query("会議の議事録の場所");
+        assert_eq!(
+            tokens,
+            vec!["会議", "議の", "の議", "議事", "事録", "録の", "の場", "場所"]
+        );
+    }
+
+    #[test]
+    fn tokenize_query_keeps_latin_words_whole_and_mixes_scripts() {
+        let tokens = tokenize_query("iPhone15 の写真 report_2024.pdf");
+        assert_eq!(tokens, vec!["iphone15", "の写", "写真", "report_2024.pdf"]);
+    }
+
+    #[test]
+    fn tokenize_query_keeps_a_lone_kanji_but_drops_lone_kana() {
+        assert_eq!(tokenize_query("山"), vec!["山"]);
+        assert!(tokenize_query("の").is_empty());
+        assert!(tokenize_query("a").is_empty());
+    }
+
+    #[test]
+    fn lexical_score_is_graded_for_japanese_queries() {
+        let payload = json!({
+            "filename": "2024-04 定例会議 議事録.txt",
+            "source_text": "定例会議の議事録。開催場所は本社 3F 会議室。",
+        });
+        let score = lexical_score("会議の議事録の場所", &payload);
+        assert!(score > 0.5 && score < 1.0, "score={score}");
+        let unrelated = lexical_score("旅行の写真", &json!({"source_text": "決算報告書"}));
+        assert_eq!(unrelated, 0.0);
     }
 }
