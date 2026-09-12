@@ -1,8 +1,7 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Database, Loader2, X, ChevronDown } from 'lucide-react';
+import { Database, Loader2, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import NestedModalShell from '../../common/NestedModalShell';
 import type { AiIndexReport, AiIndexUnit } from '../Sidebar/aiIndexTypes';
 import {
     FIELD_MONO_STYLE,
@@ -288,8 +287,6 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
 const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, filePath, report, loading, error }) => {
     const { t } = useTranslation();
 
-    if (!isOpen) return null;
-
     const units = report?.units || [];
     const pointCount = report?.point_count ?? units.length;
     const unitTypeCounts = report?.counts?.unit_types || countEntries(units, (unit) => unit.unit_type);
@@ -302,236 +299,163 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
     const subtitleName = report?.filename || fileName || '—';
     const subtitlePath = report?.path || filePath || '';
 
-    return createPortal(
-        <AnimatePresence>
-            {isOpen && (
+    return (
+        <NestedModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            icon={<Database size={22} />}
+            title={title}
+            emphasis="large"
+            width="min(1200px, 100%)"
+            maxHeight="88vh"
+            gap={18}
+            backdropBlur="8px"
+            subtitle={(
+                <>
+                    <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px', wordBreak: 'break-all' }}>
+                        {subtitleName}
+                    </div>
+                    {subtitlePath && (
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', wordBreak: 'break-all' }}>
+                            {subtitlePath}
+                        </div>
+                    )}
+                </>
+            )}
+        >
+            {loading ? (
                 <div style={{
-                    position: 'fixed',
-                    inset: 0,
-                    zIndex: 'var(--z-overlay-backdrop)',
+                    flex: 1,
+                    minHeight: 0,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '20px'
+                    flexDirection: 'column',
+                    gap: '12px',
+                    color: 'var(--text-muted)'
                 }}>
-                    <motion.div
-                        className="modal-backdrop modal-backdrop--nested"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={onClose}
-                        style={{ '--backdrop-blur': '8px' }}
-                    />
-
-                    <motion.div
-                        className="modal-content modal-content--nested"
-                        initial={{ opacity: 0, scale: 0.96, y: 16 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.96, y: 16 }}
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ width: 'min(1200px, 100%)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', gap: '18px', overflowY: 'auto', overflowX: 'hidden' }}
-                    >
-                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', minWidth: 0 }}>
-                                <div style={{
-                                    width: '44px',
-                                    height: '44px',
-                                    borderRadius: '12px',
-                                    background: 'var(--accent-soft)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: 'var(--accent-primary)',
-                                    flexShrink: 0
-                                }}>
-                                    <Database size={22} />
-                                </div>
-                                <div style={{ minWidth: 0 }}>
-                                    <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                                        {title}
-                                    </h3>
-                                    <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px', wordBreak: 'break-all' }}>
-                                        {subtitleName}
-                                    </div>
-                                    {subtitlePath && (
-                                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', wordBreak: 'break-all' }}>
-                                            {subtitlePath}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                            <button
-                                className="ui-icon-button"
-                                onClick={onClose}
-                                style={{ flexShrink: 0 }}
-                                aria-label={t('common.close') || 'Close'}
-                            >
-                                <X size={20} />
-                            </button>
+                    <Loader2 size={24} className="animate-spin" />
+                    <div style={{ fontSize: '14px' }}>
+                        {t('sidebar.aiIndexLoadingFull') || 'Loading all chunks...'}
+                    </div>
+                </div>
+            ) : report ? (
+                <>
+                    {error && (
+                        <div style={{
+                            borderRadius: '12px',
+                            padding: '14px',
+                            border: '1px solid var(--danger-border)',
+                            background: 'var(--danger-soft)',
+                            color: 'var(--danger)',
+                            fontSize: '14px',
+                            lineHeight: 1.6,
+                        }}>
+                            {error}
                         </div>
+                    )}
 
-                        {loading ? (
-                            <div style={{
-                                flex: 1,
-                                minHeight: 0,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexDirection: 'column',
-                                gap: '12px',
-                                color: 'var(--text-muted)'
-                            }}>
-                                <Loader2 size={24} className="animate-spin" />
-                                <div style={{ fontSize: '14px' }}>
-                                    {t('sidebar.aiIndexLoadingFull') || 'Loading all chunks...'}
-                                </div>
-                            </div>
-                        ) : report ? (
-                            <>
-                                {error && (
-                                    <div style={{
-                                        borderRadius: '12px',
-                                        padding: '14px',
-                                        border: '1px solid var(--danger-border)',
-                                        background: 'var(--danger-soft)',
-                                        color: 'var(--danger)',
-                                        fontSize: '14px',
-                                        lineHeight: 1.6,
-                                    }}>
-                                        {error}
-                                    </div>
-                                )}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
+                        <StatPill
+                            label={t('sidebar.aiIndexCollection') || 'Collection'}
+                            value={collectionLabel}
+                            accent="rgba(59, 130, 246, 0.35)"
+                        />
+                        <StatPill
+                            label={t('sidebar.aiIndexSchema') || 'Schema'}
+                            value={schemaVersionLabel}
+                            accent="rgba(16, 185, 129, 0.35)"
+                        />
+                        <StatPill
+                            label={t('sidebar.aiIndexPointsLabel') || 'Points'}
+                            value={String(pointCount)}
+                            accent="rgba(168, 85, 247, 0.35)"
+                        />
+                        <StatPill
+                            label={t('sidebar.aiIndexStorage') || 'Storage'}
+                            value={storageLabel}
+                            accent="rgba(245, 158, 11, 0.35)"
+                        />
+                    </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
-                                    <StatPill
-                                        label={t('sidebar.aiIndexCollection') || 'Collection'}
-                                        value={collectionLabel}
-                                        accent="rgba(59, 130, 246, 0.35)"
-                                    />
-                                    <StatPill
-                                        label={t('sidebar.aiIndexSchema') || 'Schema'}
-                                        value={schemaVersionLabel}
-                                        accent="rgba(16, 185, 129, 0.35)"
-                                    />
-                                    <StatPill
-                                        label={t('sidebar.aiIndexPointsLabel') || 'Points'}
-                                        value={String(pointCount)}
-                                        accent="rgba(168, 85, 247, 0.35)"
-                                    />
-                                    <StatPill
-                                        label={t('sidebar.aiIndexStorage') || 'Storage'}
-                                        value={storageLabel}
-                                        accent="rgba(245, 158, 11, 0.35)"
-                                    />
-                                </div>
-
-                                {pointCount !== units.length && (
-                                    <div
-                                        style={{
-                                            borderRadius: '12px',
-                                            padding: '12px 14px',
-                                            border: '1px solid var(--warning-border)',
-                                            background: 'var(--warning-soft)',
-                                            color: 'var(--warning)',
-                                            fontSize: '13px',
-                                            lineHeight: 1.6,
-                                        }}
-                                    >
-                                        {`Showing ${units.length} of ${pointCount} points.`}
-                                    </div>
-                                )}
-
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                                    {sortCountEntries(unitTypeCounts).map(([key, count]) => (
-                                        <span
-                                            key={`unit-${key}`}
-                                            style={{
-                                                padding: '4px 8px',
-                                                borderRadius: '999px',
-                                                background: 'var(--info-soft)',
-                                                border: '1px solid var(--info-border)',
-                                                color: 'var(--info)',
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                            }}
-                                        >
-                                            {`${key}: ${count}`}
-                                        </span>
-                                    ))}
-                                    {sortCountEntries(searchRoleCounts).map(([key, count]) => (
-                                        <span
-                                            key={`role-${key}`}
-                                            style={{
-                                                padding: '4px 8px',
-                                                borderRadius: '999px',
-                                                background: 'rgba(168, 85, 247, 0.12)',
-                                                border: '1px solid rgba(168, 85, 247, 0.22)',
-                                                color: 'var(--accent-secondary)',
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                            }}
-                                        >
-                                            {`${key}: ${count}`}
-                                        </span>
-                                    ))}
-                                    {sortCountEntries(modalityCounts).map(([key, count]) => (
-                                        <span
-                                            key={`modality-${key}`}
-                                            style={{
-                                                padding: '4px 8px',
-                                                borderRadius: '999px',
-                                                background: 'var(--success-soft)',
-                                                border: '1px solid var(--success-border)',
-                                                color: 'var(--success)',
-                                                fontSize: '10px',
-                                                fontWeight: 700,
-                                            }}
-                                        >
-                                            {`${key}: ${count}`}
-                                        </span>
-                                    ))}
-                                </div>
-
-                                <div
-                                    style={{
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: '12px',
-                                    }}
-                                >
-                                    {units.length > 0 ? (
-                                        units.map((unit, index) => (
-                                            <UnitDetailsCard key={unit.point_id || `${unit.unit_type}-${unit.unit_index}-${index}`} unit={unit} index={index} />
-                                        ))
-                                    ) : (
-                                        <div
-                                            style={{
-                                                padding: '14px',
-                                                borderRadius: '12px',
-                                                border: '1px dashed var(--border-color)',
-                                                background: 'var(--surface-color)',
-                                                color: 'var(--text-muted)',
-                                                fontSize: '13px',
-                                                lineHeight: 1.6,
-                                            }}
-                                        >
-                                            {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
-                                        </div>
-                                    )}
-                                </div>
-                            </>
-                        ) : error ? (
-                            <div style={{
+                    {pointCount !== units.length && (
+                        <div
+                            style={{
                                 borderRadius: '12px',
-                                padding: '14px',
-                                border: '1px solid var(--danger-border)',
-                                background: 'var(--danger-soft)',
-                                color: 'var(--danger)',
-                                fontSize: '14px',
+                                padding: '12px 14px',
+                                border: '1px solid var(--warning-border)',
+                                background: 'var(--warning-soft)',
+                                color: 'var(--warning)',
+                                fontSize: '13px',
                                 lineHeight: 1.6,
-                            }}>
-                                {error}
-                            </div>
+                            }}
+                        >
+                            {`Showing ${units.length} of ${pointCount} points.`}
+                        </div>
+                    )}
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {sortCountEntries(unitTypeCounts).map(([key, count]) => (
+                            <span
+                                key={`unit-${key}`}
+                                style={{
+                                    padding: '4px 8px',
+                                    borderRadius: '999px',
+                                    background: 'var(--info-soft)',
+                                    border: '1px solid var(--info-border)',
+                                    color: 'var(--info)',
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                }}
+                            >
+                                {`${key}: ${count}`}
+                            </span>
+                        ))}
+                        {sortCountEntries(searchRoleCounts).map(([key, count]) => (
+                            <span
+                                key={`role-${key}`}
+                                style={{
+                                    padding: '4px 8px',
+                                    borderRadius: '999px',
+                                    background: 'rgba(168, 85, 247, 0.12)',
+                                    border: '1px solid rgba(168, 85, 247, 0.22)',
+                                    color: 'var(--accent-secondary)',
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                }}
+                            >
+                                {`${key}: ${count}`}
+                            </span>
+                        ))}
+                        {sortCountEntries(modalityCounts).map(([key, count]) => (
+                            <span
+                                key={`modality-${key}`}
+                                style={{
+                                    padding: '4px 8px',
+                                    borderRadius: '999px',
+                                    background: 'var(--success-soft)',
+                                    border: '1px solid var(--success-border)',
+                                    color: 'var(--success)',
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                }}
+                            >
+                                {`${key}: ${count}`}
+                            </span>
+                        ))}
+                    </div>
+
+                    <div
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '12px',
+                        }}
+                    >
+                        {units.length > 0 ? (
+                            units.map((unit, index) => (
+                                <UnitDetailsCard key={unit.point_id || `${unit.unit_type}-${unit.unit_index}-${index}`} unit={unit} index={index} />
+                            ))
                         ) : (
                             <div
                                 style={{
@@ -547,11 +471,36 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                                 {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
                             </div>
                         )}
-                    </motion.div>
+                    </div>
+                </>
+            ) : error ? (
+                <div style={{
+                    borderRadius: '12px',
+                    padding: '14px',
+                    border: '1px solid var(--danger-border)',
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    fontSize: '14px',
+                    lineHeight: 1.6,
+                }}>
+                    {error}
+                </div>
+            ) : (
+                <div
+                    style={{
+                        padding: '14px',
+                        borderRadius: '12px',
+                        border: '1px dashed var(--border-color)',
+                        background: 'var(--surface-color)',
+                        color: 'var(--text-muted)',
+                        fontSize: '13px',
+                        lineHeight: 1.6,
+                    }}
+                >
+                    {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
                 </div>
             )}
-        </AnimatePresence>,
-        document.body,
+        </NestedModalShell>
     );
 };
 

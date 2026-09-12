@@ -1,9 +1,7 @@
 import React from 'react';
-import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Globe } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useViewportMetrics } from '../../../hooks/useViewportMetrics';
+import NestedModalShell from '../../common/NestedModalShell';
 import type { Inode } from '../../../types';
 import PublishSection from '../Sidebar/PublishSection';
 
@@ -15,103 +13,28 @@ interface PublishModalProps {
 
 const PublishModal: React.FC<PublishModalProps> = ({ isOpen, onClose, file }) => {
     const { t } = useTranslation();
-    const viewport = useViewportMetrics();
 
-    if (!isOpen || !file) return null;
+    if (!file) return null;
 
-    const overlayPadding = viewport.width < 768 ? 12 : 16;
-    const maxContentHeight = viewport.height > 0
-        ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
-        : 'calc(var(--app-viewport-height) - 32px)';
+    return (
+        <NestedModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            icon={<Globe size={20} />}
+            title={t('publish.title')}
+            scroll="body"
+        >
+            <div style={{ marginBottom: '8px' }}>
+                <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    {t('publish.target')}
+                </p>
+                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                    {file.name}
+                </p>
+            </div>
 
-    return createPortal(
-        <AnimatePresence>
-            {isOpen && (
-                <div style={{
-                    position: 'fixed',
-                    top: viewport.offsetTop,
-                    left: viewport.offsetLeft,
-                    width: viewport.width,
-                    height: viewport.height,
-                    zIndex: 'var(--z-overlay-backdrop)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: `${overlayPadding}px`,
-                    boxSizing: 'border-box',
-                    overflow: 'hidden',
-                }}>
-                    <motion.div
-                        className="modal-backdrop modal-backdrop--nested"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={onClose}
-                    />
-                    <motion.div
-                        className="modal-content modal-content--nested"
-                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ width: '450px', maxHeight: maxContentHeight, display: 'flex', flexDirection: 'column', gap: '20px', overflow: 'hidden' }}
-                    >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                <div style={{
-                                    width: '40px',
-                                    height: '40px',
-                                    borderRadius: '10px',
-                                    background: 'var(--accent-soft)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: 'var(--accent-primary)'
-                                }}>
-                                    <Globe size={20} />
-                                </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                    {t('publish.title')}
-                                </h3>
-                            </div>
-                            <button
-                                className="ui-icon-button"
-                                onClick={onClose}
-                                
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-
-                        <div
-                            style={{
-                                flex: 1,
-                                minHeight: 0,
-                                overflowY: 'auto',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '16px',
-                                paddingRight: 2,
-                                WebkitOverflowScrolling: 'touch',
-                            }}
-                        >
-                            <div style={{ marginBottom: '8px' }}>
-                                <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                                    {t('publish.target')}
-                                </p>
-                                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
-                                    {file.name}
-                                </p>
-                            </div>
-
-                            <PublishSection file={file} initialShowCreateForm={true} isModal={true} />
-                        </div>
-
-                    </motion.div>
-                </div>
-            )}
-        </AnimatePresence>,
-        document.body
+            <PublishSection file={file} initialShowCreateForm={true} isModal={true} />
+        </NestedModalShell>
     );
 };
 

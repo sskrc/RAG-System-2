@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { AlertTriangle, Edit2, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { useViewportMetrics } from '../../../hooks/useViewportMetrics';
+import NestedModalShell from '../../common/NestedModalShell';
 
 interface RenameModalProps {
     isOpen: boolean;
@@ -19,17 +18,9 @@ type RenameErrorState = {
 
 const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, initialName }) => {
     const { t } = useTranslation();
-    const viewport = useViewportMetrics();
     const [name, setName] = useState(initialName);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorState, setErrorState] = useState<RenameErrorState | null>(null);
-
-    if (!isOpen) return null;
-
-    const overlayPadding = viewport.width < 768 ? 12 : 16;
-    const maxContentHeight = viewport.height > 0
-        ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
-        : 'calc(var(--app-viewport-height) - 32px)';
 
     const trimmedName = name.trim();
     const canSubmit = Boolean(trimmedName) && trimmedName !== initialName && !isSubmitting;
@@ -62,180 +53,132 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
         }
     };
 
-    return createPortal(
-        <AnimatePresence>
-            {isOpen && (
-                <div style={{
-                    position: 'fixed',
-                    top: viewport.offsetTop,
-                    left: viewport.offsetLeft,
-                    width: viewport.width,
-                    height: viewport.height,
-                    zIndex: 'var(--z-overlay-backdrop)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: `${overlayPadding}px`,
-                    boxSizing: 'border-box',
-                    overflow: 'hidden',
-                }}>
-                    <motion.div
-                        className="modal-backdrop modal-backdrop--nested"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={() => {
-                            if (!isSubmitting) onClose();
-                        }}
-                    />
-                    <motion.div
-                        className="modal-content modal-content--nested"
-                        initial={{ opacity: 0, scale: 0.95, y: 20 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 20 }}
-                        onClick={(e) => e.stopPropagation()}
-                        style={{ width: '400px', maxHeight: maxContentHeight, overflowY: 'auto' }}
-                    >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                <div style={{
-                                    width: '40px',
-                                    height: '40px',
-                                    borderRadius: '10px',
-                                    background: 'var(--accent-soft)',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: 'var(--accent-primary)'
-                                }}>
-                                    <Edit2 size={20} />
-                                </div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                    {t('common.rename')}
-                                </h3>
+    return (
+        <NestedModalShell
+            isOpen={isOpen}
+            onClose={onClose}
+            icon={<Edit2 size={20} />}
+            title={t('common.rename')}
+            width="400px"
+            showClose={false}
+            busy={isSubmitting}
+        >
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <input
+                    className="glass-input"
+                    autoFocus
+                    type="text"
+                    value={name}
+                    onChange={(e) => {
+                        setName(e.target.value);
+                        if (errorState) setErrorState(null);
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape' && !isSubmitting) onClose();
+                    }}
+                    aria-invalid={Boolean(errorState)}
+                    style={{
+                        width: '100%',
+                        borderRadius: '8px',
+                        padding: '12px 16px',
+                        fontSize: '14px',
+                        borderColor: errorState ? 'var(--danger-border)' : undefined,
+                        boxShadow: errorState ? '0 0 0 1px rgba(248, 113, 113, 0.16)' : undefined,
+                    }}
+                    onFocus={(e) => {
+                        const value = e.currentTarget.value;
+                        const lastDot = value.lastIndexOf('.');
+                        if (lastDot > 0) {
+                            e.currentTarget.setSelectionRange(0, lastDot);
+                        } else {
+                            e.currentTarget.select();
+                        }
+                    }}
+                />
+
+                <AnimatePresence initial={false}>
+                    {errorState && (
+                        <motion.div
+                            key="rename-error"
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            role="alert"
+                            aria-live="polite"
+                            style={{
+                                display: 'flex',
+                                gap: '12px',
+                                padding: '12px 14px',
+                                borderRadius: '12px',
+                                border: '1px solid var(--danger-border)',
+                                background: 'rgba(127, 29, 29, 0.18)',
+                                color: 'var(--danger)',
+                            }}
+                        >
+                            <div style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '999px',
+                                background: 'var(--danger-soft)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                                color: 'var(--danger)',
+                            }}>
+                                <AlertTriangle size={16} />
                             </div>
-
-                            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                    <input
-                                        className="glass-input"
-                                        autoFocus
-                                        type="text"
-                                        value={name}
-                                        onChange={(e) => {
-                                            setName(e.target.value);
-                                            if (errorState) setErrorState(null);
-                                        }}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Escape' && !isSubmitting) onClose();
-                                        }}
-                                        aria-invalid={Boolean(errorState)}
-                                        style={{
-                                            width: '100%',
-                                            borderRadius: '8px',
-                                            padding: '12px 16px',
-                                            fontSize: '14px',
-                                            borderColor: errorState ? 'var(--danger-border)' : undefined,
-                                            boxShadow: errorState ? '0 0 0 1px rgba(248, 113, 113, 0.16)' : undefined,
-                                        }}
-                                        onFocus={(e) => {
-                                            const value = e.currentTarget.value;
-                                            const lastDot = value.lastIndexOf('.');
-                                            if (lastDot > 0) {
-                                                e.currentTarget.setSelectionRange(0, lastDot);
-                                            } else {
-                                                e.currentTarget.select();
-                                            }
-                                        }}
-                                    />
-
-                                    <AnimatePresence initial={false}>
-                                        {errorState && (
-                                            <motion.div
-                                                key="rename-error"
-                                                initial={{ opacity: 0, y: -4 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                exit={{ opacity: 0, y: -4 }}
-                                                role="alert"
-                                                aria-live="polite"
-                                                style={{
-                                                    display: 'flex',
-                                                    gap: '12px',
-                                                    padding: '12px 14px',
-                                                    borderRadius: '12px',
-                                                    border: '1px solid var(--danger-border)',
-                                                    background: 'rgba(127, 29, 29, 0.18)',
-                                                    color: 'var(--danger)',
-                                                }}
-                                            >
-                                                <div style={{
-                                                    width: '28px',
-                                                    height: '28px',
-                                                    borderRadius: '999px',
-                                                    background: 'var(--danger-soft)',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    flexShrink: 0,
-                                                    color: 'var(--danger)',
-                                                }}>
-                                                    <AlertTriangle size={16} />
-                                                </div>
-                                                <div style={{ minWidth: 0, flex: 1 }}>
-                                                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                                                        {errorState.kind === 'conflict'
-                                                            ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
-                                                            : t('common.error')}
-                                                    </div>
-                                                    <div style={{ fontSize: '13px', lineHeight: 1.55 }}>
-                                                        {errorState.message}
-                                                    </div>
-                                                    {errorState.kind === 'conflict' && (
-                                                        <div style={{ marginTop: '6px', fontSize: '12px', lineHeight: 1.5, color: 'var(--danger)' }}>
-                                                            {t('shared.actions.renameConflict.hint', {
-                                                                defaultValue: 'Choose a different name and try again.',
-                                                            })}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                                    {errorState.kind === 'conflict'
+                                        ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
+                                        : t('common.error')}
                                 </div>
-
-                                <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
-                                    <button
-                                        type="button"
-                                        onClick={onClose}
-                                        disabled={isSubmitting}
-                                        className="ui-secondary-action"
-                                        style={{ flex: 1, padding: '10px' }}
-                                    >
-                                        {t('common.cancel')}
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={!canSubmit}
-                                        className="ui-primary-action"
-                                        style={{ flex: 1, padding: '10px' }}
-                                    >
-                                        {isSubmitting ? (
-                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                                                <Loader2 size={16} className="animate-spin" />
-                                                {t('common.processing')}
-                                            </span>
-                                        ) : (
-                                            t('common.save')
-                                        )}
-                                    </button>
+                                <div style={{ fontSize: '13px', lineHeight: 1.55 }}>
+                                    {errorState.message}
                                 </div>
-                            </form>
-                        </div>
-                    </motion.div>
-                </div>
-            )}
-        </AnimatePresence>,
-        document.body
+                                {errorState.kind === 'conflict' && (
+                                    <div style={{ marginTop: '6px', fontSize: '12px', lineHeight: 1.5, color: 'var(--danger)' }}>
+                                        {t('shared.actions.renameConflict.hint', {
+                                            defaultValue: 'Choose a different name and try again.',
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+            </div>
+
+            <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={isSubmitting}
+                    className="ui-secondary-action"
+                    style={{ flex: 1, padding: '10px' }}
+                >
+                    {t('common.cancel')}
+                </button>
+                <button
+                    type="submit"
+                    disabled={!canSubmit}
+                    className="ui-primary-action"
+                    style={{ flex: 1, padding: '10px' }}
+                >
+                    {isSubmitting ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                            <Loader2 size={16} className="animate-spin" />
+                            {t('common.processing')}
+                        </span>
+                    ) : (
+                        t('common.save')
+                    )}
+                </button>
+            </div>
+        </form>
+        </NestedModalShell>
     );
 };
 

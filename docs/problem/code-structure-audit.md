@@ -152,12 +152,33 @@ load_public_share(&state, &token, Some(&headers))?
 も持っている。`components/common/` には `ErrorBoundary` と
 `ExternalServiceUnavailable` しかなく、**共有シェルが存在しない**のが原因。
 
-- [ ] E-1. `components/common/NestedModalShell.tsx` を作り、`icon` / `title` /
-      `onClose` / `width` を受けて children を body に流す。7 ファイルから各 60 行消える。
-      クラス語彙（`modal-content--nested` ほか）は既に `index.css` 側にあるので、
-      **CSS は動かさず TSX 側だけを畳む**
-- [ ] E-2. `ShareModal.tsx` / `PublishModal.tsx` の `onClick={onClose}` の次行に
-      残っている**空の属性行**を削除（属性削除の残骸）
+- [x] ✅ E-1. 修正済み。`components/common/NestedModalShell.tsx` (204 行) を新設し、
+      portal → visualViewport 固定ラッパ → `modal-backdrop--nested` →
+      `modal-content--nested` → アイコンバッジ付きヘッダ → body を一本化した。
+      CSS は 1 行も動かしていない。
+
+      **対象は 7 ファイルではなく 6 ファイル**だった。`MediaInfoSheet.tsx` だけは
+      `modal-sheet--nested` (`index.css:1525`) を使っており、これは
+      「ヘッダ / body / フッタが自前で padding を持つスクロールコンテナ」という
+      `modal-content` とは**意図的に別の shape**。同じ骨格ではないので対象外とした。
+
+      | ファイル | 変化 |
+      |---|---|
+      | `ShareModal.tsx` | 118 → 41 (-77) |
+      | `PublishModal.tsx` | 118 → 41 (-77) |
+      | `RenameModal.tsx` | 242 → 185 (-57) |
+      | `EnableSmbModal.tsx` | 180 → 123 (-57) |
+      | `MoveToModal.tsx` | 216 → 165 (-51) |
+      | `AiIndexModal.tsx` | 558 → 507 (-51) |
+
+      計 **-370 行**、シェル +204 行で正味 -166 行。副次的に
+      `MoveToModal` が `inset: 0` から visualViewport 計測に揃い、モバイルの
+      キーボード回避が他ダイアログと同じ挙動になった。全ダイアログに
+      `role="dialog"` / `aria-modal` も付いた。
+- [x] ✅ E-2. 修正済み。空属性行はシェル化で消滅。ヘッダの閉じるボタンは
+      シェル側で `aria-label={t('common.close')}` を持つようにした
+      (残骸は `aria-label` を消した跡と思われる)。リポジトリ全体を再走査して
+      同型の空属性行が **0 件**であることを確認済み。
 
 ### E-2. 巨大コンポーネント — ベースラインから減っていない
 
