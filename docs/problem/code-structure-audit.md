@@ -231,8 +231,7 @@ load_public_share(&state, &token, Some(&headers))?
 
 | doc | 未対応 |
 |---|---|
-| `docs/problem/vfs-fsevent-coverage.md` | **26 件（丸ごと未着手）** |
-| `docs/problem/vfs-sqlite-busy.md` | **17 件（丸ごと未着手）** |
+| `docs/problem/vfs-remaining-2026-09-12.md` | 4 件（fsevent / sqlite 系の 43 件は 2026-09-12 に実装済み。元の 3 文書は削除） |
 | `docs/audit-2026-09-07.md` | 11 件（うち重要度「高」1 件） |
 | `docs/db-design-review-2026-09-07.md` | 7 件 |
 | `docs/problem/frontend.md` | 11 件（完了分は統合時に削除済み） |
