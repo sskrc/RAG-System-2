@@ -1,4 +1,6 @@
-# VFS — 残課題 (2026-09-12)
+# 残課題 (2026-09-12)
+
+## VFS
 
 `vfs-fsevent-audit.md` / `vfs-fsevent-coverage.md` / `vfs-sqlite-busy.md` の指摘は
 2026-09-12 に実装・検証済み（commit `dc7433c`, `b87e638`）のため元文書は削除した。
@@ -105,3 +107,70 @@ lat.sort(); print(f"eio={eio} p99={lat[int(len(lat)*0.99)-1]:.2f}ms")
 PY
 cd / && rm -rf /mnt/rag/_t
 ```
+
+---
+
+## AI / RAG
+
+`AI.md`(AI/RAG パイプライン監査、2026-09-07)の 9 項目は 2026-09-12 にコードと突き合わせて
+全件妥当と判定し、1・4・3・5・2・6・9b を修正・検証済み(commit `566189e`〜`153e19a`:
+tool メッセージの本文 7 重複、チャンク重複の退化、同期 SQLite ループ、日本語 lexical、
+boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失敗時の CLI フォールバック)のため
+元文書は削除した。ここには**未着手のものだけ**を書く。
+
+## [ ] 5. リネームで GPU パイプラインが丸ごと再実行される ★
+
+[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L2092) が
+`filename: ...` を全ユニットの埋め込み文に焼き込んでいるため、
+[`rag_event_worker.rs:53`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L53) は名前が
+変わると `rag_index` を積み直す。再インデックスは
+[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L2053) で
+`files/{uuid}/metadata/transcription` に保存した文字起こしを**読み戻さない**(worker の
+`get_json` 呼び出しは tasks / metadata/uuid / metadata/media / config のみ)。フレームキャプションも同様。
+
+- 影響: 2 時間の動画をリネームすると whisper とフレームキャプションが全部やり直しになる。
+- 方向: (a) filename を別ユニット(または payload のみ)にして、名前変更は Qdrant の
+  `set_payload` で済ませる — VFS 2 の `rag_repath` と同じ経路に乗せられる。
+  (b) 再インデックス時に保存済み文字起こし(
+  [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) /
+  [`GET files/{uuid}/metadata/transcription`](../../apps/backend-rs/src/api/media_meta.rs#L366))と
+  既存フレームキャプション payload を読み戻し、blob が同じなら GPU 段を飛ばす。
+  (a) だけで リネームは解決し、(b) は内容不変の再インデックス全般に効く。
+- 検証: 動画をリネームして `rag_index` のログに transcription / caption ステージが出ないこと。
+
+## [ ] 6. CLIP / 顔検出に推論バッチがない
+
+[`analyze_image`](../../apps/backend-rs/src/workers/photo_index_worker.rs#L104) は 1 枚ずつ
+base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) も
+`_INFERENCE_LOCK` で 1 件ずつ推論する。
+
+- 影響: CLIP は batch 16〜32 で GPU 効率が桁で変わるので、数万枚のインデックスで大きな差になる。
+- 方向: `/api/ai/photo/analyze` に `images[]` のバッチ入力を追加し、worker 側は 8〜16 枚単位で
+  送る。チャット優先の譲渡(`pause_photo_for_chat_priority`)はバッチ境界で行えば粒度は実用的。
+  バッチ内で失敗した要素だけ個別に再送する。
+- 検証: 1,000 枚のインデックス所要時間を前後で比較。
+
+## [ ] 7. ACL が Qdrant の後段フィルタ(権限の狭いユーザーで再現率が落ちる)
+
+[`qdrant_query_points`](../../apps/backend-rs/src/ai_chat/rag_search.rs#L862) のクエリ本文に
+フィルタは無く、[`resolve_current_projection`](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1154)
+で不可視のヒットを捨てる。2026-09-12 にメモ化と `spawn_blocking` 化はしたが、後段フィルタのまま。
+
+- 影響: 上位候補が全部落ちると `top_k` 件に届かず再現率が下がる(安全側なので漏洩はしない)。
+- 方向: payload に `owner_uid` / ACL principal を持たせ、Qdrant の `filter` で事前に絞る。
+  ACL 変更時に `set_payload` で更新するタスクが要る(5 と同じ payload 更新経路)。
+- 検証: 一般ユーザーで検索し、stats の `candidate_count` と `source_count` の差を見る。
+
+## [ ] 8. 既定値・しきい値の調整余地(モデル / score_threshold / NUM_CTX)
+
+- ビジョン既定 `llava:7b`([`ai_chat/mod.rs:44`](../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
+  [`rag_index_worker.rs:38`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L38)、
+  `app_config.rs`、`bootstrap/setup.rs`)は日本語キャプションの品質が低い。
+  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L746) は差し替え対応
+  済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値がある。
+- Qdrant に `score_threshold` が無く常に `limit` 件返る。加点(
+  [`+0.18` 等](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1082))は手調整の定数で dense_score
+  0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
+- [`AI_OLLAMA_NUM_CTX=auto`](../../apps/backend-rs/src/ai_chat/config.rs#L74) は常に最大値
+  32,768 を要求する。名前どおり `/api/show` のコンテキスト長から決めるか、名前を変える。
+- いずれも運用機材(Pascal 機は Vulkan 必須)と実データでの判断が必要。
