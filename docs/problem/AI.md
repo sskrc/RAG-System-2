@@ -85,7 +85,7 @@ AI_OLLAMA_NUM_CTX=auto が実は「最大値」 — 常に 32,768 を要求す�
 - [x] ✅ 5 日本語で lexical が死んでいる — 修正済み(2026-09-12)。`tokenize_query` が CJK 連続部分を文字 bi-gram に展開(英数字語はそのまま、単独漢字は保持、単独かなは捨てる)。「会議の議事録の場所」は 1 トークン→8 bi-gram になり lexical_score が段階値を返す。determine_match_reason のトークン一致も同じ関数なので加点側も改善。テスト 4 本追加(rag_search.rs tests)
 - [x] ✅ 2 boolean 検索の候補数増幅 — 修正済み(2026-09-12)。サブクエリごとの Qdrant 取得を `boolean_candidate_limit` = candidate_top_k×3 (60〜600) に固定(80 単位なら 800→240 点)。search_units 側の既定下限も top_k×10 → top_k×2 に下げた。ファイル集合の交差に必要な candidate_top_k=80 自体は維持
 - [x] ✅ 6 検索 variant の埋め込み重複 — 修正済み(2026-09-12)。variant 全件を `embed_queries` の 1 リクエストで埋め込み、cos≥0.97 の近似重複ベクトルは Qdrant 検索をスキップ(パス末尾のような別ベクトルだけ追加検索)。採点は全ヒット×全 variant で lexical/加点を計算して最良を採用するので、スキップした variant も lexical 側には効く。stats に skipped_variants / dense_query_count を追加
-- [ ] 9b 埋め込みサーバー失敗時の CLI フォールバック
+- [x] ✅ 9b 埋め込みサーバー失敗時の CLI フォールバック — 修正済み(2026-09-12)。`embed_texts_with_report` は llama-server が Err を返したら stderr に記録して既存の CLI + バックエンド多段フォールバックへ進む(CLI 候補が無い場合のみサーバーのエラーを即返す)。全経路失敗時のエラー文にサーバー側のエラーも併記
 - [-] ⏸ 7 リネームで GPU パイプライン全再実行 — Qdrant payload 構造と文字起こし再利用経路の設計判断が必要。別タスク
 - [-] ⏸ 8 CLIP / 顔検出のバッチ化 — ai-worker の HTTP API 変更を伴う。別タスク
 - [-] ⏸ 9a llava 既定モデル変更 / 9c score_threshold・リランカ / 9d NUM_CTX auto の意味論 — 運用環境と実データでの調整判断が必要。別タスク

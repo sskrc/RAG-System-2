@@ -1034,113 +1034,111 @@ fn score_dense_hits(
     projections: &ProjectionCache,
 ) -> Vec<Value> {
     let mut candidate_map: HashMap<String, Value> = HashMap::new();
-    {
-        for point in dense_hits {
-            let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
-            let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
-                continue;
-            };
-            let mut projected_payload = Value::Object(payload_obj.clone());
-            let file_uuid = field_str(&projected_payload, "uuid")
+    for point in dense_hits {
+        let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
+        let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut projected_payload = Value::Object(payload_obj.clone());
+        let file_uuid = field_str(&projected_payload, "uuid")
+            .unwrap_or("")
+            .to_string();
+        if file_uuid.is_empty() {
+            continue;
+        }
+        let Some((current_filename, current_path)) =
+            resolve_current_projection_cached(state, uid, &file_uuid, projections)
+        else {
+            continue;
+        };
+        if let Some(obj) = projected_payload.as_object_mut() {
+            let indexed_path = obj
+                .get("indexed_path")
+                .or_else(|| obj.get("path"))
+                .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            if file_uuid.is_empty() {
-                continue;
-            }
-            let Some((current_filename, current_path)) =
-                resolve_current_projection_cached(state, uid, &file_uuid, projections)
-            else {
-                continue;
-            };
-            if let Some(obj) = projected_payload.as_object_mut() {
-                let indexed_path = obj
-                    .get("indexed_path")
-                    .or_else(|| obj.get("path"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                obj.insert(
-                    "filename".to_string(),
-                    Value::String(current_filename.clone()),
-                );
-                obj.insert("path".to_string(), Value::String(current_path.clone()));
-                obj.insert("indexed_path".to_string(), Value::String(indexed_path));
-                obj.insert(
-                    "current_filename".to_string(),
-                    Value::String(current_filename.clone()),
-                );
-                obj.insert("current_path".to_string(), Value::String(current_path));
-            }
-
-            let unit_weight = unit_search_weight(&projected_payload);
-            let mut best: Option<(usize, f64, String, f64)> = None;
-            for (variant_index, variant) in search_variants.iter().enumerate() {
-                let lexical = lexical_score(variant, &projected_payload);
-                let match_reason = determine_match_reason(variant, &projected_payload);
-                let mut combined_score = dense_score * dense_weight * unit_weight;
-                combined_score += lexical * lexical_weight;
-                combined_score += match match_reason.as_str() {
-                    "filename" => 0.18,
-                    "path" => 0.16,
-                    "ocr" => 0.16,
-                    "caption" => 0.12,
-                    "text" => 0.08,
-                    _ => 0.0,
-                };
-                if matches!(query_kind, "detail" | "follow_up")
-                    && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
-                {
-                    combined_score += 0.04;
-                }
-                combined_score += (0.04 - (variant_index as f64 * 0.01)).max(0.0);
-                if best
-                    .as_ref()
-                    .map(|current| current.3 < combined_score)
-                    .unwrap_or(true)
-                {
-                    best = Some((variant_index, lexical, match_reason, combined_score));
-                }
-            }
-            let Some((variant_index, lexical, match_reason, combined_score)) = best else {
-                continue;
-            };
-            let variant = search_variants[variant_index].as_str();
-
-            let source_key = projected_payload
-                .get("source_key")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    format!(
-                        "{}:{}:{}",
-                        file_uuid,
-                        projected_payload
-                            .get("unit_index")
-                            .map(Value::to_string)
-                            .unwrap_or_else(|| "null".to_string()),
-                        projected_payload
-                            .get("unit_type")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unit")
-                    )
-                });
-            let source = build_source(
-                &source_key,
-                &projected_payload,
-                variant,
-                dense_score,
-                lexical,
-                combined_score,
-                &match_reason,
-                query_kind,
+            obj.insert(
+                "filename".to_string(),
+                Value::String(current_filename.clone()),
             );
-            let should_replace = candidate_map
-                .get(&source_key)
-                .map(|current| value_f64(current.get("relevance"), 0.0) < combined_score)
-                .unwrap_or(true);
-            if should_replace {
-                candidate_map.insert(source_key, source);
+            obj.insert("path".to_string(), Value::String(current_path.clone()));
+            obj.insert("indexed_path".to_string(), Value::String(indexed_path));
+            obj.insert(
+                "current_filename".to_string(),
+                Value::String(current_filename.clone()),
+            );
+            obj.insert("current_path".to_string(), Value::String(current_path));
+        }
+
+        let unit_weight = unit_search_weight(&projected_payload);
+        let mut best: Option<(usize, f64, String, f64)> = None;
+        for (variant_index, variant) in search_variants.iter().enumerate() {
+            let lexical = lexical_score(variant, &projected_payload);
+            let match_reason = determine_match_reason(variant, &projected_payload);
+            let mut combined_score = dense_score * dense_weight * unit_weight;
+            combined_score += lexical * lexical_weight;
+            combined_score += match match_reason.as_str() {
+                "filename" => 0.18,
+                "path" => 0.16,
+                "ocr" => 0.16,
+                "caption" => 0.12,
+                "text" => 0.08,
+                _ => 0.0,
+            };
+            if matches!(query_kind, "detail" | "follow_up")
+                && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
+            {
+                combined_score += 0.04;
             }
+            combined_score += (0.04 - (variant_index as f64 * 0.01)).max(0.0);
+            if best
+                .as_ref()
+                .map(|current| current.3 < combined_score)
+                .unwrap_or(true)
+            {
+                best = Some((variant_index, lexical, match_reason, combined_score));
+            }
+        }
+        let Some((variant_index, lexical, match_reason, combined_score)) = best else {
+            continue;
+        };
+        let variant = search_variants[variant_index].as_str();
+
+        let source_key = projected_payload
+            .get("source_key")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                format!(
+                    "{}:{}:{}",
+                    file_uuid,
+                    projected_payload
+                        .get("unit_index")
+                        .map(Value::to_string)
+                        .unwrap_or_else(|| "null".to_string()),
+                    projected_payload
+                        .get("unit_type")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unit")
+                )
+            });
+        let source = build_source(
+            &source_key,
+            &projected_payload,
+            variant,
+            dense_score,
+            lexical,
+            combined_score,
+            &match_reason,
+            query_kind,
+        );
+        let should_replace = candidate_map
+            .get(&source_key)
+            .map(|current| value_f64(current.get("relevance"), 0.0) < combined_score)
+            .unwrap_or(true);
+        if should_replace {
+            candidate_map.insert(source_key, source);
         }
     }
 
@@ -1643,10 +1641,7 @@ fn tokenize_query(text: &str) -> Vec<String> {
                         tokens.push(run.iter().collect());
                     }
                 } else {
-                    tokens.extend(
-                        run.windows(2)
-                            .map(|pair| pair.iter().collect::<String>()),
-                    );
+                    tokens.extend(run.windows(2).map(|pair| pair.iter().collect::<String>()));
                 }
             } else if run.len() >= 2 {
                 tokens.push(run.iter().collect());

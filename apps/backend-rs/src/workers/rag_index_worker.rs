@@ -6410,7 +6410,10 @@ mod tests {
         let chunks = chunk_text(&text, None, 1800, 3);
         assert!(chunks.len() >= 2);
         let first_tail = chunks[0].lines().last().unwrap();
-        assert!(chunks[1].contains(first_tail), "3 短行のオーバーラップは維持される");
+        assert!(
+            chunks[1].contains(first_tail),
+            "3 短行のオーバーラップは維持される"
+        );
     }
 
     #[test]

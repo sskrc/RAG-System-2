@@ -351,20 +351,36 @@ pub async fn embed_texts_with_report(
         ));
     }
 
+    let mut server_error: Option<String> = None;
     if let Some(server_url) = llama_embedding_server_url() {
-        let embeddings = run_llama_embedding_server(&server_url, &normalized).await?;
-        let launcher = backend_runtime::launcher_selection_from_env(
-            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-            Some("GGML_BACKEND_STATE_DIR"),
-        );
-        return Ok((
-            embeddings,
-            EmbeddingRunReport {
-                via_server: true,
-                selection: None,
-                device: launcher.and_then(|record| record.device.or(Some(record.backend))),
-            },
-        ));
+        match run_llama_embedding_server(&server_url, &normalized).await {
+            Ok(embeddings) => {
+                let launcher = backend_runtime::launcher_selection_from_env(
+                    "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
+                    Some("GGML_BACKEND_STATE_DIR"),
+                );
+                return Ok((
+                    embeddings,
+                    EmbeddingRunReport {
+                        via_server: true,
+                        selection: None,
+                        device: launcher.and_then(|record| record.device.or(Some(record.backend))),
+                    },
+                ));
+            }
+            Err(error) if selections.is_empty() => return Err(error),
+            Err(error) => {
+                // The server is the fast path, not the only one: a 5xx or a
+                // dead socket must not fail the caller while local
+                // llama-embedding binaries (with their own backend fallback)
+                // are available.
+                eprintln!(
+                    "embedding-native: llama-server at {server_url} failed ({error}); \
+                     falling back to the local llama-embedding CLI"
+                );
+                server_error = Some(error);
+            }
+        }
     }
 
     if selections.is_empty() {
@@ -466,8 +482,11 @@ pub async fn embed_texts_with_report(
     }
 
     Err(format!(
-        "llama-embedding failed on every backend: {}",
-        errors.join(" | ")
+        "llama-embedding failed on every backend: {}{}",
+        errors.join(" | "),
+        server_error
+            .map(|error| format!(" (llama-server: {error})"))
+            .unwrap_or_default()
     ))
 }
 

@@ -449,7 +449,10 @@ mod tests {
         for key in SOURCE_BODY_KEYS {
             assert!(source.get(key).is_none(), "{key} must not reach the model");
         }
-        assert!(source.get("caption_model").is_none(), "null metadata is dropped");
+        assert!(
+            source.get("caption_model").is_none(),
+            "null metadata is dropped"
+        );
         assert_eq!(source["source_key"], "u1:0:text_chunk");
         assert!(
             source["summary"].as_str().unwrap().chars().count() <= SOURCE_SUMMARY_LIMIT + 3,
