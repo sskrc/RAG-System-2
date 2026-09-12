@@ -1,12 +1,33 @@
 # 残課題 (2026-09-12)
 
+これまでの個別監査 (VFS / AI・RAG / コード構造 / セキュリティ) のうち、
+**コードと突き合わせて実際に未対応と確認できたものだけ**を 1 本にまとめたもの。
+元の監査文書はすべて削除済み。
+
+運用: **1 件直すごとに**該当見出しの `[ ]` を `[x] ✅` にする (先に付けない)。
+検証環境は `rag-system-dev` (`/mnt/rag`、DB は 2026-09-12 に新スキーマで再作成済み)。
+
+| 節 | 項目 | 由来 |
+| --- | --- | --- |
+| [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
+| [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
+| [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
+| [セキュリティ](#セキュリティ) | 12〜22 | `audit-remaining-2026-09-10.md` (削除済み) |
+| [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
+| [フロントエンド構造](#フロントエンド構造) | 27〜28 | 同上 |
+| [リポジトリ衛生](#リポジトリ衛生) | 29〜32 | 同上 + 全体監査 |
+
+★ = 影響が大きいもの。別枠で [whole-repo-audit-2026-09-12.md](whole-repo-audit-2026-09-12.md)
+(2026-09-12 の全体監査で新規に見つかった 21 項目) と
+[frontend.md](frontend.md) (フロントの設計判断と未着手項目) がある。
+
+---
+
 ## VFS
 
 `vfs-fsevent-audit.md` / `vfs-fsevent-coverage.md` / `vfs-sqlite-busy.md` の指摘は
 2026-09-12 に実装・検証済み（commit `dc7433c`, `b87e638`）のため元文書は削除した。
-ここには**実装後も残っている問題だけ**を書く。進捗は 1 件直すごとに ✅ にすること。
-
-検証環境: `rag-system-dev`（`/mnt/rag`、DB は 2026-09-12 に新スキーマで再作成済み）
+ここには**実装後も残っている問題だけ**を書く。
 
 ---
 
@@ -247,3 +268,380 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
   `diff -rq` が `.dist-release` マーカー以外完全一致)。リリースタグは
   `web-assets-20260912`
 
+
+---
+
+## セキュリティ
+
+`audit-2026-09-06.md` / `audit-2026-09-07.md` の未完了項目を集めた
+`audit-remaining-2026-09-10.md` は、2026-09-12 にコードと突き合わせて
+**実際に未対応のものだけ**をここへ統合し、元文書は削除した。
+削除の内訳は末尾の 本節末尾の「統合時に落とした項目」 を参照。
+項目番号の括弧内は元レポートの番号 (`B-n` = 09-07 の新規発見、それ以外 = 09-06)。
+
+## [ ] 12. 内部トークンが「公開経路から任意 uid になりすませる万能鍵」★ (B-1)
+
+重要度: **高 / 最優先**。
+
+[`api/mod.rs:1129-1141`](../../apps/backend-rs/src/api/mod.rs#L1129-L1141) の `auth_middleware` は
+最初に `internal_token_matches` を見て、一致すれば **クライアントが送った `X-User-ID` をそのまま採用**
+(妥当な数値ならそのまま、無ければ `0`) し、以降の認証を全てスキップする。
+`uid = 0` は `Inode::is_visible` が無条件 true を返し `is_admin_uid` も true を返すため事実上のスーパーユーザー。
+
+一方 Caddy は公開サイトで `X-Internal-Token` を剥がしていない
+(`async-setup.sh` の `header_up` は `X-Forwarded-*` と Collabora 向けの `-Cookie` のみ。
+2026-09-12 再確認、`header_up -X-Internal-Token` は無い)。
+`/api/fs/*` は `/api/v1/internal/*` に書き換えてバックエンドへ通すため、次がインターネット側から通る:
+
+```
+curl -H 'X-Internal-Token: <token>' -H 'X-User-ID: 0' https://<app>/api/fs/files
+```
+
+同じトークンは AI ゲートウェイ (`http://:${AI_GATEWAY_PORT}` = 全インターフェース)、分離 AI ノード、
+各ワーカー、`ai_client_builder` の既定ヘッダにまで配られている。
+つまり **AI ノード 1 台の侵害 = 全ユーザーのファイルへの管理者アクセス**。
+
+- 方向:
+  1. Caddy の公開サイト側 (`/api/fs*`, `/api/v1/public*`, `/api/wopi*`, `/dav*`, `/pages*`) に
+     `header_up -X-Internal-Token` / `-X-User-ID` / `-X-User-Is-Admin` を追加。
+  2. `auth_middleware` の内部トークン分岐を送信元アドレス (ループバック / プライベート帯) でガードする
+     (`ConnectInfo<SocketAddr>` は axum で取得できる)。
+  3. 中期: AI ノード向けと backend ワーカー向けでトークンを分け、AI 側トークンでは
+     `X-User-ID` の指定を許さない (uid 0 に落とさない)。
+
+## [ ] 13. 可視性判定が 3 実装に分岐 → `VisibleInode` extractor へ寄せる (B-5 / 1-7)
+
+重要度: 中 (現状は fail-closed)。
+
+[`api/util.rs`](../../apps/backend-rs/src/api/util.rs) `check_visible`、
+[`common/inode.rs`](../../apps/backend-rs/src/common/inode.rs) `Inode::is_visible`、
+[`vfs/def.rs`](../../apps/backend-rs/src/vfs/def.rs) `Vfs::is_visible` の 3 つが微妙に異なる。
+
+| | admin 集合 | uid==0 特例 | ゴースト走査 | 物理ストレージ bypass |
+| --- | --- | --- | --- | --- |
+| `check_visible` | `is_admin_uid` (静的+OIDC+NSS) | なし | あり | env で opt-in |
+| `Inode::is_visible` | 渡された集合のみ | **あり** | なし | なし |
+| `Vfs::is_visible` | 静的集合 + NSS | あり (内部で `Inode::is_visible`) | あり | なし |
+
+API 層で `Inode::is_visible` を直接使っているのは
+[`api/media_meta.rs`](../../apps/backend-rs/src/api/media_meta.rs) の 254 / 357 / 378 の 3 ハンドラのみ
+(rich metadata・OCR・文字起こし。2026-09-12 再確認、変わっていない)。
+`state.admin_uids` を渡しているため **OIDC 由来の管理者と NSS グループ管理者が 404 になる**、
+かつディレクトリのゴースト走査が効かない。
+安全側に倒れるので漏洩はないが、「どちらを呼ぶか」がハンドラ作者任せである以上、
+逆向き (fail-open) の事故がいつ起きてもおかしくない。
+
+- 方向: `:uuid` / `:ino` を取るルートで必ず可視性チェックを通す `FromRequestParts` 実装
+  (`VisibleInode`) を用意し、該当ルートを extractor 経由に統一。少なくとも API 層からの
+  `Inode::is_visible` 直接利用を禁止し `check_visible` に寄せる。
+- **併せて解消できる (9-1)**: `extract_uid` の既定値 1000。
+  [`api/util.rs:26`](../../apps/backend-rs/src/api/util.rs#L26) ほか **10 箇所**に
+  `unwrap_or(1000)` がある (09-10 時点の見立ては 3 箇所。`shares.rs` 4 / `tasks.rs` 3 /
+  `mod.rs` 2 / `util.rs` 1)。ヘッダ欠落時に「最初の一般ユーザー」として振る舞う fail-open な既定値。
+  extractor 化の際に `Option<u32>` を返して欠落は 401 にする。
+- 併せて: 無認証の共有経路が `make_fake_user_headers` で作成者 uid を詐称して内部ハンドラを呼ぶ
+  構造 (12 箇所) も同じ問題系。
+  [whole-repo-audit-2026-09-12.md #15](whole-repo-audit-2026-09-12.md) 参照。
+
+## [ ] 14. 管理者権限の剥奪が最長 7 日反映されない (B-2)
+
+重要度: 中。
+
+admin 判定の権威は**セッション Cookie に焼かれた `admin` フラグ**。
+[`api/mod.rs:1205`](../../apps/backend-rs/src/api/mod.rs#L1205) は毎リクエスト
+`state.set_oidc_admin_uid(session.uid, session.oidc_admin)` を呼ぶが、これは Cookie の主張を
+プロセス内集合へ反映しているだけで IdP へ問い合わせてはいない。
+IdP 側で管理者ロールを外しても**既存セッションは Cookie 期限 (既定 7 日) まで管理者のまま**。
+
+`set_oidc_admin_uid` 側の doc comment は 2026-09-12 時点で実態に合う記述に直っているが、
+呼び出し側 [`api/mod.rs:1203-1204`](../../apps/backend-rs/src/api/mod.rs#L1203-L1204) の
+「revoked admin is downgraded rather than retaining stale privileges」は依然として実態と逆
+(降格されるのは再ログイン後のみ)。
+
+- 方向: 呼び出し側コメントを直したうえで、(a) 既定セッション期間を短くする、
+  (b) admin 判定だけは Cookie を信用せず `admin_groups::resolver()` / NSS 側を毎回引く、
+  (c) 剥奪時の運用手順として `FS_SESSION_GENERATION` の更新を明記する、のいずれか。
+
+## [ ] 15. `X-Forwarded-For` の先頭を信用しており試行回数上限を回避できる (B-3)
+
+重要度: 中。
+
+[`api/util.rs:157-175`](../../apps/backend-rs/src/api/util.rs#L157-L175) の `client_ip` は
+`x-forwarded-for` の **先頭**要素を採用する (`.split(',').next()`)。
+Caddy は既定で受信済み XFF に実クライアント IP を**追記**する (`trusted_proxies` 未設定) ため、
+攻撃者が `X-Forwarded-For: <ランダム>` を付けると先頭は攻撃者の任意値になる。
+結果、共有リンク / 公開ページのパスワード試行に対する「クライアントあたり 10 回 / 5 分」の上限が
+リクエストごとに実質無効化される。
+
+- 影響の限界: リンクあたり 200 回 / 5 分の上限は残るが、4 桁 PIN 相当は現実的な時間で破れる。
+- 方向: Caddy に `trusted_proxies` を設定して XFF を正規化するか、`client_ip` を
+  XFF の**末尾**(直近プロキシが追記した実 IP) 採用に変更する。
+
+## [ ] 16. パスワード付き共有のメタデータがパスワード検証前に漏れる (B-4)
+
+重要度: 中。
+
+[`api/shares.rs:1281`](../../apps/backend-rs/src/api/shares.rs#L1281) `get_public_share_info` と
+[`:1290`](../../apps/backend-rs/src/api/shares.rs#L1290) `serve_public_share_page` は
+どちらも `load_public_share(&state, &token, None)` と headers を `None` で呼ぶため
+`ensure_share_cookie` を通らない。返る `PublicShareInfo` には
+**ファイル名 / サイズ / mtime / `file_uuid` / MIME / プレビュー URL** が含まれる。
+`serve_public_share_page` はさらにそれを OGP の `og:title` / `og:description` / `og:image` として
+HTML に埋めるので、リンクを SNS に貼っただけでクローラに拾われる。
+
+- 方向: パスワード付きの場合は `name` (または伏せ字) と `has_password` / `expires_at` のみ返し、
+  `file_uuid` / `preview_url` / `size` / `mtime` はパスワード検証後に別途取得させる。
+  `file_uuid` は他の内部 API のキーでもあるため露出は不要。
+
+## [ ] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
+
+重要度: 低〜中。09-10 時点の `pnpm audit --prod` は critical 1 / high 57 / moderate 59 / low 7。
+大半は build チェーンの推移依存だが、**バンドルに乗る実行時依存**で更新が要るのは以下
+(バージョンは 2026-09-12 の実測。**どれも上がっていない**)。
+
+| パッケージ | 導入版 | 要求版 | 備考 |
+| --- | --- | --- | --- |
+| `axios` | 1.13.6 | >= 1.18.0 | プロトタイプ汚染ガジェット系 high が複数。フロント全体で使用 |
+| `js-yaml` | 4.1.1 | >= 4.3.1 | 二次関数的 CPU 消費 |
+| `mermaid` | 11.15.0 | >= 11.16.1 | プロトタイプ汚染 (`securityLevel: 'strict'` なので影響は限定的) |
+| `lodash-es` / `dompurify` / `engine.io` / `ws` | 推移依存 | - | monaco-editor / webtorrent 経由 |
+
+`cargo audit` は**未インストールで一度も走っていない** (2026-09-12 再確認)。
+目視で気になるもの: `sevenz-rust 0.6` (メンテ終了、`sevenz-rust2` へ移行推奨)、`bzip2 0.4`、`rand 0.8` 系。
+
+- 方向: 最低限 `axios` / `js-yaml` / `mermaid` を上げる。
+  `cargo install cargo-audit && cargo audit` と `pnpm audit --prod` を `scripts/` に入れ、
+  下の 30 (CI がない) で回す。
+
+## [ ] 18. プレビュー機能がユーザーのファイル内容を外部サービスへ送る (B-6)
+
+重要度: 中 (情報流出)。
+
+09-10 以降に `FS_EXTERNAL_SERVICES` 設定と
+[`config/externalServices.ts`](../../apps/frontend-web/src/config/externalServices.ts) が入り、
+**宛先の集約・`enabled: false` での無効化・閉域網での理由表示**はできるようになった。
+残っているのは**既定が外部**であること。
+
+| 既定値 | 送るもの |
+| --- | --- |
+| `plantumlUrl: https://www.plantuml.com/plantuml/svg/` | Markdown 中の PlantUML ブロックのソース |
+| `drawioUrl: https://embed.diagrams.net` | 図の XML を iframe へ `postMessage` |
+| `mapTileUrl` (OpenStreetMap) | 写真の GPS 座標 |
+| `soundfontUrl` (WebAudioFont) | (ファイル内容は送らない) |
+
+- 方向: 自ホスト構成 (PlantUML サーバをコンテナで同梱 / drawio セルフホスト) を既定にするか、
+  初回セットアップで明示的に opt-in させる。少なくとも設定画面に
+  「外部送信が発生する機能」として明記する。
+
+## [ ] 19. `whisper_service` の内部トークン比較だけ非定数時間 (B-7)
+
+重要度: 低 / 1 行。
+
+[`workers/whisper_service.rs:59`](../../apps/backend-rs/src/workers/whisper_service.rs#L59)
+の `if provided != expected`。他は全て `constant_time_eq` (Rust) /
+`hmac.compare_digest` (Python) に揃っているのにここだけ素の `!=`。
+トークン未設定時は 503 で fail-closed なのは正しい。
+
+- 方向: `crate::common::util::constant_time_eq` に置き換える。
+
+## [ ] 20. OIDC に PKCE がない (B-8)
+
+重要度: 低。
+
+[`api/auth.rs:414`](../../apps/backend-rs/src/api/auth.rs#L414) は `CsrfToken::new_random` と
+`Nonce` は使っているが `set_pkce_challenge` / `PkceCodeVerifier` がない。
+confidential client (client_secret あり) なので必須ではないが、認可コード横取りへの多層防御として推奨。
+
+## [ ] 21. `sandbox` なしの iframe が 11 箇所 (B-10)
+
+重要度: 低。2026-09-12 の実測で iframe は 20 箇所、うち `sandbox` 付きは 9 箇所。
+
+| 箇所 | 中身 | 評価 |
+| --- | --- | --- |
+| `FullPreviewOverlay.tsx:1804,1821` | `/emulator.html?rom=...` (EmulatorJS) | 同一オリジンで大きな JS を走らせる。ROM はデータなので直接の XSS ではない |
+| `PdfPreview.tsx:62` / `AiPdfPreview.tsx:96` / `EmbeddedImagePreview.tsx:156` | ユーザーの PDF | ブラウザ内蔵 PDF ビューアは別途サンドボックス済み |
+| `MediaInfoSheet.tsx` / `DrawioPreview.tsx` | 外部サイト | 上の 18 (外部サービスへの送信) 参照 |
+| `DocumentPreview.tsx` / `ScratchPreview.tsx:283` | Collabora / 同梱 scratch-gui | 機能上サンドボックス不可 |
+
+- 補足: サーバ側の `Content-Security-Policy: sandbox` は
+  `image/svg+xml` / `text/html` / `application/xhtml+xml` / `text/xml` / `application/xml` のみに付く
+  ([`api/files.rs:117`](../../apps/backend-rs/src/api/files.rs#L117) `is_active_content_type`)。
+  それ以外の MIME で active content を仕込む余地がないか、`media_types.rs` の拡張追加時に
+  セットで確認する運用が要る。
+
+## [ ] 22. OIDC の admin 判定が検証済みクレームを使っていない (9-3)
+
+重要度: 低 / **実害なしと再評価済み**。
+
+[`api/auth.rs:431`](../../apps/backend-rs/src/api/auth.rs#L431) `has_oidc_admin_role` /
+`decode_jwt_payload` — 直前に `id_token.claims()` で署名検証したのに、同じトークンを
+手で base64 デコードし直している。呼び出し (`auth.rs:644`) の直前に
+`id_token.claims(&client.id_token_verifier(), &nonce)` で署名と nonce を検証済みの同一トークンを渡しており、
+値は IdP のトークンエンドポイントから TLS で受け取ったもの。
+Cookie 由来の `rag_id_token` に対しては呼ばれていない (呼び出しは 1 箇所のみ) ため実害はない。
+
+- 方向: 可読性の問題として、`openidconnect` の `AdditionalClaims` に `groups` / `roles` を
+  型付けすれば約 40 行が消え、検証済みの値だけを使う形になる。優先度は低い。
+
+---
+
+## 実機確認が残っている修正
+
+09-06 で修正したが動作を実機で見ていないもの。コードの問題ではなく**確認作業**。
+
+- [ ] **5-8** WOPI ハンドラの共有 (`share_`) 経路 — パスワード付き共有を Collabora で開く / 長時間編集の保存
+- [ ] **7-1** X3D プレビューの iframe sandbox 化 — 外部テクスチャ付き X3D で表示確認
+- [ ] **8-4 / 8-5** systemd ハードニング / Caddy セキュリティヘッダ —
+      次回 `async-setup.sh` 実行後にサービス起動と Caddy の検証
+- [ ] **5-5** セッション Cookie の期限・世代 — デプロイ直後の全員再ログインを確認
+- 運用メモ: 新しい秘密 `FS_SHARE_COOKIE_SECRET` は次回セットアップで自動生成される。
+  それまでは共有 / 公開ページのパスワード Cookie がバックエンド再起動で失効する (WARN ログで通知)。
+
+---
+
+## バックエンド構造
+
+## [ ] 23. SQLite が全ストアで `Mutex<Connection>` の単一接続 (3-3)
+
+`stores/*.rs` の各ストアが読み取り用に `Mutex<Connection>` を 1 本ずつ持つ
+([`metadata_store_sqlite.rs:92`](../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L92)、
+[`media_metadata.rs:93`](../../apps/backend-rs/src/stores/media_metadata.rs#L93)、
+[`task_queue_store.rs:52`](../../apps/backend-rs/src/stores/task_queue_store.rs#L52) ほか)。
+WAL を有効にしているのに**読み取りの並列性を捨てている**。
+
+上の 4 (共有 writer と async ハンドラの同期呼び出し) が書き手側の話なのに対し、こちらは読み手側。
+2026-09-12 の全体監査で、この 1 本のミューテックスの上に
+「FUSE read ごとの `get_inode`」「一覧ごとの再帰サイズ集計」「写真 API の全件走査」が
+乗っていることが分かった —
+[whole-repo-audit-2026-09-12.md](whole-repo-audit-2026-09-12.md) の #1 / #2 / #3。
+接続プール化はそれらの前提になる。
+
+- 方向: 読み取り専用接続プール (`Vec<Mutex<Connection>>` のラウンドロビンで足りる) +
+  書き込み 1 本。`Database::open_reader()` が既にあるので、プールの生成自体は数行。
+
+## [ ] 24. `lock().unwrap()` が 77 箇所 (3-4 / 9-6)
+
+どこか 1 スレッドがロック保持中にパニックすると、以後そのロックを取る全リクエストが
+パニックの連鎖になる。09-10 時点の 196 箇所から 77 箇所まで減っているが、内訳は変わった。
+
+現在の上位: [`workers/ffmpeg_worker.rs`](../../apps/backend-rs/src/workers/ffmpeg_worker.rs) 21 /
+[`workers/image_upscale_worker.rs`](../../apps/backend-rs/src/workers/image_upscale_worker.rs) 12 /
+`vfs/file.rs` 8 / `storage/local_fs_backend.rs` 7 / `storage/google_drive_backend.rs` 7。
+(`photo_store` / `task_queue_store` は既に解消済み。)
+
+- 方向: `parking_lot::Mutex` (ポイズニングなし) への切り替えが最も安価。上位 2 ファイルから着手。
+
+## [ ] 25. ロギングが手書き JSON の `eprintln!` / `println!` (計 217 箇所) (3-5 / 9-4)
+
+`eprintln!` 147 + `println!` 70。対して `tracing` のマクロ利用は **8 箇所**
+(09-10 時点は 392 箇所 / tracing 7 箇所)。
+`tracing` / `tracing-subscriber` は依存に入っており、`rag_index_worker` の `main` では
+`tracing_subscriber::fmt()` を初期化までしているのに、そのワーカー自身も `eprintln!` で書いている。
+
+- 方向: `tracing-subscriber` の JSON フォーマッタに寄せれば
+  手書きの `serde_json::json!({"level": ...})` を全廃できる。
+  `system.rs` / `main.rs` に残る `println!` デバッグ出力もこれで解消する。
+
+## [ ] 26. 環境変数の直接読み取りが 164 箇所 (3-7)
+
+`QDRANT_URL` / `FS_INTERNAL_API_TOKEN` などを複数箇所で個別に `std::env::var`。
+`OnceLock` でキャッシュしている例
+([`api/util.rs:40`](../../apps/backend-rs/src/api/util.rs#L40) `physical_storage_acl_bypass_enabled`)
+と毎回 `environ` を線形探索している例 (`trace_enabled()` はチャットのイベントごとに呼ばれる) が混在している。
+
+**併せて**: 2026-09-12 の全体監査で、`async-setup.sh` の `settings_table` と実装が
+両方向にずれていることが分かった — コードが読むのに表にない **37 件**
+(`FS_PHYSICAL_STORAGE_ACL_BYPASS` / `FS_CORS_ALLOWED_ORIGINS` /
+`FS_COLLABORA_ACCEPT_INVALID_CERTS` を含む) と、表にあるのに誰も読まない **5 件**。
+詳細は [whole-repo-audit-2026-09-12.md #10](whole-repo-audit-2026-09-12.md)。
+
+- 方向: 起動時に 1 回パースして `ApiState` に載せる。同時に
+  「コードが読む env 名 ⊆ `settings_table`」を CI で検査すれば以後ずれない。
+
+---
+
+## フロントエンド構造
+
+## [ ] 27. `any` 213 箇所、ESLint 主要ルールが全て `warn` (3-10)
+
+[`eslint.config.js`](../../apps/frontend-web/eslint.config.js) の
+`@typescript-eslint/no-explicit-any` / `react-hooks/exhaustive-deps` /
+`react-hooks/set-state-in-effect` はいずれも `'warn'` なので `pnpm lint` は実質何も止めない。
+
+ただし 09-10 以降に**独自の `'error'` ルールが 3 本入っている** — 生の `/api/` リテラル禁止、
+`axios` の直接 import 禁止、グローバル `fetch` 禁止。この 3 本は実際に退行を止めている
+(`api` パスのハードコードは現在 0 箇所)。つまり「全部 warn」ではなくなった。
+
+- 方向: 新規ファイルだけ `error` にする段階導入 (`files:` を絞った override) が現実的。
+  336 件の warning を一度に消す作業にはしない。
+
+## [ ] 28. 巨大コンポーネントの残り (3-11)
+
+09-10 時点の 3 つのうち `FullPreviewOverlay.tsx` は **3,848 → 2,037 行 / useState 21** まで縮んだ。
+残り 2 つ:
+
+| ファイル | 行数 | useState |
+| --- | --- | --- |
+| [`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 3,017 | 46 |
+| [`PhotoExplorer.tsx`](../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 2,551 | 46 |
+
+`FileExplorer.tsx` の切り出し単位は上の 9 (`FileExplorer.tsx` のサイドバー詳細クラスタが未分離) に書いた。
+`PhotoExplorer.tsx` は未分析。
+
+- 方向: `useReducer` かカスタムフックへの分割。監査の「全部を一度に割ろうとしない」に従い 1 クラスタずつ。
+
+---
+
+## リポジトリ衛生
+
+## [ ] 29. `git-update.sh` が無条件に `git add . && git commit -m "update"` (4-3)
+
+運用判断。不要ファイルや秘密が混入しやすい。
+「生成物が追跡されている」ケースと組み合わさると秘密混入が確実に起きる。
+
+- 併せて: シェバンが `#bin/bash` (`!` 欠落) で、`#!` として機能していない
+  ([`git-update.sh:1`](../../git-update.sh#L1))。
+
+## [ ] 30. CI がない
+
+`.github/` が存在しない。一方で Rust の `#[test]` / `#[tokio::test]` が **217 個**、
+フロントの vitest が **22 ファイル / 310 ケース**、clippy の警告が **156 件**ある。
+[frontend.md](frontend.md) が「退行を止めている機構(消さないこと)」として挙げている
+`styleConventions.test.ts` などは、人が手で `pnpm test` を打たない限り実際には何も止めていない。
+
+- 方向: `cargo test` / `cargo clippy` / `pnpm test` / `pnpm lint` / `tsc -b` を回す
+  最小のワークフロー 1 本。上の 17 (依存の脆弱性) の
+  `cargo audit` / `pnpm audit --prod` もここに載せる。
+
+## [ ] 31. `async-setup.sh` が 159KB・4,336 行・139 関数・21 ヒアドキュメント (4-4)
+
+シェルと Python が 1 ファイルに混在しテスト不能。09-10 時点 (142KB / 133 関数) より増えている。
+
+- 方向: 埋め込み Python を `scripts/` に独立ファイルとして出すだけでも大きく改善。
+  `curl | sh` は rustup と ollama の 2 箇所 (公式手順どおりだがバージョン固定なし)。
+
+## [ ] 32. Python 依存が完全未固定 (8-2)
+
+重要度: 低。[`requirements.txt`](../../apps/ai-worker/requirements.txt) の全 14 パッケージに
+バージョン指定がない。torch / torchvision / onnxruntime の組み合わせ問題は既に運用で踏んでいる
+(Pascal 機の venv 再構築)。
+
+- 方向: `pip-compile` で `requirements.lock` を生成しハッシュ固定。
+  `install_worker_requirements.py` は既に index を切り替えているので、lock を index 別に 2 本持つ
+  (cu126 / cpu の 2 index で `pip-compile` を回せる環境が必要)。
+
+---
+
+## 統合時に落とした項目
+
+`audit-remaining-2026-09-10.md` の未対応項目のうち、2026-09-12 にコードを確認して
+**既に解消していた**もの。参照されても困らないよう理由ごと残す。
+
+| 元番号 | 09-10 の記述 | 2026-09-12 の実態 |
+| --- | --- | --- |
+| B-9 | ai-worker の `GET /api/ai/status` だけトークン不要 | `require_internal_token` を呼ぶようになった ([main.py:406](../../apps/ai-worker/main.py#L406))。`/api/ai/device-status` も同じハンドラで保護されている |
+| 7-2 | TSX ライブプレビューが esm.sh から React を読み込む | `vite.config.ts` の `tsxPreviewRuntimePlugin` が `react` / `react-dom` / `lucide-react` を自ホストの `/libs/tsx-preview` へバンドルする。`esm.sh` の参照は 0 件 |
+| 3-9 | フロントエンドの自動テストが 0 件 | vitest が **22 ファイル / 310 ケース**。回していないのは別問題 (上の 30) |
+| 3-12 | API クライアント層がない | `src/lib/api/`(client / paths / errors)が整備済み。生 `fetch` は `client.ts` 内の 1 箇所のみで、ESLint の `error` ルールが新規混入を止めている |
+| 3-6 | 巨大ファイル (`rag_index_worker.rs` 6,321 行 / `photo_store.rs` 5,824 行 / `photos.rs` 5,347 行) | いずれも分割済み。最大は `api/shares.rs` 3,905 行。上の「コード構造」節に対応記録あり |
+| 4-1 | 約 362MB のバイナリ資産が git 追跡下 | 追跡サイズ **441.5MB → 94.3MB**。履歴に残っている分は上の 11 (`.git` が 404MB のまま) |
