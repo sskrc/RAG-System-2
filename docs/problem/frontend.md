@@ -159,12 +159,15 @@ Tailwind 風の自作クラス。使用 0 だった 6 クラス（`gap-1` `p-2` 
       当時 `grep` で数えた形跡があり、現行の lint では 25 件出る（プラグイン側の
       検出範囲が変わった可能性がある）。effect 内の `setState` は余分な再描画か
       無限ループの温床なので、`exhaustive-deps` より先にここを見る
-- [ ] F-2. **Unused eslint-disable 8 件**。`no-restricted-syntax` の抑止が 6 箇所、
-      `ban-ts-comment` と `exhaustive-deps` が各 1 箇所で、**理由がもう存在しない**
+- [x] ✅ F-2. **Unused eslint-disable 8 件** — 2026-09-12 に 8 行すべて削除
       （`collabSession.ts:116,462` / `siblings.ts:88` / `DocumentPreview.tsx:65` /
       `DrawioPreview.tsx:103` / `ScratchPreview.tsx:122` / `LatexPreview.tsx:3` /
-      `UserContext.tsx:231`）。`@ts-ignore` → `@ts-expect-error` で潰したのと**同じ形の
-      負債**（理由が消えても黙って残る）。削除するだけで済む
+      `UserContext.tsx:231`）。lint で Unused directive 0 件を確認。
+      `@ts-ignore` → `@ts-expect-error` で潰したのと**同じ形の負債**（理由が消えても
+      黙って残る）だった。併せて `react-hooks/unsupported-syntax` 1 件
+      （`XcfPreview.tsx` がコンポーネント内で `class PatchedTextDecoder` を宣言し、
+      React Compiler がコンポーネント全体をスキップしていた）を、TextDecoder の
+      差し替えをモジュールスコープの `withShiftJisFallback()` に出して解消
 - [ ] F-3. `react-hooks/exhaustive-deps` **29 件**。実害のあった形（stale closure に
       なり得た `fetchShares` / `fetchEntries` / `fetchTables`、`ConversionModal` の `t` 欠落、
       `BinaryPreview` の不要依存）は解消済み。**残る 29 件は個別判断が要る**

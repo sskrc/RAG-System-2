@@ -228,7 +228,6 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 conn.removeEventListener('change', handler);
             }
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fetchUserInfo, runSpeedTest, isPublicRoute]);
 
     return (

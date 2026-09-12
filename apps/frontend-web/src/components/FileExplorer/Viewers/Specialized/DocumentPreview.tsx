@@ -62,7 +62,6 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
             } else {
                 // The share branch above uses the public wopi-token route; this is
                 // the private counterpart.
-                // eslint-disable-next-line no-restricted-syntax
                 const response = await apiFetch(api.fs(`wopi/token/${encodeURIComponent(fileUuid)}`), {
                     credentials: 'include',
                 });

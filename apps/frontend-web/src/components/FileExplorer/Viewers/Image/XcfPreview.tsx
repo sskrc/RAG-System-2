@@ -7,6 +7,44 @@ import { useTranslation } from 'react-i18next';
 import LayerTree from './LayerTree';
 import { useFileUrls } from '../Common/ShareContext';
 
+// xcfreader decodes every string with TextDecoder('utf-8'). An XCF written by an
+// older GIMP on Windows can carry Shift-JIS strings, which that decoder mangles
+// irreversibly, so while the parser runs the global TextDecoder is swapped for
+// one that falls back to Shift-JIS on invalid UTF-8.
+//
+// Module scope on purpose: a class declared inside the component makes the React
+// compiler skip the whole component (react-hooks/unsupported-syntax).
+const NativeTextDecoder = globalThis.TextDecoder;
+
+class ShiftJisFallbackTextDecoder {
+    private utf8Decoder = new NativeTextDecoder('utf-8', { fatal: true });
+    private sjisDecoder = new NativeTextDecoder('shift-jis');
+    private fallbackDecoder = new NativeTextDecoder('utf-8');
+
+    // Constructor arguments are ignored: only xcfreader's utf-8 requests are intercepted.
+    decode(input?: BufferSource, options?: TextDecodeOptions): string {
+        if (!input) return '';
+        try {
+            return this.utf8Decoder.decode(input, options);
+        } catch {
+            try {
+                return this.sjisDecoder.decode(input, options);
+            } catch {
+                return this.fallbackDecoder.decode(input, options);
+            }
+        }
+    }
+}
+
+const withShiftJisFallback = <T,>(run: () => T): T => {
+    globalThis.TextDecoder = ShiftJisFallbackTextDecoder as unknown as typeof TextDecoder;
+    try {
+        return run();
+    } finally {
+        globalThis.TextDecoder = NativeTextDecoder;
+    }
+};
+
 interface XcfPreviewProps {
     fileUuid: string;
     filename: string;
@@ -55,40 +93,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                     }
                 });
 
-                // xcfreader internally uses TextDecoder('utf-8') for everything.
-                // If the XCF file contains Shift-JIS strings (e.g. from older GIMP on Windows),
-                // they become mangled and irreversible. We temporarily patch TextDecoder
-                // to gracefully fallback to Shift-JIS when invalid UTF-8 is encountered.
-                const OriginalTextDecoder = window.TextDecoder;
-                class PatchedTextDecoder {
-                    private utf8Decoder = new OriginalTextDecoder('utf-8', { fatal: true });
-                    private sjisDecoder = new OriginalTextDecoder('shift-jis');
-                    private fallbackDecoder = new OriginalTextDecoder('utf-8');
-
-                    constructor() {
-                        // We ignore args as we only intercept xcfreader's utf-8 requests
-                    }
-                    decode(input?: BufferSource, options?: TextDecodeOptions): string {
-                        if (!input) return '';
-                        try {
-                            return this.utf8Decoder.decode(input, options);
-                        } catch {
-                            try {
-                                return this.sjisDecoder.decode(input, options);
-                            } catch {
-                                return this.fallbackDecoder.decode(input, options);
-                            }
-                        }
-                    }
-                }
-
-                (window as any).TextDecoder = PatchedTextDecoder;
-                let parserInstance;
-                try {
-                    parserInstance = XCFParser.parseBuffer(response.data);
-                } finally {
-                    window.TextDecoder = OriginalTextDecoder;
-                }
+                const parserInstance = withShiftJisFallback(() => XCFParser.parseBuffer(response.data));
 
                 setParser(parserInstance);
 

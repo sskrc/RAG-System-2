@@ -100,7 +100,6 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                 // We use the standard file update endpoint (matches FileExplorer.tsx)
                 // Write path: the registry passes readOnly={isShareMode}, so a share
                 // visitor never reaches save().
-                // eslint-disable-next-line no-restricted-syntax
                 await apiClient.put(api.fs(`files/${fileUuid}`), { content: xml });
                 console.log('Draw.io file saved successfully');
                 onDirtyStateChange?.(false);

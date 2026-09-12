@@ -113,7 +113,6 @@ const collabWebSocketUrl = (fileUuid: string, clientId: string) => {
     const url = new URL(
         // Collaborative editing is authenticated-only; there is no public share
         // equivalent of the editor socket.
-        // eslint-disable-next-line no-restricted-syntax
         api.fs(`files/${encodeURIComponent(fileUuid)}/editor/ws?client_id=${encodeURIComponent(clientId)}`),
         window.location.href
     );
@@ -459,7 +458,6 @@ export class CollabSession {
     /** Saves the live server-side document to disk. */
     async save(): Promise<boolean> {
         // Same as the socket above: an authenticated-only write path.
-        // eslint-disable-next-line no-restricted-syntax
         const response = await apiFetchOptional(api.fs(`files/${encodeURIComponent(this.fileUuid)}/editor/save`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

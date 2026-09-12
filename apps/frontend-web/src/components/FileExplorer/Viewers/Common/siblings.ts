@@ -85,5 +85,4 @@ export const referenceCandidates = (reference: string): string[] => {
 export const isResolvedAssetUrl = (url: string) =>
     // A prefix test, not a URL being built: this asks whether a reference has
     // already been resolved against either API.
-    // eslint-disable-next-line no-restricted-syntax
     url.startsWith(api.fs('files/')) || url.startsWith(api.public('shares/'));
