@@ -34,6 +34,7 @@ import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
+import { useAiIndexModal, normalizeAiIndexReport } from './utils/useAiIndexModal';
 
 import {
     isTextFile,
@@ -293,18 +294,6 @@ const AI_INDEX_PLACEHOLDER_SUMMARIES = new Set([
     'No index data available yet.',
 ]);
 
-const normalizeAiIndexReport = (rawData: unknown): AiIndexReport => {
-    const data = (typeof rawData === 'string'
-        ? { summary: rawData, units: [] }
-        : (rawData || {})) as Partial<AiIndexReport> & Record<string, unknown>;
-
-    return {
-        ...data,
-        summary: typeof data.summary === 'string' ? data.summary : '',
-        units: Array.isArray(data.units) ? data.units : [],
-    } as AiIndexReport;
-};
-
 type FileClipboardMode = 'copy' | 'cut';
 
 interface FileClipboardState {
@@ -393,11 +382,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [summaryStatus, setSummaryStatus] = useState<'none' | 'queued' | 'indexing' | 'completed' | 'error'>('none');
     const [aiServiceAvailable, setAiServiceAvailable] = useState(true);
     const [aiSummaryFetchStopped, setAiSummaryFetchStopped] = useState(false);
-    const [aiIndexModalOpen, setAiIndexModalOpen] = useState(false);
-    const [aiIndexModalReport, setAiIndexModalReport] = useState<AiIndexReport | null>(null);
-    const [aiIndexModalLoading, setAiIndexModalLoading] = useState(false);
-    const [aiIndexModalError, setAiIndexModalError] = useState<string | null>(null);
-    const [aiIndexModalFileUuid, setAiIndexModalFileUuid] = useState<string | null>(null);
     // downloadLoading managed by useFileOperations
     const [midiOptionsOpen, setMidiOptionsOpen] = useState(false);
     const [splitLoading, setSplitLoading] = useState(false);
@@ -482,6 +466,16 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [shareTarget, setShareTarget] = useState<Inode | null>(null);
     const [fileContextMenu, setFileContextMenu] = useState<{ file: Inode; x: number; y: number } | null>(null);
     const aiIndexCacheRef = useRef<Map<string, AiIndexReport>>(new Map());
+
+    const {
+        state: aiIndexModal,
+        openModal: openAiIndexModal,
+        closeModal: closeAiIndexModal,
+    } = useAiIndexModal({
+        enabled: aiSummaryEnabled,
+        selectedFiles,
+        cacheRef: aiIndexCacheRef,
+    });
     const richMetadataCacheRef = useRef<Map<string, any>>(new Map());
     const isUrlRestoreInProgressRef = useRef(false);
     const hasUrlStateHydratedRef = useRef(false);
@@ -1311,11 +1305,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             activeSidebarDetailsUuidRef.current = null;
             sidebarDetailsLoadedKeyRef.current = null;
             setAiIndexReport(null);
-            setAiIndexModalOpen(false);
-            setAiIndexModalReport(null);
-            setAiIndexModalError(null);
-            setAiIndexModalLoading(false);
-            setAiIndexModalFileUuid(null);
+            closeAiIndexModal();
             setSummaryStatus('none');
             setSummaryLoading(false);
             setRichMetadata(null);
@@ -1327,11 +1317,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             setMidiHandoff({ tick: 0, isPlaying: false });
             activeSidebarDetailsUuidRef.current = null;
             setAiIndexReport(null);
-            setAiIndexModalOpen(false);
-            setAiIndexModalReport(null);
-            setAiIndexModalError(null);
-            setAiIndexModalLoading(false);
-            setAiIndexModalFileUuid(null);
+            closeAiIndexModal();
             setSummaryStatus('none');
             setSummaryLoading(false);
             setRichMetadata(null);
@@ -1547,11 +1533,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         sidebarDetailsLoadedKeyRef.current = null;
         activeSidebarDetailsUuidRef.current = null;
         setAiIndexReport(null);
-        setAiIndexModalOpen(false);
-        setAiIndexModalReport(null);
-        setAiIndexModalError(null);
-        setAiIndexModalLoading(false);
-        setAiIndexModalFileUuid(null);
+        closeAiIndexModal();
         setSummaryStatus('none');
         setSummaryLoading(false);
         setRichMetadata(null);
@@ -1584,11 +1566,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             void fetchAiSummary(nextUuid);
         } else {
             setAiIndexReport(null);
-            setAiIndexModalOpen(false);
-            setAiIndexModalReport(null);
-            setAiIndexModalError(null);
-            setAiIndexModalLoading(false);
-            setAiIndexModalFileUuid(null);
+            closeAiIndexModal();
             setSummaryStatus('none');
             setSummaryLoading(false);
         }
@@ -1600,35 +1578,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             setMetadataLoading(false);
         }
     }, [aiSummaryEnabled, clearSidebarDetails, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile, supportsRichMediaMetadata]);
-
-    const openAiIndexModal = React.useCallback(async () => {
-        if (!aiSummaryEnabled) return;
-        const selectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
-        const uuid = selectedFile?.file_uuid;
-        if (!uuid) return;
-
-        setAiIndexModalOpen(true);
-        setAiIndexModalError(null);
-        setAiIndexModalFileUuid(uuid);
-
-        setAiIndexModalReport(null);
-        setAiIndexModalLoading(true);
-
-        try {
-            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'full' } });
-            const report = normalizeAiIndexReport(resp.data);
-            setAiIndexModalReport(report);
-        } catch (err) {
-            console.error('Failed to load full AI index report:', err);
-            const fallback = aiIndexCacheRef.current.get(uuid) || null;
-            if (fallback) {
-                setAiIndexModalReport(fallback);
-            }
-            setAiIndexModalError(t('sidebar.aiIndexModalLoadFailed') || 'Failed to load the full index details.');
-        } finally {
-            setAiIndexModalLoading(false);
-        }
-    }, [aiSummaryEnabled, selectedFiles, t]);
 
     const buildPathStackForIno = async (targetIno: number) => {
         if (targetIno <= 1) return [{ id: 1, name: t('explorer.root') }];
@@ -1937,19 +1886,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             : null;
         setFileUuidInUrl(selectedFileUuid || null);
     }, [fullPreviewFile, selectedFiles]);
-
-    useEffect(() => {
-        if (!aiIndexModalOpen) return;
-
-        const selectedFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid || null : null;
-        if (selectedFileUuid === aiIndexModalFileUuid) return;
-
-        setAiIndexModalOpen(false);
-        setAiIndexModalReport(null);
-        setAiIndexModalError(null);
-        setAiIndexModalLoading(false);
-        setAiIndexModalFileUuid(null);
-    }, [aiIndexModalFileUuid, aiIndexModalOpen, selectedFiles]);
 
     // AI Summary SSE
     const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
@@ -2846,21 +2782,15 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 </AnimatePresence >
 
                 <React.Suspense fallback={null}>
-                    {aiIndexModalOpen && (
+                    {aiIndexModal.open && (
                         <AiIndexModal
-                            isOpen={aiIndexModalOpen}
-                            onClose={() => {
-                                setAiIndexModalOpen(false);
-                                setAiIndexModalReport(null);
-                                setAiIndexModalError(null);
-                                setAiIndexModalLoading(false);
-                                setAiIndexModalFileUuid(null);
-                            }}
+                            isOpen={aiIndexModal.open}
+                            onClose={closeAiIndexModal}
                             fileName={selectedFiles.length === 1 ? selectedFiles[0].name : null}
                             filePath={null}
-                            report={aiIndexModalReport}
-                            loading={aiIndexModalLoading}
-                            error={aiIndexModalError}
+                            report={aiIndexModal.report}
+                            loading={aiIndexModal.loading}
+                            error={aiIndexModal.error}
                         />
                     )}
                 </React.Suspense>

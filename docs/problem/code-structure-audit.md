@@ -352,12 +352,42 @@ load_public_share(&state, &token, Some(&headers))?
 | `AIChat.tsx` | 2,875 | 2,806 | 13 | 12 | 20 | 10 |
 | `PhotoExplorer.tsx` | 2,552 | 2,417 | 46 | 13 | 17 | 24 |
 
-- [ ] E-3. `FileExplorer.tsx` の **useState 51 本 / useRef 43 本**。
-      まず選択状態（`touch-multiselect-gestures` 関連）とモーダル開閉フラグを
-      カスタムフックへ括り出す。全部を一度に割ろうとしない
-- [ ] E-4. `FullPreviewOverlay.tsx` の useEffect 32 / useCallback 55。
-      ビューア切替とプリロードの effect 群（`photo-rotation-architecture` の
-      ref 管理の罠がある箇所）を 1 フックに閉じる
+- [x] ✅ E-3. 一部修正。**選択状態は既に切り出し済みだった**のが実測結果:
+      `utils/useTouchMultiSelect.ts` (471 行) にジェスチャ処理が入っており、
+      `FileExplorer.tsx` に残るのは state (3 useState + 10 ref) だけ。
+      ここを更に動かす利益は薄い。
+
+      代わりに**実際に重複ロジックを抱えていた** AI インデックスモーダルを
+      `utils/useAiIndexModal.ts` へ切り出した。5 つの useState がセットで動く上、
+      **同じ 5 行のリセットがファイル内に 6 箇所コピーされていた**
+      (`onClose` / 選択変更 effect / `clearSidebarDetails` / サイドバー切替 2 箇所 /
+      AI 無効時)。1 つでも書き漏れると閉じ残る形だったのをフック内の
+      `closeModal()` 1 本にした。`FileExplorer.tsx` 3,087 → 3,017 行、
+      **useState 51 → 46**。
+
+      **単純な開閉フラグ (acl / utaformatix / conversion / imageUpscale / share /
+      midiOptions / mobileInfo) はまとめなかった**。ロジックを共有しておらず、
+      フックに寄せても `modals.share.open` と呼び出しが長くなるだけで
+      useState の数が減る以外の利益がない。数合わせの分割はしない。
+
+      **残り**: サイドバー詳細クラスタ (`aiIndexReport` / `summaryStatus` /
+      `richMetadata` ほか + `fetchAiSummary` / `fetchRichMetadata` /
+      `clearSidebarDetails` + SSE effect、約 200 行) は一体で切り出せるが、
+      SSE が `selectedFiles` と絡むので別途。監査の「全部を一度に割ろうとしない」に従う。
+- [x] ✅ E-4. 修正済み。ただし**フック化ではなくコンポーネント分離**にした。
+
+      調べると `FullPreviewOverlay.tsx` は **2 つのトップレベルコンポーネント**を
+      同居させたファイルだった: `ZoomablePreviewImage` (1,371 行) と
+      `FullPreviewOverlay` (1,890 行)。プリロード / ソース差し替えの effect 群
+      (`photo-rotation-architecture` の ref 管理の罠がある箇所) は**全部前者の中**。
+      同じファイルに残したままフックへ括り出すより、コンポーネントごと
+      `ZoomablePreviewImage.tsx` に出す方が素直で、罠のあるコードが
+      「このファイルが持つ関心」として閉じる。
+
+      `FullPreviewOverlay.tsx` **3,463 → 2,071 行**、新
+      `ZoomablePreviewImage.tsx` 1,464 行。
+      `noUnusedLocals` が効いているので、分離後に両側で不要になった import は
+      tsc の指摘どおりに除去済み。
 - [ ] E-5. インラインスタイル **3,649 箇所** 対 `className` **720 箇所**。
       `frontend.md` のベースライン 3,674 からほぼ動いていない。
       E-1 のシェル化で自然に減る分を先に取り、残りは
