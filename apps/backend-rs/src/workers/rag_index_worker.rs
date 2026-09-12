@@ -1034,6 +1034,9 @@ fn chunk_text(
     let mut current: Vec<String> = Vec::new();
     let mut current_length: usize = 0;
     let func_pattern = func_pattern;
+    // Overlap must leave room for new content, or every chunk is mostly the
+    // previous one. One third bounds the worst-case re-emission to 1.5x.
+    let overlap_char_cap = chunk_size / 3;
 
     for line in text.lines() {
         // 改行を含まない巨大な1行 (minified JSON / 整形なし文字起こし等) は
@@ -1063,12 +1066,7 @@ fn chunk_text(
             && !current.is_empty()
         {
             chunks.push(current.join("\n"));
-            current = current
-                .into_iter()
-                .rev()
-                .take(overlap_lines)
-                .collect::<Vec<_>>();
-            current.reverse();
+            current = retain_overlap(current, overlap_lines, overlap_char_cap);
             current_length = current.iter().map(|l| l.chars().count() + 1).sum();
         }
 
@@ -1076,12 +1074,7 @@ fn chunk_text(
         current_length += line.chars().count() + 1;
         if current_length >= chunk_size {
             chunks.push(current.join("\n"));
-            current = current
-                .into_iter()
-                .rev()
-                .take(overlap_lines)
-                .collect::<Vec<_>>();
-            current.reverse();
+            current = retain_overlap(current, overlap_lines, overlap_char_cap);
             current_length = current.iter().map(|l| l.chars().count() + 1).sum();
         }
     }
@@ -1095,6 +1088,26 @@ fn chunk_text(
         .map(|chunk| chunk.trim().to_string())
         .filter(|chunk| !chunk.is_empty())
         .collect()
+}
+
+/// Trailing lines carried into the next chunk, bounded by line count AND by
+/// characters. With paragraph-per-line text (Japanese prose, PDF/Office
+/// extraction, OCR, transcripts) three lines can already exceed `chunk_size`;
+/// keeping them unconditionally made each chunk almost entirely overlap and
+/// emitted up to ~3.9x the input (docs/problem/AI.md #4).
+fn retain_overlap(lines: Vec<String>, overlap_lines: usize, max_chars: usize) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    let mut kept_chars = 0usize;
+    for line in lines.into_iter().rev().take(overlap_lines) {
+        let cost = line.chars().count() + 1;
+        if kept_chars + cost > max_chars {
+            break;
+        }
+        kept_chars += cost;
+        kept.push(line);
+    }
+    kept.reverse();
+    kept
 }
 
 fn build_path_only_unit(filename: &str, _path: Option<&str>, modality: &str) -> IndexUnit {
@@ -6353,6 +6366,51 @@ mod tests {
         assert!(chunks.len() >= 3);
         assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 1800));
         assert_eq!(chunks.join(""), text);
+    }
+
+    fn emitted_ratio(chunks: &[String], input: &str) -> f64 {
+        let emitted: usize = chunks.iter().map(|chunk| chunk.chars().count()).sum();
+        emitted as f64 / input.chars().count() as f64
+    }
+
+    #[test]
+    fn chunk_text_overlap_is_bounded_for_paragraph_per_line_text() {
+        // 500 字の段落が 1 行ずつ: 旧実装では 18 チャンク / 3.55 倍に退化していた。
+        let text = std::iter::repeat("あ".repeat(500))
+            .take(20)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() <= 8, "chunks={}", chunks.len());
+        assert!(emitted_ratio(&chunks, &text) <= 1.5);
+        assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 2400));
+        // 隣接チャンクは 1 段落分だけ重なる
+        assert!(chunks[1].starts_with(&"あ".repeat(500)));
+    }
+
+    #[test]
+    fn chunk_text_long_lines_do_not_degenerate_into_one_chunk_per_line() {
+        // 900 字/行 × 30 行: 旧実装では 30 チャンク / 3.87 倍。
+        let text = std::iter::repeat("い".repeat(900))
+            .take(30)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() <= 16, "chunks={}", chunks.len());
+        assert!(emitted_ratio(&chunks, &text) <= 1.1);
+        assert_eq!(chunks.concat().replace('\n', ""), text.replace('\n', ""));
+    }
+
+    #[test]
+    fn chunk_text_short_lines_keep_line_overlap() {
+        let text = (0..60)
+            .map(|index| format!("line {index:02} {}", "x".repeat(40)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() >= 2);
+        let first_tail = chunks[0].lines().last().unwrap();
+        assert!(chunks[1].contains(first_tail), "3 短行のオーバーラップは維持される");
     }
 
     #[test]
