@@ -1,0 +1,646 @@
+//! Camera and place facets, including Nominatim reverse geocoding.
+//!
+//! Split out of the former single `api/photos.rs` (5,364 lines).
+
+use super::*;
+
+pub(crate) const NOMINATIM_REVERSE_ENDPOINT: &str = "https://nominatim.openstreetmap.org/reverse";
+pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
+
+pub(crate) static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+pub(crate) static PLACE_GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, PhotoGeocodeMetadata>>> =
+    OnceLock::new();
+pub(crate) static PLACE_LABEL_INFLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+pub(crate) static PLACE_LABEL_CACHE_HYDRATED: OnceLock<()> = OnceLock::new();
+pub(crate) static NOMINATIM_SERIAL_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct NominatimReverseResponse {
+    #[serde(default)]
+    pub(crate) name: Option<String>,
+    #[serde(default)]
+    pub(crate) category: Option<String>,
+    #[serde(default)]
+    pub(crate) display_name: Option<String>,
+    #[serde(default)]
+    pub(crate) address: HashMap<String, String>,
+}
+
+pub async fn list_camera_options(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Query(query): Query<ListCameraOptionsQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let needle = query
+        .q
+        .as_deref()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty());
+
+    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
+        Ok(assets) => assets,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    #[derive(Debug)]
+    struct CameraOptionAccumulator {
+        key: String,
+        label: String,
+        search_text: String,
+        asset_count: i64,
+    }
+
+    let mut options: BTreeMap<String, CameraOptionAccumulator> = BTreeMap::new();
+    for asset in assets {
+        if !asset_visible_in_photo_index(&state, &asset, uid) {
+            continue;
+        }
+
+        let make = normalize_camera_text(asset.camera_make.as_deref());
+        let model = normalize_camera_text(asset.camera_model.as_deref());
+        if make.is_none() && model.is_none() {
+            continue;
+        }
+
+        let label = model.clone().or_else(|| make.clone()).unwrap_or_default();
+        let search_text = camera_option_search_text(&label, make.as_deref(), model.as_deref());
+        if let Some(needle) = &needle {
+            if !search_text.to_ascii_lowercase().contains(needle) {
+                continue;
+            }
+        }
+
+        let key = format!(
+            "{}|{}",
+            make.as_deref().unwrap_or("").to_ascii_lowercase(),
+            model.as_deref().unwrap_or("").to_ascii_lowercase(),
+        );
+        let entry = options
+            .entry(key.clone())
+            .or_insert_with(|| CameraOptionAccumulator {
+                key,
+                label: label.clone(),
+                search_text: search_text.clone(),
+                asset_count: 0,
+            });
+        entry.asset_count += 1;
+    }
+
+    let mut responses = options
+        .into_values()
+        .map(|entry| PhotoCameraOptionResponse {
+            key: entry.key,
+            label: entry.label,
+            search_text: entry.search_text,
+            asset_count: entry.asset_count,
+        })
+        .collect::<Vec<_>>();
+    responses.sort_by(|left, right| {
+        left.label
+            .to_ascii_lowercase()
+            .cmp(&right.label.to_ascii_lowercase())
+    });
+
+    (StatusCode::OK, Json(responses)).into_response()
+}
+
+pub(crate) const MAX_GEO_ASSETS: usize = 20_000;
+
+pub async fn list_place_options(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
+        Ok(assets) => assets,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    struct PlaceAccumulator {
+        label: String,
+        raw_labels: std::collections::BTreeSet<String>,
+        asset_count: i64,
+        lat_sum: f64,
+        lon_sum: f64,
+        gps_count: i64,
+        date_from: Option<String>,
+        date_to: Option<String>,
+        cover: PhotoAsset,
+        cover_time: (String, i64),
+    }
+
+    fn asset_sort_time(asset: &PhotoAsset) -> (String, i64) {
+        (
+            asset.captured_at.clone().unwrap_or_default(),
+            asset.modified_at.unwrap_or(0),
+        )
+    }
+
+    hydrate_place_label_cache(&state.photo_store);
+
+    let mut places: BTreeMap<String, PlaceAccumulator> = BTreeMap::new();
+    let mut geo_assets: Vec<PhotoGeoAssetResponse> = Vec::new();
+    let mut geo_asset_total: i64 = 0;
+    let mut pending_geocode: HashSet<String> = HashSet::new();
+
+    for asset in assets {
+        if !asset_visible_in_photo_index(&state, &asset, uid) {
+            continue;
+        }
+
+        let gps = asset
+            .gps_lat
+            .zip(asset.gps_lon)
+            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite());
+        let cached_geocode = gps.and_then(|(lat, lon)| {
+            let cache_key = geocode_cache_key(lat, lon);
+            let cached = place_geocode_cache()
+                .lock()
+                .ok()
+                .and_then(|cache| cache.get(&cache_key).cloned());
+            if cached.is_none() {
+                pending_geocode.insert(cache_key.clone());
+                spawn_place_label_warmup(state.photo_store.clone(), cache_key, lat, lon);
+            }
+            cached
+        });
+        let raw_label = normalize_camera_text(asset.place_label.as_deref());
+        let geocoded_label = cached_geocode
+            .as_ref()
+            .and_then(|metadata| metadata.place_label.clone());
+        let label = match raw_label {
+            Some(ref label) if !coordinate_like_place_label(label) => Some(label.clone()),
+            Some(label) => geocoded_label.clone().or(Some(label)),
+            None => geocoded_label.clone(),
+        };
+
+        if let Some((lat, lon)) = gps {
+            geo_asset_total += 1;
+            if geo_assets.len() < MAX_GEO_ASSETS {
+                geo_assets.push(PhotoGeoAssetResponse {
+                    id: asset.id,
+                    lat,
+                    lon,
+                    media_type: asset.media_type.clone(),
+                    captured_at: asset.captured_at.clone(),
+                    place_label: geocoded_label.or(asset.place_label.clone()),
+                    thumbnail_url: format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
+                });
+            }
+        }
+
+        let Some(label) = label else {
+            continue;
+        };
+        let key = label.to_lowercase();
+        let captured = asset.captured_at.clone().filter(|value| !value.is_empty());
+        let time = asset_sort_time(&asset);
+        let entry = places.entry(key).or_insert_with(|| PlaceAccumulator {
+            label: label.clone(),
+            raw_labels: std::collections::BTreeSet::new(),
+            asset_count: 0,
+            lat_sum: 0.0,
+            lon_sum: 0.0,
+            gps_count: 0,
+            date_from: None,
+            date_to: None,
+            cover: asset.clone(),
+            cover_time: time.clone(),
+        });
+        entry.raw_labels.insert(label);
+        entry.asset_count += 1;
+        if let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) {
+            if lat.is_finite() && lon.is_finite() {
+                entry.lat_sum += lat;
+                entry.lon_sum += lon;
+                entry.gps_count += 1;
+            }
+        }
+        if let Some(captured) = captured {
+            if entry
+                .date_from
+                .as_deref()
+                .map(|current| captured.as_str() < current)
+                .unwrap_or(true)
+            {
+                entry.date_from = Some(captured.clone());
+            }
+            if entry
+                .date_to
+                .as_deref()
+                .map(|current| captured.as_str() > current)
+                .unwrap_or(true)
+            {
+                entry.date_to = Some(captured);
+            }
+        }
+        if time > entry.cover_time {
+            entry.cover_time = time;
+            entry.cover = asset;
+        }
+    }
+
+    let mut responses = Vec::with_capacity(places.len());
+    for (key, entry) in places {
+        let lat = (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64);
+        let lon = (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64);
+        let raw_labels: Vec<String> = entry.raw_labels.into_iter().collect();
+        responses.push(PhotoPlaceOptionResponse {
+            key,
+            label: raw_labels
+                .first()
+                .cloned()
+                .unwrap_or_else(|| entry.label.clone()),
+            display_label: entry.label,
+            labels: raw_labels,
+            asset_count: entry.asset_count,
+            lat,
+            lon,
+            date_from: entry.date_from,
+            date_to: entry.date_to,
+            cover: Some(asset_response(entry.cover)),
+        });
+    }
+    responses.sort_by(|left, right| {
+        right
+            .asset_count
+            .cmp(&left.asset_count)
+            .then_with(|| {
+                left.display_label
+                    .to_lowercase()
+                    .cmp(&right.display_label.to_lowercase())
+            })
+            .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
+    });
+
+    (
+        StatusCode::OK,
+        Json(PhotoPlacesResponse {
+            places: responses,
+            geo_assets,
+            geo_asset_total,
+            pending_geocode: pending_geocode.len() as i64,
+        }),
+    )
+        .into_response()
+}
+
+pub(crate) fn normalize_camera_text(value: Option<&str>) -> Option<String> {
+    let text = value
+        .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+pub(crate) fn camera_option_search_text(
+    label: &str,
+    make: Option<&str>,
+    model: Option<&str>,
+) -> String {
+    let mut values = vec![label.trim().to_string()];
+    if let Some(make) = make {
+        let make = make.trim();
+        if !make.is_empty() {
+            values.push(make.to_string());
+        }
+    }
+    if let Some(model) = model {
+        let model = model.trim();
+        if !model.is_empty() {
+            values.push(model.to_string());
+        }
+    }
+    values
+        .into_iter()
+        .flat_map(|value| {
+            value
+                .split_whitespace()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn place_geocode_cache() -> &'static Mutex<HashMap<String, PhotoGeocodeMetadata>> {
+    PLACE_GEOCODE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn nominatim_client() -> &'static reqwest::Client {
+    NOMINATIM_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(NOMINATIM_USER_AGENT)
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("failed to build Nominatim client")
+    })
+}
+
+pub(crate) fn coordinate_like_place_label(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("gpsposition") || lower.contains("iso6709") || lower.contains("deg") {
+        return true;
+    }
+    let sign_count = trimmed.chars().filter(|ch| matches!(ch, '+' | '-')).count();
+    if sign_count >= 2 && !trimmed.chars().any(|ch| ch.is_ascii_alphabetic()) {
+        return true;
+    }
+    if trimmed.contains('°')
+        || trimmed.contains('º')
+        || trimmed.contains('′')
+        || trimmed.contains('″')
+    {
+        return true;
+    }
+
+    let has_digit = trimmed.chars().any(|ch| ch.is_ascii_digit());
+    let has_cardinal = trimmed
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|token| {
+            matches!(
+                token.to_ascii_uppercase().as_str(),
+                "N" | "S" | "E" | "W" | "NORTH" | "SOUTH" | "EAST" | "WEST"
+            )
+        });
+    let numeric_chunks = trimmed
+        .split(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '+' | '-' | ',')))
+        .filter(|chunk| chunk.chars().any(|ch| ch.is_ascii_digit()))
+        .count();
+
+    has_digit
+        && (has_cardinal
+            || (numeric_chunks >= 2
+                && (trimmed.contains(',') || trimmed.contains('+') || trimmed.contains('-'))))
+}
+
+pub(crate) fn address_component(address: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        address
+            .get(*key)
+            .and_then(|value| normalize_camera_text(Some(value)))
+    })
+}
+
+pub(crate) fn push_unique_part(parts: &mut Vec<String>, part: Option<String>) {
+    let Some(part) = part else {
+        return;
+    };
+    if parts.last().map(|last| last == &part).unwrap_or(false) {
+        return;
+    }
+    parts.push(part);
+}
+
+pub(crate) fn build_reverse_geocoded_place_label(result: &NominatimReverseResponse) -> Option<String> {
+    let detail = address_component(
+        &result.address,
+        &[
+            "neighbourhood",
+            "suburb",
+            "city_district",
+            "quarter",
+            "hamlet",
+        ],
+    );
+    let locality = address_component(
+        &result.address,
+        &["city", "town", "village", "municipality"],
+    );
+    let region = address_component(&result.address, &["county", "state", "country"]);
+
+    // A building-zoom reverse hit that lands on a named POI (park, station,
+    // shop, …) carries its name; prefer it over pure address parts. Road hits
+    // also carry a name, but "国道16号" is a worse label than the
+    // neighbourhood, so highways fall through to the address form.
+    let facility = result
+        .name
+        .as_deref()
+        .filter(|_| !matches!(result.category.as_deref(), Some("highway")))
+        .and_then(|value| normalize_camera_text(Some(value)));
+
+    let mut parts = Vec::new();
+    if let Some(facility) = facility {
+        push_unique_part(&mut parts, Some(facility));
+        push_unique_part(&mut parts, locality.or(detail));
+    } else {
+        push_unique_part(&mut parts, detail);
+        push_unique_part(&mut parts, locality);
+        push_unique_part(&mut parts, region);
+    }
+
+    if parts.is_empty() {
+        normalize_camera_text(result.display_name.as_deref())
+    } else {
+        Some(parts.join(", "))
+    }
+}
+
+pub(crate) fn push_unique_address_part(parts: &mut Vec<String>, part: Option<String>) {
+    let Some(part) = part else {
+        return;
+    };
+    if parts.iter().any(|existing| existing == &part) {
+        return;
+    }
+    parts.push(part);
+}
+
+pub(crate) fn build_reverse_geocoded_full_address(result: &NominatimReverseResponse) -> Option<String> {
+    let country_code = address_component(&result.address, &["country_code"])
+        .map(|value| value.to_ascii_lowercase());
+    let country = address_component(&result.address, &["country"]);
+    let state = address_component(&result.address, &["state", "province", "region"]);
+    let is_japanese_address = country_code.as_deref() == Some("jp")
+        || country.as_deref() == Some("日本")
+        || state
+            .as_deref()
+            .map(|value| matches!(value.chars().last(), Some('都' | '道' | '府' | '県')))
+            .unwrap_or(false);
+
+    if !is_japanese_address {
+        return normalize_camera_text(result.display_name.as_deref());
+    }
+
+    let mut parts = Vec::new();
+    push_unique_address_part(&mut parts, state);
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["city", "municipality", "town", "village"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(&result.address, &["county", "city_district", "borough"]),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["suburb", "quarter", "neighbourhood", "hamlet"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(
+            &result.address,
+            &["road", "pedestrian", "residential", "path"],
+        ),
+    );
+    push_unique_address_part(
+        &mut parts,
+        address_component(&result.address, &["house_number"]),
+    );
+
+    if parts.is_empty() {
+        normalize_camera_text(result.display_name.as_deref())
+    } else {
+        Some(parts.join(""))
+    }
+}
+
+pub(crate) async fn reverse_geocode_metadata(
+    cache_key: String,
+    lat: f64,
+    lon: f64,
+) -> Option<PhotoGeocodeMetadata> {
+    let lat = lat.to_string();
+    let lon = lon.to_string();
+    let response = nominatim_client()
+        .get(NOMINATIM_REVERSE_ENDPOINT)
+        .query(&[
+            ("format", "jsonv2"),
+            ("addressdetails", "1"),
+            // Building-level zoom so POI/facility names come back; the label
+            // builder falls back to neighbourhood parts when the hit is
+            // unnamed or a road.
+            ("zoom", "18"),
+            ("accept-language", "ja"),
+            ("lat", lat.as_str()),
+            ("lon", lon.as_str()),
+        ])
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+
+    let parsed = response.json::<NominatimReverseResponse>().await.ok()?;
+    Some(PhotoGeocodeMetadata {
+        cache_key,
+        place_label: build_reverse_geocoded_place_label(&parsed),
+        full_address: build_reverse_geocoded_full_address(&parsed),
+        postal_code: address_component(&parsed.address, &["postcode"]),
+    })
+}
+
+// Resolve all uncached GPS coordinates without waiting for someone to open the
+// Places tab: sweep shortly after startup and then periodically, so place
+// labels, full addresses, and postal codes for newly synced photos are ready
+// ahead of time. Each sweep only queues cache misses; resolved metadata
+// persists in SQLite, so a steady-state sweep never touches Nominatim.
+pub fn spawn_place_geocode_backfill(store: Arc<PhotoStore>, config_store: Arc<ConfigStore>) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        loop {
+            let photo_explorer_enabled = config_store
+                .load()
+                .ok()
+                .flatten()
+                .and_then(|cfg| cfg.photo_explorer_enabled)
+                .unwrap_or(true);
+            if photo_explorer_enabled {
+                hydrate_place_label_cache(&store);
+                let candidates = store.list_place_geocode_candidates().unwrap_or_default();
+                let mut seen = HashSet::new();
+                for (lat, lon) in candidates {
+                    if !(lat.is_finite() && lon.is_finite()) {
+                        continue;
+                    }
+                    let cache_key = geocode_cache_key(lat, lon);
+                    if !seen.insert(cache_key.clone()) {
+                        continue;
+                    }
+                    let cached = place_geocode_cache()
+                        .lock()
+                        .map(|cache| cache.contains_key(&cache_key))
+                        .unwrap_or(false);
+                    if cached {
+                        continue;
+                    }
+                    spawn_place_label_warmup(store.clone(), cache_key, lat, lon);
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(30 * 60)).await;
+        }
+    });
+}
+
+// Seed the in-memory geocoding cache from SQLite once per process so resolved
+// place names and postal addresses survive restarts.
+pub(crate) fn hydrate_place_label_cache(store: &Arc<PhotoStore>) {
+    PLACE_LABEL_CACHE_HYDRATED.get_or_init(|| {
+        let Ok(rows) = store.list_geocode_metadata() else {
+            return;
+        };
+        if let Ok(mut cache) = place_geocode_cache().lock() {
+            for metadata in rows {
+                cache.entry(metadata.cache_key.clone()).or_insert(metadata);
+            }
+        }
+    });
+}
+
+pub(crate) fn place_label_inflight() -> &'static Mutex<HashSet<String>> {
+    PLACE_LABEL_INFLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub(crate) fn nominatim_serial_lock() -> &'static tokio::sync::Mutex<()> {
+    NOMINATIM_SERIAL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+pub(crate) fn spawn_place_label_warmup(store: Arc<PhotoStore>, cache_key: String, lat: f64, lon: f64) {
+    {
+        let Ok(mut inflight) = place_label_inflight().lock() else {
+            return;
+        };
+        if !inflight.insert(cache_key.clone()) {
+            return;
+        }
+    }
+    tokio::spawn(async move {
+        {
+            // Nominatim usage policy allows at most one request per second;
+            // serialize warmups and keep the lock across the cooldown.
+            let _serial = nominatim_serial_lock().lock().await;
+            if let Some(metadata) = reverse_geocode_metadata(cache_key.clone(), lat, lon).await {
+                if let Ok(mut cache) = place_geocode_cache().lock() {
+                    cache.insert(cache_key.clone(), metadata.clone());
+                }
+                let _ = store.upsert_geocode_metadata(&metadata);
+            }
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        if let Ok(mut inflight) = place_label_inflight().lock() {
+            inflight.remove(&cache_key);
+        }
+    });
+}

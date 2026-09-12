@@ -1,0 +1,1436 @@
+//! Preview, high-quality and face-thumbnail generation, plus their on-disk cache.
+//!
+//! Split out of the former single `api/photos.rs` (5,364 lines).
+
+use super::*;
+
+pub async fn regenerate_asset_preview(
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let derivative_enabled = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
+        .unwrap_or(true);
+    if !derivative_enabled {
+        return (
+            StatusCode::NOT_FOUND,
+            "Photo derivative generation is disabled",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let asset = match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !asset_visible_in_photo_index(&state, &asset, uid) {
+        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    }
+
+    remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;
+    let _ = state
+        .photo_store
+        .mark_asset_derivative_status(asset.id, "generating", None);
+    if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
+        emit_photo_asset_changed(&state, &updated, "preview_regenerating");
+    }
+
+    match ensure_cached_photo_preview(
+        &state.storage,
+        state.metadata.as_ref(),
+        &state.config_store,
+        &asset,
+        true,
+    )
+    .await
+    {
+        Ok(Some(_)) => {
+            let _ = state
+                .photo_store
+                .mark_asset_derivative_status(asset.id, "ready", None);
+            if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
+                emit_photo_asset_changed(&state, &updated, "preview_ready");
+                (StatusCode::OK, Json(asset_response(updated))).into_response()
+            } else {
+                StatusCode::OK.into_response()
+            }
+        }
+        Ok(None) => {
+            let error = "Original file not found";
+            let _ =
+                state
+                    .photo_store
+                    .mark_asset_derivative_status(asset.id, "missing", Some(error));
+            (StatusCode::NOT_FOUND, error).into_response()
+        }
+        Err(e) => {
+            let _ = state
+                .photo_store
+                .mark_asset_derivative_status(asset.id, "error", Some(&e));
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, e).into_response()
+        }
+    }
+}
+
+pub async fn preview_asset(
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let derivative_enabled = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
+        .unwrap_or(true);
+    if !derivative_enabled {
+        return (
+            StatusCode::NOT_FOUND,
+            "Photo derivative generation is disabled",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let asset = match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !asset_visible_in_photo_index(&state, &asset, uid) {
+        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    }
+    let content_type = match photo_preview_content_type(&asset.media_type) {
+        Some(content_type) => content_type,
+        None => {
+            return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media type").into_response()
+        }
+    };
+
+    let _ = state
+        .photo_store
+        .mark_asset_derivative_status(asset.id, "generating", None);
+    match ensure_cached_photo_preview(
+        &state.storage,
+        state.metadata.as_ref(),
+        &state.config_store,
+        &asset,
+        false,
+    )
+    .await
+    {
+        Ok(Some(path)) => {
+            match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache")
+                .await
+            {
+                Ok(response) => {
+                    let _ = state
+                        .photo_store
+                        .mark_asset_derivative_status(asset.id, "ready", None);
+                    response.into_response()
+                }
+                Err((status, message)) => {
+                    let _ = state.photo_store.mark_asset_derivative_status(
+                        asset.id,
+                        "error",
+                        Some(&message),
+                    );
+                    (status, message).into_response()
+                }
+            }
+        }
+        Ok(None) => {
+            let error = "Original file not found";
+            let _ =
+                state
+                    .photo_store
+                    .mark_asset_derivative_status(asset.id, "missing", Some(error));
+            (StatusCode::NOT_FOUND, error).into_response()
+        }
+        Err(e) => {
+            let _ = state
+                .photo_store
+                .mark_asset_derivative_status(asset.id, "error", Some(&e));
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, e).into_response()
+        }
+    }
+}
+
+pub async fn high_quality_asset(
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    if !photo_heic_high_quality_enabled(&state.config_store) {
+        return (
+            StatusCode::NOT_FOUND,
+            "HEIC high-quality PNG generation is disabled",
+        )
+            .into_response();
+    }
+
+    let uid = extract_uid(&headers);
+    let asset = match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+    if !asset_visible_in_photo_index(&state, &asset, uid) {
+        return (StatusCode::NOT_FOUND, "Photo asset not found").into_response();
+    }
+    if !is_heic_asset(&asset) {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "High-quality PNG is only available for HEIC images",
+        )
+            .into_response();
+    }
+
+    match ensure_cached_photo_heic_high_quality(&state.storage, state.metadata.as_ref(), &asset)
+        .await
+    {
+        Ok(Some(path)) => {
+            match serve_preview_file(&headers, &path, "image/png", "private, no-cache").await {
+                Ok(response) => response.into_response(),
+                Err((status, message)) => (status, message).into_response(),
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Original file not found").into_response(),
+        Err(error) => (StatusCode::UNSUPPORTED_MEDIA_TYPE, error).into_response(),
+    }
+}
+
+pub async fn get_face_thumbnail(
+    headers: axum::http::HeaderMap,
+    Path(face_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let face = match state.photo_store.get_face(face_id) {
+        Ok(Some(face)) => face,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Face not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let asset = match state.photo_store.get_asset(face.asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return (StatusCode::NOT_FOUND, "Photo asset not found").into_response(),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    if !asset_visible_in_photo_index(&state, &asset, uid) {
+        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    }
+    let is_heic = asset.media_type == "image"
+        && matches!(
+            asset
+                .extension
+                .trim_start_matches('.')
+                .to_ascii_lowercase()
+                .as_str(),
+            "heic" | "heif"
+        );
+
+    let crop_paths = state
+        .storage
+        .get_photo_face_thumbnail_paths(&asset.file_uuid, face.id);
+    for path in &crop_paths {
+        if path.exists() {
+            if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
+                continue;
+            }
+            if let Ok(file) = File::open(path).await {
+                let stream = ReaderStream::new(file);
+                return axum::response::Response::builder()
+                    .header(header::CONTENT_TYPE, "image/webp")
+                    .header(header::CACHE_CONTROL, "private, max-age=86400")
+                    .body(Body::from_stream(stream))
+                    .unwrap()
+                    .into_response();
+            }
+        }
+    }
+
+    let derivative_enabled = state
+        .config_store
+        .load()
+        .ok()
+        .flatten()
+        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
+        .unwrap_or(true);
+    if !derivative_enabled {
+        return (
+            StatusCode::NOT_FOUND,
+            "Photo derivative generation is disabled",
+        )
+            .into_response();
+    }
+
+    let read_path = state
+        .storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| state.metadata.get_local_path(asset.ino));
+    let Some(read_path) = read_path else {
+        return (StatusCode::NOT_FOUND, "Original file not found").into_response();
+    };
+
+    let Some(data) = generate_face_thumbnail_data(
+        read_path,
+        asset.extension.clone(),
+        asset.media_type.clone(),
+        face,
+    )
+    .await
+    else {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Face thumbnail generation failed",
+        )
+            .into_response();
+    };
+
+    for path in &crop_paths {
+        if let Some(parent) = path.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        if tokio::fs::write(path, &data).await.is_ok() && is_heic {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+            let _ = tokio::fs::write(marker, b"").await;
+        }
+    }
+
+    axum::response::Response::builder()
+        .header(header::CONTENT_TYPE, "image/webp")
+        .header(header::CACHE_CONTROL, "private, max-age=86400")
+        .body(Body::from(data))
+        .unwrap()
+        .into_response()
+}
+
+pub(crate) fn photo_preview_extension(media_type: &str) -> Option<&'static str> {
+    match media_type {
+        "image" => Some("webp"),
+        "video" => Some("webm"),
+        _ => None,
+    }
+}
+
+pub(crate) fn photo_preview_content_type(media_type: &str) -> Option<&'static str> {
+    match media_type {
+        "image" => Some("image/webp"),
+        "video" => Some("video/webm"),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_heic_extension(extension: &str) -> bool {
+    matches!(
+        extension
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str(),
+        "heic" | "heif"
+    )
+}
+
+pub(crate) fn is_heic_asset(asset: &PhotoAsset) -> bool {
+    asset.media_type == "image" && is_heic_extension(&asset.extension)
+}
+
+pub(crate) fn photo_heic_high_quality_enabled(config_store: &ConfigStore) -> bool {
+    let stored_cfg = config_store.load().ok().flatten();
+    let env_cfg = Config::load_from_env().ok();
+    stored_cfg
+        .as_ref()
+        .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
+        .or_else(|| {
+            env_cfg
+                .as_ref()
+                .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
+        })
+        .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED)
+}
+
+pub(crate) fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
+    let mut safe = String::with_capacity(uuid.len() + extension.len() + 1);
+    for ch in uuid.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
+            safe.push(ch);
+        } else {
+            safe.push('_');
+        }
+    }
+    safe.push('.');
+    safe.push_str(extension.trim_start_matches('.'));
+    safe
+}
+
+pub(crate) fn fallback_photo_preview_base_dir() -> std::path::PathBuf {
+    std::env::var("PHOTO_PREVIEW_CACHE_DIR")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_previews"))
+}
+
+pub(crate) fn fallback_photo_preview_path(uuid: &str, extension: &str) -> std::path::PathBuf {
+    fallback_photo_preview_base_dir().join(safe_preview_cache_name(uuid, extension))
+}
+
+pub(crate) fn fallback_photo_preview_paths(uuid: &str) -> Vec<std::path::PathBuf> {
+    ["webp", "webm", "mp4"]
+        .into_iter()
+        .map(|extension| fallback_photo_preview_path(uuid, extension))
+        .collect()
+}
+
+pub(crate) fn fallback_photo_heic_high_quality_base_dir() -> std::path::PathBuf {
+    std::env::var("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_heic_high_quality"))
+}
+
+pub(crate) fn fallback_photo_heic_high_quality_path(uuid: &str) -> std::path::PathBuf {
+    fallback_photo_heic_high_quality_base_dir().join(safe_preview_cache_name(uuid, "png"))
+}
+
+pub(crate) fn current_photo_heic_high_quality_paths(
+    storage: &crate::storage::Storage,
+    uuid: &str,
+) -> Vec<std::path::PathBuf> {
+    let paths = storage.get_photo_heic_high_quality_paths(uuid);
+    if paths.is_empty() {
+        vec![fallback_photo_heic_high_quality_path(uuid)]
+    } else {
+        paths
+    }
+}
+
+pub(crate) fn current_photo_preview_paths(
+    storage: &crate::storage::Storage,
+    uuid: &str,
+    extension: &str,
+) -> Vec<std::path::PathBuf> {
+    let paths = storage.get_photo_preview_paths(uuid, extension);
+    if paths.is_empty() {
+        vec![fallback_photo_preview_path(uuid, extension)]
+    } else {
+        paths
+    }
+}
+
+pub(crate) fn cached_preview_is_current(
+    path: &std::path::Path,
+    original_modified: Option<std::time::SystemTime>,
+) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let Some(original_modified) = original_modified else {
+        return true;
+    };
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .map(|preview_modified| preview_modified >= original_modified)
+        .unwrap_or(false)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PhotoPreviewSettings {
+    max_edge: u32,
+    webp_quality: u8,
+    video_crf: u8,
+}
+
+pub(crate) fn load_photo_preview_settings(config_store: &ConfigStore) -> PhotoPreviewSettings {
+    let env_cfg = Config::load_from_env().ok();
+    let stored_cfg = config_store.load().ok().flatten();
+    let max_edge = stored_cfg
+        .as_ref()
+        .and_then(|cfg| cfg.photo_preview_max_edge)
+        .or_else(|| env_cfg.as_ref().and_then(|cfg| cfg.photo_preview_max_edge))
+        .unwrap_or(DEFAULT_PHOTO_PREVIEW_MAX_EDGE);
+    let webp_quality = stored_cfg
+        .as_ref()
+        .and_then(|cfg| cfg.photo_preview_webp_quality)
+        .or_else(|| {
+            env_cfg
+                .as_ref()
+                .and_then(|cfg| cfg.photo_preview_webp_quality)
+        })
+        .unwrap_or(DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY);
+    let video_crf = stored_cfg
+        .as_ref()
+        .and_then(|cfg| cfg.photo_preview_video_crf)
+        .or_else(|| env_cfg.as_ref().and_then(|cfg| cfg.photo_preview_video_crf))
+        .unwrap_or(DEFAULT_PHOTO_PREVIEW_VIDEO_CRF);
+
+    PhotoPreviewSettings {
+        max_edge,
+        webp_quality,
+        video_crf,
+    }
+}
+
+pub(crate) enum PreviewRange {
+    Full,
+    Partial { start: u64, end: u64 },
+    NotSatisfiable,
+}
+
+pub(crate) fn resolve_preview_range(range_header: Option<&str>, file_size: u64) -> PreviewRange {
+    let Some(range_header) = range_header else {
+        return PreviewRange::Full;
+    };
+    let Some(range_value) = range_header.strip_prefix("bytes=") else {
+        return PreviewRange::Full;
+    };
+
+    let parts: Vec<&str> = range_value.splitn(2, '-').collect();
+    let start = parts
+        .first()
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(0);
+
+    if file_size == 0 || start >= file_size {
+        return PreviewRange::NotSatisfiable;
+    }
+
+    let end = if parts.len() > 1 && !parts[1].is_empty() {
+        parts[1]
+            .parse::<u64>()
+            .unwrap_or(file_size.saturating_sub(1))
+    } else {
+        file_size.saturating_sub(1)
+    };
+
+    if end < start {
+        return PreviewRange::NotSatisfiable;
+    }
+
+    PreviewRange::Partial {
+        start,
+        end: end.min(file_size.saturating_sub(1)),
+    }
+}
+
+pub(crate) async fn serve_preview_file(
+    headers: &axum::http::HeaderMap,
+    path: &FsPath,
+    content_type: &'static str,
+    cache_control: &'static str,
+) -> Result<axum::response::Response, (StatusCode, String)> {
+    let file_meta = tokio::fs::metadata(path)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let file_size = file_meta.len();
+    // Preview files are regenerated in place (e.g. after an EXIF rotation), so tag
+    // responses with an mtime/size ETag and answer conditional requests with 304.
+    let etag = {
+        let mtime = file_meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!("\"{:x}-{:x}\"", mtime, file_size)
+    };
+    let range_header = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    if range_header.is_none() {
+        if let Some(if_none_match) = headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|value| value.to_str().ok())
+        {
+            if if_none_match == etag {
+                return axum::response::Response::builder()
+                    .status(StatusCode::NOT_MODIFIED)
+                    .header(header::ETAG, etag)
+                    .header(header::CACHE_CONTROL, cache_control)
+                    .body(Body::empty())
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()));
+            }
+        }
+    }
+
+    match resolve_preview_range(range_header, file_size) {
+        PreviewRange::NotSatisfiable => axum::response::Response::builder()
+            .status(StatusCode::RANGE_NOT_SATISFIABLE)
+            .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
+            .header(header::ACCEPT_RANGES, "bytes")
+            .body(Body::empty())
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        PreviewRange::Partial { start, end } => {
+            let content_length = end - start + 1;
+            let mut file = File::open(path)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            use tokio::io::{AsyncReadExt, AsyncSeekExt};
+            file.seek(std::io::SeekFrom::Start(start))
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let limited = file.take(content_length);
+            let stream = ReaderStream::new(limited);
+            axum::response::Response::builder()
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {}-{}/{}", start, end, file_size),
+                )
+                .header(header::CONTENT_LENGTH, content_length.to_string())
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_TYPE, content_type)
+                .header(header::CACHE_CONTROL, cache_control)
+                .body(Body::from_stream(stream))
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        }
+        PreviewRange::Full => {
+            let file = File::open(path)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let stream = ReaderStream::new(file);
+            axum::response::Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_LENGTH, file_size.to_string())
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_TYPE, content_type)
+                .header(header::CACHE_CONTROL, cache_control)
+                .header(header::ETAG, etag)
+                .body(Body::from_stream(stream))
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        }
+    }
+}
+
+pub(crate) const VIDEO_PREVIEW_TARGET_FPS: f64 = 30.0;
+
+fn parse_ffprobe_frame_rate(value: &str) -> Option<f64> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+
+    let (numerator, denominator) = value.split_once('/')?;
+    let numerator = numerator.trim().parse::<f64>().ok()?;
+    let denominator = denominator.trim().parse::<f64>().ok()?;
+    if denominator <= 0.0 {
+        return None;
+    }
+
+    let fps = numerator / denominator;
+    if fps.is_finite() && fps > 0.0 {
+        Some(fps)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn probe_video_frame_rate(source: &str) -> Option<f64> {
+    let output = std::process::Command::new("ffprobe")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=avg_frame_rate,r_frame_rate",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            source,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    stdout.lines().find_map(parse_ffprobe_frame_rate)
+}
+
+pub(crate) fn video_preview_fps_filter(source_fps: Option<f64>) -> Option<String> {
+    match source_fps {
+        Some(fps) if fps > VIDEO_PREVIEW_TARGET_FPS => {
+            Some(format!("fps={VIDEO_PREVIEW_TARGET_FPS}"))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn video_preview_scale_filter(width: Option<i64>, height: Option<i64>) -> String {
+    const MAX_WIDTH: i64 = 1280;
+    const MAX_HEIGHT: i64 = 720;
+
+    match (width, height) {
+        (Some(width), Some(height)) if width > 0 && height > 0 && width <= MAX_WIDTH && height <= MAX_HEIGHT => {
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string()
+        }
+        (Some(_), Some(_)) => format!(
+            "scale={MAX_WIDTH}:{MAX_HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2"
+        ),
+        _ => format!(
+            "scale=w='min({MAX_WIDTH},iw)':h='min({MAX_HEIGHT},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        ),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum VideoPreviewEncoder {
+    Av1Nvenc,
+    LibvpxVp9,
+}
+
+pub(crate) fn video_preview_encoder_quality(encoder: VideoPreviewEncoder, quality: u8) -> u8 {
+    match encoder {
+        VideoPreviewEncoder::Av1Nvenc => quality,
+        // libvpx-vp9 only accepts CRF values up to 63.
+        VideoPreviewEncoder::LibvpxVp9 => quality.min(63),
+    }
+}
+
+pub(crate) fn build_legacy_image_preview_args(
+    source: &str,
+    temp: &str,
+    source_extension: &str,
+    quality: u8,
+    max_edge: u32,
+) -> Vec<String> {
+    let ext = source_extension
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    let input = if matches!(
+        ext.as_str(),
+        "apng"
+            | "avif"
+            | "psd"
+            | "psb"
+            | "dng"
+            | "arw"
+            | "cr2"
+            | "cr3"
+            | "nef"
+            | "j2c"
+            | "j2k"
+            | "jp2"
+            | "jpc"
+            | "jxl"
+            | "raf"
+            | "rw2"
+            | "orf"
+    ) {
+        format!("{}[0]", source)
+    } else {
+        source.to_string()
+    };
+
+    let mut args = vec![
+        input,
+        "-auto-orient".to_string(),
+        "-colorspace".to_string(),
+        "sRGB".to_string(),
+    ];
+    if max_edge > 0 {
+        args.push("-resize".to_string());
+        args.push(format!("{max_edge}x{max_edge}>"));
+    }
+    args.extend([
+        "-define".to_string(),
+        "webp:method=6".to_string(),
+        "-quality".to_string(),
+        quality.to_string(),
+        format!("webp:{temp}"),
+    ]);
+    args
+}
+
+pub(crate) fn build_video_preview_args(
+    encoder: VideoPreviewEncoder,
+    source: &str,
+    temp: &str,
+    video_filter_chain: &str,
+    quality: u8,
+) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-y".to_string(),
+        "-i".to_string(),
+        source.to_string(),
+        "-map".to_string(),
+        "0:v:0".to_string(),
+        "-map".to_string(),
+        // Map only the primary audio stream. Recent iPhone MOV files can also
+        // contain an APAC spatial-audio stream that ffmpeg recognizes as audio
+        // but cannot decode; mapping every audio stream makes preview encoding
+        // fail before it starts.
+        "0:a:0?".to_string(),
+        "-vf".to_string(),
+        video_filter_chain.to_string(),
+        "-pix_fmt".to_string(),
+        "yuv420p".to_string(),
+        "-map_metadata".to_string(),
+        "0".to_string(),
+    ];
+
+    match encoder {
+        VideoPreviewEncoder::Av1Nvenc => {
+            args.extend([
+                "-c:v".to_string(),
+                "av1_nvenc".to_string(),
+                "-preset".to_string(),
+                "p1".to_string(),
+                "-rc".to_string(),
+                "constqp".to_string(),
+                "-qp".to_string(),
+                video_preview_encoder_quality(encoder, quality).to_string(),
+            ]);
+        }
+        VideoPreviewEncoder::LibvpxVp9 => {
+            let effective_quality = video_preview_encoder_quality(encoder, quality);
+            args.extend([
+                "-c:v".to_string(),
+                "libvpx-vp9".to_string(),
+                "-deadline".to_string(),
+                "realtime".to_string(),
+                "-cpu-used".to_string(),
+                "8".to_string(),
+                "-row-mt".to_string(),
+                "1".to_string(),
+                "-tile-columns".to_string(),
+                "2".to_string(),
+                "-tile-rows".to_string(),
+                "1".to_string(),
+                "-crf".to_string(),
+                effective_quality.to_string(),
+                "-b:v".to_string(),
+                "0".to_string(),
+            ]);
+        }
+    }
+
+    args.extend([
+        "-c:a".to_string(),
+        "libopus".to_string(),
+        "-b:a".to_string(),
+        "64k".to_string(),
+        "-f".to_string(),
+        "webm".to_string(),
+        temp.to_string(),
+    ]);
+
+    args
+}
+
+pub(crate) async fn remove_legacy_video_preview_paths(storage: &crate::storage::Storage, uuid: &str) {
+    for path in storage.get_photo_preview_paths(uuid, "mp4") {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+    let _ = tokio::fs::remove_file(fallback_photo_preview_path(uuid, "mp4")).await;
+}
+
+pub(crate) async fn remove_cached_photo_previews(storage: &crate::storage::Storage, uuid: &str) {
+    let mut paths = storage.get_all_photo_preview_paths(uuid);
+    paths.extend(fallback_photo_preview_paths(uuid));
+    for path in paths {
+        let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
+        let _ = tokio::fs::remove_file(path).await;
+        let _ = tokio::fs::remove_file(marker).await;
+    }
+    remove_cached_photo_heic_high_quality(storage, uuid).await;
+}
+
+pub(crate) async fn remove_cached_photo_heic_high_quality(
+    storage: &crate::storage::Storage,
+    uuid: &str,
+) {
+    let mut paths = storage.get_all_photo_heic_high_quality_paths(uuid);
+    paths.push(fallback_photo_heic_high_quality_path(uuid));
+    for path in paths {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
+pub(crate) async fn clear_photo_preview_cache(storage: &crate::storage::Storage) {
+    for pool in storage.get_pools() {
+        let _ =
+            tokio::fs::remove_dir_all(std::path::PathBuf::from(pool.path).join("photo-previews"))
+                .await;
+    }
+    let _ = tokio::fs::remove_dir_all(fallback_photo_preview_base_dir()).await;
+}
+
+pub(crate) async fn clear_photo_heic_high_quality_cache(storage: &crate::storage::Storage) {
+    for pool in storage.get_pools() {
+        let _ = tokio::fs::remove_dir_all(
+            std::path::PathBuf::from(pool.path).join("photo-heic-high-quality"),
+        )
+        .await;
+    }
+    let _ = tokio::fs::remove_dir_all(fallback_photo_heic_high_quality_base_dir()).await;
+}
+
+pub(crate) async fn ensure_cached_photo_heic_high_quality(
+    storage: &crate::storage::Storage,
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    asset: &PhotoAsset,
+) -> Result<Option<std::path::PathBuf>, String> {
+    if !is_heic_asset(asset) {
+        return Err("High-quality PNG is only available for HEIC images".to_string());
+    }
+
+    let read_path = storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| metadata.get_local_path(asset.ino));
+    let Some(read_path) = read_path else {
+        return Ok(None);
+    };
+    let original_modified = std::fs::metadata(&read_path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    let output_paths = current_photo_heic_high_quality_paths(storage, &asset.file_uuid);
+
+    if let Some(current) = output_paths
+        .iter()
+        .find(|path| cached_preview_is_current(path, original_modified))
+    {
+        return Ok(Some(current.clone()));
+    }
+
+    let primary = output_paths
+        .first()
+        .cloned()
+        .ok_or_else(|| "No HEIC high-quality cache path available".to_string())?;
+    let task_read_path = read_path;
+    let task_output_path = primary.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let parent = task_output_path
+            .parent()
+            .ok_or_else(|| "HEIC high-quality output path has no parent".to_string())?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let filename = task_output_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("high-quality.png");
+        let temp_path = parent.join(format!(".{}.{}.tmp.png", filename, uuid::Uuid::new_v4()));
+
+        let result =
+            crate::common::thumbnail::write_heic_primary_png(&task_read_path, &temp_path, None)
+                .and_then(|()| {
+                    std::fs::rename(&temp_path, &task_output_path).map_err(|error| {
+                        format!("HEIC high-quality PNG could not be saved: {error}")
+                    })
+                });
+        if result.is_err() {
+            let _ = std::fs::remove_file(temp_path);
+        }
+        result
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+
+    for mirror in output_paths.iter().skip(1) {
+        if let Some(parent) = mirror.parent() {
+            if tokio::fs::create_dir_all(parent).await.is_err() {
+                continue;
+            }
+        }
+        if let Err(error) = tokio::fs::copy(&primary, mirror).await {
+            eprintln!(
+                "HEIC high-quality: failed to mirror {} to {}: {}",
+                primary.display(),
+                mirror.display(),
+                error
+            );
+        }
+    }
+
+    Ok(Some(primary))
+}
+
+pub(crate) async fn ensure_cached_photo_preview(
+    storage: &crate::storage::Storage,
+    metadata: &dyn crate::common::metadata::MetadataStore,
+    config_store: &ConfigStore,
+    asset: &PhotoAsset,
+    force: bool,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let preview_extension = photo_preview_extension(&asset.media_type)
+        .ok_or_else(|| format!("Unsupported photo media type: {}", asset.media_type))?;
+    let preview_paths = current_photo_preview_paths(storage, &asset.file_uuid, preview_extension);
+
+    let read_path = storage
+        .get_read_path(&asset.file_uuid)
+        .or_else(|| metadata.get_local_path(asset.ino));
+    let Some(read_path) = read_path else {
+        return Ok(None);
+    };
+    let original_modified = std::fs::metadata(&read_path)
+        .and_then(|meta| meta.modified())
+        .ok();
+    let preview_settings = load_photo_preview_settings(config_store);
+    let is_heic = asset.media_type == "image"
+        && matches!(
+            asset
+                .extension
+                .trim_start_matches('.')
+                .to_ascii_lowercase()
+                .as_str(),
+            "heic" | "heif"
+        );
+
+    if !force {
+        if let Some(current) = preview_paths.iter().find(|path| {
+            cached_preview_is_current(path, original_modified)
+                && (!is_heic
+                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+        }) {
+            if asset.media_type == "video" {
+                remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
+            }
+            return Ok(Some(current.clone()));
+        }
+    }
+
+    let primary = preview_paths
+        .first()
+        .cloned()
+        .ok_or_else(|| "No preview cache path available".to_string())?;
+    generate_photo_preview_file(
+        read_path,
+        primary.clone(),
+        asset.extension.clone(),
+        asset.media_type.clone(),
+        asset.width,
+        asset.height,
+        preview_settings,
+    )
+    .await?;
+    if is_heic {
+        let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&primary);
+        if let Err(e) = tokio::fs::write(&marker, b"").await {
+            eprintln!(
+                "Photo preview: failed to write cache marker {}: {}",
+                marker.display(),
+                e
+            );
+        }
+    }
+
+    for mirror in preview_paths.iter().skip(1) {
+        if mirror == &primary {
+            continue;
+        }
+        if let Some(parent) = mirror.parent() {
+            if let Err(e) = tokio::fs::create_dir_all(parent).await {
+                eprintln!(
+                    "Photo preview: failed to create mirror dir {}: {}",
+                    parent.display(),
+                    e
+                );
+                continue;
+            }
+        }
+        if let Err(e) = tokio::fs::copy(&primary, mirror).await {
+            eprintln!(
+                "Photo preview: failed to mirror {} to {}: {}",
+                primary.display(),
+                mirror.display(),
+                e
+            );
+        } else if is_heic {
+            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(mirror);
+            let _ = tokio::fs::write(marker, b"").await;
+        }
+    }
+
+    if asset.media_type == "video" {
+        remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
+    }
+
+    Ok(Some(primary))
+}
+
+pub(crate) async fn generate_photo_preview_file(
+    read_path: std::path::PathBuf,
+    output_path: std::path::PathBuf,
+    source_extension: String,
+    media_type: String,
+    source_width: Option<i64>,
+    source_height: Option<i64>,
+    settings: PhotoPreviewSettings,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let ext = source_extension
+            .trim_start_matches('.')
+            .to_ascii_lowercase();
+        let source = read_path
+            .to_str()
+            .ok_or_else(|| "Source path is not valid UTF-8".to_string())?;
+        let output_parent = output_path
+            .parent()
+            .ok_or_else(|| "Preview output path has no parent directory".to_string())?;
+        std::fs::create_dir_all(output_parent).map_err(|e| e.to_string())?;
+
+        let output_filename = output_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("preview");
+        let temp_path =
+            output_parent.join(format!(".{}.{}.tmp", output_filename, uuid::Uuid::new_v4()));
+        let temp = temp_path
+            .to_str()
+            .ok_or_else(|| "Temporary preview path is not valid UTF-8".to_string())?;
+
+        let result = if media_type == "video" {
+            let source_fps = probe_video_frame_rate(source);
+            let scale_filter = video_preview_scale_filter(source_width, source_height);
+            let video_filter_chain = match video_preview_fps_filter(source_fps) {
+                Some(fps_filter) => format!("{fps_filter},{scale_filter}"),
+                None => scale_filter,
+            };
+            let quality = settings.video_crf;
+            let attempts = [
+                VideoPreviewEncoder::Av1Nvenc,
+                VideoPreviewEncoder::LibvpxVp9,
+            ];
+            let mut last_error = None;
+            for encoder in attempts {
+                let args =
+                    build_video_preview_args(encoder, source, temp, &video_filter_chain, quality);
+                match run_command("ffmpeg", &args) {
+                    Ok(()) => {
+                        last_error = None;
+                        break;
+                    }
+                    Err(e) => {
+                        last_error = Some(e);
+                        let _ = std::fs::remove_file(&temp_path);
+                    }
+                }
+            }
+            match last_error {
+                Some(err) => Err(err),
+                None => Ok(()),
+            }
+        } else if media_type == "image" {
+            let quality = settings.webp_quality;
+            let max_edge = (settings.max_edge > 0).then_some(settings.max_edge);
+            if matches!(ext.as_str(), "heic" | "heif") {
+                crate::common::thumbnail::decode_heic_primary_png(&read_path, max_edge)
+                    .and_then(|png| {
+                        image::load_from_memory(&png)
+                            .map_err(|error| format!("Decoded HEIC PNG is invalid: {error}"))
+                    })
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode HEIC preview as WebP".to_string())
+                    })
+                    .and_then(|webp| {
+                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
+                    })
+            } else if ext == "jxr" {
+                crate::common::thumbnail::decode_jxr_primary_png(&read_path, max_edge)
+                    .and_then(|png| {
+                        image::load_from_memory(&png)
+                            .map_err(|error| format!("Decoded JXR PNG is invalid: {error}"))
+                    })
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode JXR preview as WebP".to_string())
+                    })
+                    .and_then(|webp| {
+                        std::fs::write(&temp_path, webp).map_err(|error| error.to_string())
+                    })
+            } else {
+                let imagemagick_result = run_imagemagick(&build_legacy_image_preview_args(
+                    source,
+                    temp,
+                    ext.as_str(),
+                    quality,
+                    settings.max_edge,
+                ));
+                if matches!(ext.as_str(), "apng" | "avif") {
+                    imagemagick_result.or_else(|imagemagick_error| {
+                        let _ = std::fs::remove_file(&temp_path);
+                        let ffmpeg_args = vec![
+                            "-hide_banner".to_string(),
+                            "-loglevel".to_string(),
+                            "error".to_string(),
+                            "-y".to_string(),
+                            "-i".to_string(),
+                            source.to_string(),
+                            "-map".to_string(),
+                            "0:v:0".to_string(),
+                            "-frames:v".to_string(),
+                            "1".to_string(),
+                            "-vf".to_string(),
+                            "format=rgba".to_string(),
+                            "-c:v".to_string(),
+                            "libwebp".to_string(),
+                            "-quality".to_string(),
+                            quality.to_string(),
+                            "-compression_level".to_string(),
+                            "6".to_string(),
+                            "-f".to_string(),
+                            "webp".to_string(),
+                            temp.to_string(),
+                        ];
+                        run_command("ffmpeg", &ffmpeg_args).map_err(|ffmpeg_error| {
+                            format!(
+                                "ImageMagick conversion failed: {}; ffmpeg fallback failed: {}",
+                                imagemagick_error, ffmpeg_error
+                            )
+                        })
+                    })
+                } else {
+                    imagemagick_result
+                }
+            }
+        } else {
+            Err(format!("Unsupported photo media type: {}", media_type))
+        };
+
+        if let Err(e) = result {
+            let _ = std::fs::remove_file(&temp_path);
+            return Err(e);
+        }
+
+        std::fs::rename(&temp_path, &output_path).map_err(|e| {
+            let _ = std::fs::remove_file(&temp_path);
+            e.to_string()
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub(crate) fn run_imagemagick(args: &[String]) -> Result<(), String> {
+    let mut last_error = None;
+    for program in ["magick", "convert"] {
+        match run_command(program, args) {
+            Ok(()) => return Ok(()),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "ImageMagick conversion failed".to_string()))
+}
+
+pub(crate) fn run_command(program: &str, args: &[String]) -> Result<(), String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{} failed to start: {}", program, e))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!("{} failed: {}", program, stderr.trim()))
+    }
+}
+
+pub(crate) fn run_imagemagick_output(args: &[String]) -> Option<Vec<u8>> {
+    for program in ["magick", "convert"] {
+        if let Ok(output) = std::process::Command::new(program).args(args).output() {
+            if output.status.success() && !output.stdout.is_empty() {
+                return Some(output.stdout);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) async fn generate_face_thumbnail_data(
+    read_path: std::path::PathBuf,
+    extension: String,
+    media_type: String,
+    face: PhotoAssetFace,
+) -> Option<Vec<u8>> {
+    tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+        use image::{imageops::FilterType, GenericImageView};
+        use std::process::Command;
+
+        let ext = extension.trim_start_matches('.').to_ascii_lowercase();
+        let path = read_path.to_str()?;
+        let is_video = media_type == "video";
+        let needs_imagemagick =
+            crate::common::media_types::is_imagemagick_thumbnail_extension(&ext);
+
+        let image = if is_video {
+            let seek = face
+                .frame_ms
+                .map(|ms| format!("{:.3}", ms.max(0) as f64 / 1000.0))
+                .unwrap_or_else(|| "1".to_string());
+            let output = Command::new("ffmpeg")
+                .args([
+                    "-ss",
+                    seek.as_str(),
+                    "-i",
+                    path,
+                    "-vframes",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ])
+                .output()
+                .ok()?;
+            if !output.status.success() || output.stdout.is_empty() {
+                return None;
+            }
+            image::load_from_memory(&output.stdout).ok()?
+        } else if matches!(ext.as_str(), "heic" | "heif") {
+            let png_data =
+                crate::common::thumbnail::decode_heic_primary_png(&read_path, None).ok()?;
+            image::load_from_memory(&png_data).ok()?
+        } else if ext == "jxr" {
+            let png_data =
+                crate::common::thumbnail::decode_jxr_primary_png(&read_path, None).ok()?;
+            image::load_from_memory(&png_data).ok()?
+        } else if needs_imagemagick {
+            let input = if matches!(
+                ext.as_str(),
+                "apng"
+                    | "avif"
+                    | "psd"
+                    | "psb"
+                    | "dng"
+                    | "arw"
+                    | "cr2"
+                    | "cr3"
+                    | "nef"
+                    | "j2c"
+                    | "j2k"
+                    | "jp2"
+                    | "jpc"
+                    | "jxl"
+                    | "raf"
+                    | "rw2"
+                    | "orf"
+            ) {
+                format!("{}[0]", path)
+            } else {
+                path.to_string()
+            };
+            let args = vec![input, "-auto-orient".to_string(), "png:-".to_string()];
+            let png_data = if let Some(output) = run_imagemagick_output(&args) {
+                output
+            } else if matches!(ext.as_str(), "apng" | "avif") {
+                let output = Command::new("ffmpeg")
+                    .args([
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-i",
+                        path,
+                        "-map",
+                        "0:v:0",
+                        "-frames:v",
+                        "1",
+                        "-f",
+                        "image2pipe",
+                        "-vcodec",
+                        "png",
+                        "-",
+                    ])
+                    .output()
+                    .ok()?;
+                if !output.status.success() || output.stdout.is_empty() {
+                    return None;
+                }
+                output.stdout
+            } else {
+                return None;
+            };
+            image::load_from_memory(&png_data).ok()?
+        } else {
+            let image_data = std::fs::read(&read_path).ok()?;
+            let decoded = image::load_from_memory(&image_data).ok()?;
+            let orientation = crate::common::exif_orientation::read_orientation_numeric(&read_path);
+            crate::common::exif_orientation::apply_orientation(decoded, orientation)
+        };
+
+        let (image_w, image_h) = image.dimensions();
+        if image_w == 0 || image_h == 0 {
+            return None;
+        }
+
+        let max_coord = face
+            .bbox_x
+            .max(face.bbox_y)
+            .max(face.bbox_w)
+            .max(face.bbox_h);
+        let normalized = max_coord <= 1.5;
+        let bbox_x = if normalized {
+            face.bbox_x * image_w as f64
+        } else {
+            face.bbox_x
+        };
+        let bbox_y = if normalized {
+            face.bbox_y * image_h as f64
+        } else {
+            face.bbox_y
+        };
+        let bbox_w = if normalized {
+            face.bbox_w * image_w as f64
+        } else {
+            face.bbox_w
+        };
+        let bbox_h = if normalized {
+            face.bbox_h * image_h as f64
+        } else {
+            face.bbox_h
+        };
+        if bbox_w <= 1.0 || bbox_h <= 1.0 {
+            return None;
+        }
+
+        let center_x = bbox_x + bbox_w / 2.0;
+        let center_y = bbox_y + bbox_h / 2.0;
+        let desired_side = bbox_w.max(bbox_h) * 1.75;
+        let max_side = (image_w as f64).min(image_h as f64);
+        let side = desired_side.clamp(16.0, max_side);
+        let max_x = (image_w as f64 - side).max(0.0);
+        let max_y = (image_h as f64 - side).max(0.0);
+        let crop_x = (center_x - side / 2.0).clamp(0.0, max_x).round() as u32;
+        let crop_y = (center_y - side / 2.0).clamp(0.0, max_y).round() as u32;
+        let crop_side = side
+            .round()
+            .max(1.0)
+            .min((image_w - crop_x).min(image_h - crop_y) as f64) as u32;
+        if crop_side == 0 {
+            return None;
+        }
+
+        let crop = image.crop_imm(crop_x, crop_y, crop_side, crop_side);
+        let avatar = crop.resize_exact(192, 192, FilterType::Lanczos3);
+        crate::common::thumbnail::encode_thumbnail_webp_lossy(&avatar)
+    })
+    .await
+    .unwrap_or(None)
+}

@@ -1,0 +1,351 @@
+//! Face clusters, the actions that reshape them, and the similarity groups.
+//!
+//! Split out of the former single `api/photos.rs` (5,364 lines).
+
+use super::*;
+
+pub async fn list_face_clusters(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Query(query): Query<ListAssetsQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    match state
+        .photo_store
+        .list_face_clusters(query.limit.unwrap_or(200), query.offset.unwrap_or(0))
+    {
+        Ok(clusters) => {
+            let visible = clusters
+                .into_iter()
+                .filter(|cluster| cluster_has_visible_assets(&state, cluster.id, uid))
+                .collect::<Vec<_>>();
+            (StatusCode::OK, Json(visible)).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn list_cluster_faces(
+    headers: axum::http::HeaderMap,
+    Path(cluster_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Query(query): Query<ListAssetsQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !clusters_visible(&state, &[cluster_id], uid) {
+        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    }
+
+    let faces = match state.photo_store.list_faces_for_cluster(
+        cluster_id,
+        query.limit.unwrap_or(300),
+        query.offset.unwrap_or(0),
+    ) {
+        Ok(faces) => faces,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+
+    let mut visible_faces = Vec::new();
+    for face in faces {
+        let asset = match state.photo_store.get_asset(face.asset_id) {
+            Ok(Some(asset)) => asset,
+            Ok(None) => continue,
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+        if asset_visible_in_photo_index(&state, &asset, uid) {
+            visible_faces.push(PhotoClusterFaceResponse {
+                face,
+                asset: asset_response(asset),
+            });
+        }
+    }
+
+    (
+        StatusCode::OK,
+        Json(PhotoClusterFacesResponse {
+            faces: visible_faces,
+        }),
+    )
+        .into_response()
+}
+
+pub async fn assign_cluster_to_person(
+    headers: axum::http::HeaderMap,
+    Path(cluster_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<AssignClusterRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !clusters_visible(&state, &[cluster_id], uid) {
+        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    }
+    match state.photo_store.assign_cluster_to_person(
+        payload.person_id,
+        cluster_id,
+        payload.relation.as_deref().unwrap_or("confirmed"),
+    ) {
+        Ok(Some(person)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: vec![person.id],
+                    cluster_ids: vec![cluster_id],
+                    reason: "cluster_assigned".to_string(),
+                },
+            );
+            (StatusCode::OK, Json(person)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Person not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn move_face(
+    headers: axum::http::HeaderMap,
+    Path(face_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<FaceMoveRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !face_visible(&state, face_id, uid) {
+        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    }
+    if let Some(cluster_id) = payload.target_cluster_id {
+        if !clusters_visible(&state, &[cluster_id], uid) {
+            return (StatusCode::NOT_FOUND, "Target face cluster not found").into_response();
+        }
+    }
+    match state.photo_store.move_face_to_cluster(
+        face_id,
+        payload.target_cluster_id,
+        uid,
+        payload.note,
+    ) {
+        Ok(Some(face)) => {
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_moved");
+            (StatusCode::OK, Json(face)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn ignore_face(
+    headers: axum::http::HeaderMap,
+    Path(face_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<FaceActionRequest>,
+) -> impl IntoResponse {
+    face_status_action(headers, face_id, state, "ignored", payload.note).await
+}
+
+pub async fn mark_not_a_face(
+    headers: axum::http::HeaderMap,
+    Path(face_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<FaceActionRequest>,
+) -> impl IntoResponse {
+    face_status_action(headers, face_id, state, "not_a_face", payload.note).await
+}
+
+pub async fn confirm_face(
+    headers: axum::http::HeaderMap,
+    Path(face_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<FaceActionRequest>,
+) -> impl IntoResponse {
+    face_status_action(headers, face_id, state, "confirmed", payload.note).await
+}
+
+pub(crate) async fn face_status_action(
+    headers: axum::http::HeaderMap,
+    face_id: i64,
+    state: Arc<crate::api::ApiState>,
+    status: &str,
+    note: Option<String>,
+) -> axum::response::Response {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if !face_visible(&state, face_id, uid) {
+        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    }
+    match state
+        .photo_store
+        .set_face_manual_status(face_id, status, uid, note)
+    {
+        Ok(Some(face)) => {
+            emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");
+            (StatusCode::OK, Json(face)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Face not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn merge_face_clusters(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<MergeClustersRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    let mut cluster_ids = payload.source_cluster_ids.clone();
+    cluster_ids.push(payload.target_cluster_id);
+    if !clusters_visible(&state, &cluster_ids, uid) {
+        return (StatusCode::NOT_FOUND, "Face cluster not found").into_response();
+    }
+    let target_cluster_id_for_event = payload.target_cluster_id;
+    let source_cluster_ids_for_event = payload.source_cluster_ids.clone();
+    match state.photo_store.merge_clusters(
+        payload.target_cluster_id,
+        payload.source_cluster_ids,
+        uid,
+        payload.note,
+    ) {
+        Ok(Some(cluster)) => {
+            let mut cluster_ids = vec![cluster.id];
+            cluster_ids.push(target_cluster_id_for_event);
+            cluster_ids.extend(source_cluster_ids_for_event);
+            cluster_ids.sort_unstable();
+            cluster_ids.dedup();
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: cluster.person_id.into_iter().collect(),
+                    cluster_ids,
+                    reason: "clusters_merged".to_string(),
+                },
+            );
+            (StatusCode::OK, Json(cluster)).into_response()
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Face cluster not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn split_faces(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<SplitFacesRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    if payload.face_ids.is_empty()
+        || !payload
+            .face_ids
+            .iter()
+            .all(|face_id| face_visible(&state, *face_id, uid))
+    {
+        return (StatusCode::NOT_FOUND, "Face not found").into_response();
+    }
+    match state
+        .photo_store
+        .split_faces(payload.face_ids, uid, payload.note)
+    {
+        Ok(Some(cluster)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: cluster.person_id.into_iter().collect(),
+                    cluster_ids: vec![cluster.id],
+                    reason: "faces_split".to_string(),
+                },
+            );
+            (StatusCode::OK, Json(cluster)).into_response()
+        }
+        Ok(None) => (StatusCode::BAD_REQUEST, "No faces selected").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn list_similarity_groups(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Query(query): Query<SimilarityQuery>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    match state
+        .photo_store
+        .list_similarity_groups(query.status, query.limit.unwrap_or(50))
+    {
+        Ok(groups) => {
+            let visible = groups
+                .into_iter()
+                .filter_map(|mut group| {
+                    group
+                        .items
+                        .retain(|item| asset_visible_in_photo_index(&state, &item.asset, uid));
+                    if group.items.len() < 2 {
+                        None
+                    } else {
+                        Some(similarity_group_response(group))
+                    }
+                })
+                .collect::<Vec<_>>();
+            (StatusCode::OK, Json(visible)).into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn patch_similarity_group(
+    headers: axum::http::HeaderMap,
+    Path(group_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+    Json(payload): Json<PatchSimilarityGroupRequest>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    let uid = extract_uid(&headers);
+    match state
+        .photo_store
+        .update_similarity_group_status(group_id, payload.status)
+    {
+        Ok(Some(mut group)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::SimilarityChanged {
+                    asset_id: group.representative_asset_id,
+                    group_id: Some(group.id),
+                    status: Some(group.status.clone()),
+                    reason: "similarity_status_changed".to_string(),
+                },
+            );
+            group
+                .items
+                .retain(|item| asset_visible_in_photo_index(&state, &item.asset, uid));
+            if group.items.is_empty() {
+                (StatusCode::NOT_FOUND, "Similarity group not found").into_response()
+            } else {
+                (StatusCode::OK, Json(similarity_group_response(group))).into_response()
+            }
+        }
+        Ok(None) => (StatusCode::NOT_FOUND, "Similarity group not found").into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
