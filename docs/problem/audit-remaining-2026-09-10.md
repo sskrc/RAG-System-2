@@ -69,7 +69,8 @@
     `tasks.rs` に計 3 箇所。ヘッダ欠落時に「最初の一般ユーザー」として振る舞う fail-open な既定値。
     extractor 化の際に `Option<u32>` を返して欠落は 401 にする。
   - **9-2** 期限判定・共有検証のコピペ — **一部解消済み (2026-09-12)**。
-    `docs/problem/code-structure-audit.md` の C-1 / C-3 で以下を処理した:
+    `code-structure-audit.md` (対応完了につき 2026-09-12 に削除) の C-1 / C-3 で
+    以下を処理した:
     - ✅ `expires_at` 判定の 3 重化 (`is_share_valid` / `ensure_page_authorized` /
       `verify_public_page`) → `api::util::is_expired()` に集約
     - ✅ `get_public_share_*` 11 ハンドラの 5 段の前置きコピペ →

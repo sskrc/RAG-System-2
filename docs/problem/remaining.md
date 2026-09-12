@@ -120,11 +120,11 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
 
 ## [ ] 5. リネームで GPU パイプラインが丸ごと再実行される ★
 
-[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L2092) が
+[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker/qdrant.rs#L27) が
 `filename: ...` を全ユニットの埋め込み文に焼き込んでいるため、
 [`rag_event_worker.rs:53`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L53) は名前が
 変わると `rag_index` を積み直す。再インデックスは
-[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L2053) で
+[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L853) で
 `files/{uuid}/metadata/transcription` に保存した文字起こしを**読み戻さない**(worker の
 `get_json` 呼び出しは tasks / metadata/uuid / metadata/media / config のみ)。フレームキャプションも同様。
 
@@ -164,9 +164,9 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
 ## [ ] 8. 既定値・しきい値の調整余地(モデル / score_threshold / NUM_CTX)
 
 - ビジョン既定 `llava:7b`([`ai_chat/mod.rs:44`](../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
-  [`rag_index_worker.rs:38`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L38)、
+  [`rag_index_worker/config.rs:19`](../../apps/backend-rs/src/workers/rag_index_worker/config.rs#L19)、
   `app_config.rs`、`bootstrap/setup.rs`)は日本語キャプションの品質が低い。
-  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker.rs#L746) は差し替え対応
+  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は差し替え対応
   済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値がある。
 - Qdrant に `score_threshold` が無く常に `limit` 件返る。加点(
   [`+0.18` 等](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1082))は手調整の定数で dense_score
@@ -174,3 +174,76 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
 - [`AI_OLLAMA_NUM_CTX=auto`](../../apps/backend-rs/src/ai_chat/config.rs#L74) は常に最大値
   32,768 を要求する。名前どおり `/api/show` のコンテキスト長から決めるか、名前を変える。
 - いずれも運用機材(Pascal 機は Vulkan 必須)と実データでの判断が必要。
+
+---
+
+## コード構造
+
+`code-structure-audit.md`(過長ファイル / 可読性 / ディレクトリ構成、2026-09-10)の 23 項目は
+2026-09-12 にコードと突き合わせて全件妥当と判定し、全件対応済み(commit `1c665f0`〜`5843ffb`)
+のため元文書は削除した。主な成果は `process_ingestion` 979 行 → 167 行、
+最大 Rust ファイル 6,475 → 3,905 行、`shares.rs` のテスト 0 → 5 件、git 追跡サイズ
+**441.5MB → 94.3MB**(`git ls-tree -r -l` 実測)。ここには**実装後も残っているものだけ**を書く。
+
+## [ ] 9. `FileExplorer.tsx` のサイドバー詳細クラスタが未分離
+
+[`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) は
+3,017 行 / useState 46 本。監査 E-3 で AI インデックスモーダルを
+[`utils/useAiIndexModal.ts`](../../apps/frontend-web/src/components/FileExplorer/utils/useAiIndexModal.ts)
+へ切り出した(同じ 5 行のリセットが 6 箇所にコピーされていたもの)が、次の塊が残っている:
+
+- 状態: `aiIndexReport` / `summaryLoading` / `summaryStatus` / `aiServiceAvailable` /
+  `aiSummaryFetchStopped` / `richMetadata` / `metadataLoading`
+- 関数: `fetchAiSummary` / `fetchRichMetadata` / `clearSidebarDetails` +
+  サイドバー切替 effect + AI Summary の SSE effect(計およそ 200 行)
+
+一体で `useSidebarFileDetails` に切り出せる形ではあるが、SSE が `selectedFiles` と
+絡むので機械的には動かせない。**選択状態(タッチ長押しの複数選択)は対象外** —
+[`utils/useTouchMultiSelect.ts`](../../apps/frontend-web/src/components/FileExplorer/utils/useTouchMultiSelect.ts)
+(471 行)に切り出し済みで、`FileExplorer.tsx` に残るのは state だけ。
+
+- 方向: まず `clearSidebarDetails` の呼び出し元を数えてから切る。監査の
+  「全部を一度に割ろうとしない」に従い、1 クラスタずつ。
+
+## [ ] 10. 140 桁超の行が 1,337 行(インラインスタイル由来)
+
+`Dashboard.tsx` 103 行 / `VensimPreview.tsx` 91 行 / `UnifiedConfigForm.tsx` 89 行ほか。
+監査 E-6 で原因を確認済みで、長い行に `style={{` を含む割合は **60〜84%**。
+つまりこれは独立した問題ではなく `style={{}}` 3,585 箇所の見え方。
+
+**先に決着がついていること(蒸し返さない)**:
+
+- **インラインスタイルの全面 CSS 化はやらないと決めてある**(2026-09-10 の第 2 巡、[frontend.md](frontend.md) /
+  [[component-class-vocabulary]])。`padding` の上書き 50 箇所は 3 段階が drift したのではなく
+  最初から場当たりで、段階を決めて当てるとボタン約 50 個を目視でしか検証できない。
+  ビューア 28 個のアイコンボタンはダーク固定の段階移行と同時にやるべき。
+  2026-09-12 の監査(E-5)が同じ提案を再掲したが、判断は理由ごと有効と再確認した
+- 代わりに**共有クラス語彙の趣旨(形 = コンポーネントの同一性)に当てはまる塊だけ**を
+  処理した。ビューアの全面ステータスパネルを `.viewer-status`
+  (+ `--stacked` / `--padded` / `--overlay`)に集約し 28 箇所を置換。
+  ダーク固定由来の `#1e1e2e` 直書きが 55 → 28 に減っている
+- `flex: 1`(34 回)のような **1 プロパティの繰り返しはクラス化しない**。
+  ユーティリティクラス層の新設になり、現行の設計判断と別物になる
+- **Prettier / `max-len` の導入も採らない**。どちらも未導入で(確認済み)、今から入れると
+  フロント全体が再フォーマットされ `git blame` が潰れる
+
+- 方向: 残りはビューアのダーク固定を解除する段階移行と同時に片付ける。
+  長さそのものを目的に着手しない。
+
+## [ ] 11. `.git` が 404MB のまま(履歴の書き換えが未実施)
+
+監査 F-3 で emulatorjs(295MB / 227 ファイル)と ruffle(28MB / 5 ファイル)を
+[`scripts/web-assets-dist.sh`](../../scripts/web-assets-dist.sh) の GitHub Releases 配布へ移し、
+`viwer/dist/` の生成 HTML 9.2MB と `EXIF.gif` 17MB も処理した結果、
+**追跡サイズは 441.5MB → 94.3MB** になった。ただし `.git` 自体は **404MB**で、
+これらは履歴に残っている。新規クローンは今もその全量を引く。
+
+- 影響: 実害はクローン時間とディスクのみ。動作には影響しない
+- 方向: `git filter-repo` で `apps/frontend-web/public/emulatorjs/`、
+  `apps/frontend-web/public/libs/ruffle/`、`viwer/dist/`、`docs/assets/EXIF.gif` の
+  旧 blob を落とす。**全 clone の再取得が必要**になる破壊的操作なので、
+  他マシン(192.168.5.4 の Pascal 機など)での作業が無いタイミングを選ぶこと
+- 前提: 配布物の往復は検証済み(実ディレクトリを退避 → `ensure` で再取得 →
+  `diff -rq` が `.dist-release` マーカー以外完全一致)。リリースタグは
+  `web-assets-20260912`
+

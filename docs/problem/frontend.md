@@ -50,7 +50,8 @@
 ## 🟠 A. `style={{}}` 3,649 箇所と寸法の語彙
 
 元の #6（スタイリング二重化）と、スタイル監査の「寸法の語彙」、
-`code-structure-audit.md` E-5 が同じ根を指している。
+`code-structure-audit.md` E-5（2026-09-12 に対応・削除、残りは
+[remaining.md](remaining.md) の項目 10）が同じ根を指している。
 
 - `--space-*` は 6 個定義されて 14 回しか使われない（`--space-xl` / `--space-2xl` は 0 回）
 - `--radius-*` / `--font-size-*` は**トークン自体が存在しない**（borderRadius 22 種 / fontSize 23 種）
@@ -62,8 +63,13 @@
       「インラインでは表現できない」機能的な理由がある部分（ホバー・フォーカス・
       モーダル外枠）は既に片付いており、残りはレイアウト値で、
       CSS へ移す利得が小さいわりに全画面の再検証が要る
-- [ ] A-2. 減らす順序としては `code-structure-audit.md` の **E-1（`NestedModalShell` 化で
-      7 ファイル × 60 行）が先**。シェル化で自然に減る分を取ってから残りを測る
+- [x] ✅ A-2. 前提だった E-1（`NestedModalShell` 化）は 2026-09-12 に実施済み。
+      **対象は 7 ファイルではなく 6 ファイル**だった（`MediaInfoSheet` は
+      `modal-sheet` という別 shape）。実測の変化はインライン 3,649 → 3,594 の
+      **55 箇所**にとどまり、「シェル化で自然に減る分」は小さいことが分かった。
+      その後ビューアのステータスパネルを `.viewer-status` に集約して 3,585。
+      つまり**残りは自然には減らない**ので、A-1 の判断（全面移行は採らない）が
+      そのまま残りの結論になる。経緯は [remaining.md](remaining.md) の項目 10。
 
 ## 🟠 B. z-index の第 2 の帯（実バグを含む・要判断）
 
@@ -198,9 +204,13 @@ Tailwind 風の自作クラス。使用 0 だった 6 クラス（`gap-1` `p-2` 
 
 ## ここでは扱わないもの
 
-| 対象 | 担当 doc |
+`code-structure-audit.md` が担当していたが、2026-09-12 に全 23 項目対応のうえ
+同文書は削除した。残りは [remaining.md](remaining.md) の「コード構造」節。
+
+| 対象 | 結果 |
 |---|---|
-| `FullPreviewOverlay.tsx` 3,464 行 / `FileExplorer.tsx` 3,086 行の分割 | `code-structure-audit.md` E-3 / E-4 |
-| モーダルシェルの 60 行コピー × 7 ファイル | `code-structure-audit.md` E-1 |
-| 140 桁超の行 | `code-structure-audit.md` E-6（E-5 の副産物） |
-| backend 側（`api/photos.rs` / `api/shares.rs` のテスト 0 ほか） | `code-structure-audit.md` A〜D |
+| `FullPreviewOverlay.tsx` 3,464 行の分割 | ✅ `ZoomablePreviewImage.tsx` を分離し 2,037 行 |
+| `FileExplorer.tsx` 3,086 行の分割 | 一部 ✅（3,017 行 / useState 46）。残りは remaining.md 項目 9 |
+| モーダルシェルの 60 行コピー | ✅ `components/common/NestedModalShell.tsx`（7 ではなく 6 ファイル） |
+| 140 桁超の行 | ✗ 未解消（1,337 行）。remaining.md 項目 10 |
+| backend 側（`api/photos.rs` / `api/shares.rs` のテスト 0 ほか） | ✅ 分割・テスト追加済み |
