@@ -124,7 +124,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
     if !result.sources.is_empty() {
         visible.insert(
             "sources".to_string(),
-            Value::Array(ai_visible_items(&result.sources, 20)),
+            Value::Array(ai_visible_sources(&result.sources, 20)),
         );
     }
     if !result.presented_files.is_empty() {
@@ -169,7 +169,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
     }
 
     let workflow_state = json!({
-        "found_sources": ai_visible_items(&ctx.sources, 20),
+        "found_sources": workflow_source_refs(&ctx.sources, 20),
         "presented_files": ai_visible_items(&ctx.presented_files, 20),
         "pending_operations": ai_visible_items(&ctx.pending_operations, 8),
         "failed_calls": ai_visible_items(&ctx.failed_calls, 12),
@@ -262,6 +262,68 @@ fn ai_visible_items(items: &[Value], limit: usize) -> Vec<Value> {
         .collect()
 }
 
+/// Chunk bodies that `content` already carries: the context blocks are built
+/// from `display_text`, and `source_text` / `search_text` are the same chunk
+/// again. Repeating them in every source entry (and again in
+/// `workflow_state.found_sources`) put the same text ~7x into one tool message
+/// and overflowed num_ctx on the first search.
+const SOURCE_BODY_KEYS: [&str; 3] = ["source_text", "display_text", "search_text"];
+const SOURCE_SUMMARY_LIMIT: usize = 240;
+
+/// AI-visible projection of tool sources: identity, role and ranking only.
+/// The full objects still reach the UI through the tool event and the final
+/// answer's `sources`.
+fn ai_visible_sources(items: &[Value], limit: usize) -> Vec<Value> {
+    items
+        .iter()
+        .take(limit)
+        .map(|item| {
+            let Some(obj) = item.as_object() else {
+                return ai_visible_value(item, 0);
+            };
+            let mut out = Map::new();
+            for (key, value) in obj {
+                if value.is_null()
+                    || SOURCE_BODY_KEYS.contains(&key.as_str())
+                    || should_hide_ai_visible_key(key)
+                {
+                    continue;
+                }
+                if key == "summary" {
+                    if let Some(text) = value.as_str().filter(|text| !text.trim().is_empty()) {
+                        out.insert(
+                            key.clone(),
+                            Value::String(ai_visible_text(text, SOURCE_SUMMARY_LIMIT)),
+                        );
+                    }
+                    continue;
+                }
+                out.insert(key.clone(), ai_visible_value(value, 1));
+            }
+            Value::Object(out)
+        })
+        .collect()
+}
+
+/// `workflow_state` is re-sent with every tool message, so found sources are
+/// reduced to what the model needs to refer to one again (present_files /
+/// open_original_file take paths; source_key identifies the unit).
+fn workflow_source_refs(items: &[Value], limit: usize) -> Vec<Value> {
+    items
+        .iter()
+        .take(limit)
+        .map(|item| {
+            let mut out = Map::new();
+            for key in ["source_key", "filename", "path", "unit_type", "relevance"] {
+                if let Some(value) = item.get(key).filter(|value| !value.is_null()) {
+                    out.insert(key.to_string(), ai_visible_value(value, 1));
+                }
+            }
+            Value::Object(out)
+        })
+        .collect()
+}
+
 fn ai_visible_value(value: &Value, depth: usize) -> Value {
     if depth > 5 {
         return Value::String("[truncated]".to_string());
@@ -335,5 +397,76 @@ pub(super) fn request_message_content(
         "ユーザー依頼:\n".to_string()
     } else {
         parts.join("\n\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk_source(key: &str, body: &str) -> Value {
+        json!({
+            "source_key": key,
+            "filename": "議事録.txt",
+            "path": "/docs/議事録.txt",
+            "uuid": "u1",
+            "unit_type": "text_chunk",
+            "source_text": body,
+            "display_text": body,
+            "search_text": format!("filename: 議事録.txt\n{body}"),
+            "summary": body,
+            "relevance": 0.9,
+            "caption_model": Value::Null,
+        })
+    }
+
+    #[test]
+    fn tool_result_message_carries_each_chunk_body_once() {
+        let body = "会".repeat(1800);
+        let mut result = ToolResult::ok(
+            "search_rag",
+            "call-1",
+            1,
+            format!("出典: 議事録.txt [body]\n{body}"),
+        );
+        result.sources = vec![chunk_source("u1:0:text_chunk", &body)];
+        let mut ctx = ChatSessionState::default();
+        merge_unique_items(&mut ctx.sources, &result.sources);
+
+        let message = tool_result_message(&result, &ctx);
+        let serialized = message
+            .get("content")
+            .and_then(Value::as_str)
+            .expect("tool message content");
+        assert_eq!(
+            serialized.matches(body.as_str()).count(),
+            1,
+            "chunk body must appear only in tool_result.content"
+        );
+
+        let payload: Value = serde_json::from_str(serialized).expect("json payload");
+        let source = &payload["tool_result"]["sources"][0];
+        for key in SOURCE_BODY_KEYS {
+            assert!(source.get(key).is_none(), "{key} must not reach the model");
+        }
+        assert!(source.get("caption_model").is_none(), "null metadata is dropped");
+        assert_eq!(source["source_key"], "u1:0:text_chunk");
+        assert!(
+            source["summary"].as_str().unwrap().chars().count() <= SOURCE_SUMMARY_LIMIT + 3,
+            "summary is a short hint, not the chunk"
+        );
+
+        let found = &payload["workflow_state"]["found_sources"][0];
+        assert_eq!(found["path"], "/docs/議事録.txt");
+        assert_eq!(found["source_key"], "u1:0:text_chunk");
+        assert!(found.get("summary").is_none());
+        assert!(found.get("uuid").is_none());
+    }
+
+    #[test]
+    fn non_object_sources_are_passed_through() {
+        let items = vec![Value::String("plain".to_string())];
+        assert_eq!(ai_visible_sources(&items, 5), items);
+        assert_eq!(workflow_source_refs(&items, 5), vec![json!({})]);
     }
 }

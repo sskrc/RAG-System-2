@@ -79,7 +79,7 @@ AI_OLLAMA_NUM_CTX=auto が実は「最大値」 — 常に 32,768 を要求す�
 
 コードと突き合わせた結果、9 項目すべて妥当と判断(検証メモは下記)。優先順位 1→4→3→5 に加え、変更が閉じている 2・6・9b も同じ作業で修正する。1 件直すごとにここへ ✅ を付けて commit する。
 
-- [ ] 1 チャット文脈の膨張 — prompt.rs の AI 向け投影で本文フィールドを落とす
+- [x] ✅ 1 チャット文脈の膨張 — 修正済み(2026-09-12)。`tool_result_message` の AI 向け投影で `sources` から source_text/display_text/search_text と null フィールドを落とし summary は 240 字、`workflow_state.found_sources` は source_key/filename/path/unit_type/relevance だけにした。本文は `content` の 1 箇所のみ。UI へ流れる `result.sources` は無変更。テスト: prompt.rs `tool_result_message_carries_each_chunk_body_once`
 - [ ] 4 チャンク重複の退化 — chunk_text のオーバーラップに文字数上限
 - [ ] 3 同期 DB アクセスのループ — uuid メモ化 + spawn_blocking
 - [ ] 5 日本語で lexical が死んでいる — CJK 文字 bi-gram
