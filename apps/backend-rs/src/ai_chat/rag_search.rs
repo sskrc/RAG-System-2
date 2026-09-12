@@ -290,21 +290,34 @@ async fn search_units(
         .to_string();
     let mut result_count = 0usize;
     let mut variant_errors = Vec::new();
-    let mut variant_hits: Vec<VariantHits> = Vec::new();
+    let mut dense_hits: Vec<Value> = Vec::new();
+    let mut skipped_variants: Vec<String> = Vec::new();
 
-    for (variant_index, variant) in search_variants.iter().enumerate() {
-        let embedding = match embed_query(state, variant).await {
-            Ok(vector) => vector,
-            Err(error) => {
-                variant_errors.push(json!({
-                    "variant": variant,
-                    "stage": "embedding",
-                    "error": error,
-                }));
-                continue;
-            }
-        };
-        let points = match qdrant_query_points(state, embedding, candidate_limit).await {
+    // One embedding request for every variant. Variants differ mostly in
+    // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
+    // materially distinct vector; every variant still takes part in the
+    // lexical scoring below.
+    let embeddings = match embed_queries(state, &search_variants).await {
+        Ok(vectors) => vectors,
+        Err(error) => {
+            variant_errors.push(json!({
+                "variant": search_variants.join(" | "),
+                "stage": "embedding",
+                "error": error,
+            }));
+            Vec::new()
+        }
+    };
+    let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
+    for (variant, embedding) in search_variants.iter().zip(embeddings) {
+        if searched_embeddings
+            .iter()
+            .any(|done| is_near_duplicate_embedding(done, &embedding))
+        {
+            skipped_variants.push(variant.clone());
+            continue;
+        }
+        let points = match qdrant_query_points(state, embedding.clone(), candidate_limit).await {
             Ok(points) => points,
             Err(error) => {
                 variant_errors.push(json!({
@@ -315,13 +328,11 @@ async fn search_units(
                 continue;
             }
         };
+        searched_embeddings.push(embedding);
         result_count += points.len();
-        variant_hits.push(VariantHits {
-            variant_index,
-            variant: variant.clone(),
-            points,
-        });
+        dense_hits.extend(points);
     }
+    let dense_query_count = searched_embeddings.len();
 
     // Scoring resolves every hit against the metadata SQLite (synchronous,
     // one shared reader connection). Keep that off the async workers so a
@@ -330,11 +341,13 @@ async fn search_units(
         let state = Arc::clone(state);
         let projections = Arc::clone(projections);
         let query_kind = query_kind.clone();
+        let variants = search_variants.clone();
         tokio::task::spawn_blocking(move || {
-            score_variant_hits(
+            score_dense_hits(
                 &state,
                 uid,
-                variant_hits,
+                dense_hits,
+                &variants,
                 dense_weight,
                 lexical_weight,
                 &query_kind,
@@ -410,6 +423,8 @@ async fn search_units(
     let mut stats = json!({
         "query_kind": query_kind,
         "search_variants": search_variants,
+        "skipped_variants": skipped_variants,
+        "dense_query_count": dense_query_count,
         "candidate_count": candidates.len(),
         "source_count": sources.len(),
         "file_count": files.len(),
@@ -783,18 +798,24 @@ async fn search_units_boolean(
     })
 }
 
-async fn embed_query(state: &Arc<ApiState>, text: &str) -> Result<Vec<f64>, String> {
-    let input = if text.trim().is_empty() {
-        "empty"
-    } else {
-        text
-    };
+/// Embeds all query variants in one request (embed_texts is batch-capable).
+async fn embed_queries(state: &Arc<ApiState>, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+    let inputs = texts
+        .iter()
+        .map(|text| {
+            if text.trim().is_empty() {
+                "empty".to_string()
+            } else {
+                text.clone()
+            }
+        })
+        .collect::<Vec<_>>();
     let model = embedding_native_model(state);
     let selections = native_binaries::resolve_llama_embedding_candidates();
     let embeddings = crate::common::embedding_native::embed_texts(
         &selections,
         &model,
-        &[input.to_string()],
+        &inputs,
         env_usize("AI_EMBEDDING_NATIVE_THREADS", 4),
         env_usize("AI_EMBEDDING_NATIVE_CONTEXT", 8192),
         env_usize("AI_EMBEDDING_NATIVE_BATCH", 8192),
@@ -803,10 +824,39 @@ async fn embed_query(state: &Arc<ApiState>, text: &str) -> Result<Vec<f64>, Stri
     )
     .await
     .map_err(|error| format!("native embedding failed: {error}"))?;
-    embeddings
-        .into_iter()
-        .next()
-        .ok_or_else(|| "native embedding response did not include an embedding".to_string())
+    if embeddings.len() != inputs.len() {
+        return Err(format!(
+            "native embedding returned {} vectors for {} queries",
+            embeddings.len(),
+            inputs.len()
+        ));
+    }
+    Ok(embeddings)
+}
+
+/// Cosine similarity above which two variants count as the same dense query.
+/// Punctuation-only rewrites of a sentence score well above this with bge-m3;
+/// a path tail ("report.pdf") against its full path does not.
+const NEAR_DUPLICATE_VARIANT_COSINE: f64 = 0.97;
+
+fn is_near_duplicate_embedding(a: &[f64], b: &[f64]) -> bool {
+    cosine_similarity(a, b) >= NEAR_DUPLICATE_VARIANT_COSINE
+}
+
+fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
+    if a.is_empty() || a.len() != b.len() {
+        return 0.0;
+    }
+    let (mut dot, mut norm_a, mut norm_b) = (0.0f64, 0.0f64, 0.0f64);
+    for (x, y) in a.iter().zip(b) {
+        dot += x * y;
+        norm_a += x * x;
+        norm_b += y * y;
+    }
+    if norm_a == 0.0 || norm_b == 0.0 {
+        return 0.0;
+    }
+    dot / (norm_a.sqrt() * norm_b.sqrt())
 }
 
 async fn qdrant_query_points(
@@ -938,13 +988,6 @@ fn qdrant_api_key() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Qdrant hits retrieved for one search variant, scored later in bulk.
-struct VariantHits {
-    variant_index: usize,
-    variant: String,
-    points: Vec<Value>,
-}
-
 /// uuid → (current filename, current path) for content the caller may see;
 /// `None` records "gone or ACL-hidden". One search_rag call resolves each
 /// uuid once instead of once per hit per variant per sub-query. Bound to a
@@ -976,21 +1019,23 @@ fn resolve_current_projection_cached(
 }
 
 /// Hybrid scoring of the dense hits: ACL/projection, lexical overlap and
-/// match-reason boosts, deduplicated per `source_key`, best first. Runs on a
-/// blocking thread because the projection lookups are synchronous SQLite.
-fn score_variant_hits(
+/// match-reason boosts, deduplicated per `source_key`, best first. Every hit
+/// is scored against every variant and keeps the best one, so variants that
+/// were not sent to Qdrant still contribute lexically. Runs on a blocking
+/// thread because the projection lookups are synchronous SQLite.
+fn score_dense_hits(
     state: &Arc<ApiState>,
     uid: u32,
-    variant_hits: Vec<VariantHits>,
+    dense_hits: Vec<Value>,
+    search_variants: &[String],
     dense_weight: f64,
     lexical_weight: f64,
     query_kind: &str,
     projections: &ProjectionCache,
 ) -> Vec<Value> {
     let mut candidate_map: HashMap<String, Value> = HashMap::new();
-    for batch in variant_hits {
-        let variant = batch.variant.as_str();
-        for point in batch.points {
+    {
+        for point in dense_hits {
             let dense_score = value_f64(point.get("score"), 0.0).max(0.0);
             let Some(payload_obj) = point.get("payload").and_then(Value::as_object) else {
                 continue;
@@ -1027,25 +1072,39 @@ fn score_variant_hits(
                 obj.insert("current_path".to_string(), Value::String(current_path));
             }
 
-            let lexical = lexical_score(variant, &projected_payload);
-            let match_reason = determine_match_reason(variant, &projected_payload);
-            let mut combined_score =
-                dense_score * dense_weight * unit_search_weight(&projected_payload);
-            combined_score += lexical * lexical_weight;
-            combined_score += match match_reason.as_str() {
-                "filename" => 0.18,
-                "path" => 0.16,
-                "ocr" => 0.16,
-                "caption" => 0.12,
-                "text" => 0.08,
-                _ => 0.0,
-            };
-            if matches!(query_kind, "detail" | "follow_up")
-                && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
-            {
-                combined_score += 0.04;
+            let unit_weight = unit_search_weight(&projected_payload);
+            let mut best: Option<(usize, f64, String, f64)> = None;
+            for (variant_index, variant) in search_variants.iter().enumerate() {
+                let lexical = lexical_score(variant, &projected_payload);
+                let match_reason = determine_match_reason(variant, &projected_payload);
+                let mut combined_score = dense_score * dense_weight * unit_weight;
+                combined_score += lexical * lexical_weight;
+                combined_score += match match_reason.as_str() {
+                    "filename" => 0.18,
+                    "path" => 0.16,
+                    "ocr" => 0.16,
+                    "caption" => 0.12,
+                    "text" => 0.08,
+                    _ => 0.0,
+                };
+                if matches!(query_kind, "detail" | "follow_up")
+                    && matches!(match_reason.as_str(), "text" | "ocr" | "caption")
+                {
+                    combined_score += 0.04;
+                }
+                combined_score += (0.04 - (variant_index as f64 * 0.01)).max(0.0);
+                if best
+                    .as_ref()
+                    .map(|current| current.3 < combined_score)
+                    .unwrap_or(true)
+                {
+                    best = Some((variant_index, lexical, match_reason, combined_score));
+                }
             }
-            combined_score += (0.04 - (batch.variant_index as f64 * 0.01)).max(0.0);
+            let Some((variant_index, lexical, match_reason, combined_score)) = best else {
+                continue;
+            };
+            let variant = search_variants[variant_index].as_str();
 
             let source_key = projected_payload
                 .get("source_key")
@@ -2039,6 +2098,16 @@ impl IfEmptyThen for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn near_duplicate_embeddings_are_detected_by_cosine() {
+        let base = vec![0.6, 0.8, 0.0];
+        assert!(is_near_duplicate_embedding(&base, &base));
+        assert!(is_near_duplicate_embedding(&base, &[0.61, 0.79, 0.02]));
+        assert!(!is_near_duplicate_embedding(&base, &[0.0, 0.0, 1.0]));
+        assert!(!is_near_duplicate_embedding(&base, &[0.6, 0.8]));
+        assert_eq!(cosine_similarity(&[], &[]), 0.0);
+    }
 
     #[test]
     fn boolean_candidate_limit_is_a_bounded_multiple_of_the_unit_budget() {
