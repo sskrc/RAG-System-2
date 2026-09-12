@@ -1,0 +1,967 @@
+use crate::common::backend_runtime;
+use crate::common::config::DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS;
+use crate::common::embedding_native;
+use crate::common::media_types;
+use crate::common::native_binaries;
+use crate::workers::task_queue::Task;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+use chrono::Utc;
+use futures::StreamExt;
+use image::ImageFormat;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::process::{ExitStatus, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+use tokio::fs;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use uuid::Uuid;
+
+
+mod config;
+mod backend;
+mod qdrant;
+mod whisper;
+mod ollama;
+mod ocr;
+mod units;
+mod video;
+mod documents;
+mod ingestion;
+
+// Private glob imports rather than re-exports: every submodule's
+// `use super::*` picks these back up, so the modules call each other
+// exactly as they did when this was one file, without widening anything
+// beyond `rag_index_worker`.
+use config::*;
+use backend::*;
+use qdrant::*;
+use whisper::*;
+use ollama::*;
+use ocr::*;
+use units::*;
+use video::*;
+use documents::*;
+use ingestion::*;
+
+// Consumed by `workers/whisper_service.rs`, which runs the same whisper
+// runtime as a standalone service.
+pub(crate) use whisper::{transcription_looks_degenerate, WhisperRuntime, WhisperServerSession};
+
+/// Stable identity of this worker (also the queue-slot holder). Stable
+/// across restarts so a new incarnation can reclaim its predecessor's tasks
+/// and slots immediately; override with RAG_WORKER_ID when running several
+/// index workers against one backend.
+fn worker_identity() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| env_string("RAG_WORKER_ID", "rag-index-worker"))
+        .as_str()
+}
+
+/// Rebuild the finalize-stage inputs from the per-model child results.
+fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
+    let mut pre = PrecomputedMedia::default();
+    let string_list = |value: Option<&Value>| -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let ensure_image = |pre: &mut PrecomputedMedia| {
+        if pre.image.is_none() {
+            pre.image = Some(PrecomputedImage {
+                caption_selection: CaptionModelSelection {
+                    model: None,
+                    warnings: Vec::new(),
+                },
+                caption_text: String::new(),
+                caption_warnings: Vec::new(),
+                ocr: OcrOutcome::default(),
+            });
+        }
+    };
+    for (kind, result) in results {
+        match kind.as_str() {
+            "ollama" => {
+                if let Some(units) = result.get("frame_units") {
+                    let frame_units: Vec<IndexUnit> =
+                        serde_json::from_value(units.clone()).unwrap_or_default();
+                    pre.video = Some(PrecomputedVideo {
+                        temp_path: None,
+                        frame_units,
+                    });
+                } else {
+                    ensure_image(&mut pre);
+                    let image = pre.image.as_mut().unwrap();
+                    image.caption_selection = CaptionModelSelection {
+                        model: result
+                            .get("caption_model")
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
+                        warnings: string_list(result.get("selection_warnings")),
+                    };
+                    image.caption_text = result
+                        .get("caption_text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    image.caption_warnings = string_list(result.get("caption_warnings"));
+                    if let Some(error) = result.get("error").and_then(Value::as_str) {
+                        image.caption_warnings.push(error.to_string());
+                    }
+                }
+            }
+            "yomitoku" => {
+                ensure_image(&mut pre);
+                let image = pre.image.as_mut().unwrap();
+                image.ocr = OcrOutcome {
+                    text: result
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    provider: result
+                        .get("provider")
+                        .and_then(Value::as_str)
+                        .unwrap_or("disabled")
+                        .to_string(),
+                    device: result
+                        .get("device")
+                        .and_then(Value::as_str)
+                        .unwrap_or("disabled")
+                        .to_string(),
+                    warnings: string_list(result.get("warnings")),
+                };
+                if let Some(error) = result.get("error").and_then(Value::as_str) {
+                    image.ocr.warnings.push(error.to_string());
+                }
+            }
+            "whisper" => {
+                pre.transcription = result
+                    .get("transcription")
+                    .and_then(|value| serde_json::from_value(value.clone()).ok());
+            }
+            _ => {}
+        }
+    }
+    pre
+}
+
+enum CoordinationOutcome {
+    Finalized(bool),
+    SpawnedChildren,
+}
+
+fn child_task(parent: &Task, model: &str, extra: Value) -> (String, Task) {
+    let mut payload = parent.payload.clone();
+    if let (Some(target), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
+        for (key, value) in extra {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+    (
+        format!("tasks:{model}"),
+        Task {
+            id: format!("{}-{}", parent.id, model),
+            task_type: model.to_string(),
+            payload,
+        },
+    )
+}
+
+/// Phase 1: classify the file and fan out per-model child tasks (ollama /
+/// yomitoku / whisper). Phase 2 (when child results exist): finalize with
+/// the collected results — chunking, embedding and the Qdrant upsert, which
+/// only need the always-resident embedding server.
+#[allow(clippy::too_many_arguments)]
+async fn coordinate_or_finalize(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    qdrant: &QdrantClient,
+    embedding_client: &reqwest::Client,
+    task: &Task,
+    remote_flags: &RemoteFlags,
+) -> CoordinationOutcome {
+    let results = backend.child_results(&task.id).await.unwrap_or_default();
+    if !results.is_empty() {
+        let pre = precomputed_from_results(results);
+        let success = process_ingestion(
+            config,
+            backend,
+            ocr_client,
+            qdrant,
+            embedding_client,
+            task,
+            remote_flags,
+            Some(pre),
+        )
+        .await;
+        return CoordinationOutcome::Finalized(success);
+    }
+
+    // Phase 1: decide which models this file needs.
+    let mut children: Vec<(String, Task)> = Vec::new();
+    if remote_flags.ai_processing_enabled {
+        if let Some(file_uuid) = task.payload.get("uuid").and_then(Value::as_str) {
+            if let Ok(Some(resolved)) = backend.resolve_virtual_metadata(file_uuid).await {
+                // Classification must mirror process_ingestion: images by
+                // extension, audio/video via media metadata + the wider
+                // conversion extension lists (plain extension mapping does
+                // not know audio formats).
+                let is_image =
+                    media_types::media_kind_for_name(&resolved.filename) == Some("image");
+                let media_kind = if is_image {
+                    None
+                } else {
+                    let media_metadata =
+                        backend.get_media_metadata(file_uuid).await.unwrap_or(None);
+                    media_kind_for_filename(&resolved.filename, media_metadata.as_ref())
+                };
+                let kind: Option<&str> = if is_image {
+                    Some("image")
+                } else {
+                    media_kind.as_deref()
+                };
+                let extra = json!({
+                    "filename": resolved.filename,
+                    "path": resolved.path,
+                });
+                match kind {
+                    Some("image") => {
+                        if remote_flags.image_ai_processing_enabled {
+                            let mut extra = extra.clone();
+                            extra["media"] = json!("image");
+                            children.push(child_task(task, "ollama", extra));
+                        }
+                        if remote_flags.yomitoku_ocr_enabled {
+                            children.push(child_task(task, "yomitoku", extra.clone()));
+                        }
+                    }
+                    Some("video") => {
+                        if remote_flags.image_ai_processing_enabled {
+                            let mut frame_extra = extra.clone();
+                            frame_extra["media"] = json!("video");
+                            children.push(child_task(task, "ollama", frame_extra));
+                        }
+                        if remote_flags.whisper_transcription_enabled {
+                            let mut whisper_extra = extra.clone();
+                            whisper_extra["media"] = json!("video");
+                            children.push(child_task(task, "whisper", whisper_extra));
+                        }
+                    }
+                    Some("audio") => {
+                        if remote_flags.whisper_transcription_enabled {
+                            let mut whisper_extra = extra.clone();
+                            whisper_extra["media"] = json!("audio");
+                            children.push(child_task(task, "whisper", whisper_extra));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if children.is_empty() {
+        let success = process_ingestion(
+            config,
+            backend,
+            ocr_client,
+            qdrant,
+            embedding_client,
+            task,
+            remote_flags,
+            None,
+        )
+        .await;
+        return CoordinationOutcome::Finalized(success);
+    }
+
+    match backend.spawn_children(&task.id, &children).await {
+        Ok(()) => CoordinationOutcome::SpawnedChildren,
+        Err(error) => {
+            eprintln!(
+                "RAG index worker failed to spawn children for {}: {error}; processing inline",
+                task.id
+            );
+            let success = process_ingestion(
+                config,
+                backend,
+                ocr_client,
+                qdrant,
+                embedding_client,
+                task,
+                remote_flags,
+                None,
+            )
+            .await;
+            CoordinationOutcome::Finalized(success)
+        }
+    }
+}
+
+fn child_payload_fields(task: &Task) -> (String, String, Option<String>) {
+    let file_uuid = task
+        .payload
+        .get("uuid")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let filename = task
+        .payload
+        .get("filename")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let path = task
+        .payload
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    (file_uuid, filename, path)
+}
+
+/// 到達不能になったサービス待ちでタスクを返すときの再クレーム遅延。
+const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
+
+/// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
+/// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
+/// 解決失敗などトランスポートエラーのみ false。
+async fn service_reachable(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    service: &str,
+    base_url: &str,
+) -> bool {
+    let url = if service == "ollama" {
+        format!("{}/api/version", base_url.trim_end_matches('/'))
+    } else {
+        format!("{}/api/ai/status", base_url.trim_end_matches('/'))
+    };
+    let mut request = http.get(url).timeout(Duration::from_secs(5));
+    if let Some(token) = token {
+        request = request.header("X-Internal-Token", token);
+    }
+    request.send().await.is_ok()
+}
+
+/// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
+/// 空結果で完了させず、仕事をそのまま保存して復帰を待つ。
+async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
+    for task in tasks {
+        if let Err(error) = backend
+            .release_task(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS)
+            .await
+        {
+            eprintln!(
+                "RAG index worker failed to release task {}: {error}",
+                task.id
+            );
+        }
+    }
+    eprintln!(
+        "RAG index worker released {} task(s) back to the queue: {reason}",
+        tasks.len()
+    );
+}
+
+async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: &Task) -> bool {
+    let task_id = task.id.as_str();
+    let payload = task.payload.as_object().cloned().unwrap_or_default();
+    let file_uuid = payload.get("uuid").and_then(Value::as_str);
+    let filename = payload
+        .get("filename")
+        .and_then(Value::as_str)
+        .or(file_uuid)
+        .unwrap_or("unknown");
+    let path = payload
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(normalize_virtual_path);
+
+    let Some(file_uuid) = file_uuid else {
+        log_index_event(
+            backend,
+            "ERROR",
+            None,
+            Some(filename),
+            path.as_deref(),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some("missing uuid in deletion task payload"),
+        )
+        .await;
+        return false;
+    };
+
+    log_index_event(
+        backend,
+        "START",
+        Some(file_uuid),
+        Some(filename),
+        path.as_deref(),
+        Some(task_id),
+        Some("delete"),
+        0,
+        None,
+    )
+    .await;
+    if let Err(error) = qdrant.delete_by_uuid(file_uuid).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(filename),
+            path.as_deref(),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some(&error),
+        )
+        .await;
+        return false;
+    }
+    log_index_event(
+        backend,
+        "DELETE",
+        Some(file_uuid),
+        Some(filename),
+        path.as_deref(),
+        Some(task_id),
+        Some("delete"),
+        0,
+        Some("deleted existing qdrant units"),
+    )
+    .await;
+    true
+}
+
+pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let config = RuntimeConfig::from_env();
+    let backend = BackendClient::new(
+        config.internal_api_url.clone(),
+        config.internal_api_token.clone(),
+    )?;
+    let qdrant = QdrantClient::new(
+        config.qdrant_url.clone(),
+        config.qdrant_api_key.clone(),
+        config.collection_name.clone(),
+        config.vector_size,
+    )?;
+    qdrant.ensure_collection().await?;
+
+    // Doubles as the Ollama client for caption batches; the default
+    // X-Internal-Token header lets it pass a remote node's AI gateway.
+    let embedding_client =
+        crate::common::http::ai_client_builder(config.internal_api_token.as_deref()).build()?;
+    let ocr_client = BackendClient::new(
+        config.ocr_api_url.clone(),
+        config.internal_api_token.clone(),
+    )?;
+
+    let mut remote_flags = RemoteFlags::default();
+    let mut last_remote_refresh = Instant::now()
+        .checked_sub(Duration::from_secs(config.remote_config_refresh_seconds))
+        .unwrap_or_else(Instant::now);
+
+    println!(
+        "RAG index worker started. Polling {} and {}",
+        DELETE_QUEUE_NAME, INDEX_QUEUE_NAME
+    );
+
+    let worker_id = worker_identity().to_string();
+    // Recover anything our previous incarnation left claimed or held.
+    // Retried because the backend often (re)starts at the same moment.
+    for attempt in 0..30u32 {
+        match backend
+            .post_json(
+                "tasks/worker-reset",
+                &json!({"worker_id": worker_id}),
+                Duration::from_secs(30),
+            )
+            .await
+        {
+            Ok(_) => break,
+            Err(error) => {
+                if attempt == 29 {
+                    eprintln!("RAG index worker startup reset failed: {error}");
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+    // Long enough to cover a whole stage-major batch (video transcription
+    // included); a background heartbeat renews it, and it expires on crash
+    // so tasks are redelivered.
+    const TASK_LEASE_SECONDS: u64 = 3600;
+    const DELETE_LEASE_SECONDS: u64 = 600;
+    const IDLE_POLL_SECONDS: u64 = 2;
+
+    loop {
+        if last_remote_refresh.elapsed()
+            >= Duration::from_secs(config.remote_config_refresh_seconds)
+        {
+            remote_flags = refresh_remote_flags(&backend, &remote_flags).await;
+            last_remote_refresh = Instant::now();
+        }
+
+        // Deletions first: cheap, no GPU involved, highest priority.
+        loop {
+            match backend
+                .claim_task(&[DELETE_QUEUE_NAME], &worker_id, DELETE_LEASE_SECONDS)
+                .await
+            {
+                Ok(Some(task)) => {
+                    let success = process_deletion(&backend, &qdrant, &task).await;
+                    let ack = if success {
+                        backend.complete_task(&task.id).await
+                    } else {
+                        backend.fail_task(&task.id, "rag_delete failed", true).await
+                    };
+                    if let Err(error) = ack {
+                        eprintln!("RAG index worker failed to ack delete task: {error}");
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("RAG index worker claim error: {error}");
+                    tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                    break;
+                }
+            }
+        }
+
+        let batch_limit = remote_flags.ai_index_batch_size.max(1) as usize;
+        let mut progressed = false;
+
+        // Coordinator / finalize pass: fan files out into per-model queues,
+        // or finalize files whose model results are all in. Neither phase
+        // loads a heavy model (embedding runs on the resident llama-server),
+        // so no GPU slot is required here.
+        let mut handled = 0usize;
+        while handled < batch_limit {
+            match backend
+                .claim_task(&[INDEX_QUEUE_NAME], &worker_id, TASK_LEASE_SECONDS)
+                .await
+            {
+                Ok(Some(task)) => {
+                    handled += 1;
+                    progressed = true;
+                    let filename = task
+                        .payload
+                        .get("filename")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    println!(
+                        "Worker: Coordinating task {} - {} ({})",
+                        task.id, task.task_type, filename
+                    );
+                    match coordinate_or_finalize(
+                        &config,
+                        &backend,
+                        &ocr_client,
+                        &qdrant,
+                        &embedding_client,
+                        &task,
+                        &remote_flags,
+                    )
+                    .await
+                    {
+                        CoordinationOutcome::Finalized(success) => {
+                            let ack = if success {
+                                backend.complete_task(&task.id).await
+                            } else {
+                                backend.fail_task(&task.id, "rag_index failed", true).await
+                            };
+                            if let Err(error) = ack {
+                                eprintln!(
+                                    "RAG index worker failed to ack task {}: {error}",
+                                    task.id
+                                );
+                            }
+                        }
+                        CoordinationOutcome::SpawnedChildren => {
+                            // The parent is now 'waiting' server-side and
+                            // reactivates when the last child reports in.
+                        }
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("RAG index worker claim error: {error}");
+                    break;
+                }
+            }
+        }
+
+        // Model queues, one model at a time (queue-major batching): claim a
+        // batch, take that queue's GPU slot, process with the model resident,
+        // unload, move on. Only one heavy model occupies the GPU at a time.
+        for model_queue in ["ollama", "yomitoku", "whisper"] {
+            let queue_name = format!("tasks:{model_queue}");
+            let mut batch: Vec<Task> = Vec::new();
+            while batch.len() < batch_limit {
+                match backend
+                    .claim_task(&[queue_name.as_str()], &worker_id, TASK_LEASE_SECONDS)
+                    .await
+                {
+                    Ok(Some(task)) => batch.push(task),
+                    Ok(None) => break,
+                    Err(error) => {
+                        eprintln!("RAG index worker claim error: {error}");
+                        break;
+                    }
+                }
+            }
+            if batch.is_empty() {
+                continue;
+            }
+            progressed = true;
+            println!(
+                "RAG index worker claimed {} {} task(s)",
+                batch.len(),
+                model_queue
+            );
+
+            // Pick an endpoint for this service whose resource group is
+            // free (a group is one physical resource, concurrency 1).
+            let service_endpoints = {
+                let all =
+                    crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
+                let list = crate::common::config::endpoints_for_service(&all, model_queue);
+                if list.is_empty() {
+                    crate::common::config::endpoints_for_service(
+                        &crate::common::config::default_ai_endpoints(),
+                        model_queue,
+                    )
+                } else {
+                    list
+                }
+            };
+            if service_endpoints.is_empty() {
+                eprintln!("No endpoint configured for service {model_queue}; releasing batch");
+                for task in &batch {
+                    let _ = backend
+                        .fail_task(&task.id, "no endpoint configured", true)
+                        .await;
+                }
+                continue;
+            }
+            // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
+            // キューへ返してサービス復帰を待つ (空結果で完了させると
+            // 再インデックスまで直らないため)。機能フラグで無効化されている
+            // 場合はサービスに触れず disabled 結果で完了できるので素通しする。
+            let needs_service = match model_queue {
+                "yomitoku" => remote_flags.yomitoku_ocr_enabled,
+                "ollama" => remote_flags.image_ai_processing_enabled,
+                "whisper" => remote_flags.whisper_transcription_enabled,
+                _ => true,
+            };
+            let service_endpoints = if !needs_service {
+                service_endpoints
+            } else {
+                let mut reachable = Vec::new();
+                for endpoint in &service_endpoints {
+                    if service_reachable(
+                        &embedding_client,
+                        &backend.internal_token,
+                        model_queue,
+                        &endpoint.url,
+                    )
+                    .await
+                    {
+                        reachable.push(endpoint.clone());
+                    }
+                }
+                reachable
+            };
+            if service_endpoints.is_empty() {
+                release_batch(
+                    &backend,
+                    &batch,
+                    &format!("no reachable {model_queue} endpoint"),
+                )
+                .await;
+                continue;
+            }
+            let mut waited = 0u64;
+            let chosen = loop {
+                let mut chosen = None;
+                for endpoint in &service_endpoints {
+                    match backend
+                        .acquire_group_slot(&endpoint.group, &worker_id, TASK_LEASE_SECONDS)
+                        .await
+                    {
+                        Ok(true) => {
+                            chosen = Some(endpoint.clone());
+                            break;
+                        }
+                        Ok(false) => {}
+                        Err(error) => eprintln!("RAG index worker slot error: {error}"),
+                    }
+                }
+                if let Some(chosen) = chosen {
+                    break chosen;
+                }
+                tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                waited += IDLE_POLL_SECONDS;
+                if waited % 60 == 0 {
+                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+                    let _ = backend
+                        .heartbeat_tasks(&ids, &worker_id, TASK_LEASE_SECONDS)
+                        .await;
+                }
+            };
+            println!(
+                "RAG index worker running {} batch on {} (group {})",
+                model_queue, chosen.url, chosen.group
+            );
+
+            // The chosen endpoint's group is one physical resource: evict
+            // whatever another service left resident there first.
+            let batch_flags = {
+                let mut flags = remote_flags.clone();
+                flags.active_group = chosen.group.clone();
+                if model_queue == "ollama" {
+                    flags.ollama_base_url = chosen.url.clone();
+                }
+                flags
+            };
+            unload_group_endpoints(
+                &embedding_client,
+                &backend.internal_token,
+                &batch_flags,
+                &chosen.group,
+            )
+            .await;
+            let batch_ocr_client = if model_queue == "yomitoku" {
+                BackendClient::new(chosen.url.clone(), config.internal_api_token.clone()).ok()
+            } else {
+                None
+            };
+            let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
+            if model_queue == "yomitoku" {
+                // Warm the OCR model while we hold the resource.
+                let _ = batch_ocr_client
+                    .post_json_value("api/ai/load", &json!({}), Duration::from_secs(600))
+                    .await;
+            }
+
+            // Keep leases and the group slot alive while the batch runs.
+            let heartbeat_ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+            let heartbeat_backend = backend.clone();
+            let heartbeat_worker = worker_id.clone();
+            let heartbeat_group = chosen.group.clone();
+            let heartbeat = tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                    let _ = heartbeat_backend
+                        .heartbeat_tasks(&heartbeat_ids, &heartbeat_worker, TASK_LEASE_SECONDS)
+                        .await;
+                    let _ = heartbeat_backend
+                        .acquire_group_slot(&heartbeat_group, &heartbeat_worker, TASK_LEASE_SECONDS)
+                        .await;
+                }
+            });
+
+            match model_queue {
+                "ollama" => {
+                    process_ollama_batch(&backend, &embedding_client, &batch, &batch_flags).await
+                }
+                "yomitoku" => {
+                    process_yomitoku_batch(
+                        &backend,
+                        batch_ocr_client,
+                        &embedding_client,
+                        &chosen.url,
+                        &batch,
+                        &batch_flags,
+                    )
+                    .await
+                }
+                "whisper" => {
+                    process_whisper_batch(
+                        &backend,
+                        &embedding_client,
+                        &chosen.url,
+                        &batch,
+                        &batch_flags,
+                    )
+                    .await;
+                    // Evict the whisper model before handing the resource on.
+                    unload_group_endpoints(
+                        &embedding_client,
+                        &backend.internal_token,
+                        &batch_flags,
+                        &chosen.group,
+                    )
+                    .await;
+                }
+                _ => {}
+            }
+
+            heartbeat.abort();
+            if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
+                eprintln!("RAG index worker failed to release slot: {error}");
+            }
+        }
+
+        if !progressed {
+            tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        build_media_transcript_units_from_text, chunk_text, run_extraction_command,
+        video_frame_timestamps,
+    };
+
+    /// The configured `pdf_to_text_timeout_seconds` / `soffice_timeout_seconds`
+    /// used to be accepted and ignored, so a wedged converter hung the worker
+    /// forever.
+    #[test]
+    fn extraction_command_is_killed_once_it_outlives_its_timeout() {
+        let error = run_extraction_command("sleep", &["30".to_string()], 1)
+            .expect_err("a command over its budget must fail");
+        assert!(error.contains("timed out"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn extraction_command_returns_output_within_its_timeout() {
+        let output =
+            run_extraction_command("echo", &["hello".to_string()], 10).expect("echo must succeed");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "hello");
+    }
+
+    #[test]
+    fn chunk_text_splits_oversized_single_line() {
+        let text = "あ".repeat(5000);
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() >= 3);
+        assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 1800));
+        assert_eq!(chunks.join(""), text);
+    }
+
+    fn emitted_ratio(chunks: &[String], input: &str) -> f64 {
+        let emitted: usize = chunks.iter().map(|chunk| chunk.chars().count()).sum();
+        emitted as f64 / input.chars().count() as f64
+    }
+
+    #[test]
+    fn chunk_text_overlap_is_bounded_for_paragraph_per_line_text() {
+        // 500 字の段落が 1 行ずつ: 旧実装では 18 チャンク / 3.55 倍に退化していた。
+        let text = std::iter::repeat("あ".repeat(500))
+            .take(20)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() <= 8, "chunks={}", chunks.len());
+        assert!(emitted_ratio(&chunks, &text) <= 1.5);
+        assert!(chunks.iter().all(|chunk| chunk.chars().count() <= 2400));
+        // 隣接チャンクは 1 段落分だけ重なる
+        assert!(chunks[1].starts_with(&"あ".repeat(500)));
+    }
+
+    #[test]
+    fn chunk_text_long_lines_do_not_degenerate_into_one_chunk_per_line() {
+        // 900 字/行 × 30 行: 旧実装では 30 チャンク / 3.87 倍。
+        let text = std::iter::repeat("い".repeat(900))
+            .take(30)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() <= 16, "chunks={}", chunks.len());
+        assert!(emitted_ratio(&chunks, &text) <= 1.1);
+        assert_eq!(chunks.concat().replace('\n', ""), text.replace('\n', ""));
+    }
+
+    #[test]
+    fn chunk_text_short_lines_keep_line_overlap() {
+        let text = (0..60)
+            .map(|index| format!("line {index:02} {}", "x".repeat(40)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let chunks = chunk_text(&text, None, 1800, 3);
+        assert!(chunks.len() >= 2);
+        let first_tail = chunks[0].lines().last().unwrap();
+        assert!(
+            chunks[1].contains(first_tail),
+            "3 短行のオーバーラップは維持される"
+        );
+    }
+
+    #[test]
+    fn chunk_text_keeps_short_text_as_one_chunk() {
+        let chunks = chunk_text("こんにちは\n世界", None, 1800, 3);
+        assert_eq!(chunks, vec!["こんにちは\n世界".to_string()]);
+    }
+
+    #[test]
+    fn long_transcript_becomes_multiple_units() {
+        let line = "こんにちは、これは文字起こしのテスト行です。";
+        let text = std::iter::repeat(line)
+            .take(400)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let units = build_media_transcript_units_from_text(
+            "video.webm",
+            Some("/video.webm"),
+            &text,
+            "video",
+            None,
+        );
+        assert!(units.len() > 1);
+        assert!(units
+            .iter()
+            .all(|unit| unit.unit_type == "media_transcript"));
+        // 各ユニットが埋め込みバッチ上限に収まるサイズであること
+        assert!(units
+            .iter()
+            .all(|unit| unit.search_text.chars().count() < 2200));
+        assert_eq!(
+            units[0].metadata.get("chunk_count").and_then(|v| v.as_u64()),
+            Some(units.len() as u64)
+        );
+    }
+
+    #[test]
+    fn short_video_starts_at_the_beginning() {
+        assert_eq!(video_frame_timestamps(Some(4.999), 60), vec![0.0]);
+    }
+
+    #[test]
+    fn five_second_video_starts_at_five_seconds() {
+        assert_eq!(video_frame_timestamps(Some(5.0), 60), vec![5.0]);
+    }
+
+    #[test]
+    fn video_frames_follow_the_configured_interval_after_five_seconds() {
+        assert_eq!(
+            video_frame_timestamps(Some(100.0), 30),
+            vec![5.0, 35.0, 65.0, 95.0]
+        );
+    }
+
+    #[test]
+    fn unknown_duration_falls_back_to_the_first_frame() {
+        assert_eq!(video_frame_timestamps(None, 60), vec![0.0]);
+    }
+}

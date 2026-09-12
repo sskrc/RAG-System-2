@@ -1,0 +1,1001 @@
+//! Speech transcription: the whisper runtime, its server session, and transcript parsing.
+//!
+//! Split out of the former single workers/rag_index_worker.rs (6,628 lines).
+
+use super::*;
+
+pub(super) async fn persist_whisper_run_log(
+    source_path: &Path,
+    wav_path: &Path,
+    json_prefix: &Path,
+    binary: &str,
+    backend: &str,
+    model: &str,
+    threads: usize,
+    max_len: usize,
+    device: &str,
+    status: &ExitStatus,
+    stdout: &str,
+    stderr: &str,
+) {
+    let log_dir = native_log_root().join("whisper-cpp");
+    if let Err(error) = fs::create_dir_all(&log_dir).await {
+        eprintln!(
+            "Failed to create whisper.cpp log directory {:?}: {}",
+            log_dir, error
+        );
+        return;
+    }
+
+    let timestamp = Utc::now();
+    let log_path = log_dir.join(format!(
+        "{}-{}.log",
+        timestamp.format("%Y%m%dT%H%M%S%.3fZ"),
+        Uuid::new_v4()
+    ));
+    let mut file = match fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&log_path)
+        .await
+    {
+        Ok(file) => file,
+        Err(error) => {
+            eprintln!(
+                "Failed to open whisper.cpp log file {:?}: {}",
+                log_path, error
+            );
+            return;
+        }
+    };
+
+    let mut body = String::new();
+    body.push_str(&format!("timestamp: {}\n", timestamp.to_rfc3339()));
+    body.push_str("component: whisper.cpp\n");
+    body.push_str(&format!("source_path: {}\n", source_path.display()));
+    body.push_str(&format!("wav_path: {}\n", wav_path.display()));
+    body.push_str(&format!("json_prefix: {}\n", json_prefix.display()));
+    body.push_str(&format!("binary: {}\n", binary));
+    body.push_str(&format!("backend: {}\n", backend));
+    body.push_str(&format!("model: {}\n", model));
+    body.push_str(&format!("threads: {}\n", threads));
+    body.push_str(&format!("max_len: {}\n", max_len));
+    body.push_str(&format!("device: {}\n", device));
+    body.push_str(&format!("status: {}\n\n", status));
+    body.push_str("stdout:\n");
+    if stdout.trim().is_empty() {
+        body.push_str("<empty>\n");
+    } else {
+        body.push_str(stdout);
+        if !stdout.ends_with('\n') {
+            body.push('\n');
+        }
+    }
+    body.push_str("\nstderr:\n");
+    if stderr.trim().is_empty() {
+        body.push_str("<empty>\n");
+    } else {
+        body.push_str(stderr);
+        if !stderr.ends_with('\n') {
+            body.push('\n');
+        }
+    }
+    body.push('\n');
+
+    if let Err(error) = file.write_all(body.as_bytes()).await {
+        eprintln!(
+            "Failed to write whisper.cpp log file {:?}: {}",
+            log_path, error
+        );
+        return;
+    }
+    let _ = file.flush().await;
+    println!("whisper.cpp run log written to {}", log_path.display());
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct WhisperCandidate {
+    pub(super) bin: String,
+    pub(super) selection: Option<native_binaries::NativeBinarySelection>,
+}
+
+impl WhisperCandidate {
+    pub(super) fn display_label(&self) -> String {
+        self.selection
+            .as_ref()
+            .map(|selection| selection.display_label())
+            .unwrap_or_else(|| self.bin.clone())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WhisperRuntime {
+    pub(super) enabled: bool,
+    pub(super) candidates: Vec<WhisperCandidate>,
+    pub(super) model: Option<String>,
+    pub(super) threads: usize,
+    pub(super) max_len: usize,
+    pub(super) beam_size: usize,
+    pub(super) no_gpu: bool,
+    pub(super) backend_state_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct TranscriptionChunk {
+    pub(super) text: String,
+    pub(super) start: f64,
+    pub(super) end: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct TranscriptionResult {
+    pub(super) text: String,
+    pub(super) language: String,
+    pub(super) provider: String,
+    pub(super) model: String,
+    pub(super) device: String,
+    pub(super) chunks: Vec<TranscriptionChunk>,
+    pub(super) warnings: Vec<String>,
+}
+
+/// Normalize any input media into the mono 16 kHz wav whisper.cpp expects.
+pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
+    let ffmpeg_args = vec![
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-nostdin".to_string(),
+        "-i".to_string(),
+        source_path.to_string_lossy().to_string(),
+        "-ar".to_string(),
+        TRANSCRIPTION_SAMPLE_RATE.to_string(),
+        "-ac".to_string(),
+        "1".to_string(),
+        "-c:a".to_string(),
+        "pcm_s16le".to_string(),
+        wav_path.to_string_lossy().to_string(),
+    ];
+    let ffmpeg_output = Command::new("ffmpeg")
+        .args(&ffmpeg_args)
+        .output()
+        .await
+        .map_err(|error| format!("ffmpeg execution failed: {error}"))?;
+
+    if !ffmpeg_output.status.success() {
+        let stderr = String::from_utf8_lossy(&ffmpeg_output.stderr)
+            .trim()
+            .to_string();
+        return Err(if stderr.is_empty() {
+            "ffmpeg did not produce a normalized wav".to_string()
+        } else {
+            format!("ffmpeg failed: {stderr}")
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn pick_free_port() -> Option<u16> {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .ok()
+        .and_then(|listener| listener.local_addr().ok())
+        .map(|addr| addr.port())
+}
+
+/// A running whisper-server child holding the model for one batch.
+pub(crate) struct WhisperServerSession {
+    pub(super) child: tokio::process::Child,
+    pub(super) base_url: String,
+    pub(super) device_label: String,
+    pub(super) client: reqwest::Client,
+}
+
+impl WhisperServerSession {
+    pub(crate) async fn shutdown(mut self) {
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
+    }
+}
+
+impl WhisperRuntime {
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub(crate) fn model_path(&self) -> Option<String> {
+        self.model.clone()
+    }
+
+    pub(crate) fn from_env() -> Self {
+        let model = prefer_existing_path(
+            env_optional_string("WHISPER_CPP_MODEL")
+                .or_else(|| env_optional_string("AI_TRANSCRIPTION_MODEL_PATH")),
+            native_binaries::whisper_model_path(),
+        );
+
+        // Fallback chain: probe-verified prebuilt bundles first
+        // (CUDA/HIP -> Vulkan -> CPU), then explicitly configured or locally
+        // built binaries.
+        let mut candidates: Vec<WhisperCandidate> = native_binaries::resolve_whisper_candidates()
+            .into_iter()
+            .map(|selection| WhisperCandidate {
+                bin: selection.executable_path.display().to_string(),
+                selection: Some(selection),
+            })
+            .collect();
+        let mut push_bin = |bin: String| {
+            if !candidates.iter().any(|candidate| candidate.bin == bin) {
+                candidates.push(WhisperCandidate {
+                    bin,
+                    selection: None,
+                });
+            }
+        };
+        if let Some(candidate) = env_optional_string("WHISPER_CPP_BIN") {
+            let path = PathBuf::from(&candidate);
+            if path.is_file() {
+                push_bin(path.display().to_string());
+            }
+        }
+        let legacy_bin = native_binaries::whisper_legacy_binary_path();
+        if legacy_bin.exists() {
+            push_bin(legacy_bin.display().to_string());
+        }
+        let local_bin = native_binaries::whisper_local_binary_path();
+        if local_bin.exists() {
+            push_bin(local_bin.display().to_string());
+        }
+        if candidates.is_empty() {
+            candidates.push(WhisperCandidate {
+                bin: DEFAULT_WHISPER_CPP_BIN.to_string(),
+                selection: None,
+            });
+        }
+
+        Self {
+            enabled: model.is_some(),
+            candidates,
+            model,
+            threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
+            max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
+            beam_size: env_usize("WHISPER_CPP_BEAM_SIZE", DEFAULT_WHISPER_CPP_BEAM_SIZE),
+            no_gpu: env_bool("WHISPER_CPP_NO_GPU", false),
+            backend_state_dir: backend_runtime::state_dir_from_env(
+                "WHISPER_CPP_BACKEND_STATE_DIR",
+                Some("GGML_BACKEND_STATE_DIR"),
+            ),
+        }
+    }
+
+    /// Start a whisper-server next to the first usable candidate binary so
+    /// the model is loaded once for a whole batch instead of once per file.
+    pub(crate) async fn start_server(&self) -> Option<WhisperServerSession> {
+        let model = self.model.clone()?;
+        if !Path::new(&model).exists() {
+            return None;
+        }
+        for candidate in &self.candidates {
+            let server_bin = Path::new(&candidate.bin).parent()?.join("whisper-server");
+            if !server_bin.is_file() {
+                continue;
+            }
+            let Some(port) = pick_free_port() else {
+                return None;
+            };
+            let mut command = Command::new(&server_bin);
+            command.args([
+                "-m",
+                &model,
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "-l",
+                "auto",
+                "-ml",
+                &self.max_len.to_string(),
+                "-bs",
+                &self.beam_size.to_string(),
+                "-t",
+                &self.threads.to_string(),
+            ]);
+            if self.no_gpu {
+                command.arg("-ng");
+            }
+            if let Some(state_dir) = self.backend_state_dir.as_ref() {
+                command.env("GGML_BACKEND_STATE_DIR", state_dir);
+            }
+            command
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            let mut child = match command.spawn() {
+                Ok(child) => child,
+                Err(error) => {
+                    eprintln!(
+                        "whisper-server: {} failed to start: {error}; trying next backend",
+                        candidate.display_label()
+                    );
+                    continue;
+                }
+            };
+            let client = reqwest::Client::new();
+            let base_url = format!("http://127.0.0.1:{port}");
+            let mut ready = false;
+            for _ in 0..240 {
+                if let Ok(Some(status)) = child.try_wait() {
+                    eprintln!(
+                        "whisper-server: {} exited during startup with {status}",
+                        candidate.display_label()
+                    );
+                    break;
+                }
+                if let Ok(response) = client
+                    .get(&base_url)
+                    .timeout(Duration::from_secs(2))
+                    .send()
+                    .await
+                {
+                    if response.status().is_success() || response.status().is_client_error() {
+                        ready = true;
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            if ready {
+                println!(
+                    "whisper-server ready on {base_url} ({})",
+                    candidate.display_label()
+                );
+                return Some(WhisperServerSession {
+                    child,
+                    base_url,
+                    device_label: candidate.display_label(),
+                    client,
+                });
+            }
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+        }
+        None
+    }
+
+    pub(crate) async fn transcribe_via_server(
+        &self,
+        session: &WhisperServerSession,
+        source_path: &Path,
+    ) -> Result<TranscriptionResult, String> {
+        let model = self
+            .model
+            .clone()
+            .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
+        let workspace = TempWorkspace::new("rag-whisper-srv");
+        let wav_path = workspace.dir.join("input.wav");
+        resample_to_transcription_wav(source_path, &wav_path).await?;
+        let wav_bytes = fs::read(&wav_path)
+            .await
+            .map_err(|error| format!("failed to read normalized wav: {error}"))?;
+        drop(workspace);
+
+        let part = reqwest::multipart::Part::bytes(wav_bytes)
+            .file_name("input.wav")
+            .mime_str("audio/wav")
+            .map_err(|error| error.to_string())?;
+        let form = reqwest::multipart::Form::new()
+            .part("file", part)
+            .text("response_format", "verbose_json")
+            .text("temperature", "0.0")
+            .text("beam_size", self.beam_size.to_string())
+            .text("best_of", self.beam_size.to_string());
+        let response = session
+            .client
+            .post(format!("{}/inference", session.base_url))
+            .multipart(form)
+            .timeout(Duration::from_secs(1800))
+            .send()
+            .await
+            .map_err(|error| format!("whisper-server request failed: {error}"))?;
+        let status = response.status();
+        let payload: Value = response
+            .json()
+            .await
+            .map_err(|error| format!("whisper-server returned invalid JSON: {error}"))?;
+        if !status.is_success() {
+            return Err(format!("whisper-server failed: HTTP {status}: {payload}"));
+        }
+        if let Some(error) = payload.get("error").and_then(Value::as_str) {
+            return Err(format!("whisper-server failed: {error}"));
+        }
+
+        let chunks = extract_transcription_chunks(&payload);
+        let language = payload
+            .get("language")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let text = extract_transcription_text(&payload, &chunks, &language);
+        Ok(TranscriptionResult {
+            text,
+            language,
+            provider: "whisper.cpp".to_string(),
+            model,
+            device: session.device_label.clone(),
+            chunks,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Device the given run actually used. The process output is the most
+    /// reliable signal (ggml prints which backend devices it initialized);
+    /// the state dir works when the binaries were built with the backend
+    /// state patch. A GPU bundle whose run shows no GPU marker fell back to
+    /// CPU inside ggml.
+    pub(super) fn runtime_device(&self, run_output: &str) -> String {
+        if self.no_gpu {
+            return "cpu".to_string();
+        }
+
+        if let Some(label) = backend_runtime::backend_label_from_process_output(run_output) {
+            return label;
+        }
+
+        if let Some(state_dir) = self.backend_state_dir.as_ref() {
+            if let Some(label) = backend_runtime::selected_backend_label_from_state_dir(state_dir) {
+                return label;
+            }
+        }
+
+        "cpu".to_string()
+    }
+
+    pub(crate) async fn transcribe_media_file(
+        &self,
+        source_path: &Path,
+        _filename: &str,
+        _media_kind: &str,
+    ) -> Result<TranscriptionResult, String> {
+        if !self.enabled {
+            return Err("whisper.cpp model is not configured".to_string());
+        }
+
+        let model = self
+            .model
+            .clone()
+            .ok_or_else(|| "whisper.cpp model is not configured".to_string())?;
+        if !Path::new(&model).exists() {
+            return Err(format!("whisper.cpp model not found: {model}"));
+        }
+
+        let workspace = TempWorkspace::new("rag-whisper");
+        let wav_path = workspace.dir.join("input.wav");
+        let json_prefix = workspace.dir.join("transcript");
+
+        resample_to_transcription_wav(source_path, &wav_path).await?;
+
+        let whisper_args = vec![
+            "-m".to_string(),
+            model.clone(),
+            "-f".to_string(),
+            wav_path.to_string_lossy().to_string(),
+            "-l".to_string(),
+            "auto".to_string(),
+            "-ojf".to_string(),
+            "-of".to_string(),
+            json_prefix.to_string_lossy().to_string(),
+            "-ml".to_string(),
+            self.max_len.to_string(),
+            "-bs".to_string(),
+            self.beam_size.to_string(),
+            "-t".to_string(),
+            self.threads.to_string(),
+        ];
+
+        // Try each candidate binary in fallback order
+        // (CUDA/HIP -> Vulkan -> CPU); a broken GPU stack must not make
+        // transcription fail while a CPU build is available.
+        let mut errors: Vec<String> = Vec::new();
+        let mut succeeded: Option<(WhisperCandidate, String)> = None;
+        for candidate in &self.candidates {
+            let mut command = Command::new(&candidate.bin);
+            command.args(&whisper_args);
+            if let Some(state_dir) = self.backend_state_dir.as_ref() {
+                command.env("GGML_BACKEND_STATE_DIR", state_dir);
+            }
+            if self.no_gpu {
+                command.arg("-ng");
+            }
+            let completed = match run_command_with_live_logging(&mut command, "whisper.cpp").await {
+                Ok(completed) => completed,
+                Err(error) => {
+                    eprintln!(
+                        "whisper.cpp: {} failed to start: {error}; trying next backend",
+                        candidate.display_label()
+                    );
+                    errors.push(format!("{}: {error}", candidate.display_label()));
+                    continue;
+                }
+            };
+            let stdout_text = String::from_utf8_lossy(&completed.stdout).to_string();
+            let stderr_text = String::from_utf8_lossy(&completed.stderr).to_string();
+            let run_output = format!("{stdout_text}\n{stderr_text}");
+            let backend_label = self.runtime_device(&run_output);
+            persist_whisper_run_log(
+                source_path,
+                &wav_path,
+                &json_prefix,
+                &candidate.display_label(),
+                &backend_label,
+                &model,
+                self.threads,
+                self.max_len,
+                &backend_label,
+                &completed.status,
+                &stdout_text,
+                &stderr_text,
+            )
+            .await;
+
+            if completed.status.success() {
+                succeeded = Some((candidate.clone(), run_output));
+                break;
+            }
+
+            let stderr = stderr_text.trim().to_string();
+            let stdout = stdout_text.trim().to_string();
+            let detail = if !stderr.is_empty() {
+                stderr
+            } else if !stdout.is_empty() {
+                stdout
+            } else {
+                format!("whisper.cpp exited with {}", completed.status)
+            };
+            eprintln!(
+                "whisper.cpp: {} failed: {}; trying next backend",
+                candidate.display_label(),
+                detail.chars().take(300).collect::<String>()
+            );
+            errors.push(format!("{}: {detail}", candidate.display_label()));
+        }
+
+        let Some((_used_candidate, run_output)) = succeeded else {
+            return Err(if errors.is_empty() {
+                "whisper.cpp did not run".to_string()
+            } else {
+                format!(
+                    "whisper.cpp failed on every backend: {}",
+                    errors.join(" | ")
+                )
+            });
+        };
+
+        let json_path = json_prefix.with_extension("json");
+        let raw = fs::read_to_string(&json_path)
+            .await
+            .map_err(|error| format!("whisper.cpp JSON output missing: {error}"))?;
+        let payload: Value = serde_json::from_str(&raw)
+            .map_err(|error| format!("failed to parse whisper.cpp JSON: {error}"))?;
+        let chunks = extract_transcription_chunks(&payload);
+        let language = payload
+            .get("language")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                payload
+                    .get("result")
+                    .and_then(Value::as_object)
+                    .and_then(|result| result.get("language"))
+                    .and_then(Value::as_str)
+            })
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let text = extract_transcription_text(&payload, &chunks, &language);
+
+        drop(workspace);
+        Ok(TranscriptionResult {
+            text,
+            language,
+            provider: "whisper.cpp".to_string(),
+            model,
+            device: self.runtime_device(&run_output),
+            chunks,
+            warnings: Vec::new(),
+        })
+    }
+}
+
+pub(super) fn parse_timestamp_string(value: &str) -> Option<f64> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = trimmed.parse::<f64>() {
+        return Some(parsed);
+    }
+
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"^(?:(\d+):)?(\d+):(\d+)(?:[.,](\d+))?$").expect("valid timestamp regex")
+    });
+    let caps = re.captures(trimmed)?;
+    let hours = caps
+        .get(1)
+        .and_then(|m| m.as_str().parse::<u64>().ok())
+        .unwrap_or(0);
+    let minutes = caps.get(2)?.as_str().parse::<u64>().ok()?;
+    let seconds = caps.get(3)?.as_str().parse::<u64>().ok()?;
+    let fraction = caps.get(4).map(|m| m.as_str()).unwrap_or("");
+    let frac = if fraction.is_empty() {
+        0.0
+    } else {
+        format!("0.{fraction}").parse::<f64>().ok()?
+    };
+    Some((hours * 3600 + minutes * 60 + seconds) as f64 + frac)
+}
+
+pub(super) fn parse_timestamp_value(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => parse_timestamp_string(text),
+        _ => None,
+    }
+}
+
+pub(super) fn parse_offset_value(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64().map(|value| value / 1000.0),
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            if let Ok(parsed) = trimmed.parse::<f64>() {
+                return Some(if parsed > 1000.0 {
+                    parsed / 1000.0
+                } else {
+                    parsed
+                });
+            }
+            parse_timestamp_string(trimmed)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn extract_transcription_chunks(payload: &Value) -> Vec<TranscriptionChunk> {
+    let entries = payload
+        .get("transcription")
+        .and_then(Value::as_array)
+        .or_else(|| payload.get("segments").and_then(Value::as_array))
+        .or_else(|| payload.get("chunks").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default();
+
+    let mut chunks = Vec::new();
+    for entry in entries {
+        let Some(entry_obj) = entry.as_object() else {
+            continue;
+        };
+        let text = entry_obj
+            .get("text")
+            .or_else(|| entry_obj.get("word"))
+            .or_else(|| entry_obj.get("token"))
+            .or_else(|| entry_obj.get("segment"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let mut start = None;
+        let mut end = None;
+        if let Some(timestamps) = entry_obj.get("timestamps").and_then(Value::as_object) {
+            start = timestamps
+                .get("from")
+                .or_else(|| timestamps.get("start"))
+                .and_then(parse_timestamp_value);
+            end = timestamps
+                .get("to")
+                .or_else(|| timestamps.get("end"))
+                .and_then(parse_timestamp_value);
+        }
+        if start.is_none() || end.is_none() {
+            if let Some(offsets) = entry_obj.get("offsets").and_then(Value::as_object) {
+                if start.is_none() {
+                    start = offsets
+                        .get("from")
+                        .or_else(|| offsets.get("start"))
+                        .and_then(parse_offset_value);
+                }
+                if end.is_none() {
+                    end = offsets
+                        .get("to")
+                        .or_else(|| offsets.get("end"))
+                        .and_then(parse_offset_value);
+                }
+            }
+        }
+        // HF-style "timestamp" arrays and top-level "start"/"end" (e.g.
+        // whisper-server verbose_json segments) are in seconds, not
+        // milliseconds — parse_offset_value would divide them by 1000.
+        if start.is_none() || end.is_none() {
+            if let Some(timestamp) = entry_obj.get("timestamp").and_then(Value::as_array) {
+                if timestamp.len() >= 2 {
+                    if start.is_none() {
+                        start = timestamp.first().and_then(parse_timestamp_value);
+                    }
+                    if end.is_none() {
+                        end = timestamp.get(1).and_then(parse_timestamp_value);
+                    }
+                }
+            }
+        }
+        if start.is_none() || end.is_none() {
+            if start.is_none() {
+                start = entry_obj.get("start").and_then(parse_timestamp_value);
+            }
+            if end.is_none() {
+                end = entry_obj.get("end").and_then(parse_timestamp_value);
+            }
+        }
+        let Some(mut start) = start else {
+            continue;
+        };
+        let Some(mut end) = end else {
+            continue;
+        };
+        if end < start {
+            std::mem::swap(&mut start, &mut end);
+        }
+        chunks.push(TranscriptionChunk { text, start, end });
+    }
+    chunks
+}
+
+/// True when a decode collapsed into a repetition loop (e.g. whisper-server
+/// hallucinating the same phrase for every window of a song): many chunks
+/// but almost no distinct texts. Choruses legitimately repeat lines, so the
+/// threshold is deliberately low.
+pub(crate) fn transcription_looks_degenerate(result: &TranscriptionResult) -> bool {
+    let texts: Vec<&str> = result
+        .chunks
+        .iter()
+        .map(|chunk| chunk.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    if texts.len() < 8 {
+        return false;
+    }
+    let unique: std::collections::HashSet<&str> = texts.iter().copied().collect();
+    (unique.len() as f64) < (texts.len() as f64) * 0.3
+}
+
+pub(super) fn is_cjk_language(language: &str) -> bool {
+    matches!(
+        language.trim().to_ascii_lowercase().as_str(),
+        "ja" | "zh" | "zh-cn" | "zh-tw" | "zh-hans" | "zh-hant" | "ko"
+    )
+}
+
+pub(super) fn extract_transcription_text(
+    payload: &Value,
+    chunks: &[TranscriptionChunk],
+    language: &str,
+) -> String {
+    for key in ["text", "transcript"] {
+        if let Some(text) = payload.get(key).and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    if let Some(result) = payload.get("result").and_then(Value::as_object) {
+        if let Some(text) = result.get("text").and_then(Value::as_str) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+
+    for key in ["transcription", "segments", "chunks"] {
+        if let Some(entries) = payload.get(key).and_then(Value::as_array) {
+            let texts = entries
+                .iter()
+                .filter_map(|entry| entry.as_object())
+                .map(|entry| {
+                    entry
+                        .get("text")
+                        .or_else(|| entry.get("word"))
+                        .or_else(|| entry.get("token"))
+                        .or_else(|| entry.get("segment"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                })
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>();
+            if !texts.is_empty() {
+                if is_cjk_language(language) {
+                    return texts.join("");
+                }
+                let combined = texts.join("");
+                if combined.chars().any(|ch| {
+                    matches!(ch, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+                }) && texts.iter().all(|text| !text.chars().any(char::is_whitespace))
+                {
+                    return combined;
+                }
+                return texts.join(" ");
+            }
+        }
+    }
+
+    let texts = chunks
+        .iter()
+        .map(|chunk| chunk.text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>();
+    if texts.is_empty() {
+        return String::new();
+    }
+
+    if is_cjk_language(language) {
+        return texts.join("");
+    }
+
+    let combined = texts.join("");
+    if combined.chars().any(|ch| {
+        matches!(ch, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+    }) && texts.iter().all(|text| !text.chars().any(char::is_whitespace))
+    {
+        return combined;
+    }
+
+    texts.join(" ")
+}
+
+/// Send one media file to the standalone whisper service.
+pub(super) async fn transcribe_via_whisper_service(
+    http: &reqwest::Client,
+    token: &Option<String>,
+    service_url: &str,
+    media_path: &Path,
+    filename: &str,
+) -> Result<TranscriptionResult, String> {
+    let file = tokio::fs::File::open(media_path)
+        .await
+        .map_err(|error| format!("failed to open media file: {error}"))?;
+    let stream = tokio_util::io::ReaderStream::new(file);
+    let part = reqwest::multipart::Part::stream(reqwest::Body::wrap_stream(stream))
+        .file_name(filename.to_string());
+    let form = reqwest::multipart::Form::new().part("file", part);
+    let mut request = http
+        .post(format!(
+            "{}/api/ai/transcribe",
+            service_url.trim_end_matches('/')
+        ))
+        .multipart(form)
+        .timeout(Duration::from_secs(3600));
+    if let Some(token) = token {
+        request = request.header("X-Internal-Token", token);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| format!("whisper service request failed: {error}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("whisper service failed: HTTP {status}: {body}"));
+    }
+    response
+        .json::<TranscriptionResult>()
+        .await
+        .map_err(|error| format!("whisper service returned invalid JSON: {error}"))
+}
+
+/// Transcribe every claimed whisper task through the standalone whisper
+/// service (it keeps the model resident for the whole batch and evicts it
+/// on the trailing unload).
+pub(super) async fn process_whisper_batch(
+    backend: &BackendClient,
+    ollama_client: &reqwest::Client,
+    service_url: &str,
+    tasks: &[Task],
+    remote_flags: &RemoteFlags,
+) {
+    for (index, task) in tasks.iter().enumerate() {
+        // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        if remote_flags.whisper_transcription_enabled
+            && !service_reachable(
+                ollama_client,
+                &backend.internal_token,
+                "whisper",
+                service_url,
+            )
+            .await
+        {
+            release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
+            return;
+        }
+        let (file_uuid, filename, path) = child_payload_fields(task);
+        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
+        let ext = file_ext_lower(&filename);
+        let suffix = if ext.is_empty() {
+            ".bin".to_string()
+        } else {
+            format!(".{ext}")
+        };
+        let started_at = Instant::now();
+        let result = match backend
+            .download_to_temp(
+                &format!("files/{file_uuid}"),
+                &suffix,
+                Duration::from_secs(300),
+            )
+            .await
+        {
+            Ok(Some(temp_path)) => {
+                let outcome = transcribe_via_whisper_service(
+                    ollama_client,
+                    &backend.internal_token,
+                    service_url,
+                    &temp_path,
+                    &filename,
+                )
+                .await;
+                let _ = fs::remove_file(&temp_path).await;
+                match outcome {
+                    Ok(transcription) => {
+                        log_index_event(
+                            backend,
+                            "TRANSCRIBE",
+                            Some(&file_uuid),
+                            Some(&filename),
+                            path.as_deref(),
+                            Some(&task.id),
+                            Some("transcribe"),
+                            0,
+                            Some(&format!(
+                                "duration_ms={}; provider={}; model={}; device={}; text_chars={}",
+                                elapsed_ms(&started_at),
+                                transcription.provider,
+                                transcription.model,
+                                transcription.device,
+                                transcription.text.chars().count()
+                            )),
+                        )
+                        .await;
+                        json!({"transcription": transcription})
+                    }
+                    Err(error) => {
+                        log_index_event(
+                            backend,
+                            "ERROR",
+                            Some(&file_uuid),
+                            Some(&filename),
+                            path.as_deref(),
+                            Some(&task.id),
+                            Some("transcribe"),
+                            1,
+                            Some(&format!(
+                                "duration_ms={}; transcription failed: {error}",
+                                elapsed_ms(&started_at)
+                            )),
+                        )
+                        .await;
+                        json!({"error": error})
+                    }
+                }
+            }
+            _ => json!({"error": "failed to download media for transcription"}),
+        };
+        if let Err(error) = backend.complete_child(&task.id, &result).await {
+            eprintln!("RAG index worker failed to report whisper result: {error}");
+        }
+    }
+}

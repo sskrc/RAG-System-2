@@ -1,0 +1,1136 @@
+//! The ingestion pipeline proper: the modality dispatch and the shared finalize step.
+//!
+//! Split out of the former single workers/rag_index_worker.rs (6,628 lines).
+
+use super::*;
+
+pub(super) async fn process_ingestion(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    qdrant: &QdrantClient,
+    embedding_client: &reqwest::Client,
+    task: &Task,
+    remote_flags: &RemoteFlags,
+    precomputed: Option<PrecomputedMedia>,
+) -> bool {
+    let mut precomputed = precomputed.unwrap_or_default();
+    let task_id = task.id.as_str();
+    let payload = task.payload.as_object().cloned().unwrap_or_default();
+    let file_uuid = payload
+        .get("uuid")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let task_filename = payload
+        .get("filename")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let task_path = payload
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(normalize_virtual_path);
+
+    let Some(file_uuid) = file_uuid else {
+        log_index_event(
+            backend,
+            "ERROR",
+            None,
+            Some(&task_filename),
+            task_path.as_deref(),
+            Some(task_id),
+            None,
+            1,
+            Some("missing uuid in task payload"),
+        )
+        .await;
+        return false;
+    };
+
+    let resolved = match backend.resolve_virtual_metadata(&file_uuid).await {
+        Ok(Some(value)) => value,
+        Ok(None) => {
+            // The file was deleted while the task sat in the queue: nothing
+            // to index. Clean up any stale vectors and complete the task
+            // instead of retrying.
+            let _ = qdrant.delete_by_uuid(&file_uuid).await;
+            log_index_event(
+                backend,
+                "SKIPPED",
+                Some(&file_uuid),
+                Some(&task_filename),
+                task_path.as_deref(),
+                Some(task_id),
+                None,
+                0,
+                Some("file no longer exists; skipping index"),
+            )
+            .await;
+            return true;
+        }
+        Err(error) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(&file_uuid),
+                Some(&task_filename),
+                task_path.as_deref(),
+                Some(task_id),
+                None,
+                1,
+                Some(&error),
+            )
+            .await;
+            return false;
+        }
+    };
+
+    let filename = resolved.filename;
+    let path = resolved.path;
+    log_index_event(
+        backend,
+        "PATH_RESOLVE",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        None,
+        0,
+        Some("path_source=backend_metadata"),
+    )
+    .await;
+
+    if !remote_flags.ai_processing_enabled {
+        log_index_event(
+            backend,
+            "SKIP",
+            Some(&file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            None,
+            0,
+            Some("ai_processing_enabled=false"),
+        )
+        .await;
+        return true;
+    }
+
+    log_index_event(
+        backend,
+        "START",
+        Some(&file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        None,
+        0,
+        None,
+    )
+    .await;
+    backend
+        .push_summary_event(
+            &file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "fetching",
+            }),
+        )
+        .await;
+
+    let ext = file_ext_lower(&filename);
+    let is_text = is_text_extension(&ext) || ext.is_empty();
+    let is_document = is_document_extension(&ext);
+    let is_image = media_types::media_kind_for_name(&filename) == Some("image");
+    let ctx = IngestionContext {
+        config,
+        backend,
+        ocr_client,
+        embedding_client,
+        remote_flags,
+        task_id,
+        file_uuid: &file_uuid,
+        filename: &filename,
+        path: &path,
+        ext: &ext,
+    };
+
+    let outcome = if is_image {
+        build_image_modality(&ctx, &mut precomputed).await
+    } else if is_text {
+        build_text_modality(&ctx).await
+    } else if is_document {
+        build_document_modality(&ctx).await
+    } else {
+        build_media_modality(&ctx, &mut precomputed).await
+    };
+    // `None` means the branch already logged its own ERROR.
+    let Some(ModalityOutcome { units, stage }) = outcome else {
+        return false;
+    };
+
+    finalize_units(&ctx, qdrant, units, stage).await
+}
+
+/// Everything after the modality branches: embed, check the vector dimension,
+/// build points, replace the file's vectors in Qdrant, and push the summary.
+///
+/// All four modalities converge here, which is why this is not folded into any
+/// one of them. `stage` is the branch that produced `units`, and is echoed in
+/// every log line so a failure here still says which pipeline it came from.
+pub(super) async fn finalize_units(
+    ctx: &IngestionContext<'_>,
+    qdrant: &QdrantClient,
+    units: Vec<IndexUnit>,
+    stage: &str,
+) -> bool {
+    let IngestionContext {
+        config,
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
+    if units.is_empty() {
+        // Empty files (e.g. a freshly created blank .txt) legitimately
+        // produce no units: retrying cannot change that, and the next
+        // FileModified re-enqueues once content exists. Drop any stale
+        // vectors so a file that was emptied stops matching its old text.
+        let _ = qdrant.delete_by_uuid(file_uuid).await;
+        log_index_event(
+            backend,
+            "SKIPPED",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some(stage),
+            0,
+            Some("no indexable content (empty file); skipping index"),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "completed",
+                    "stage": stage,
+                    "message": "No indexable content (empty file)",
+                }),
+            )
+            .await;
+        return true;
+    }
+
+    let mut unit_types = std::collections::BTreeMap::<String, usize>::new();
+    for unit in &units {
+        *unit_types.entry(unit.unit_type.clone()).or_default() += 1;
+    }
+
+    backend
+        .push_summary_event(
+            file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "embedding",
+            }),
+        )
+        .await;
+    log_index_event(
+        backend,
+        "EMBED",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some("embed"),
+        0,
+        Some(&format!(
+            "units={}; unit_types={}; embedding_provider={}; embedding_model={}",
+            units.len(),
+            serde_json::to_string(&unit_types).unwrap_or_else(|_| "{}".to_string()),
+            config.embedding.provider_id(),
+            config.embedding.model_id(),
+        )),
+    )
+    .await;
+
+    let embedding_inputs = units
+        .iter()
+        .map(|unit| unit_embedding_text(unit, filename, Some(path)))
+        .collect::<Vec<_>>();
+    let embeddings = match config.embedding.embed_texts(&embedding_inputs).await {
+        Ok(embeddings) => embeddings,
+        Err(error) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some("embed"),
+                1,
+                Some(&error),
+            )
+            .await;
+            backend
+                .push_summary_event(
+                    file_uuid,
+                    json!({
+                        "status": "error",
+                        "stage": "embedding",
+                        "message": error,
+                    }),
+                )
+                .await;
+            return false;
+        }
+    };
+
+    if embeddings.len() != units.len() {
+        let error = format!(
+            "embedding count mismatch: units={} embeddings={}",
+            units.len(),
+            embeddings.len()
+        );
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("embed"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "embedding",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+    let mut points = Vec::new();
+    for (index, (unit, vector)) in units.iter().zip(embeddings.iter()).enumerate() {
+        let mut payload = Map::new();
+        // Qdrant payload stays filename-centric; the current path is resolved
+        // from backend metadata at search/report time so renames do not leave
+        // stale paths behind in the vector index.
+        payload.insert("schema_version".to_string(), Value::from(5));
+        payload.insert("uuid".to_string(), Value::String(file_uuid.to_string()));
+        payload.insert("filename".to_string(), Value::String(filename.to_string()));
+        payload.insert("unit_index".to_string(), Value::from(index as i64));
+        payload.insert(
+            "unit_type".to_string(),
+            Value::String(unit.unit_type.clone()),
+        );
+        payload.insert("modality".to_string(), Value::String(unit.modality.clone()));
+        payload.insert(
+            "source_text".to_string(),
+            Value::String(trim_for_payload(&unit.source_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "display_text".to_string(),
+            Value::String(trim_for_payload(
+                &unit.display_text,
+                TEXT_PAYLOAD_TRIM_LIMIT,
+            )),
+        );
+        payload.insert(
+            "summary".to_string(),
+            Value::String(trim_for_payload(&unit.summary, 1000)),
+        );
+        payload.insert(
+            "search_text".to_string(),
+            Value::String(trim_for_payload(&unit.search_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "search_role".to_string(),
+            Value::String(unit.search_role.clone()),
+        );
+        payload.insert("timestamp".to_string(), Value::from(now));
+        for (key, value) in &unit.metadata {
+            payload.insert(key.clone(), value.clone());
+        }
+        points.push(json!({
+            "id": make_point_id(file_uuid, index, &unit.unit_type),
+            "vector": vector,
+            "payload": payload,
+        }));
+    }
+
+    // The file may have been deleted while the models were working on it;
+    // re-check just before the vectors land so we never leave orphaned
+    // points for a file that no longer exists.
+    match backend.resolve_virtual_metadata(file_uuid).await {
+        Ok(None) => {
+            let _ = qdrant.delete_by_uuid(file_uuid).await;
+            log_index_event(
+                backend,
+                "SKIPPED",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some("upsert"),
+                0,
+                Some("file was deleted during indexing; dropping results"),
+            )
+            .await;
+            return true;
+        }
+        Ok(Some(_)) | Err(_) => {}
+    }
+
+    log_index_event(
+        backend,
+        "UPSERT",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some("upsert"),
+        0,
+        Some(&format!(
+            "collection={}; points={}",
+            config.collection_name,
+            points.len()
+        )),
+    )
+    .await;
+    if let Err(error) = qdrant.delete_by_uuid(file_uuid).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("delete"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "delete",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+    if let Err(error) = qdrant.upsert_points(&points).await {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("upsert"),
+            1,
+            Some(&error),
+        )
+        .await;
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "error",
+                    "stage": "upsert",
+                    "message": error,
+                }),
+            )
+            .await;
+        return false;
+    }
+
+    log_index_event(
+        backend,
+        "UPSERT_DONE",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some("upsert"),
+        0,
+        Some(&format!(
+            "collection={}; points={}",
+            config.collection_name,
+            points.len()
+        )),
+    )
+    .await;
+
+    let mut final_summary = units
+        .iter()
+        .filter(|unit| !unit.summary.trim().is_empty())
+        .map(|unit| unit.summary.trim().to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if final_summary.trim().is_empty() && !units.is_empty() {
+        final_summary = normalize_whitespace(&units[0].source_text)
+            .chars()
+            .take(500)
+            .collect::<String>();
+    }
+    if final_summary.trim().is_empty() {
+        final_summary = "Indexed.".to_string();
+    }
+
+    backend
+        .push_summary_event(
+            file_uuid,
+            json!({
+                "status": "completed",
+                "summary": final_summary,
+                "units": units.len(),
+            }),
+        )
+        .await;
+    log_index_event(
+        backend,
+        "COMPLETE",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some("complete"),
+        0,
+        Some(&format!(
+            "units={}; unit_types={}; summary_chars={}",
+            units.len(),
+            serde_json::to_string(&unit_types).unwrap_or_else(|_| "{}".to_string()),
+            final_summary.chars().count(),
+        )),
+    )
+    .await;
+    true
+}
+
+/// The values every modality branch of [`process_ingestion`] reads.
+///
+/// Bundled rather than passed one by one: the branches need ten of them, and
+/// several are `&str` of the same shape (`file_uuid` / `filename` / `path` /
+/// `ext`), which positional arguments would let a future edit silently swap.
+pub(super) struct IngestionContext<'a> {
+    pub(super) config: &'a RuntimeConfig,
+    pub(super) backend: &'a BackendClient,
+    pub(super) ocr_client: &'a BackendClient,
+    pub(super) embedding_client: &'a reqwest::Client,
+    pub(super) remote_flags: &'a RemoteFlags,
+    pub(super) task_id: &'a str,
+    pub(super) file_uuid: &'a str,
+    pub(super) filename: &'a str,
+    pub(super) path: &'a str,
+    pub(super) ext: &'a str,
+}
+
+/// What a modality branch produced.
+///
+/// `stage` is where the branch stopped, and is reported in every later log
+/// line. The lazily-fetched media metadata stays inside the branch that needs
+/// it — nothing after the dispatch reads it.
+pub(super) struct ModalityOutcome {
+    pub(super) units: Vec<IndexUnit>,
+    pub(super) stage: &'static str,
+}
+
+/// A branch returns `None` only after it has already logged an `ERROR`
+/// `log_index_event`; the caller turns that into a failed task without
+/// logging a second time. Nothing else may produce `None`.
+pub(super) type ModalityResult = Option<ModalityOutcome>;
+
+pub(super) async fn build_image_modality(
+    ctx: &IngestionContext<'_>,
+    precomputed: &mut PrecomputedMedia,
+) -> ModalityResult {
+    let IngestionContext {
+        backend,
+        ocr_client,
+        embedding_client,
+        remote_flags,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ..
+    } = *ctx;
+    let mut media_metadata: Option<Value> = None;
+    let mut stage = "fetch";
+    let units = {
+        let precomputed_image = precomputed.image.take();
+        let caption_selection = if let Some(pre) = precomputed_image.as_ref() {
+            pre.caption_selection.clone()
+        } else if remote_flags.image_ai_processing_enabled {
+            select_caption_model(
+                embedding_client,
+                &remote_flags.ollama_base_url,
+                &remote_flags.ollama_chat_model,
+                &remote_flags.ollama_vision_model,
+            )
+            .await
+        } else {
+            CaptionModelSelection {
+                model: None,
+                warnings: Vec::new(),
+            }
+        };
+        let caption_enabled = caption_selection.model.is_some();
+        let ocr_enabled = remote_flags.yomitoku_ocr_enabled;
+        if !caption_enabled && !ocr_enabled {
+            log_index_event(
+                backend,
+                "METADATA_ONLY",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some("image"),
+                0,
+                Some("path-only image indexing"),
+            )
+            .await;
+            vec![build_path_only_unit(filename, Some(path), "image")]
+        } else {
+            stage = "analyze";
+            backend
+                .push_summary_event(
+                    file_uuid,
+                    json!({
+                        "status": "generating",
+                        "stage": "analyzing",
+                    }),
+                )
+                .await;
+            log_index_event(
+                backend,
+                "ANALYZE",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some(stage),
+                0,
+                Some(&format!(
+                    "caption_generation={}; ocr_generation={}",
+                    if caption_enabled {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    },
+                    if ocr_enabled { "enabled" } else { "disabled" }
+                )),
+            )
+            .await;
+            if media_metadata.is_none() {
+                media_metadata = match backend.get_media_metadata(&file_uuid).await {
+                    Ok(value) => value,
+                    Err(error) => {
+                        eprintln!("Image metadata fetch failed for {}: {}", filename, error);
+                        None
+                    }
+                };
+            }
+            build_image_units(
+                backend,
+                ocr_client,
+                embedding_client,
+                file_uuid,
+                filename,
+                Some(path),
+                task_id,
+                remote_flags,
+                media_metadata.as_ref(),
+                &caption_selection,
+                precomputed_image,
+            )
+            .await
+        }
+    };
+    Some(ModalityOutcome { units, stage })
+}
+
+pub(super) async fn build_text_modality(ctx: &IngestionContext<'_>) -> ModalityResult {
+    let IngestionContext {
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ext,
+        ..
+    } = *ctx;
+    let stage = "chunk";
+    let units = {
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "generating",
+                    "stage": "chunking",
+                }),
+            )
+            .await;
+        log_index_event(
+            backend,
+            "CHUNK",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some(stage),
+            0,
+            Some(&format!(
+                "extension={}",
+                if ext.is_empty() { "none" } else { ext }
+            )),
+        )
+        .await;
+        match backend
+            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(120))
+            .await
+        {
+            Ok(Some((bytes, content_type))) => {
+                let text = decode_text_bytes(&bytes, &content_type, None);
+                build_text_units_from_text(
+                    filename,
+                    Some(path),
+                    &text,
+                    "text",
+                    "text",
+                    "native",
+                    &[],
+                )
+            }
+            Ok(None) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("failed to fetch text bytes"),
+                )
+                .await;
+                return None;
+            }
+            Err(error) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some(&error),
+                )
+                .await;
+                return None;
+            }
+        }
+    };
+    Some(ModalityOutcome { units, stage })
+}
+
+pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> ModalityResult {
+    let IngestionContext {
+        config,
+        backend,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ext,
+        ..
+    } = *ctx;
+    let stage = "document";
+    let units = {
+        backend
+            .push_summary_event(
+                file_uuid,
+                json!({
+                    "status": "generating",
+                    "stage": "document",
+                }),
+            )
+            .await;
+        log_index_event(
+            backend,
+            "DOCUMENT",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some(stage),
+            0,
+            Some(&format!(
+                "extension={}",
+                if ext.is_empty() { "none" } else { ext }
+            )),
+        )
+        .await;
+        match backend
+            .get_bytes(&format!("files/{file_uuid}"), Duration::from_secs(180))
+            .await
+        {
+            Ok(Some((bytes, _content_type))) => {
+                build_document_units(filename, Some(path), &bytes, config)
+            }
+            Ok(None) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some("failed to fetch document bytes"),
+                )
+                .await;
+                return None;
+            }
+            Err(error) => {
+                log_index_event(
+                    backend,
+                    "ERROR",
+                    Some(file_uuid),
+                    Some(filename),
+                    Some(path),
+                    Some(task_id),
+                    Some(stage),
+                    1,
+                    Some(&error),
+                )
+                .await;
+                return None;
+            }
+        }
+    };
+    Some(ModalityOutcome { units, stage })
+}
+
+pub(super) async fn build_media_modality(
+    ctx: &IngestionContext<'_>,
+    precomputed: &mut PrecomputedMedia,
+) -> ModalityResult {
+    let IngestionContext {
+        config,
+        backend,
+        embedding_client,
+        remote_flags,
+        task_id,
+        file_uuid,
+        filename,
+        path,
+        ext,
+        ..
+    } = *ctx;
+    let mut media_metadata: Option<Value> = None;
+    let mut stage = "fetch";
+    let units = {
+        if media_metadata.is_none() {
+            media_metadata = match backend.get_media_metadata(&file_uuid).await {
+                Ok(value) => value,
+                Err(error) => {
+                    log_index_event(
+                        backend,
+                        "ERROR",
+                        Some(file_uuid),
+                        Some(filename),
+                        Some(path),
+                        Some(task_id),
+                        Some(stage),
+                        1,
+                        Some(&error),
+                    )
+                    .await;
+                    None
+                }
+            };
+        }
+        let media_kind = media_kind_for_filename(filename, media_metadata.as_ref());
+        if let Some(media_kind) = media_kind {
+            stage = "transcribe";
+            backend
+                .push_summary_event(
+                    file_uuid,
+                    json!({
+                        "status": "generating",
+                        "stage": "transcribing",
+                    }),
+                )
+                .await;
+            log_index_event(
+                backend,
+                "TRANSCRIBE",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some(stage),
+                0,
+                Some(&format!(
+                    "media_kind={media_kind}; extension={}",
+                    if ext.is_empty() { "none" } else { ext }
+                )),
+            )
+            .await;
+
+            let suffix = if ext.is_empty() {
+                ".bin".to_string()
+            } else {
+                format!(".{ext}")
+            };
+            // Child tasks may have produced the transcription and frame
+            // captions already; only download the media when some part must
+            // still run inline.
+            let precomputed_transcription = precomputed.transcription.take();
+            let needs_download = (remote_flags.whisper_transcription_enabled
+                && precomputed_transcription.is_none())
+                || (media_kind == "video"
+                    && remote_flags.image_ai_processing_enabled
+                    && precomputed.video.is_none());
+            let downloaded_path = if let Some(temp) = precomputed
+                .video
+                .as_ref()
+                .and_then(|pre| pre.temp_path.clone())
+            {
+                Some(temp)
+            } else if needs_download {
+                match backend
+                    .download_to_temp(
+                        &format!("files/{file_uuid}"),
+                        &suffix,
+                        Duration::from_secs(300),
+                    )
+                    .await
+                {
+                    Ok(temp_path) => temp_path,
+                    Err(error) => {
+                        log_index_event(
+                            backend,
+                            "ERROR",
+                            Some(file_uuid),
+                            Some(filename),
+                            Some(path),
+                            Some(task_id),
+                            Some(stage),
+                            1,
+                            Some(&error),
+                        )
+                        .await;
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            let transcription = if let Some(pre) = precomputed_transcription {
+                Some(pre)
+            } else if !remote_flags.whisper_transcription_enabled {
+                None
+            } else if let Some(temp_path) = downloaded_path.as_ref() {
+                let transcription_started_at = Instant::now();
+                let result = config
+                    .whisper
+                    .transcribe_media_file(temp_path, filename, &media_kind)
+                    .await;
+                let transcription_duration_ms = elapsed_ms(&transcription_started_at);
+                match result {
+                    Ok(transcription) => {
+                        let transcription_provider = transcription.provider.as_str();
+                        let transcription_model = transcription.model.as_str();
+                        let transcription_device = transcription.device.as_str();
+                        let transcription_language = if transcription.language.is_empty() {
+                            "unknown"
+                        } else {
+                            transcription.language.as_str()
+                        };
+                        log_index_event(
+                                backend,
+                                "TRANSCRIBE",
+                                Some(file_uuid),
+                                Some(filename),
+                                Some(path),
+                                Some(task_id),
+                                Some(stage),
+                                0,
+                                Some(&format!(
+                                    "duration_ms={}; provider={}; model={}; device={}; language={}; text_chars={}; chunks={}; media_kind={}; extension={}",
+                                    transcription_duration_ms,
+                                    transcription_provider,
+                                    transcription_model,
+                                    transcription_device,
+                                    transcription_language,
+                                    transcription.text.chars().count(),
+                                    transcription.chunks.len(),
+                                    media_kind,
+                                    if ext.is_empty() { "none" } else { ext }
+                                )),
+                            )
+                            .await;
+                        Some(transcription)
+                    }
+                    Err(error) => {
+                        log_index_event(
+                                backend,
+                                "ERROR",
+                                Some(file_uuid),
+                                Some(filename),
+                                Some(path),
+                                Some(task_id),
+                                Some(stage),
+                                1,
+                                Some(&format!(
+                                    "duration_ms={transcription_duration_ms}; transcription failed: {error}"
+                                )),
+                            )
+                            .await;
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            if let Some(ref transcription) = transcription {
+                if let Err(error) =
+                    persist_media_transcription(backend, file_uuid, transcription).await
+                {
+                    eprintln!(
+                        "Failed to persist media transcription metadata for {}: {}",
+                        filename, error
+                    );
+                }
+            }
+
+            let mut media_units = if let Some(transcription) = transcription {
+                build_media_units(
+                    filename,
+                    Some(path),
+                    &media_kind,
+                    Some(transcription),
+                    media_metadata.as_ref(),
+                )
+            } else {
+                build_media_units(
+                    filename,
+                    Some(path),
+                    &media_kind,
+                    None,
+                    media_metadata.as_ref(),
+                )
+            };
+
+            if let Some(pre) = precomputed.video.take() {
+                // Frame captions were produced during the batch caption pass
+                // while the Ollama model was resident.
+                let mut frame_units = pre.frame_units;
+                media_units.append(&mut frame_units);
+            } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
+                let caption_selection = select_caption_model(
+                    embedding_client,
+                    &remote_flags.ollama_base_url,
+                    &remote_flags.ollama_chat_model,
+                    &remote_flags.ollama_vision_model,
+                )
+                .await;
+                if !caption_selection.warnings.is_empty() {
+                    eprintln!(
+                        "Video frame caption model selection warnings for {}: {}",
+                        filename,
+                        caption_selection.warnings.join("; ")
+                    );
+                }
+                if let (Some(temp_path), Some(_)) =
+                    (downloaded_path.as_ref(), caption_selection.model.as_ref())
+                {
+                    stage = "video_frames";
+                    backend
+                        .push_summary_event(
+                            file_uuid,
+                            json!({
+                                "status": "generating",
+                                "stage": "analyzing_video_frames",
+                            }),
+                        )
+                        .await;
+                    log_index_event(
+                        backend,
+                        "VIDEO_FRAME",
+                        Some(file_uuid),
+                        Some(filename),
+                        Some(path),
+                        Some(task_id),
+                        Some(stage),
+                        0,
+                        Some(&format!(
+                            "interval_seconds={}",
+                            remote_flags.ai_index_video_frame_interval_seconds
+                        )),
+                    )
+                    .await;
+                    let mut frame_units = build_video_frame_caption_units(
+                        backend,
+                        embedding_client,
+                        temp_path,
+                        file_uuid,
+                        filename,
+                        Some(path),
+                        task_id,
+                        remote_flags,
+                        media_metadata.as_ref(),
+                        &caption_selection,
+                    )
+                    .await;
+                    media_units.append(&mut frame_units);
+                }
+            }
+
+            if let Some(temp_path) = downloaded_path {
+                let _ = fs::remove_file(temp_path).await;
+            }
+            media_units
+        } else {
+            log_index_event(
+                backend,
+                "METADATA_ONLY",
+                Some(file_uuid),
+                Some(filename),
+                Some(path),
+                Some(task_id),
+                Some("metadata"),
+                0,
+                Some("unsupported extension"),
+            )
+            .await;
+            vec![build_path_only_unit(filename, Some(path), "file")]
+        }
+    };
+    Some(ModalityOutcome { units, stage })
+}

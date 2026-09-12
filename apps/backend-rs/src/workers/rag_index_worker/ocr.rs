@@ -1,0 +1,170 @@
+//! Yomitoku OCR over image payloads.
+//!
+//! Split out of the former single workers/rag_index_worker.rs (6,628 lines).
+
+use super::*;
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct ImageOcrResponse {
+    pub(super) text: String,
+    pub(super) provider: String,
+    pub(super) device: String,
+    #[serde(default)]
+    pub(super) layout: Value,
+    #[serde(default)]
+    pub(super) coordinate_space: String,
+    #[serde(default)]
+    pub(super) image_size: Value,
+    #[serde(default)]
+    pub(super) warnings: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct OcrOutcome {
+    pub(super) text: String,
+    pub(super) provider: String,
+    pub(super) device: String,
+    pub(super) warnings: Vec<String>,
+}
+
+impl Default for OcrOutcome {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            provider: "disabled".to_string(),
+            device: "disabled".to_string(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+pub(super) async fn ocr_image_payload(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    file_uuid: &str,
+    filename: &str,
+    payload: &[u8],
+    mime: &str,
+) -> OcrOutcome {
+    let mut outcome = OcrOutcome::default();
+    let ocr_request = json!({
+        "image_b64": BASE64_STANDARD.encode(payload),
+        "filename": filename,
+        "mime": mime,
+    });
+    match ocr_client
+        .post_json_value(
+            "api/ai/ocr",
+            &ocr_request,
+            Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
+        )
+        .await
+    {
+        Ok(Some(value)) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
+            Ok(response) => {
+                if response.provider != "disabled" {
+                    if let Err(error) = backend
+                        .post_json(
+                            &format!("files/{file_uuid}/metadata/transcription"),
+                            &value,
+                            Duration::from_secs(10),
+                        )
+                        .await
+                    {
+                        outcome
+                            .warnings
+                            .push(format!("failed to persist OCR layout metadata: {error}"));
+                    }
+                }
+                outcome.text = response.text.trim().to_string();
+                outcome.provider = response.provider.trim().to_string();
+                outcome.device = response.device.trim().to_string();
+                outcome.warnings.extend(
+                    response
+                        .warnings
+                        .into_iter()
+                        .map(|warning| warning.trim().to_string()),
+                );
+            }
+            Err(error) => outcome
+                .warnings
+                .push(format!("failed to parse OCR response: {error}")),
+        },
+        Ok(None) => {}
+        Err(error) => outcome.warnings.push(error),
+    }
+    outcome
+}
+
+/// OCR every claimed yomitoku task while the model is resident, then unload
+/// the AI worker's models.
+pub(super) async fn process_yomitoku_batch(
+    backend: &BackendClient,
+    ocr_client: &BackendClient,
+    ollama_client: &reqwest::Client,
+    service_url: &str,
+    tasks: &[Task],
+    remote_flags: &RemoteFlags,
+) {
+    let mut ocr_ran = false;
+    for (index, task) in tasks.iter().enumerate() {
+        // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
+        if remote_flags.yomitoku_ocr_enabled
+            && !service_reachable(
+                ollama_client,
+                &backend.internal_token,
+                "yomitoku",
+                service_url,
+            )
+            .await
+        {
+            release_batch(backend, &tasks[index..], "yomitoku service became unreachable").await;
+            if ocr_ran {
+                unload_ai_worker_models(ocr_client).await;
+            }
+            return;
+        }
+        let (file_uuid, filename, _path) = child_payload_fields(task);
+        pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
+        let result = if remote_flags.yomitoku_ocr_enabled {
+            match fetch_image_payload(backend, &file_uuid, remote_flags.ai_index_max_image_pixels)
+                .await
+            {
+                Ok(payload) => {
+                    let mut ocr = ocr_image_payload(
+                        backend,
+                        ocr_client,
+                        &file_uuid,
+                        &filename,
+                        &payload.bytes,
+                        &payload.mime,
+                    )
+                    .await;
+                    ocr_ran = true;
+                    if let Some(warning) = payload.warning {
+                        ocr.warnings.push(warning);
+                    }
+                    json!({
+                        "text": ocr.text,
+                        "provider": ocr.provider,
+                        "device": ocr.device,
+                        "warnings": ocr.warnings,
+                    })
+                }
+                Err(()) => json!({
+                    "text": "", "provider": "disabled", "device": "disabled",
+                    "warnings": ["failed to fetch image payload"],
+                }),
+            }
+        } else {
+            json!({"text": "", "provider": "disabled", "device": "disabled", "warnings": []})
+        };
+        if let Err(error) = backend.complete_child(&task.id, &result).await {
+            eprintln!("RAG index worker failed to report yomitoku result: {error}");
+        }
+    }
+    if ocr_ran {
+        unload_ai_worker_models(ocr_client).await;
+    }
+}
