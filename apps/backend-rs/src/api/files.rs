@@ -1,4 +1,4 @@
-use crate::inode::Permission;
+use crate::common::inode::Permission;
 
 use axum::body::Body;
 use axum::{
@@ -500,7 +500,7 @@ mod acl_update_tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
     use crate::common::metadata::{MetadataStore, ROOT_INODE};
-    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use crate::stores::db::Database;
     use std::sync::Arc;
     use std::time::SystemTime;
@@ -2108,9 +2108,9 @@ pub async fn create_directory(
     };
 
     // 5. Propagate Visibility
-    let direct_users = crate::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
+    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&new_inode_arc);
     if !direct_users.is_empty() {
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, payload.parent_id);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, payload.parent_id);
     }
 
     // 5. Broadcast Event
@@ -2202,7 +2202,7 @@ fn apply_acl_update(
             .ok_or_else(|| format!("Inode {} not found", current_ino))?;
         let mut inode = (*inode_arc).clone();
 
-        let old_direct_users = crate::def::VirtualFS::get_direct_visible_users(&inode);
+        let old_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
 
         inode.acl = acl.clone();
         if let Some(new_uid) = owner_uid {
@@ -2213,7 +2213,7 @@ fn apply_acl_update(
         }
         inode.ctime = std::time::SystemTime::now();
 
-        let new_direct_users = crate::def::VirtualFS::get_direct_visible_users(&inode);
+        let new_direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(&inode);
         let parent_ino = inode.parent_id;
 
         metadata
@@ -2224,7 +2224,7 @@ fn apply_acl_update(
         if parent_ino != 0 && new_direct_users != old_direct_users {
             outcome
                 .visibility
-                .extend(crate::def::VirtualFS::propagate_visibility(metadata, parent_ino));
+                .extend(crate::vfs::def::VirtualFS::propagate_visibility(metadata, parent_ino));
         }
 
         if recursive && inode.kind == FileKind::Directory {
@@ -2396,7 +2396,7 @@ pub async fn delete_file(
     // 3. Update Parent
     if inode.parent_id != 0 {
         let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
 
     // 4. Broadcast Event (file targets already emitted their FileDeleted —
@@ -2813,8 +2813,8 @@ pub async fn batch_move_files(
             {
                 continue;
             }
-            crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
-            crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
+            crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
+            crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
 
             // Broadcast Event
             let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {

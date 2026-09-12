@@ -143,7 +143,7 @@ pub struct PhotoAssetUpsert {
 }
 
 impl PhotoAssetUpsert {
-    pub fn from_media_metadata(metadata: &crate::media_metadata::MediaMetadata) -> Self {
+    pub fn from_media_metadata(metadata: &crate::stores::media_metadata::MediaMetadata) -> Self {
         // photo_assets is a Photo Explorer projection, not the metadata source
         // of truth. Keeping these columns locally makes timeline/filter queries
         // fast while RAG remains free to read media_metadata directly.
@@ -4416,8 +4416,8 @@ mod tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode};
     use crate::common::metadata::{MetadataStore, ROOT_INODE};
-    use crate::media_metadata::{MediaMetadata, MediaMetadataStore};
-    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::stores::media_metadata::{MediaMetadata, MediaMetadataStore};
+    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use std::time::SystemTime;
 
     /// The three stores an asset spans: its inode (path/name), its content

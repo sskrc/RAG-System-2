@@ -27,7 +27,7 @@ const MAX_LEASE_SECONDS: u64 = 4 * 3600;
 pub async fn enqueue_task(
     headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
-    Json(task): Json<crate::task_queue::Task>,
+    Json(task): Json<crate::workers::task_queue::Task>,
 ) -> axum::response::Response {
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
@@ -238,7 +238,7 @@ pub struct SpawnChildrenRequest {
 #[derive(Deserialize)]
 pub struct SpawnChild {
     pub queue: String,
-    pub task: crate::task_queue::Task,
+    pub task: crate::workers::task_queue::Task,
 }
 
 pub async fn spawn_children(
@@ -249,7 +249,7 @@ pub async fn spawn_children(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
-    let children: Vec<(String, crate::task_queue::Task)> = request
+    let children: Vec<(String, crate::workers::task_queue::Task)> = request
         .children
         .into_iter()
         .map(|child| (child.queue, child.task))

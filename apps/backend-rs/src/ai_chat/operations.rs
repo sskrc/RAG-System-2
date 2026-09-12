@@ -128,8 +128,8 @@ pub(super) async fn execute_move_file(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "moved inode not found".to_string())?;
     if inode.parent_id != dest_parent_ino {
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
     }
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
         ino: moved.id,
@@ -170,7 +170,7 @@ pub(super) async fn execute_delete_file(
     let inode = inode_arc.as_ref().clone();
     if inode.parent_id != 0 {
         let _ = state.metadata.unlink_child(inode.parent_id, &inode.name);
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, inode.parent_id);
     }
     // File targets already emitted FileDeleted (with uuid) inside
     // delete_recursive; only announce directory deletions here.
@@ -352,7 +352,7 @@ pub(super) async fn execute_image_upscale_operation(
         (inode.parent_id, output_filename.clone(), output_filename)
     };
     let user_default_gid = crate::api::upload::resolve_user_default_gid(uid);
-    let params = crate::image_upscale_worker::ImageUpscaleStartJobParams {
+    let params = crate::workers::image_upscale_worker::ImageUpscaleStartJobParams {
         source: format!("uuid:{source_uuid}"),
         source_uuid: source_uuid.clone(),
         source_label: source_name.clone(),

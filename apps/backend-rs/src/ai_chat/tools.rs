@@ -1237,7 +1237,7 @@ fn resolve_photo_people(
         if needle.is_empty() {
             continue;
         }
-        let names_for = |person: &crate::photo_store::PhotoPerson| {
+        let names_for = |person: &crate::stores::photo_store::PhotoPerson| {
             std::iter::once(person.display_name.as_str())
                 .chain(person.aliases.iter().map(String::as_str))
                 .map(|name| normalize_whitespace(name).to_lowercase())
@@ -1349,7 +1349,7 @@ pub(super) async fn media_search_impl(
                 .to_string(),
         );
     }
-    let mut query_struct = crate::media_metadata::MediaMetadataQuery::default();
+    let mut query_struct = crate::stores::media_metadata::MediaMetadataQuery::default();
     query_struct.q = filters.query_for_store();
     query_struct.media_type = filters.media_type.clone();
     query_struct.cameras = filters.cameras.clone();
@@ -1499,7 +1499,7 @@ pub(super) async fn photo_search_impl(
         })
         .collect::<HashMap<_, _>>();
 
-    let mut query_struct = crate::photo_store::PhotoAssetQuery::default();
+    let mut query_struct = crate::stores::photo_store::PhotoAssetQuery::default();
     // `query` is semantic image-content text. It must not also be required to
     // match filename/path metadata, otherwise valid RAG candidates disappear.
     query_struct.q = None;

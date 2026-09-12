@@ -124,7 +124,7 @@ pub async fn start_setup_server(branding_dir: PathBuf) -> Option<SetupPayload> {
         )
         .route("/api/setup/defaults", get(get_setup_defaults))
         .merge(public_branding_router().with_state(state.clone()))
-        .merge(crate::google_oauth::setup_router())
+        .merge(crate::bootstrap::google_oauth::setup_router())
         .route(
             "/api/fs/config",
             get(|| async {

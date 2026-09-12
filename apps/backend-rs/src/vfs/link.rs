@@ -1,6 +1,6 @@
 use crate::common::metadata::MetadataStore;
-use crate::def::VirtualFS;
-use crate::inode::FileKind;
+use crate::vfs::def::VirtualFS;
+use crate::common::inode::FileKind;
 use crate::util::TTL;
 use fuser::{ReplyData, ReplyEntry, Request};
 use libc::{EEXIST, ENOENT, ENOTDIR};

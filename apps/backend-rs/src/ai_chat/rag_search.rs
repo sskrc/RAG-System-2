@@ -1466,7 +1466,7 @@ fn photo_explorer_enabled(state: &Arc<ApiState>) -> bool {
 
 fn photo_person_has_visible_assets(
     state: &Arc<ApiState>,
-    person: &crate::photo_store::PhotoPerson,
+    person: &crate::stores::photo_store::PhotoPerson,
     uid: u32,
 ) -> bool {
     if person.cluster_ids.is_empty() {
@@ -1474,7 +1474,7 @@ fn photo_person_has_visible_assets(
     }
     let assets = state
         .photo_store
-        .list_assets(crate::photo_store::PhotoAssetQuery {
+        .list_assets(crate::stores::photo_store::PhotoAssetQuery {
             media_type: None,
             q: None,
             file_uuids: Vec::new(),
@@ -1509,7 +1509,7 @@ fn photo_person_has_visible_assets(
 
 fn photo_asset_visible_in_index(
     state: &Arc<ApiState>,
-    asset: &crate::photo_store::PhotoAsset,
+    asset: &crate::stores::photo_store::PhotoAsset,
     uid: u32,
 ) -> bool {
     let visible = state

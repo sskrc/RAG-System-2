@@ -6,10 +6,10 @@ use crate::common::config::{
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::{FileKind, Inode};
 use crate::common::media_types::media_kind_for_name;
-use crate::config_store::ConfigStore;
-use crate::media_metadata::ensure_media_metadata;
-use crate::photo_similarity_worker::PhotoSimilarityJob;
-use crate::photo_store::{
+use crate::stores::config_store::ConfigStore;
+use crate::stores::media_metadata::ensure_media_metadata;
+use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
+use crate::stores::photo_store::{
     geocode_cache_key, PhotoAlbum, PhotoAsset, PhotoAssetFace, PhotoAssetQuery, PhotoAssetUpsert,
     PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult, PhotoPerson, PhotoSimilarityGroup,
     PhotoStore,
@@ -3326,7 +3326,7 @@ fn build_index_settings_response(
         .into_iter()
         .map(|(path, asset_count)| {
             let (parent_path, name, depth) = directory_node_parts(&path);
-            let enabled = crate::photo_store::PhotoStore::effective_index_dir_enabled(
+            let enabled = crate::stores::photo_store::PhotoStore::effective_index_dir_enabled(
                 &settings.mode,
                 &settings.directory_rules,
                 &path,
@@ -3345,7 +3345,7 @@ fn build_index_settings_response(
     let extensions = extension_counts
         .into_iter()
         .map(|(extension, (media_type, asset_count))| {
-            let enabled = crate::photo_store::PhotoStore::effective_index_extension_enabled(
+            let enabled = crate::stores::photo_store::PhotoStore::effective_index_extension_enabled(
                 &settings.mode,
                 &settings.extension_rules,
                 &extension,
@@ -5054,7 +5054,7 @@ async fn queue_photo_index(state: &Arc<super::ApiState>, asset: &PhotoAsset) -> 
     // the asset later becomes visible. RAG image/OCR indexing is handled by the
     // separate rag_index task and does not depend on Photo Explorer settings.
     let task_id = uuid::Uuid::new_v4().to_string();
-    let task = crate::task_queue::Task {
+    let task = crate::workers::task_queue::Task {
         id: task_id.clone(),
         task_type: "photo_index".to_string(),
         payload: serde_json::json!({

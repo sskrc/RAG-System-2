@@ -1,4 +1,4 @@
-use crate::def::VirtualFS;
+use crate::vfs::def::VirtualFS;
 use fuser::{ReplyStatfs, Request};
 
 impl VirtualFS {

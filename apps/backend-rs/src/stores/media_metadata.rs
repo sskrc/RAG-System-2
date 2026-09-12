@@ -473,7 +473,7 @@ pub async fn ensure_media_metadata(
         .get_read_path(&file_uuid)
         .or_else(|| metadata_store.get_local_path(inode.id));
     let raw_metadata = match path {
-        Some(path) => crate::metadata_extractor::extract_metadata(&path, &inode.name).await,
+        Some(path) => crate::media::metadata_extractor::extract_metadata(&path, &inode.name).await,
         None => None,
     };
 
@@ -1016,7 +1016,7 @@ fn record_matches_query_text(record: &MediaMetadata, q: &str) -> bool {
 mod tests {
     use super::*;
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
-    use crate::metadata_store_sqlite::SqliteMetadataStore;
+    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};

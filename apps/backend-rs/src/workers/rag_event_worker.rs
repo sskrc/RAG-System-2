@@ -1,7 +1,7 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
-use crate::task_queue::{Task, TaskQueue};
+use crate::workers::task_queue::{Task, TaskQueue};
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 

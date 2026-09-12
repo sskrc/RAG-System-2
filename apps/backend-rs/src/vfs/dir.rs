@@ -1,7 +1,7 @@
 use crate::common::metadata::MetadataStore;
-use crate::def::DirEntrySnapshot;
-use crate::def::VirtualFS;
-use crate::inode::FileKind;
+use crate::vfs::def::DirEntrySnapshot;
+use crate::vfs::def::VirtualFS;
+use crate::common::inode::FileKind;
 use crate::util::TTL;
 use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
 use libc::{EEXIST, ENOENT, ENOTDIR, ENOTEMPTY};
@@ -51,7 +51,7 @@ impl VirtualFS {
             self.open_dirs
                 .lock()
                 .unwrap()
-                .insert(fh, crate::def::OpenedDir { ino, entries });
+                .insert(fh, crate::vfs::def::OpenedDir { ino, entries });
 
             reply.opened(fh, flags as u32);
         } else {

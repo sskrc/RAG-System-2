@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use super::util::{check_visible, extract_uid};
-use crate::media_metadata::{ensure_media_metadata, MediaMetadata, MediaMetadataQuery};
+use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadata, MediaMetadataQuery};
 
 #[derive(Debug, Deserialize)]
 pub struct SearchMediaMetadataRequest {
@@ -324,7 +324,7 @@ pub async fn get_rich_metadata(
 
     // 3. Run unified metadata extractor
     if let Some(new_meta) =
-        crate::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
+        crate::media::metadata_extractor::extract_inode_rich_metadata(&path, &inode.name).await
     {
         // Update the DB with the newly extracted metadata
         if let Err(e) = state

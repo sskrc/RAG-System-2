@@ -1578,7 +1578,7 @@ pub(super) fn parse_match_mode(value: Option<&Value>) -> bool {
     )
 }
 
-pub(super) fn build_person_value(person: &crate::photo_store::PhotoPerson) -> Value {
+pub(super) fn build_person_value(person: &crate::stores::photo_store::PhotoPerson) -> Value {
     json!({
         "id": person.id,
         "display_name": person.display_name,

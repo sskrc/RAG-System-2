@@ -1,5 +1,5 @@
 use super::ApiState;
-use crate::inode::Permission;
+use crate::common::inode::Permission;
 
 pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
     headers

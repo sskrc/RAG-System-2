@@ -120,12 +120,19 @@ load_public_share(&state, &token, Some(&headers))?
 
 ## 🟠 D. 引数リストと再エクスポート
 
-- [ ] D-1. `api/mod.rs:166` `start_api_server` の **16 引数**。中身は
-      `ApiState` に詰め直しているだけなので、**呼び出し側で `ApiState` を組んで
-      渡す**か `ServerDeps` 構造体 1 つにまとめる。
-      （`vfs/fuse.rs` 系の多引数は trait 由来なので対象外 — 上の「触らない」表を参照）
-- [ ] D-2. `lib.rs` の `pub use` 群による**パスの二重化**。同じ型に 2 経路あり、
-      モジュールごとに流儀がバラバラ:
+- [x] ✅ D-1. 修正済み。`ServerDeps` 構造体 1 つにまとめた。
+      **「呼び出し側で `ApiState` を組む」案は採らなかった**: `ApiState` は 24 フィールドで、
+      うち 8 つ (cookie key / internal token / WOPI 秘密 / HTTP クライアント /
+      collab マネージャ / photo-similarity チャネル / startup benchmarks) は
+      `start_api_server` の中で env を読んだり worker を spawn したりして作っている。
+      呼び出し側に寄せると main.rs にその一式が漏れるだけで複雑さは減らない。
+      `ServerDeps` なら「プロセス初期化 ↔ API 本体」の境界がそのまま型になる。
+      なお `db_type` と `mount_point` はどちらも `String` で、位置引数のままでは
+      取り違えてもコンパイルが通ってしまう状態だった (名前付きフィールド化で解消)。
+      clippy の `too_many_arguments` から `start_api_server` が外れたことを確認済み。
+- [x] ✅ D-2. 修正済み。正規パスに全面的に寄せ、`lib.rs` の `pub use` を**全廃**した
+      (`lib.rs` は `pub mod` 10 行だけになった)。指摘は妥当で、実測すると
+      表の 5 件より広く **29 エイリアス中 15 件が実際に使われて**いた:
 
       | 型 | フラット別名 | 正規パス |
       |---|---|---|
@@ -136,8 +143,20 @@ load_public_share(&state, &token, Some(&headers))?
       | `metadata` | `crate::metadata::` **0** | `crate::common::metadata::` **93** |
 
       ディレクトリ移動時の互換シムと思われるが、**どちらか一方に寄せないと
-      grep で置き場所を追えない**。正規パスに寄せて `lib.rs` の `pub use` を
-      削るのが筋（`bin/` の 3 つが `fs::` 経由で使う分だけは残す）
+      grep で置き場所を追えない**。
+
+      **実施内容**: `crate::<flat>::` / `fs::<flat>::` を計 **172 箇所**書き換え
+      (`def` 31 / `inode` 22 / `photo_store` 20 / `backend` 12 / `task_queue` 10 ほか)。
+      `main.rs` が `fs::<flat>::` の最大の利用者だった。
+      置換時は長いエイリアスから順に当て、`metadata` が `metadata_store_sqlite` を
+      食わないようにし、`std::fs as std_fs` 由来の `std_fs::create_dir_all` を
+      巻き込まないよう前方境界を見た。残存 0 件を確認済み。
+
+      **`bin/` の但し書きは不要だった**: 3 つのバイナリは既に
+      `fs::workers::whisper_service` / `fs::common::backend_runtime` /
+      `fs::common::native_binaries` と正規パスを使っており、フラット別名に
+      依存していたのは `main.rs` の `use fs::VirtualFS;` 1 行だけ
+      (`fs::vfs::VirtualFS` に変更)。
 
 ---
 

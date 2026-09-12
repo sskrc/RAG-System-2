@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
-use crate::photo_store::{
+use crate::stores::photo_store::{
     PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson,
     PhotoSimilarityGroup,
 };
@@ -1756,7 +1756,7 @@ pub async fn upload_public_share_file(
         let (owner_uid, owner_gid) =
             crate::api::upload::resolve_owner(&parent, share.created_by, user_default_gid);
         let rich_metadata =
-            crate::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
+            crate::media::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
         let new_inode = state
             .metadata
             .import_file(
@@ -1818,7 +1818,7 @@ pub struct PublicPhotoAssetListResponse {
 #[derive(Serialize)]
 pub struct PublicPhotoAssetDetailResponse {
     pub asset: PublicPhotoAssetResponse,
-    pub faces: Vec<crate::photo_store::PhotoAssetFace>,
+    pub faces: Vec<crate::stores::photo_store::PhotoAssetFace>,
 }
 
 #[derive(Serialize)]
@@ -1830,7 +1830,7 @@ pub struct PublicPhotoSearchResponse {
 
 #[derive(Serialize)]
 pub struct PublicPhotoClusterFaceResponse {
-    pub face: crate::photo_store::PhotoAssetFace,
+    pub face: crate::stores::photo_store::PhotoAssetFace,
     pub asset: PublicPhotoAssetResponse,
 }
 

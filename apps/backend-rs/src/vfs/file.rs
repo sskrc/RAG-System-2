@@ -1,7 +1,7 @@
 use crate::common::event::FsEvent;
 use crate::common::metadata::MetadataStore;
-use crate::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
-use crate::inode::FileKind;
+use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
+use crate::common::inode::FileKind;
 use crate::util::TTL;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
 use libc::{EEXIST, EISDIR, ENOENT, ENOTDIR};
@@ -294,7 +294,7 @@ impl VirtualFS {
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 {
                     let mut open_files = self.open_files.lock().unwrap();
-                    open_files.insert(fh, crate::def::OpenedFile::new(ino, backend_file, writable));
+                    open_files.insert(fh, crate::vfs::def::OpenedFile::new(ino, backend_file, writable));
                 }
                 reply.created(&TTL, &attr, 0, fh, flags as u32);
             }
@@ -353,7 +353,7 @@ impl VirtualFS {
                 self.next_fh += 1;
                 let writable = (access_mask & WRITE_MASK) != 0;
                 let mut open_files = self.open_files.lock().unwrap();
-                open_files.insert(fh, crate::def::OpenedFile::new(ino, backend_file, writable));
+                open_files.insert(fh, crate::vfs::def::OpenedFile::new(ino, backend_file, writable));
                 reply.opened(fh, flags as u32);
             }
             Err(e) => {
@@ -516,7 +516,7 @@ impl VirtualFS {
         let removed = self.open_files.lock().unwrap().remove(&fh);
 
         if let Some(opened) = removed {
-            let crate::def::OpenedFile {
+            let crate::vfs::def::OpenedFile {
                 ino,
                 file,
                 writable,

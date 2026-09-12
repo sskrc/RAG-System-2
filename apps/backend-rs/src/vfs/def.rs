@@ -35,7 +35,7 @@ pub struct DirEntrySnapshot {
 
 pub struct OpenedFile {
     pub ino: u64,
-    pub file: Box<dyn crate::backend::BackendFile>,
+    pub file: Box<dyn crate::storage::backend::BackendFile>,
     /// Opened with write access: `release` emits `FileModified` for it, so
     /// `setattr(size)` on the same inode does not have to.
     pub writable: bool,
@@ -48,7 +48,7 @@ pub struct OpenedFile {
 }
 
 impl OpenedFile {
-    pub fn new(ino: u64, file: Box<dyn crate::backend::BackendFile>, writable: bool) -> Self {
+    pub fn new(ino: u64, file: Box<dyn crate::storage::backend::BackendFile>, writable: bool) -> Self {
         Self {
             ino,
             file,
@@ -66,7 +66,7 @@ pub struct OpenedDir {
 }
 
 pub struct VirtualFS {
-    pub metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
+    pub metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
     pub metadata_path: PathBuf,
     pub open_files: Mutex<HashMap<u64, OpenedFile>>, // Key: fh
     pub open_dirs: Mutex<HashMap<u64, OpenedDir>>,   // Key: fh
@@ -85,7 +85,7 @@ pub struct VirtualFS {
 
 impl VirtualFS {
     pub fn new(
-        metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
+        metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
         metadata_path: PathBuf,
         admin_uids: Arc<std::sync::RwLock<std::collections::HashSet<u32>>>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
@@ -116,7 +116,7 @@ impl VirtualFS {
     /// entry, then takes whatever else is already queued (up to
     /// `AUDIT_BATCH_MAX`) so a burst of lookups becomes one transaction.
     fn run_audit_writer(
-        metadata: Arc<crate::routing_metadata_store::RoutingMetadataStore>,
+        metadata: Arc<crate::storage::routing_metadata_store::RoutingMetadataStore>,
         rx: std::sync::mpsc::Receiver<AuditEntry>,
     ) {
         while let Ok(first) = rx.recv() {
@@ -483,7 +483,7 @@ pub fn propagate_visibility_and_notify(
 mod tests {
     use super::*;
     use crate::common::audit::AuditLevel;
-    use crate::inode::{Acl, Permission};
+    use crate::common::inode::{Acl, Permission};
     use crate::storage::Storage;
     use std::collections::HashMap;
     use std::fs;
@@ -500,7 +500,7 @@ mod tests {
         fs::create_dir_all(&storage_path).expect("Failed to create storage_data dir");
 
         let metadata = Arc::new(
-            crate::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
                 crate::stores::db::Database::open(&db_path).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
@@ -509,10 +509,10 @@ mod tests {
             path: storage_path.to_string_lossy().to_string(),
             group: "default".to_string(),
         }]);
-        let backend = Arc::new(crate::object_storage_backend::ObjectStorageBackend::new(
+        let backend = Arc::new(crate::storage::object_storage_backend::ObjectStorageBackend::new(
             metadata, storage,
         ));
-        let routing_store = Arc::new(crate::routing_metadata_store::RoutingMetadataStore::new(
+        let routing_store = Arc::new(crate::storage::routing_metadata_store::RoutingMetadataStore::new(
             vec![("Default".to_string(), backend)],
         ));
 
@@ -537,7 +537,7 @@ mod tests {
             id: 1,
             parent_id: 0,
             name: "test".to_string(),
-            kind: crate::inode::FileKind::File,
+            kind: crate::common::inode::FileKind::File,
             owner_uid: uid,
             owner_gid: uid,
             mode: 0o644,
@@ -607,7 +607,7 @@ mod tests {
             2,
             "child".to_string(),
             None,
-            crate::inode::FileKind::File,
+            crate::common::inode::FileKind::File,
             1,
             0,
             0,
@@ -616,7 +616,7 @@ mod tests {
             0o644,
             0,
             Some(&parent_acl),
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
 
         assert!(child.acl.inherit);
@@ -655,7 +655,7 @@ mod tests {
             3,
             "child_public".to_string(),
             None,
-            crate::inode::FileKind::File,
+            crate::common::inode::FileKind::File,
             1, // parent
             0,
             0,
@@ -664,7 +664,7 @@ mod tests {
             0o644,
             0,
             Some(&parent_acl),
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
 
         // Child should have *:[Read, Write]
@@ -683,7 +683,7 @@ mod tests {
         fs::create_dir_all(&storage_path).unwrap();
 
         let store = Arc::new(
-            crate::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
+            crate::stores::metadata_store_sqlite::SqliteMetadataStore::new(Arc::new(
                 crate::stores::db::Database::open(&metadata_path).expect("Failed to open database"),
             ))
             .expect("Failed to create sqlite store"),
@@ -698,7 +698,7 @@ mod tests {
             4,
             "C".to_string(),
             None,
-            crate::inode::FileKind::File,
+            crate::common::inode::FileKind::File,
             3,
             0,
             0,
@@ -707,14 +707,14 @@ mod tests {
             0o644,
             0,
             None,
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
         c.acl = acl_c;
         let b = VirtualFS::new_inode(
             3,
             "B".to_string(),
             None,
-            crate::inode::FileKind::Directory,
+            crate::common::inode::FileKind::Directory,
             2,
             0,
             0,
@@ -723,13 +723,13 @@ mod tests {
             0o755,
             0,
             None,
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
         let a = VirtualFS::new_inode(
             2,
             "A".to_string(),
             None,
-            crate::inode::FileKind::Directory,
+            crate::common::inode::FileKind::Directory,
             1,
             0,
             0,
@@ -738,7 +738,7 @@ mod tests {
             0o755,
             0,
             None,
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
         store.save_inode(Arc::new(a)).unwrap();
         store.link_child(1, "A", 2).unwrap();
@@ -774,7 +774,7 @@ mod tests {
             5,
             "C2".to_string(),
             None,
-            crate::inode::FileKind::File,
+            crate::common::inode::FileKind::File,
             3,
             0,
             0,
@@ -783,7 +783,7 @@ mod tests {
             0o644,
             0,
             None,
-            crate::inode::StorageMode::Object,
+            crate::common::inode::StorageMode::Object,
         );
         c2.acl
             .entries
@@ -798,14 +798,14 @@ mod tests {
 
         // Setup VFS for check methods
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
-        let backend = Arc::new(crate::object_storage_backend::ObjectStorageBackend::new(
+        let backend = Arc::new(crate::storage::object_storage_backend::ObjectStorageBackend::new(
             store.clone(),
             Storage::new_with_pools(vec![crate::common::config::StoragePool {
                 path: storage_path.to_string_lossy().to_string(),
                 group: "default".to_string(),
             }]),
         ));
-        let routing_store = Arc::new(crate::routing_metadata_store::RoutingMetadataStore::new(
+        let routing_store = Arc::new(crate::storage::routing_metadata_store::RoutingMetadataStore::new(
             vec![("Default".to_string(), backend)],
         ));
         let vfs = VirtualFS::new(

@@ -39,20 +39,20 @@ pub mod wopi;
 
 pub struct ApiState {
     pub metadata: Arc<dyn MetadataStore>,
-    pub config_store: Arc<crate::config_store::ConfigStore>,
+    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
     pub storage: Storage,
-    pub media_metadata_store: Arc<crate::media_metadata::MediaMetadataStore>,
-    pub photo_store: Arc<crate::photo_store::PhotoStore>,
+    pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
+    pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
     pub photo_similarity_tx:
-        tokio::sync::mpsc::Sender<crate::photo_similarity_worker::PhotoSimilarityJob>,
-    pub task_queue: Arc<crate::task_queue::TaskQueue>,
+        tokio::sync::mpsc::Sender<crate::workers::photo_similarity_worker::PhotoSimilarityJob>,
+    pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub admin_uids: std::collections::HashSet<u32>,
     pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
     pub db_type: String,
     pub mount_point: String,
     pub ai_processing_enabled: bool,
-    pub conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
-    pub image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
+    pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
+    pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
     pub ai_client: reqwest::Client,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
@@ -166,24 +166,54 @@ fn no_auth_uid() -> u32 {
         .unwrap_or(1000)
 }
 
+/// Everything `start_api_server` needs from `main`. The rest of [`ApiState`]
+/// (cookie key, internal token, WOPI secret, HTTP client, collab manager, the
+/// photo-similarity channel, ...) is built inside the server, so this is the
+/// boundary between process setup and the API itself.
+///
+/// A struct rather than a parameter list: `db_type` and `mount_point` are both
+/// `String`, as are several of the `Arc<...>` handles, so positional arguments
+/// could be swapped without the compiler noticing.
+pub struct ServerDeps {
+    pub port: u16,
+    pub metadata: Arc<dyn MetadataStore>,
+    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
+    pub storage: Storage,
+    pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
+    pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
+    pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
+    pub admin_uids: std::collections::HashSet<u32>,
+    pub oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
+    pub db_type: String,
+    pub mount_point: String,
+    pub ai_processing_enabled: bool,
+    pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
+    pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
+    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
+}
+
 pub async fn start_api_server(
-    port: u16,
-    metadata: Arc<dyn MetadataStore>,
-    config_store: Arc<crate::config_store::ConfigStore>,
-    storage: Storage,
-    media_metadata_store: Arc<crate::media_metadata::MediaMetadataStore>,
-    photo_store: Arc<crate::photo_store::PhotoStore>,
-    task_queue: Arc<crate::task_queue::TaskQueue>,
-    admin_uids: std::collections::HashSet<u32>,
-    oidc_admin_uids: Arc<RwLock<std::collections::HashSet<u32>>>,
-    db_type: String,
-    mount_point: String,
-    ai_processing_enabled: bool,
-    conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
-    image_upscale_manager: Arc<crate::image_upscale_worker::ImageUpscaleManager>,
-    event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    audit_level: Arc<crate::common::audit::AuditLevelHandle>,
+    deps: ServerDeps,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let ServerDeps {
+        port,
+        metadata,
+        config_store,
+        storage,
+        media_metadata_store,
+        photo_store,
+        task_queue,
+        admin_uids,
+        oidc_admin_uids,
+        db_type,
+        mount_point,
+        ai_processing_enabled,
+        conversion_manager,
+        image_upscale_manager,
+        event_tx,
+        audit_level,
+    } = deps;
     let cookie_key = load_cookie_key();
     let internal_token = std::env::var("FS_INTERNAL_API_TOKEN")
         .ok()
@@ -217,9 +247,9 @@ pub async fn start_api_server(
     let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
     let (photo_similarity_tx, photo_similarity_rx) =
-        tokio::sync::mpsc::channel(crate::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
+        tokio::sync::mpsc::channel(crate::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
     tokio::spawn(
-        crate::photo_similarity_worker::start_photo_similarity_worker(
+        crate::workers::photo_similarity_worker::start_photo_similarity_worker(
             photo_store.clone(),
             photo_similarity_rx,
             event_tx.clone(),
@@ -679,7 +709,7 @@ pub async fn start_api_server(
             "/api/v1/internal/config/favicon",
             post(upload_branding_favicon),
         )
-        .merge(crate::google_oauth::runtime_start_router())
+        .merge(crate::bootstrap::google_oauth::runtime_start_router())
         .route("/api/v1/internal/ai/chat", post(ai_chat::chat))
         .route(
             "/api/v1/internal/ai/chat/activity",
@@ -773,7 +803,7 @@ pub async fn start_api_server(
             get(wopi::issue_share_wopi_token),
         )
         // Shares (Public) - These bypass auth_middleware completely
-        .merge(crate::google_oauth::callback_router())
+        .merge(crate::bootstrap::google_oauth::callback_router())
         .merge(config::public_router().with_state(state.clone()))
         .merge(public_branding_router().with_state(state.clone()))
         .merge(shares::public_router().with_state(state.clone()))

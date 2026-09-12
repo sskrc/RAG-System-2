@@ -1,4 +1,4 @@
-use crate::inode::FileKind;
+use crate::common::inode::FileKind;
 use fuser::FileType;
 use std::time::Duration;
 

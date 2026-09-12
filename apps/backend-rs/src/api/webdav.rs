@@ -1409,7 +1409,7 @@ async fn create_put_file(
     let acl = super::upload::inherited_acl(&parent);
     let (owner_uid, owner_gid) = super::upload::resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
-        crate::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
+        crate::media::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
 
     let new_inode = match state.metadata.import_file(
         parent.id,
@@ -1911,8 +1911,8 @@ fn move_inode_to_destination(
         .rename_entry(old_parent_ino, &old_name, dest_parent_ino, dest_name)
         .map_err(|e| DavError::internal(e.to_string()))?;
     if old_parent_ino != dest_parent_ino {
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
-        crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, old_parent_ino);
+        crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, dest_parent_ino);
     }
 
     let _ = state.event_tx.send(crate::common::event::FsEvent::Renamed {
@@ -2081,12 +2081,12 @@ fn is_descendant_or_same(state: &Arc<super::ApiState>, ancestor_ino: u64, child_
 }
 
 fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
-    let direct_users = crate::def::VirtualFS::get_direct_visible_users(inode);
+    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
     if direct_users.is_empty() {
         return;
     }
 
-    crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
+    crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
 }
 
 #[cfg(test)]

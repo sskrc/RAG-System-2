@@ -1,4 +1,4 @@
-use crate::backend::{BackendResult, StorageBackend};
+use crate::storage::backend::{BackendResult, StorageBackend};
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::{MetadataStore, ROOT_INODE};
 use std::collections::hash_map::DefaultHasher;
@@ -536,7 +536,7 @@ impl StorageBackend for LocalFSBackend {
         self
     }
 
-    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::backend::BackendFile>, i32> {
+    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let path = self
             .ino_to_path
             .lock()
@@ -565,7 +565,7 @@ impl StorageBackend for LocalFSBackend {
         let file = options
             .open(path)
             .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
-        Ok(Box::new(crate::backend::StdFile(file)))
+        Ok(Box::new(crate::storage::backend::StdFile(file)))
     }
 
     fn statfs(&self) -> (u64, u64, u64, u32) {

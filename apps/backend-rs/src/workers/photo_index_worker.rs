@@ -3,10 +3,10 @@ use crate::common::config::Config;
 use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
-use crate::config_store::ConfigStore;
-use crate::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
+use crate::stores::config_store::ConfigStore;
+use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore};
 use crate::storage::Storage;
-use crate::task_queue::{Task, TaskQueue};
+use crate::workers::task_queue::{Task, TaskQueue};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -203,7 +203,7 @@ fn internal_api_token() -> Option<String> {
 
 fn index_block_reason(
     config: &Config,
-    conversion_manager: &crate::ffmpeg_worker::ConversionManager,
+    conversion_manager: &crate::workers::ffmpeg_worker::ConversionManager,
     last_busy_end: &mut Option<std::time::Instant>,
 ) -> Option<String> {
     if !config.ai_index_require_idle.unwrap_or(true) {
@@ -324,7 +324,7 @@ async fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEve
 
 async fn emit_photo_asset_changed(
     event_tx: &broadcast::Sender<FsEvent>,
-    asset: &crate::photo_store::PhotoAsset,
+    asset: &crate::stores::photo_store::PhotoAsset,
     reason: &str,
 ) {
     emit_photo_event(
@@ -925,7 +925,7 @@ pub async fn start_photo_index_worker(
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
-    conversion_manager: Arc<crate::ffmpeg_worker::ConversionManager>,
+    conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
     // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた

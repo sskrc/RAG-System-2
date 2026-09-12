@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::stores::db::Database;
-use crate::task_queue::Task;
+use crate::workers::task_queue::Task;
 
 /// A task is retried this many times (lease expiry or explicit requeue)
 /// before it is parked as `failed` for inspection.

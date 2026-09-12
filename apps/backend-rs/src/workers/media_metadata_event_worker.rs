@@ -2,7 +2,7 @@ use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::media_types::media_kind_for_name;
 use crate::common::metadata::MetadataStore;
-use crate::media_metadata::{ensure_media_metadata, MediaMetadataStore};
+use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
 use crate::storage::Storage;
 use std::collections::HashMap;
 use std::sync::Arc;

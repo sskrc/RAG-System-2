@@ -1,4 +1,4 @@
-use crate::backend::{BackendResult, StorageBackend};
+use crate::storage::backend::{BackendResult, StorageBackend};
 use crate::common::config::BackendConfig;
 use crate::common::inode::{Acl, FileKind, Inode, Permission, StorageMode};
 use crate::common::metadata::{MetadataStore, ROOT_INODE};
@@ -542,7 +542,7 @@ impl StorageBackend for GoogleDriveBackend {
         self
     }
 
-    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::backend::BackendFile>, i32> {
+    fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let inode = self
             .get_inode(ino)
             .map_err(|_| libc::EIO)?
@@ -1095,7 +1095,7 @@ impl Seek for GoogleDriveFile {
     }
 }
 
-impl crate::backend::BackendFile for GoogleDriveFile {
+impl crate::storage::backend::BackendFile for GoogleDriveFile {
     fn sync_all(&mut self) -> std::io::Result<()> {
         self.upload_if_dirty()
     }

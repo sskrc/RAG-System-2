@@ -1,5 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::photo_store::PhotoStore;
+use crate::stores::photo_store::PhotoStore;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 

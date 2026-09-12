@@ -1,7 +1,7 @@
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::metadata::MetadataStore;
-use crate::config_store::ConfigStore;
-use crate::photo_store::PhotoStore;
+use crate::stores::config_store::ConfigStore;
+use crate::stores::photo_store::PhotoStore;
 use crate::storage::Storage;
 use std::sync::Arc;
 use tokio::sync::{broadcast, Semaphore};
@@ -35,7 +35,7 @@ fn derivative_generation_enabled(config_store: &ConfigStore) -> bool {
 
 fn emit_asset_changed(
     event_tx: &broadcast::Sender<FsEvent>,
-    asset: &crate::photo_store::PhotoAsset,
+    asset: &crate::stores::photo_store::PhotoAsset,
     reason: &str,
 ) {
     let _ = event_tx.send(FsEvent::PhotoUpdate {

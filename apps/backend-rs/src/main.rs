@@ -1,9 +1,9 @@
 use fs::common::config::Config;
-use fs::config_store::ConfigStore;
-use fs::metadata_store_sqlite::SqliteMetadataStore;
+use fs::stores::config_store::ConfigStore;
+use fs::stores::metadata_store_sqlite::SqliteMetadataStore;
 use fs::storage::Storage;
 use fs::stores::db::Database;
-use fs::VirtualFS;
+use fs::vfs::VirtualFS;
 use fuser::MountOption;
 use std::collections::HashMap;
 use std::fs as std_fs;
@@ -225,7 +225,7 @@ fn main() {
 
         // Start the temporary web server
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let ui_config = rt.block_on(async { fs::setup::start_setup_server(branding_dir).await });
+        let ui_config = rt.block_on(async { fs::bootstrap::setup::start_setup_server(branding_dir).await });
 
         if let Some(payload) = ui_config {
             println!("Setup finished. Applying configuration and booting...");
@@ -462,27 +462,27 @@ fn main() {
                         storage_opt = Some(storage.clone());
                     }
 
-                    let backend = Arc::new(fs::object_storage_backend::ObjectStorageBackend::new(
+                    let backend = Arc::new(fs::storage::object_storage_backend::ObjectStorageBackend::new(
                         metadata, storage,
                     ));
                     backend_list.push((
                         bc.name.clone(),
-                        backend as Arc<dyn fs::backend::StorageBackend>,
+                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
                     ));
                 }
                 "fs" => {
                     let path = bc.path.clone().expect("FS backend requires 'path'");
-                    let backend = Arc::new(fs::local_fs_backend::LocalFSBackend::new(
+                    let backend = Arc::new(fs::storage::local_fs_backend::LocalFSBackend::new(
                         PathBuf::from(path),
                     ));
                     backend_list.push((
                         bc.name.clone(),
-                        backend as Arc<dyn fs::backend::StorageBackend>,
+                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
                     ));
                 }
                 "gdrive" => {
                     let backend =
-                        match fs::google_drive_backend::GoogleDriveBackend::from_config(bc) {
+                        match fs::storage::google_drive_backend::GoogleDriveBackend::from_config(bc) {
                             Ok(backend) => Arc::new(backend),
                             Err(e) => {
                                 eprintln!(
@@ -494,7 +494,7 @@ fn main() {
                         };
                     backend_list.push((
                         bc.name.clone(),
-                        backend as Arc<dyn fs::backend::StorageBackend>,
+                        backend as Arc<dyn fs::storage::backend::StorageBackend>,
                     ));
                 }
                 _ => {
@@ -519,7 +519,7 @@ fn main() {
         Storage::empty()
     });
 
-    let routing_store = Arc::new(fs::routing_metadata_store::RoutingMetadataStore::new(
+    let routing_store = Arc::new(fs::storage::routing_metadata_store::RoutingMetadataStore::new(
         backend_list,
     ));
     let metadata_store = routing_store.clone();
@@ -544,11 +544,11 @@ fn main() {
     let runtime_db = open_database(&mut databases, &runtime_metadata_db);
 
     let photo_store = Arc::new(
-        fs::photo_store::PhotoStore::new(runtime_db.clone())
+        fs::stores::photo_store::PhotoStore::new(runtime_db.clone())
             .expect("Failed to initialize photo metadata store"),
     );
     let media_metadata_store = Arc::new(
-        fs::media_metadata::MediaMetadataStore::new(runtime_db.clone())
+        fs::stores::media_metadata::MediaMetadataStore::new(runtime_db.clone())
             .expect("Failed to initialize shared media metadata store"),
     );
 
@@ -575,21 +575,21 @@ fn main() {
 
     // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
     let task_queue_store = Arc::new(
-        fs::task_queue_store::TaskQueueStore::new(runtime_db.clone())
+        fs::stores::task_queue_store::TaskQueueStore::new(runtime_db.clone())
             .expect("Failed to initialize task queue store"),
     );
-    let task_queue = Arc::new(fs::task_queue::TaskQueue::new(task_queue_store));
+    let task_queue = Arc::new(fs::workers::task_queue::TaskQueue::new(task_queue_store));
 
     // Initialize Event Bus
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
 
     // Conversion Manager
-    let conversion_manager = Arc::new(fs::ffmpeg_worker::ConversionManager::new(
+    let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         event_tx.clone(),
         2,
     ));
-    let image_upscale_manager = Arc::new(fs::image_upscale_worker::ImageUpscaleManager::new(
+    let image_upscale_manager = Arc::new(fs::workers::image_upscale_worker::ImageUpscaleManager::new(
         metadata_store.clone(),
         event_tx.clone(),
     ));
@@ -648,14 +648,14 @@ fn main() {
             api_conversion_manager.spawn_background_tasks();
             api_image_upscale_manager.spawn_background_tasks();
             tokio::spawn(
-                fs::media_metadata_event_worker::start_media_metadata_event_worker(
+                fs::workers::media_metadata_event_worker::start_media_metadata_event_worker(
                     api_media_event_metadata,
                     api_media_event_storage,
                     api_media_event_store,
                     api_media_event_rx,
                 ),
             );
-            tokio::spawn(fs::photo_event_worker::start_photo_event_worker(
+            tokio::spawn(fs::workers::photo_event_worker::start_photo_event_worker(
                 api_photo_event_metadata,
                 api_photo_event_storage,
                 api_photo_event_media_metadata_store,
@@ -665,7 +665,7 @@ fn main() {
                 api_photo_event_rx,
                 api_photo_event_tx,
             ));
-            tokio::spawn(fs::photo_index_worker::start_photo_index_worker(
+            tokio::spawn(fs::workers::photo_index_worker::start_photo_index_worker(
                 api_photo_index_task_queue,
                 api_photo_index_config_store,
                 api_photo_index_store,
@@ -673,7 +673,7 @@ fn main() {
                 api_conversion_manager.clone(),
                 api_photo_index_event_tx,
             ));
-            tokio::spawn(fs::photo_preview_worker::start_photo_preview_worker(
+            tokio::spawn(fs::workers::photo_preview_worker::start_photo_preview_worker(
                 api_photo_preview_metadata,
                 api_photo_preview_config_store,
                 api_photo_preview_store,
@@ -681,12 +681,12 @@ fn main() {
                 api_photo_preview_event_tx,
                 api_photo_preview_rx,
             ));
-            tokio::spawn(fs::thumbnail_worker::start_thumbnail_worker(
+            tokio::spawn(fs::workers::thumbnail_worker::start_thumbnail_worker(
                 api_thumbnail_metadata,
                 api_thumbnail_storage,
                 api_thumbnail_rx,
             ));
-            tokio::spawn(fs::rag_event_worker::start_rag_event_worker(
+            tokio::spawn(fs::workers::rag_event_worker::start_rag_event_worker(
                 api_rag_event_metadata,
                 api_rag_event_task_queue,
                 api_rag_event_rx,
@@ -696,24 +696,24 @@ fn main() {
                 api_geocode_store,
                 api_geocode_config_store,
             );
-            if let Err(e) = fs::api::start_api_server(
-                config.api_port.unwrap_or(3000),
-                api_metadata,
-                api_config_store,
-                api_storage,
-                api_media_metadata_store,
-                api_photo_store,
-                api_task_queue,
-                api_admin_uids,
-                api_oidc_admin_uids,
-                api_db_type,
-                api_mount_point,
-                config.ai_processing_enabled.unwrap_or(false),
-                api_conversion_manager,
-                api_image_upscale_manager,
-                api_event_tx,
-                api_audit_level,
-            )
+            if let Err(e) = fs::api::start_api_server(fs::api::ServerDeps {
+                port: config.api_port.unwrap_or(3000),
+                metadata: api_metadata,
+                config_store: api_config_store,
+                storage: api_storage,
+                media_metadata_store: api_media_metadata_store,
+                photo_store: api_photo_store,
+                task_queue: api_task_queue,
+                admin_uids: api_admin_uids,
+                oidc_admin_uids: api_oidc_admin_uids,
+                db_type: api_db_type,
+                mount_point: api_mount_point,
+                ai_processing_enabled: config.ai_processing_enabled.unwrap_or(false),
+                conversion_manager: api_conversion_manager,
+                image_upscale_manager: api_image_upscale_manager,
+                event_tx: api_event_tx,
+                audit_level: api_audit_level,
+            })
             .await
             {
                 eprintln!("API Server error: {}", e);

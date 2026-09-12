@@ -1,7 +1,7 @@
-use crate::backend::{BackendFile, BackendResult, StdFile, StorageBackend};
+use crate::storage::backend::{BackendFile, BackendResult, StdFile, StorageBackend};
 use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
 use crate::common::metadata::MetadataStore;
-use crate::metadata_store_sqlite::SqliteMetadataStore;
+use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
 use crate::storage::Storage;
 use std::fs;
 use std::path::Path;
@@ -274,7 +274,7 @@ impl StorageBackend for ObjectStorageBackend {
             } else {
                 // Opened for read-only -> VirtualFS will handle read/write from pattern.
                 // We return a NullFile handle so FUSE gets a valid fh.
-                return Ok(Box::new(crate::backend::NullFile));
+                return Ok(Box::new(crate::storage::backend::NullFile));
             }
         }
 

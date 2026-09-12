@@ -6,7 +6,7 @@ use crate::common::config::Config;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, is_image_upscale_supported_extension,
 };
-use crate::image_upscale_worker::{
+use crate::workers::image_upscale_worker::{
     build_capabilities, ImageUpscaleJob, ImageUpscaleJobStatus, ImageUpscaleStartJobParams,
 };
 use axum::{

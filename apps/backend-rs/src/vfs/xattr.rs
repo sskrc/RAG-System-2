@@ -1,5 +1,5 @@
 use crate::common::metadata::MetadataStore;
-use crate::def::VirtualFS;
+use crate::vfs::def::VirtualFS;
 use fuser::{ReplyEmpty, ReplyXattr, Request};
 use std::ffi::OsStr;
 use std::sync::Arc;
@@ -206,7 +206,7 @@ impl VirtualFS {
                 let old_visible = inode.direct_visible_principals();
 
                 // Clear ACL
-                inode.acl = crate::inode::Acl::default();
+                inode.acl = crate::common::inode::Acl::default();
                 inode.ctime = std::time::SystemTime::now();
 
                 let new_visible = inode.direct_visible_principals();

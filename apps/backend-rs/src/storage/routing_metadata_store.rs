@@ -1,4 +1,4 @@
-use crate::backend::StorageBackend;
+use crate::storage::backend::StorageBackend;
 use crate::common::inode::{Acl, FileKind, Inode, Permission};
 use crate::common::metadata::{DirEntry, MetadataStore, ROOT_INODE};
 use std::collections::{BTreeMap, HashMap};
@@ -971,7 +971,7 @@ impl MetadataStore for RoutingMetadataStore {
 }
 
 impl RoutingMetadataStore {
-    pub fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::backend::BackendFile>, i32> {
+    pub fn open(&self, ino: u64, flags: i32) -> Result<Box<dyn crate::storage::backend::BackendFile>, i32> {
         let idx = match self.get_backend_index(ino) {
             Some(i) if i < self.backends.len() => i,
             _ => return Err(libc::ENOENT),

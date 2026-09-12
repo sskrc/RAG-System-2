@@ -401,12 +401,12 @@ fn propagate_visibility(
     parent_id: u64,
     inode: &Arc<Inode>,
 ) {
-    let direct_users = crate::def::VirtualFS::get_direct_visible_users(inode);
+    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
     if direct_users.is_empty() {
         return;
     }
 
-    let affected = crate::def::VirtualFS::propagate_visibility(metadata.as_ref(), parent_id);
+    let affected = crate::vfs::def::VirtualFS::propagate_visibility(metadata.as_ref(), parent_id);
     for (a_ino, a_parent_ino) in affected {
         let _ = event_tx.send(crate::common::event::FsEvent::AclUpdated {
             ino: a_ino,
@@ -1039,7 +1039,7 @@ impl ImageUpscaleManager {
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) =
                 resolve_owner(&parent, params.uid, params.user_default_gid);
-            let rich_metadata = crate::metadata_extractor::extract_inode_rich_metadata(
+            let rich_metadata = crate::media::metadata_extractor::extract_inode_rich_metadata(
                 params.target_path.as_path(),
                 &params.output_filename,
             )

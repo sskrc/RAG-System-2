@@ -144,7 +144,7 @@ pub async fn upload_file(
             let acl = inherited_acl(&parent);
             let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
             let rich_metadata =
-                crate::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
+                crate::media::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
 
             let new_inode = match state.metadata.import_file(
                 final_parent_id,
@@ -525,7 +525,7 @@ pub async fn upload_finish(
     let acl = inherited_acl(&parent);
     let (owner_uid, owner_gid) = resolve_owner(&parent, uid, user_default_gid);
     let rich_metadata =
-        crate::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
+        crate::media::metadata_extractor::extract_inode_rich_metadata(&payload_path, &filename).await;
 
     let new_inode = match state.metadata.import_file(
         final_parent_id,
@@ -868,12 +868,12 @@ pub(crate) async fn finalize_uploaded_file(
 }
 
 fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Arc<Inode>) {
-    let direct_users = crate::def::VirtualFS::get_direct_visible_users(inode);
+    let direct_users = crate::vfs::def::VirtualFS::get_direct_visible_users(inode);
     if direct_users.is_empty() {
         return;
     }
 
-    crate::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
+    crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
 }
 
 pub(crate) fn upload_temp_root() -> PathBuf {

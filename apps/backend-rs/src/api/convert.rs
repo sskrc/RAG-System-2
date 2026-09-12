@@ -182,7 +182,7 @@ fn load_owned_job(
     state: &ApiState,
     headers: &axum::http::HeaderMap,
     job_id: &str,
-) -> Result<crate::ffmpeg_worker::ConversionJob, axum::response::Response> {
+) -> Result<crate::workers::ffmpeg_worker::ConversionJob, axum::response::Response> {
     let uid = extract_uid(headers);
     match state.conversion_manager.get_job(job_id) {
         Some(job) if job.owner_uid == uid || state.is_admin_uid(uid) => Ok(job),
@@ -264,7 +264,7 @@ pub async fn download_job_result(
         Err(response) => return response,
     };
 
-    if job.status != crate::ffmpeg_worker::JobStatus::Completed {
+    if job.status != crate::workers::ffmpeg_worker::JobStatus::Completed {
         return (StatusCode::BAD_REQUEST, "Job not completed").into_response();
     }
 
