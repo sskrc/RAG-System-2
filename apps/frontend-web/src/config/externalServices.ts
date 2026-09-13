@@ -33,6 +33,16 @@ export interface ExternalServicesConfig {
      * a hang.
      */
     enabled: boolean;
+    /**
+     * Per-feature switches under the master switch. Each one names a feature
+     * that sends part of a user's file to the host (the PlantUML source, the
+     * draw.io XML, a photo's coordinates), so an administrator can keep the
+     * public defaults for some and refuse others. A feature that is off keeps
+     * its URL, so turning it back on is one click — unlike blanking the URL,
+     * which was the only per-service "off" before 2026-09-13. Settings written
+     * before then have no `services` key, which reads as all-on.
+     */
+    services: Record<ExternalServiceId, boolean>;
     /** draw.io embed editor origin, e.g. `https://embed.diagrams.net`. */
     drawioUrl: string;
     /** PlantUML rendering endpoint; the encoded diagram is appended to it. */
@@ -47,6 +57,7 @@ export interface ExternalServicesConfig {
 
 export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
     enabled: true,
+    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true },
     drawioUrl: 'https://embed.diagrams.net',
     plantumlUrl: 'https://www.plantuml.com/plantuml/svg/',
     mapTileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -55,12 +66,18 @@ export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
     soundfontUrl: 'https://surikov.github.io/webaudiofontdata/sound/',
 };
 
-const URL_KEY_BY_SERVICE: Record<ExternalServiceId, keyof ExternalServicesConfig> = {
+export type ExternalServiceUrlKey = 'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl';
+
+const URL_KEY_BY_SERVICE: Record<ExternalServiceId, ExternalServiceUrlKey> = {
     drawio: 'drawioUrl',
     plantuml: 'plantumlUrl',
     mapTiles: 'mapTileUrl',
     soundfont: 'soundfontUrl',
 };
+
+/** Which URL field a service reads; the settings UI uses it to show the destination. */
+export const externalServiceUrlKey = (service: ExternalServiceId): ExternalServiceUrlKey =>
+    URL_KEY_BY_SERVICE[service];
 
 /** The host shown to the user when a service is unreachable or turned off. */
 export const externalServiceHost = (url: string): string => {
@@ -126,8 +143,20 @@ export const normalizeExternalServices = (raw: unknown): ExternalServicesConfig 
     const record = source as Record<string, unknown>;
     const enabled = typeof record.enabled === 'boolean' ? record.enabled : DEFAULT_EXTERNAL_SERVICES.enabled;
 
+    // Anything but an explicit `false` keeps a feature on: older settings have
+    // no `services` at all, and a partial object must not switch off the
+    // features it does not mention.
+    const rawServices =
+        record.services && typeof record.services === 'object' && !Array.isArray(record.services)
+            ? (record.services as Record<string, unknown>)
+            : {};
+    const services = Object.fromEntries(
+        EXTERNAL_SERVICE_IDS.map((id) => [id, rawServices[id] !== false])
+    ) as Record<ExternalServiceId, boolean>;
+
     return {
         enabled,
+        services,
         drawioUrl: readString(record, 'drawioUrl', DEFAULT_EXTERNAL_SERVICES.drawioUrl),
         plantumlUrl: readString(record, 'plantumlUrl', DEFAULT_EXTERNAL_SERVICES.plantumlUrl),
         mapTileUrl: readString(record, 'mapTileUrl', DEFAULT_EXTERNAL_SERVICES.mapTileUrl),
@@ -143,7 +172,7 @@ export const normalizeExternalServices = (raw: unknown): ExternalServicesConfig 
 export type ExternalServiceState =
     /** Cleared to call out; `url` is what the viewer should use. */
     | { available: true; url: string; host: string }
-    /** The administrator turned external access off for the whole instance. */
+    /** The administrator turned external access off — for the whole instance, or for this feature. */
     | { available: false; reason: 'disabled' }
     /** External access is allowed but this service has no URL configured. */
     | { available: false; reason: 'unconfigured' };
@@ -152,10 +181,10 @@ export const resolveExternalService = (
     config: ExternalServicesConfig,
     service: ExternalServiceId
 ): ExternalServiceState => {
-    if (!config.enabled) return { available: false, reason: 'disabled' };
+    if (!config.enabled || !config.services[service]) return { available: false, reason: 'disabled' };
 
     const url = config[URL_KEY_BY_SERVICE[service]];
-    if (typeof url !== 'string' || !isUsableUrl(url)) {
+    if (!isUsableUrl(url)) {
         return { available: false, reason: 'unconfigured' };
     }
 

@@ -1887,7 +1887,33 @@
             "mapTileAttributionDesc": "Credit line the tile provider requires. HTML is allowed.",
             "soundfontUrl": "Instrument data (WebAudioFont)",
             "soundfontUrlDesc": "Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.",
-            "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected."
+            "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.",
+            "dataSent": {
+                "title": "Features that send data to external services",
+                "description": "Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.",
+                "destination": "Destination",
+                "defaultDestination": "default",
+                "noDestination": "none (URL blank)",
+                "sends": "What is sent",
+                "features": {
+                    "plantuml": {
+                        "name": "PlantUML blocks in Markdown",
+                        "sends": "The full source text of every PlantUML block, encoded into the image URL requested from the server."
+                    },
+                    "drawio": {
+                        "name": "draw.io diagrams",
+                        "sends": "The complete XML of the diagram being opened, posted into the editor frame; saves come back the same way."
+                    },
+                    "mapTiles": {
+                        "name": "Maps (photo map, GPX / GeoJSON previews, media info)",
+                        "sends": "The GPS coordinates of your photos and tracks — as tile requests to the tile host, and as an embedded openstreetmap.org map in the media info panel."
+                    },
+                    "soundfont": {
+                        "name": "MIDI playback",
+                        "sends": "Nothing from your files. Only the names of the instrument presets a MIDI file uses are requested."
+                    }
+                }
+            }
         }
     },
     "setup": {

@@ -26,6 +26,8 @@ import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
 import { api } from '../../lib/api';
+import { useExternalService } from '../../config';
+import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 
@@ -411,6 +413,12 @@ interface MapPreviewCardProps {
 
 const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, title, openLabel, unavailableLabel }) => {
     const [loadFailed, setLoadFailed] = useState(false);
+    // The embed hands the photo's coordinates to openstreetmap.org, so it
+    // follows the same switch as the tile-based maps (Settings → External
+    // services → Maps). Off means no request leaves the page; the "open in
+    // OpenStreetMap" link stays, since that is the user's own click.
+    const tileService = useExternalService('mapTiles');
+    const mapAllowed = !tileService.isLoading && tileService.available;
     const mapUrl = useMemo(() => buildOpenStreetMapEmbedUrl(lat, lon), [lat, lon]);
     const mapPageUrl = useMemo(() => buildOpenStreetMapPageUrl(lat, lon), [lat, lon]);
 
@@ -463,7 +471,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 background: 'linear-gradient(135deg, var(--info-soft), rgba(15,23,42,0.96))',
                 boxShadow: '0 20px 40px rgba(0,0,0,0.18)',
             }}>
-                {!loadFailed && (
+                {mapAllowed && !loadFailed && (
                     <iframe
                         title={placeLabel || 'Map'}
                         src={mapUrl}
@@ -505,6 +513,11 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                             <MapPin size={28} />
                             <span>{unavailableLabel}</span>
                         </div>
+                    </div>
+                )}
+                {!tileService.isLoading && !tileService.available && (
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+                        <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
                     </div>
                 )}
             </div>

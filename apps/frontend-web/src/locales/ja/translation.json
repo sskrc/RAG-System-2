@@ -1887,7 +1887,33 @@
             "mapTileAttributionDesc": "タイル配信元が要求するクレジット表記。HTML を書けます。",
             "soundfontUrl": "音色データ (WebAudioFont)",
             "soundfontUrlDesc": "MIDI 再生用のサウンドフォント。無い場合は内蔵のシンセ音源で再生します。",
-            "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。"
+            "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。",
+            "dataSent": {
+                "title": "外部送信が発生する機能",
+                "description": "以下は、動作時にファイルの内容の一部をこのシステム外のホストへ送る機能です。送りたくないものはオフにしてください。URL は保持されるので、後で戻すのはスイッチ 1 つです。",
+                "destination": "送信先",
+                "defaultDestination": "既定",
+                "noDestination": "なし (URL が空欄)",
+                "sends": "送るもの",
+                "features": {
+                    "plantuml": {
+                        "name": "Markdown 中の PlantUML ブロック",
+                        "sends": "PlantUML ブロックのソース全文 (画像 URL にエンコードしてサーバーへ要求します)。"
+                    },
+                    "drawio": {
+                        "name": "draw.io 図",
+                        "sends": "開いた図の XML 全体 (エディタの iframe へ postMessage で渡し、保存も同じ経路で戻ります)。"
+                    },
+                    "mapTiles": {
+                        "name": "地図 (写真の地図 / GPX・GeoJSON プレビュー / メディア情報)",
+                        "sends": "写真とトラックの GPS 座標 (タイル配信元へのタイル要求として、またメディア情報パネルの openstreetmap.org 埋め込み地図として)。"
+                    },
+                    "soundfont": {
+                        "name": "MIDI 再生",
+                        "sends": "ファイルの内容は送りません。MIDI が使う音色プリセット名だけを要求します。"
+                    }
+                }
+            }
         }
     },
     "setup": {

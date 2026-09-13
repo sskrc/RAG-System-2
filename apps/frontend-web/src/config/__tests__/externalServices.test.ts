@@ -51,6 +51,19 @@ describe('normalizeExternalServices', () => {
         expect(config.enabled).toBe(true);
         expect(config.drawioUrl).toBe(DEFAULT_EXTERNAL_SERVICES.drawioUrl);
     });
+
+    it('reads a setting saved before per-feature switches existed as all-on', () => {
+        // The backend default and every install configured before 2026-09-13
+        // carry no `services` key; that must not switch anything off.
+        const config = normalizeExternalServices('{"enabled": true, "plantumlUrl": "https://uml.internal/svg/"}');
+        expect(config.services).toEqual({ drawio: true, plantuml: true, mapTiles: true, soundfont: true });
+    });
+
+    it('turns off only the features that are explicitly false', () => {
+        const config = normalizeExternalServices({ services: { plantuml: false, mapTiles: 'no', extra: false } });
+        expect(config.services).toEqual({ drawio: true, plantuml: false, mapTiles: true, soundfont: true });
+        expect(normalizeExternalServices({ services: [false] }).services.drawio).toBe(true);
+    });
 });
 
 describe('resolveExternalService', () => {
@@ -62,6 +75,14 @@ describe('resolveExternalService', () => {
                 reason: 'disabled',
             });
         }
+    });
+
+    it('reports a switched-off feature as disabled while the others stay available', () => {
+        const config = normalizeExternalServices({ services: { plantuml: false } });
+        expect(resolveExternalService(config, 'plantuml')).toEqual({ available: false, reason: 'disabled' });
+        expect(resolveExternalService(config, 'drawio').available).toBe(true);
+        // The URL survives the switch, so turning the feature back on needs no re-entry.
+        expect(config.plantumlUrl).toBe(DEFAULT_EXTERNAL_SERVICES.plantumlUrl);
     });
 
     it('reports disabled even when a URL is set — a LAN host is still a call out', () => {

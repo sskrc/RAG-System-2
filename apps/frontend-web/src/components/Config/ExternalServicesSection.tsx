@@ -1,9 +1,13 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Globe } from 'lucide-react';
+import { Globe, ShieldAlert } from 'lucide-react';
 import {
     DEFAULT_EXTERNAL_SERVICES,
+    EXTERNAL_SERVICE_IDS,
+    externalServiceHost,
+    externalServiceUrlKey,
     normalizeExternalServices,
+    type ExternalServiceId,
     type ExternalServicesConfig,
 } from '../../config';
 
@@ -73,6 +77,30 @@ const FIELDS: UrlField[] = [
     },
 ];
 
+/**
+ * What each feature sends off-site (docs/problem/remaining.md 18). Listed
+ * next to a per-feature switch so the opt-out sits beside the disclosure.
+ * The typed record keeps a new service from shipping without its row.
+ */
+const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends: string }> = {
+    plantuml: {
+        fallbackName: 'PlantUML blocks in Markdown',
+        fallbackSends: 'The full source text of every PlantUML block, encoded into the image URL requested from the server.',
+    },
+    drawio: {
+        fallbackName: 'draw.io diagrams',
+        fallbackSends: 'The complete XML of the diagram being opened, posted into the editor frame; saves come back the same way.',
+    },
+    mapTiles: {
+        fallbackName: 'Maps (photo map, GPX / GeoJSON previews, media info)',
+        fallbackSends: 'The GPS coordinates of your photos and tracks — as tile requests to the tile host, and as an embedded openstreetmap.org map in the media info panel.',
+    },
+    soundfont: {
+        fallbackName: 'MIDI playback',
+        fallbackSends: 'Nothing from your files. Only the names of the instrument presets a MIDI file uses are requested.',
+    },
+};
+
 const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, isMobile }) => {
     const { t } = useTranslation();
     const parsed = useMemo(() => normalizeExternalServices(value), [value]);
@@ -126,6 +154,73 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                     <span className="slider round" />
                 </label>
             </div>
+
+            <section
+                aria-labelledby="external-services-data-sent"
+                style={{
+                    marginTop: '18px',
+                    padding: '14px 16px',
+                    borderRadius: '14px',
+                    border: '1px solid var(--warning-border)',
+                    background: 'var(--warning-soft)',
+                }}
+            >
+                <h4
+                    id="external-services-data-sent"
+                    style={{ fontSize: '14px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}
+                >
+                    <ShieldAlert size={16} />
+                    {t('settings.externalServices.dataSent.title', 'Features that send data to external services')}
+                </h4>
+                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6, margin: '6px 0 4px' }}>
+                    {t(
+                        'settings.externalServices.dataSent.description',
+                        'Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.'
+                    )}
+                </p>
+                {EXTERNAL_SERVICE_IDS.map((id) => {
+                    const urlKey = externalServiceUrlKey(id);
+                    const url = parsed[urlKey];
+                    const host = url ? externalServiceHost(url) : null;
+                    const isDefault = url === DEFAULT_EXTERNAL_SERVICES[urlKey];
+                    const name = t(`settings.externalServices.dataSent.features.${id}.name`, DATA_SENT[id].fallbackName);
+                    return (
+                        <div
+                            key={id}
+                            style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '10px 0', borderTop: '1px solid var(--border-color)' }}
+                        >
+                            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                <div style={{ fontWeight: 600, fontSize: '13px' }}>{name}</div>
+                                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    {t('settings.externalServices.dataSent.destination', 'Destination')}:{' '}
+                                    {host ? (
+                                        <code>{host}</code>
+                                    ) : (
+                                        <em>{t('settings.externalServices.dataSent.noDestination', 'none (URL blank)')}</em>
+                                    )}
+                                    {host && isDefault ? ` (${t('settings.externalServices.dataSent.defaultDestination', 'default')})` : ''}
+                                </div>
+                                <div style={{ fontSize: '12px', lineHeight: 1.5 }}>
+                                    {t('settings.externalServices.dataSent.sends', 'What is sent')}:{' '}
+                                    {t(`settings.externalServices.dataSent.features.${id}.sends`, DATA_SENT[id].fallbackSends)}
+                                </div>
+                            </div>
+                            <label className="switch" title={name} style={{ flexShrink: 0 }}>
+                                <input
+                                    type="checkbox"
+                                    aria-label={name}
+                                    checked={parsed.enabled && parsed.services[id]}
+                                    disabled={!parsed.enabled}
+                                    onChange={(event) =>
+                                        update({ services: { ...parsed.services, [id]: event.target.checked } })
+                                    }
+                                />
+                                <span className="slider round" />
+                            </label>
+                        </div>
+                    );
+                })}
+            </section>
 
             <div
                 style={{

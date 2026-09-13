@@ -13,7 +13,7 @@
 | [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
-| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17・18) | `audit-remaining-2026-09-10.md` (削除済み) |
+| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 (残 28) | 同上 |
 | [リポジトリ衛生](#リポジトリ衛生) | 29〜32 | 同上 + 全体監査 |
@@ -367,26 +367,6 @@ moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系な�
 - 方向: `cargo install cargo-audit && cargo audit` と `pnpm audit --prod` を `scripts/` に入れ、
   下の 30 (CI がない) で回す。
 
-## [ ] 18. プレビュー機能がユーザーのファイル内容を外部サービスへ送る (B-6)
-
-重要度: 中 (情報流出)。
-
-09-10 以降に `FS_EXTERNAL_SERVICES` 設定と
-[`config/externalServices.ts`](../../apps/frontend-web/src/config/externalServices.ts) が入り、
-**宛先の集約・`enabled: false` での無効化・閉域網での理由表示**はできるようになった。
-残っているのは**既定が外部**であること。
-
-| 既定値 | 送るもの |
-| --- | --- |
-| `plantumlUrl: https://www.plantuml.com/plantuml/svg/` | Markdown 中の PlantUML ブロックのソース |
-| `drawioUrl: https://embed.diagrams.net` | 図の XML を iframe へ `postMessage` |
-| `mapTileUrl` (OpenStreetMap) | 写真の GPS 座標 |
-| `soundfontUrl` (WebAudioFont) | (ファイル内容は送らない) |
-
-- 方向: 自ホスト構成 (PlantUML サーバをコンテナで同梱 / drawio セルフホスト) を既定にするか、
-  初回セットアップで明示的に opt-in させる。少なくとも設定画面に
-  「外部送信が発生する機能」として明記する。
-
 ---
 
 ## 実機確認が残っている修正
@@ -511,7 +491,7 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 ここには**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため) を残す。
 
 **到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 260 warning (全て `no-explicit-any`、baseline 55 ファイル内) ・ `pnpm test` 24 files /
-372 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
+375 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
 (ESLint で禁止) ・ 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
 `style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは `FileExplorer.tsx` 3,017 のみ (上の 28)。
 
@@ -525,6 +505,7 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 | `theme/__tests__/styleConventions.test.ts` | インラインがクラスの `:hover` を潰していない / `className` に定義がある / パーサ健全性 (JSX を TS のパーサで読む。正規表現版は「該当 0 件」と偽報告した) |
 | `locales/__tests__/translationKeys.test.ts` | 静的キーの en/ja 存在と両 catalog の一致 |
 | `Viewers/__tests__/registry.test.ts` | 拡張子索引が旧来の線形走査と全既知拡張子で一致 (宣言漏れの検出) |
+| `config/__tests__/externalServices.test.ts` | `FS_EXTERNAL_SERVICES` の正規化: `services` 無し (旧設定 / バックエンド既定) は全 on、明示 `false` だけ off、master off が常に勝つ。外部送信の宛先はこの 1 モジュールに集約 (設定画面の「外部送信が発生する機能」と `MediaInfoSheet` の OSM 埋め込みも同じスイッチ) |
 | `Viewers/__tests__/iframeSandbox.test.ts` | 全 `<iframe>` に `sandbox` があるか、直前行に `no-sandbox:` の理由がある / 理由付き 5 ファイルを明示列挙 (PDF 3: Chrome は sandbox 属性のある frame で内蔵ビューアを起動しない — Chrome 139 で実測 / Collabora / scratch-gui) / 両方付きは不許可 |
 | `utils/__tests__/fileExtensions.test.ts` | 拡張子表の重複・大文字混じり・ビューア間の競合一覧 (インラインスナップショット) |
 | `preview-runtime/__tests__/reactEntry.test.ts` | 自己ホスト React エントリの re-export 列挙漏れ |

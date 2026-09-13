@@ -10,6 +10,7 @@ export {
     EXTERNAL_SERVICE_IDS,
     externalServiceHost,
     externalServiceOrigin,
+    externalServiceUrlKey,
     formatTileUrl,
     normalizeExternalServices,
     resolveExternalService,
@@ -17,5 +18,6 @@ export {
 export type {
     ExternalServiceId,
     ExternalServiceState,
+    ExternalServiceUrlKey,
     ExternalServicesConfig,
 } from './externalServices';
