@@ -46,7 +46,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                         margin: '0 auto',
                         maxWidth: '95%',
                         width: 'fit-content',
-                        zIndex: 1000,
+                        zIndex: 'var(--z-floating-toolbar)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center'

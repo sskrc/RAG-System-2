@@ -264,7 +264,10 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                 )}
             </div>
 
-            <div style={{ position: 'relative', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: '4px', overflow: 'hidden', border: '1px solid #333', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }}>
+            {/* isolation: the rect depth z-indexes and the 1000 of the hover tooltip
+                below are ordering within this box only; isolating keeps them from
+                competing with the app's drawer / overlay layers. */}
+            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: '4px', overflow: 'hidden', border: '1px solid #333', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }}>
                 <AnimatePresence mode="wait">
                     <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} style={{ position: 'absolute', inset: 0 }}>
                         {layoutRects.map((rect, i) => {

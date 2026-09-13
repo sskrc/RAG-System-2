@@ -52,7 +52,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
           margin: alignRight ? 0 : '0 auto',
           maxWidth: 'calc(100vw - 24px)',
           width: 'fit-content',
-          zIndex: 1000,
+          zIndex: 'var(--z-floating-toolbar)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',

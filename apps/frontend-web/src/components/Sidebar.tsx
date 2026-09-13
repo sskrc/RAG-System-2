@@ -91,7 +91,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             inset: 0,
                             background: 'var(--overlay-scrim)',
                             backdropFilter: 'blur(4px)',
-                            zIndex: 900
+                            zIndex: 'var(--z-drawer-backdrop)'
                         }}
                     />
                 )}
@@ -104,7 +104,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                 display: 'flex',
                 flexDirection: 'column',
                 padding: '20px',
-                zIndex: 1000,
+                zIndex: 'var(--z-drawer)',
                 transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
             }}>
                 <div style={{ marginBottom: '32px', padding: '0 12px' }}>

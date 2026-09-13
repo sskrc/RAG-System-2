@@ -48,6 +48,9 @@
      Backdrop and panel are separate tokens because the two are siblings, not
      parent and child: a panel nested inside its own backdrop can never be
      raised above it, so every dialog here renders the two side by side. */
+  --z-floating-toolbar: 800;     /* selection action bars pinned to the bottom edge; under any drawer */
+  --z-drawer-backdrop: 900;      /* the mobile sidebar's scrim */
+  --z-drawer: 950;               /* the mobile sidebar; the viewer portals to <body> and clears it */
   --z-viewer: 1000;              /* the file preview overlay */
   --z-widget: 9000;              /* persistent corner UI, below any dialog */
   --z-overlay-backdrop: 9999;
@@ -421,8 +424,16 @@ body {
   animation: pulse 1.4s ease-in-out infinite;
 }
 
+/* No fill-mode on purpose. The `to` keyframe equals the element's natural
+   state, so `forwards` changed nothing visible - but it kept
+   `transform: translateY(0)` applied after the animation, and any transform
+   other than `none` makes the element a containing block and a stacking
+   context. FileExplorer's root carries this class, so its position:fixed
+   descendants (the mobile action toolbar, the mobile details sheet, the touch
+   drag ghost, the conflict / ACL dialogs) were anchored to the explorer box
+   instead of the viewport, and their z-index never left that box. */
 .animate-fade {
-  animation: fadeIn 0.5s ease forwards;
+  animation: fadeIn 0.5s ease;
 }
 
 .file-context-menu-item {
