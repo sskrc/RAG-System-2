@@ -392,7 +392,9 @@ Caddy は既定で受信済み XFF に実クライアント IP を**追記**す�
 - 方向: Caddy に `trusted_proxies` を設定して XFF を正規化するか、`client_ip` を
   XFF の**末尾**(直近プロキシが追記した実 IP) 採用に変更する。
 
-## [ ] 16. パスワード付き共有のメタデータがパスワード検証前に漏れる (B-4)
+## [x] ✅ 16. パスワード付き共有のメタデータがパスワード検証前に漏れる (B-4)
+
+> ✅ 2026-09-13: `public_share_info_for_request` を新設し、パスワード付きで Cookie 未検証のときは `name` / `size` / `mtime` / `file_uuid` / `preview_url` / `mime_type` / `allow_*` を伏せて `has_password` / `expires_at` / `is_dir` / `is_photo_album` だけ返す(`/info` と OGP を埋める `serve_public_share_page` の両方)。応答に `password_verified` を追加し、`SharedView` は検証成功後に info を再取得する(Cookie 保持者の再訪では入力も省ける)。単体テスト追加。
 
 重要度: 中。
 

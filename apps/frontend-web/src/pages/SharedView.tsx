@@ -29,6 +29,9 @@ interface SharedItemInfo {
     allow_write?: boolean;
     allow_photo_mode?: boolean;
     is_photo_album?: boolean;
+    /** False while a password-protected share is still locked: name / size /
+     *  file_uuid / preview_url are redacted until the password is verified. */
+    password_verified?: boolean;
     [key: string]: unknown;
 }
 
@@ -241,7 +244,7 @@ const SharedView: React.FC = () => {
             setInfo(data);
             const rootUuid = data.file_uuid?.trim() || '';
             setCurrentDirectory('', rootUuid);
-            if (!data.has_password) {
+            if (!data.has_password || data.password_verified) {
                 setNeedsPassword(false);
                 if (!data.is_dir) {
                     setPreviewFile({ file: toSharedInode(data, '', shareTokenValue) });
@@ -284,9 +287,9 @@ const SharedView: React.FC = () => {
         try {
             await apiClient.post(api.public(`shares/${token}/verify`), { password });
             setNeedsPassword(false);
-            if (info && !info.is_dir) {
-                setPreviewFile({ file: toSharedInode(info, '', token) });
-            }
+            // The pre-verification info is redacted (no name / file_uuid /
+            // preview_url); fetch the real one now that the cookie is set.
+            await fetchInfo(token);
         } catch (e: any) {
             const text = getUiText(t).password;
             if (e.response?.status === 401) {

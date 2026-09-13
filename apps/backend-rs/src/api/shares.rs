@@ -513,6 +513,10 @@ pub struct PublicShareInfo {
     pub allow_write: bool,
     pub allow_photo_mode: bool,
     pub is_photo_album: bool,
+    /// `true` unless the share has a password the caller has not yet
+    /// verified. The frontend uses it to skip the password prompt for a
+    /// returning visitor and to know when the redacted fields are real.
+    pub password_verified: bool,
 }
 
 fn escape_html(value: &str) -> String {
@@ -785,6 +789,51 @@ fn build_public_share_info(
         allow_write: share.allow_write,
         allow_photo_mode: share.allow_photo_mode,
         is_photo_album: share.photo_album_id.is_some(),
+        password_verified: true,
+    }
+}
+
+/// The info a caller may see before/after proving the share password.
+///
+/// A password-protected share used to hand out name / size / mtime /
+/// `file_uuid` / MIME / preview URL to anyone holding the link — and
+/// `serve_public_share_page` put them into OGP tags, so pasting the link into
+/// a chat app leaked them to its crawler (remaining.md 16). Until the password
+/// cookie checks out only the fields the lock screen needs survive: what kind
+/// of thing it is, that it is locked, and until when.
+fn public_share_info_for_request(
+    token: &str,
+    share: &Share,
+    inode: &crate::common::inode::Inode,
+    headers: Option<&axum::http::HeaderMap>,
+) -> PublicShareInfo {
+    let info = build_public_share_info(token, share, inode);
+    let verified = match headers {
+        Some(headers) => ensure_share_cookie(share, token, headers).is_ok(),
+        None => share.password_hash.is_none(),
+    };
+    if verified {
+        info
+    } else {
+        redact_public_share_info(info)
+    }
+}
+
+fn redact_public_share_info(info: PublicShareInfo) -> PublicShareInfo {
+    PublicShareInfo {
+        name: String::new(),
+        is_dir: info.is_dir,
+        size: 0,
+        mtime: 0,
+        file_uuid: None,
+        preview_url: None,
+        has_password: info.has_password,
+        expires_at: info.expires_at,
+        mime_type: None,
+        allow_write: false,
+        allow_photo_mode: false,
+        is_photo_album: info.is_photo_album,
+        password_verified: false,
     }
 }
 
@@ -1280,11 +1329,19 @@ fn share_photo_scope_for_inode(
 
 pub async fn get_public_share_info(
     State(state): State<Arc<ApiState>>,
+    headers: axum::http::HeaderMap,
     Path(token): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    // Loaded without the cookie check so the lock screen can render, then
+    // redacted unless the cookie proves the password.
     let (share, inode) = load_public_share(&state, &token, None)?;
     let inode = inode_for_response(&state, &inode);
-    Ok(Json(build_public_share_info(&token, &share, &inode)))
+    Ok(Json(public_share_info_for_request(
+        &token,
+        &share,
+        &inode,
+        Some(&headers),
+    )))
 }
 
 pub async fn serve_public_share_page(
@@ -1305,7 +1362,7 @@ pub async fn serve_public_share_page(
         Err((status, message)) => return (status, message).into_response(),
     };
     let inode = inode_for_response(&state, &inode);
-    let info = build_public_share_info(token, &share, &inode);
+    let info = public_share_info_for_request(token, &share, &inode, Some(&headers));
 
     let app_config = crate::api::config::resolve_app_config(&state);
     let instance_name = app_config.instance_name.trim().to_string();
@@ -3088,6 +3145,7 @@ pub async fn get_public_share_content(
                     has_password: false,
                     expires_at: None,
                     mime_type,
+                    password_verified: true,
                     allow_write: false,
                     allow_photo_mode: false,
                     is_photo_album: false,
@@ -3606,6 +3664,39 @@ pub async fn detect_public_share_rom_type(
 #[cfg(test)]
 mod public_share_access_tests {
     use super::*;
+
+    #[test]
+    fn unverified_password_share_info_keeps_only_lock_screen_fields() {
+        let full = PublicShareInfo {
+            name: "budget-2026.xlsx".to_string(),
+            is_dir: false,
+            size: 1234,
+            mtime: 1_700_000_000,
+            file_uuid: Some("abc".to_string()),
+            preview_url: Some("/api/v1/public/shares/t/preview?uuid=abc".to_string()),
+            has_password: true,
+            expires_at: Some(1_800_000_000),
+            mime_type: Some("application/vnd.ms-excel".to_string()),
+            allow_write: true,
+            allow_photo_mode: true,
+            is_photo_album: false,
+            password_verified: true,
+        };
+        let redacted = redact_public_share_info(full);
+        assert_eq!(redacted.name, "");
+        assert_eq!(redacted.size, 0);
+        assert_eq!(redacted.mtime, 0);
+        assert!(redacted.file_uuid.is_none());
+        assert!(redacted.preview_url.is_none());
+        assert!(redacted.mime_type.is_none());
+        assert!(!redacted.allow_write);
+        assert!(!redacted.allow_photo_mode);
+        assert!(!redacted.password_verified);
+        // What the lock screen still needs.
+        assert!(redacted.has_password);
+        assert_eq!(redacted.expires_at, Some(1_800_000_000));
+        assert!(!redacted.is_dir);
+    }
     use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
     use crate::common::metadata::{MetadataStore, ROOT_INODE};
     use crate::storage::Storage;
