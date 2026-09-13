@@ -1,73 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api } from '../../lib/api';
 
-export interface PhotoAsset {
-  id: number;
-  file_uuid: string;
-  ino: number;
-  virtual_path: string;
-  filename: string;
-  media_type: 'image' | 'video' | string;
-  mime?: string | null;
-  extension: string;
-  size: number;
-  width?: number | null;
-  height?: number | null;
-  duration_ms?: number | null;
-  captured_at?: string | null;
-  modified_at?: number | null;
-  gps_lat?: number | null;
-  gps_lon?: number | null;
-  place_label?: string | null;
-  full_address?: string | null;
-  postal_code?: string | null;
-  camera_make?: string | null;
-  camera_model?: string | null;
-  lens_model?: string | null;
-  has_faces?: boolean;
-  face_count?: number;
-  photo_index_status?: string;
-  last_error?: string | null;
-  derivative_status?: string;
-  derivative_error?: string | null;
-  derivative_updated_at?: number | null;
-  thumbnail_url?: string;
-  content_url?: string;
-  preview_url?: string;
-  high_quality_url?: string | null;
-  share_path?: string;
-}
-
-type ErrorLike = {
-  response?: {
-    data?: unknown;
-  };
-  message?: unknown;
-};
-
-export const readError = (e: unknown, fallback: string) => {
-  const error = e as ErrorLike;
-  const data = error?.response?.data;
-  if (typeof data === 'string') return data;
-  if (typeof data === 'object' && data !== null) {
-    const body = data as { error?: unknown; detail?: unknown };
-    if (typeof body.error === 'string') return body.error;
-    if (typeof body.detail === 'string') return body.detail;
-  }
-  return typeof error?.message === 'string' ? error.message : fallback;
-};
+/**
+ * The two thumbnail components the photo views share. Split from
+ * `photoShared.ts` (types and URL helpers) so that file exports no
+ * components and this one exports nothing else
+ * (react-refresh/only-export-components).
+ */
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
 const hasIntersectionObserver = () => typeof IntersectionObserver !== 'undefined';
-
-export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
-  if (asset.thumbnail_url) return asset.thumbnail_url;
-  if (asset.file_uuid) return api.fs(`files/${asset.file_uuid}/thumbnail`);
-  if (asset.preview_url) return asset.preview_url;
-  return '';
-};
-
-export const galleryThumbnailUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
 
 const formatVideoDuration = (durationMs?: number | null) => {
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) {

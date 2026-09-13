@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from 'lucide-react';
 import { faceThumbnailUrlById } from './photoGallery';
-import { SmartThumbnailImage } from './photoShared';
+import { SmartThumbnailImage } from './PhotoThumbnails';
 
 /** A detected face, cropped to its bounding box, with an initials fallback. */
 const FaceThumbnailAvatar: React.FC<{

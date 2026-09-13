@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { Check, ImageIcon, Loader2, Trash2, X } from 'lucide-react';
-import { SmartThumbnailImage, VideoDurationBadge, galleryThumbnailUrl } from './photoShared';
+import { galleryThumbnailUrl } from './photoShared';
+import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { SimilarityGroup } from './photoTypes';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';

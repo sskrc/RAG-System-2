@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useEffectEvent, useCallback, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useEffectEvent, useCallback, useRef, useState, type ReactNode } from 'react';
 import { api, isApiError } from '../lib/api';
 import {
     startImageUpscale,
@@ -8,28 +8,8 @@ import {
     getDownloadUrl,
     getEventsUrl,
 } from '../services/ImageUpscaleService';
-import type { ImageUpscaleJob, ImageUpscaleStartResponse } from '../services/ImageUpscaleService';
-
-interface ImageUpscaleContextType {
-    jobs: ImageUpscaleJob[];
-    addJob: (source: string, modelId: string, saveToStorage?: boolean) => Promise<ImageUpscaleStartResponse>;
-    registerJob: (job: Partial<ImageUpscaleJob> & { id: string }) => void;
-    removeJob: (jobId: string) => void;
-    cancelJob: (jobId: string) => Promise<void>;
-    cancelAllJobs: () => Promise<void>;
-    clearCompleted: () => void;
-    onJobSaved: (callback: () => void) => () => void;
-}
-
-const ImageUpscaleContext = createContext<ImageUpscaleContextType | undefined>(undefined);
-
-export const useImageUpscale = () => {
-    const context = useContext(ImageUpscaleContext);
-    if (!context) {
-        throw new Error('useImageUpscale must be used within an ImageUpscaleProvider');
-    }
-    return context;
-};
+import type { ImageUpscaleJob } from '../services/ImageUpscaleService';
+import { ImageUpscaleContext } from './ImageUpscaleContext';
 
 interface ImageUpscaleProviderProps {
     children: ReactNode;

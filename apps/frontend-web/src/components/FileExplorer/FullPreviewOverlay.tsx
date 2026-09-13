@@ -20,7 +20,7 @@ import {
 } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
 import ZoomablePreviewImage, { type OcrMetadataStatus } from './ZoomablePreviewImage';
-import { ShareProvider } from './Viewers/Common/ShareContext';
+import { ShareProvider } from './Viewers/Common/ShareProvider';
 import ViewModeTabs from './Viewers/Common/ViewModeTabs';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';

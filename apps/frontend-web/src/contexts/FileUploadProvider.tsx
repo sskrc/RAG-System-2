@@ -1,40 +1,13 @@
-import React, { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import React, { useState, useCallback, type ReactNode } from 'react';
 import { api, apiClient } from '../lib/api';
 import { v4 as uuidv4 } from 'uuid';
 import type { Inode } from '../types';
-
-export interface UploadJob {
-    id: string;
-    name: string;
-    progress: number;
-    status: 'pending' | 'uploading' | 'completed' | 'error' | 'deleting' | 'cancelled';
-    type: 'upload' | 'delete';
-    error?: string;
-    abortController?: AbortController;
-}
-
-export interface ConflictInfo {
-    name: string;
-    onResolve: (action: 'overwrite' | 'skip' | 'cancel') => void;
-}
-
-export interface FileWithOrWithoutPath {
-    file: File;
-    path?: string;
-}
-
-interface FileUploadContextType {
-    jobs: UploadJob[];
-    handleUpload: (files: FileList | File[] | FileWithOrWithoutPath[], targetIno: number, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => Promise<void>;
-    handleDelete: (items: any[], onComplete?: () => void) => Promise<void>;
-    cancelJob: (id: string) => void;
-    cancelAllJobs: () => void;
-    clearCompleted: () => void;
-    conflictInfo: ConflictInfo | null;
-    setConflictInfo: (info: ConflictInfo | null) => void;
-}
-
-const FileUploadContext = createContext<FileUploadContextType | undefined>(undefined);
+import {
+    FileUploadContext,
+    type ConflictInfo,
+    type FileWithOrWithoutPath,
+    type UploadJob,
+} from './FileUploadContext';
 
 export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [jobs, setJobs] = useState<UploadJob[]>([]);
@@ -264,13 +237,4 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             {children}
         </FileUploadContext.Provider>
     );
-};
-
-
-export const useFileUploadGlobal = () => {
-    const context = useContext(FileUploadContext);
-    if (!context) {
-        throw new Error('useFileUploadGlobal must be used within a FileUploadProvider');
-    }
-    return context;
 };

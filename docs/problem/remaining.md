@@ -579,7 +579,9 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 
 ## フロントエンド構造
 
-## [ ] 27. ESLint の残 warning: `any` 260 件と `only-export-components` 12 件 (3-10)
+## [x] ✅ 27. ESLint の残 warning: `any` 260 件と `only-export-components` 12 件 (3-10)
+
+> ✅ 2026-09-13: context 7 モジュール (`ShareContext` / `photoShared` / `UserContext` / `ConfigContext` / `ConversionContext` / `FileUploadContext` / `ImageUpscaleContext`) を `theme/` と同じ `<Name>Context.ts` (context + hook) + `<Name>Provider.tsx` (Provider) に分割して `only-export-components` 0 件 → `error` に昇格。`no-explicit-any` は `eslint.any-baseline.json` (現状 `any` を含む 55 ファイル) の**外**を `error` にする段階導入 — 新規ファイル / 既存の clean なファイルに `any` を書くと lint が落ちる。締め方は baseline から該当パスを消すこと (足すのは禁止)。
 
 [`eslint.config.js`](../../apps/frontend-web/eslint.config.js) の
 `@typescript-eslint/no-explicit-any` / `react-hooks/exhaustive-deps` /

@@ -1,30 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import React, { useState, useEffect, type ReactNode } from 'react';
 
 import { api, apiClient, apiFetch, isApiError, onAuthFailure } from '../lib/api';
-interface User {
-    uid: number;
-    username: string;
-    is_admin: boolean;
-}
-
-interface UserContextType {
-    user: User | null;
-    showHidden: boolean;
-    setShowHidden: (show: boolean) => void;
-    isLoading: boolean;
-    isAuthenticated: boolean;
-    isOffline: boolean;
-    login: () => void;
-    logout: () => void;
-    refreshUser: () => Promise<void>;
-    networkSpeed: number | null; // in Mbps
-    runSpeedTest: () => Promise<void>;
-    saveData: boolean | null;
-    effectiveType: string | null;
-    connectionType: string | null;
-}
-
-const UserContext = createContext<UserContextType | undefined>(undefined);
+import { UserContext, type User } from './UserContext';
 
 const getCurrentReturnTo = () => {
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -250,12 +227,4 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             {children}
         </UserContext.Provider>
     );
-};
-
-export const useUser = () => {
-    const context = useContext(UserContext);
-    if (context === undefined) {
-        throw new Error('useUser must be used within a UserProvider');
-    }
-    return context;
 };

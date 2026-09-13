@@ -17,11 +17,15 @@ import {
  * A share-link visitor is unauthenticated, so `/api/fs/...` returns 401 for
  * them. Rather than threading `shareToken` through every propsMapper (which is
  * how 13 viewers silently ended up broken), the overlay provides the token
- * once here and viewers pull pre-bound URL builders out of `useFileUrls()`.
+ * once (see `ShareProvider`) and viewers pull pre-bound URL builders out of
+ * `useFileUrls()`.
  *
  * Viewers that already accept `shareToken`/`shareParentUuid` as props keep
  * working: pass the prop into `useFileUrls(props)` and it wins over the
  * context value.
+ *
+ * The provider lives in its own file so this one exports only the context and
+ * hooks (react-refresh/only-export-components).
  */
 export interface ShareContextValue {
     shareToken?: string;
@@ -29,20 +33,7 @@ export interface ShareContextValue {
     shareParentUuid?: string;
 }
 
-const ShareContext = React.createContext<ShareContextValue>({});
-
-export const ShareProvider: React.FC<ShareContextValue & { children: React.ReactNode }> = ({
-    shareToken,
-    shareSubPath,
-    shareParentUuid,
-    children,
-}) => {
-    const value = React.useMemo(
-        () => ({ shareToken, shareSubPath, shareParentUuid }),
-        [shareToken, shareSubPath, shareParentUuid]
-    );
-    return <ShareContext.Provider value={value}>{children}</ShareContext.Provider>;
-};
+export const ShareContext = React.createContext<ShareContextValue>({});
 
 export const useShareContext = (overrides?: ShareContextValue): ShareContextValue => {
     const ctx = React.useContext(ShareContext);

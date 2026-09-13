@@ -1,28 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, useEffectEvent, useCallback, useRef, type ReactNode } from 'react';
+import React, { useState, useEffect, useEffectEvent, useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { startConversion, getJobStatus, getStatusString, cancelJob as serviceCancelJob } from '../services/ConversionService';
 import type { ConversionJob } from '../services/ConversionService';
 import { api } from '../lib/api';
-
-interface ConversionContextType {
-    jobs: ConversionJob[];
-    addJob: (source: string, targetFormat: string, saveToStorage?: boolean, options?: Record<string, string>) => Promise<void>;
-    registerJob: (job: Partial<ConversionJob> & { id: string }) => void;
-    removeJob: (jobId: string) => void;
-    cancelJob: (jobId: string) => Promise<void>;
-    clearCompleted: () => void;
-    onJobSaved: (callback: () => void) => () => void;
-}
-
-const ConversionContext = createContext<ConversionContextType | undefined>(undefined);
-
-export const useConversion = () => {
-    const context = useContext(ConversionContext);
-    if (!context) {
-        throw new Error('useConversion must be used within a ConversionProvider');
-    }
-    return context;
-};
+import { ConversionContext } from './ConversionContext';
 
 interface ConversionProviderProps {
     children: ReactNode;

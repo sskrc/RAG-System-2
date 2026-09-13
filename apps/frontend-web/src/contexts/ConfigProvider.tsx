@@ -1,23 +1,9 @@
-import React, { createContext, useContext, useState, useEffect, type ReactNode, useCallback, useRef } from 'react';
+import React, { useState, useEffect, type ReactNode, useCallback, useRef } from 'react';
 import { api, apiClient, isApiError } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
 import { useExternalServices } from '../config';
-
-export interface ConfigLoadError {
-    status?: number;
-    apiError?: string;
-    message: string;
-}
-
-interface ConfigContextType {
-    config: ShellConfig | null;
-    isLoading: boolean;
-    error: ConfigLoadError | null;
-    refreshConfig: () => Promise<void>;
-}
-
-const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
+import { ConfigContext, type ConfigLoadError } from './ConfigContext';
 
 export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [config, setConfig] = useState<ShellConfig | null>(null);
@@ -74,17 +60,4 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             {children}
         </ConfigContext.Provider>
     );
-};
-
-export const useConfig = () => {
-    const context = useContext(ConfigContext);
-    if (context === undefined) {
-        throw new Error('useConfig must be used within a ConfigProvider');
-    }
-    return context;
-};
-
-export const useOptionalConfig = () => {
-    const context = useContext(ConfigContext);
-    return context ?? null;
 };

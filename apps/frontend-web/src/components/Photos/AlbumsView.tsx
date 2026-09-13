@@ -13,13 +13,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  SmartThumbnailImage,
-  VideoDurationBadge,
-  galleryThumbnailUrl,
-  readError,
-} from './photoShared';
+import { galleryThumbnailUrl, readError } from './photoShared';
 import type { PhotoAsset } from './photoShared';
+import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';

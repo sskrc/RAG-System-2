@@ -6,7 +6,8 @@ import { CalendarDays, Check, ChevronDown, FolderOpen, Image as ImageIcon, GitMe
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { Inode } from '../../types';
-import { SmartThumbnailImage, VideoDurationBadge, galleryThumbnailUrl, readError } from './photoShared';
+import { galleryThumbnailUrl, readError } from './photoShared';
+import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { PhotoAsset } from './photoShared';
 import DuplicateDeleteModal from './DuplicateDeleteModal';
 import EmptyState from './EmptyState';

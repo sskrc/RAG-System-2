@@ -4,6 +4,17 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
+import { readFileSync } from 'node:fs'
+
+// Files that still carry `any` (docs/problem/remaining.md, item 27). The rule
+// is 'warn' inside this list and 'error' everywhere else, so a new file — or a
+// new `any` in a file that had none — fails lint while the 260 existing
+// findings (mostly typeless vendor boundaries: three.js loaders, x3dom, v86,
+// capstone, WebAudioFont) stay a backlog. Ratchet by deleting a path from
+// eslint.any-baseline.json once the file is clean; never add to it.
+const anyBaseline = JSON.parse(
+  readFileSync(new URL('./eslint.any-baseline.json', import.meta.url), 'utf8'),
+)
 
 export default defineConfig([
   globalIgnores([
@@ -41,7 +52,19 @@ export default defineConfig([
       'react-hooks/exhaustive-deps': 'error',
       'react-hooks/set-state-in-effect': 'error',
       'react-hooks/unsupported-syntax': 'error',
-      'react-refresh/only-export-components': 'warn',
+      // Zero findings since 2026-09-13 (item 27): every context module is
+      // split into <Name>Context.ts (context + hooks) and <Name>Provider.tsx
+      // the way theme/ is. A file that mixes a component with other exports
+      // loses Fast Refresh for the whole module, so keep it at zero.
+      'react-refresh/only-export-components': 'error',
+    },
+  },
+  {
+    // `any` ratchet — see anyBaseline above.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: anyBaseline,
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'error',
     },
   },
   {
