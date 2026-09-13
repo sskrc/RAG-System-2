@@ -215,6 +215,11 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
 「ループバック / プライベート帯 / CGNAT 以外のピア」を 403 で拒否する。
 つまり `curl -H 'X-Internal-Token: ...' -H 'X-User-ID: 0' https://<app>/api/fs/files` は通らない。
 
+2026-09-13 に dev で実測: Caddy 経由で `X-Internal-Token` + `X-User-ID: 0` を付けた
+`/api/fs/user/info` は、Caddy の剥がし前でもバックエンドのガードで **403**、
+剥がした後は素の未認証扱いで **401**。同じトークンをループバックから直接出せば **200** のまま
+(ワーカーは動く)。アプリ本体と公開共有経路も通常どおり応答する。
+
 **残り**: 同じ `FS_INTERNAL_API_TOKEN` が AI ゲートウェイ・分離 AI ノード・各ワーカーに配られており、
 内部トークンを持つ呼び出し元は `X-User-ID` を自由に指定できる (指定しなければ `0` = 事実上の
 スーパーユーザー)。プライベート網の中からは今も有効なので、**AI ノード 1 台の侵害 =
@@ -254,8 +259,9 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 - [ ] **5-8** WOPI ハンドラの共有 (`share_`) 経路 — パスワード付き共有を Collabora で開く / 長時間編集の保存
 - [ ] **7-1** X3D プレビューの iframe sandbox 化 — 外部テクスチャ付き X3D で表示確認
-- [ ] **8-4 / 8-5** systemd ハードニング / Caddy セキュリティヘッダ —
-      次回 `async-setup.sh` 実行後にサービス起動と Caddy の検証
+- [ ] **8-4** systemd ハードニング — 次回 `async-setup.sh` 実行後にサービス起動を確認
+      (**8-5 の Caddy セキュリティヘッダは 2026-09-13 に dev で確認済み**: `X-Content-Type-Options` /
+      `Referrer-Policy` / `X-Frame-Options` / `Permissions-Policy` が応答に乗っている)
 - [ ] **5-5** セッション Cookie の期限・世代 — デプロイ直後の全員再ログインを確認
 - [ ] **ミラー同期** — 2 プール 1 グループの構成で FUSE 越しに `cp` し、両プールに同じ実体が
       できること / 片方を消しても読めること。ユニットテスト (`rebuild_worker`) は実ファイルで
