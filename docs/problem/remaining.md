@@ -180,26 +180,6 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
 最大 Rust ファイル 6,475 → 3,905 行、`shares.rs` のテスト 0 → 5 件、git 追跡サイズ
 **441.5MB → 94.3MB**(`git ls-tree -r -l` 実測)。ここには**実装後も残っているものだけ**を書く。
 
-## [ ] 9. `FileExplorer.tsx` のサイドバー詳細クラスタが未分離
-
-[`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) は
-3,017 行 / useState 46 本。監査 E-3 で AI インデックスモーダルを
-[`utils/useAiIndexModal.ts`](../../apps/frontend-web/src/components/FileExplorer/utils/useAiIndexModal.ts)
-へ切り出した(同じ 5 行のリセットが 6 箇所にコピーされていたもの)が、次の塊が残っている:
-
-- 状態: `aiIndexReport` / `summaryLoading` / `summaryStatus` / `aiServiceAvailable` /
-  `aiSummaryFetchStopped` / `richMetadata` / `metadataLoading`
-- 関数: `fetchAiSummary` / `fetchRichMetadata` / `clearSidebarDetails` +
-  サイドバー切替 effect + AI Summary の SSE effect(計およそ 200 行)
-
-一体で `useSidebarFileDetails` に切り出せる形ではあるが、SSE が `selectedFiles` と
-絡むので機械的には動かせない。**選択状態(タッチ長押しの複数選択)は対象外** —
-[`utils/useTouchMultiSelect.ts`](../../apps/frontend-web/src/components/FileExplorer/utils/useTouchMultiSelect.ts)
-(471 行)に切り出し済みで、`FileExplorer.tsx` に残るのは state だけ。
-
-- 方向: まず `clearSidebarDetails` の呼び出し元を数えてから切る。監査の
-  「全部を一度に割ろうとしない」に従い、1 クラスタずつ。
-
 ## [-] ⏸ 10. 140 桁超の行が 1,337 行(インラインスタイル由来)
 
 > ⏸ 2026-09-13: 本文どおり「長さそのものを目的に着手しない」。33 のビューア段階移行と同時に処理する。
@@ -373,7 +353,7 @@ moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系な�
 **到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 260 warning (全て `no-explicit-any`、baseline 55 ファイル内) ・ `pnpm test` 24 files /
 375 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
 (ESLint で禁止) ・ 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
-`style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは `FileExplorer.tsx` 3,017 のみ (上の 28)。
+`style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは 0 (上の 28)。
 
 **退行を止めている機構 (消さないこと)** — 新しい指摘を入れるときは、まずこの表のどれかで
 機械的に捕まえられないかを見る:

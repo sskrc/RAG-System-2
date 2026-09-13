@@ -22,7 +22,6 @@ import FileContextMenu from './Components/FileContextMenu';
 
 import ExplorerToolbar from './Components/ExplorerToolbar';
 import MobileActionToolbar from './Components/MobileActionToolbar';
-import type { AiIndexReport } from './Sidebar/aiIndexTypes';
 import {
     findFileElement,
     getGridNavigationTarget as getSharedGridNavigationTarget,
@@ -34,7 +33,7 @@ import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useTouchMultiSelect, type TouchSweepAction, type TouchDragTarget } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
-import { useAiIndexModal, normalizeAiIndexReport } from './utils/useAiIndexModal';
+import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
 
 import {
     isTextFile,
@@ -288,12 +287,6 @@ const resolveInodeFromToken = async (token: string): Promise<Inode> => {
 
 const getDirectoryTokenForUrl = (inode: Pick<Inode, 'file_uuid'>) => inode.file_uuid?.trim() || null;
 
-const AI_INDEX_PLACEHOLDER_SUMMARIES = new Set([
-    'No summary available for this file.',
-    'このファイルの要約はまだありません。',
-    'No index data available yet.',
-]);
-
 type FileClipboardMode = 'copy' | 'cut';
 
 interface FileClipboardState {
@@ -377,11 +370,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
     const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
     const isMobile = useIsMobile(1024);
-    const [aiIndexReport, setAiIndexReport] = useState<AiIndexReport | null>(null);
-    const [summaryLoading, setSummaryLoading] = useState(false);
-    const [summaryStatus, setSummaryStatus] = useState<'none' | 'queued' | 'indexing' | 'completed' | 'error'>('none');
-    const [aiServiceAvailable, setAiServiceAvailable] = useState(true);
-    const [aiSummaryFetchStopped, setAiSummaryFetchStopped] = useState(false);
     // downloadLoading managed by useFileOperations
     const [midiOptionsOpen, setMidiOptionsOpen] = useState(false);
     const [splitLoading, setSplitLoading] = useState(false);
@@ -439,44 +427,43 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [archiveEntries, setArchiveEntries] = useState<any[]>([]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const folderInputRef = useRef<HTMLInputElement>(null);
-    const sidebarSelectedFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory'
         ? selectedFiles[0]
         : null;
     const sidebarHasSelection = selectedFiles.length > 0;
     const sidebarDetailsVisible = Boolean(sidebarHasSelection && (!isMobile ? sidebarOpen : mobileInfoOpen));
-    const sidebarDetailsKey = sidebarSelectedFile
-        ? `${sidebarSelectedFile.id}:${sidebarSelectedFile.file_uuid ?? ''}:${sidebarSelectedFile.kind}:${sidebarSelectedFile.name}`
-        : null;
     const { user, showHidden } = useUser();
     const { config } = useConfig();
     const allowSharing = config?.allow_sharing !== false;
     const mediaConversionEnabled = config?.media_conversion_enabled !== false;
     const imageUpscaleEnabled = config?.image_upscale_enabled !== false;
-    const aiSummaryEnabled = config?.ai_processing_enabled !== false && aiServiceAvailable && !aiSummaryFetchStopped;
     const [aclDialogOpen, setAclDialogOpen] = useState(false);
     const [utaformatixModalOpen, setUtaformatixModalOpen] = useState(false);
     const [utaformatixModalMounted, setUtaformatixModalMounted] = useState(false);
     const [conversionModalOpen, setConversionModalOpen] = useState(false);
     const [imageUpscaleModalOpen, setImageUpscaleModalOpen] = useState(false);
-    const [richMetadata, setRichMetadata] = useState<any>(null);
-    const [metadataLoading, setMetadataLoading] = useState(false);
     const [isDragging, setIsDragging] = useState(false);
     const [shareModalOpen, setShareModalOpen] = useState(false);
     const [shareTarget, setShareTarget] = useState<Inode | null>(null);
     const [fileContextMenu, setFileContextMenu] = useState<{ file: Inode; x: number; y: number } | null>(null);
-    const aiIndexCacheRef = useRef<Map<string, AiIndexReport>>(new Map());
-
     const {
-        state: aiIndexModal,
-        openModal: openAiIndexModal,
-        closeModal: closeAiIndexModal,
-    } = useAiIndexModal({
-        enabled: aiSummaryEnabled,
+        aiSummaryEnabled,
+        aiIndexReport,
+        summaryLoading,
+        summaryStatus,
+        richMetadata,
+        metadataLoading,
+        aiIndexModal,
+        openAiIndexModal,
+        closeAiIndexModal,
+        detachSidebarDetails,
+        beginSidebarActivation,
+    } = useSidebarFileDetails({
+        aiProcessingEnabled: config?.ai_processing_enabled !== false,
         selectedFiles,
-        cacheRef: aiIndexCacheRef,
+        sidebarDetailsVisible,
+        pageVisible: isPageVisible,
     });
-    const richMetadataCacheRef = useRef<Map<string, any>>(new Map());
     const isUrlRestoreInProgressRef = useRef(false);
     const hasUrlStateHydratedRef = useRef(false);
     const preserveSelectionForInoRef = useRef<number | null>(null);
@@ -485,10 +472,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const pendingSingleClickTimerRef = useRef<number | null>(null);
     const pendingSingleClickFileIdRef = useRef<number | null>(null);
     const activateSingleFileSidebarRef = useRef<(file: Inode) => void>(() => {});
-    // Only the sidebar activation that survived the double-click window may
-    // publish API results; quick selection changes can leave older requests alive.
-    const activeSidebarDetailsUuidRef = useRef<string | null>(null);
-    const sidebarDetailsLoadedKeyRef = useRef<string | null>(null);
     const handleDoubleClickRef = useRef<(file: Inode) => void>(() => {});
     const resumeRefreshFrameRef = useRef<number | null>(null);
 
@@ -518,13 +501,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         pendingRevealSelectionIdRef.current = null;
         pendingUploadRevealIdsRef.current = null;
         setSelectedFiles([]);
-        activeSidebarDetailsUuidRef.current = null;
+        detachSidebarDetails();
         selectionAnchorIdRef.current = null;
         setKeyboardFocusFileId(null);
         setMobileInfoOpen(false);
         setSidebarOpen(false);
         setFileContextMenu(null);
-    }, [cancelPendingSingleClick]);
+    }, [cancelPendingSingleClick, detachSidebarDetails]);
 
     const exitTouchSelectionState = React.useCallback(() => {
         touchSelectionModeRef.current = false;
@@ -648,7 +631,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return 'remove';
         }
         if (!wasSelected) {
-            activeSidebarDetailsUuidRef.current = null;
+            detachSidebarDetails();
             setKeyboardFocusFileId(file.id);
             if (selectionAnchorIdRef.current == null) {
                 selectionAnchorIdRef.current = file.id;
@@ -657,7 +640,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         }
         // Entering selection mode on an already-selected tile keeps it selected.
         return 'add';
-    }, [cancelPendingSingleClick]);
+    }, [cancelPendingSingleClick, detachSidebarDetails]);
 
     const applyTouchSweep = React.useCallback((fileId: number, action: TouchSweepAction) => {
         const list = sortedFilesRef.current;
@@ -704,12 +687,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [fileNavigatorRef]);
 
     const selectFileOnly = React.useCallback((file: Inode) => {
-        activeSidebarDetailsUuidRef.current = null;
+        detachSidebarDetails();
         pendingRevealSelectionIdRef.current = null;
         selectionAnchorIdRef.current = file.id;
         setKeyboardFocusFileId(file.id);
         setSelectedFiles([file]);
-    }, [setKeyboardFocusFileId, setSelectedFiles]);
+    }, [detachSidebarDetails, setKeyboardFocusFileId, setSelectedFiles]);
 
     const selectUploadedFiles = React.useCallback((uploadedFiles: Inode[]) => {
         const uniqueUploadedFiles = uploadedFiles.filter((file, index, array) => (
@@ -726,9 +709,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             return;
         }
 
-        activeSidebarDetailsUuidRef.current = null;
+        detachSidebarDetails();
         setSelectedFiles(uniqueUploadedFiles);
-    }, [selectFileOnly, setSelectedFiles]);
+    }, [detachSidebarDetails, selectFileOnly, setSelectedFiles]);
 
     const revealCreatedFile = React.useCallback((file: Inode) => {
         selectFileOnly(file);
@@ -1210,28 +1193,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         };
     }, [currentIno, fetchFiles]);
 
-    const supportsRichMediaMetadata = React.useCallback((filename: string) => {
-        const ext = filename.split('.').pop()?.toLowerCase() || '';
-        // Restrict to common ffprobe/exiftool-friendly media formats.
-        return [
-            'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
-            'dff', 'dsd', 'dsf', 'dts', 'dtshd', 'eac3', 'flac', 'gsm', 'm4a', 'm4b', 'm4p',
-            'mka', 'mp1', 'mp2', 'mp3', 'mpa', 'oga', 'ogg', 'oma', 'opus', 'ra', 'ram', 'rmi',
-            'snd', 'spx', 'tak', 'tta', 'voc', 'w64', 'wav', 'weba', 'wma', 'wv',
-            '264', '265', '3g2', '3gp', '3gpp', 'amv', 'asf', 'av1', 'avchd', 'avi', 'bik',
-            'divx', 'dv', 'dvr-ms', 'evo', 'f4v', 'flc', 'fli', 'flv', 'gifv', 'h264', 'h265',
-            'hevc', 'm1v', 'm2t', 'm2ts', 'm2v', 'm4v', 'mkv', 'mk3d', 'mov', 'mp4', 'mpe',
-            'mpeg', 'mpg', 'mpv', 'mts', 'mxf', 'ogm', 'ogv', 'qt', 'rm', 'rmvb', 'swf', 'tod',
-            'trp', 'ts', 'vob', 'vro', 'webm', 'wm', 'wmv', 'wtv', 'y4m',
-            'apng', 'arw', 'avif', 'bmp', 'cin', 'cr2', 'cr3', 'cur', 'dds', 'dib', 'dng', 'dpx',
-            'exr', 'gif', 'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2',
-            'jpc', 'jpeg', 'jpg', 'jxr', 'jxl', 'mng', 'nef', 'pam', 'pbm', 'pcx', 'pfm', 'pgm',
-            'png', 'pnm', 'ppm', 'psd', 'qoi', 'ras', 'rgb', 'sgi', 'svg', 'tga', 'tif', 'tiff',
-            'webp', 'xbm', 'xpm',
-            'zip'
-        ].includes(ext);
-    }, []);
-
     const handleNavigate = (ino: number, name: string, options: FolderNavigateOptions = {}) => {
         if (ino === currentInoRef.current) return;
 
@@ -1295,36 +1256,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const activateSingleFileSidebar = (file: Inode) => {
         setSidebarOpen(true);
-
-        const nextUuid = file.file_uuid?.trim() || null;
-        const nextDetailsKey = nextUuid ? `${file.id}:${nextUuid}:${file.kind}:${file.name}` : null;
-
         setSidebarMediaPlaying(false);
 
-        if (file.kind === 'Directory' || !nextUuid) {
-            activeSidebarDetailsUuidRef.current = null;
-            sidebarDetailsLoadedKeyRef.current = null;
-            setAiIndexReport(null);
-            closeAiIndexModal();
-            setSummaryStatus('none');
-            setSummaryLoading(false);
-            setRichMetadata(null);
-            setMetadataLoading(false);
-            return;
-        }
-
-        if (sidebarDetailsLoadedKeyRef.current !== nextDetailsKey) {
+        if (beginSidebarActivation(file)) {
+            // A different file than the sidebar last loaded, so the MIDI
+            // handoff position (which belonged to the old one) goes too.
             setMidiHandoff({ tick: 0, isPlaying: false });
-            activeSidebarDetailsUuidRef.current = null;
-            setAiIndexReport(null);
-            closeAiIndexModal();
-            setSummaryStatus('none');
-            setSummaryLoading(false);
-            setRichMetadata(null);
-            setMetadataLoading(false);
         }
-
-        activeSidebarDetailsUuidRef.current = nextUuid;
     };
 
     activateSingleFileSidebarRef.current = activateSingleFileSidebar;
@@ -1402,7 +1340,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 selectSingleFile(nextSelection[0]);
                 return;
             }
-            activeSidebarDetailsUuidRef.current = null;
+            detachSidebarDetails();
             setSelectedFiles(nextSelection);
             setSidebarOpen(true);
         } else {
@@ -1414,170 +1352,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             scheduleSingleClickActivation(file);
         }
     };
-
-    const fetchAiSummary = React.useCallback(async (uuid: string, background = false, bypassCache = false) => {
-        if (!aiSummaryEnabled) {
-            if (activeSidebarDetailsUuidRef.current === uuid) {
-                setAiIndexReport(null);
-                setSummaryStatus('none');
-                setSummaryLoading(false);
-            }
-            return;
-        }
-
-        if (!bypassCache) {
-            const cached = aiIndexCacheRef.current.get(uuid);
-            if (cached) {
-                if (activeSidebarDetailsUuidRef.current === uuid) {
-                    setAiIndexReport(cached);
-                    setSummaryStatus('completed');
-                    if (!background) {
-                        setSummaryLoading(false);
-                    }
-                }
-                return;
-            }
-        }
-
-        if (!background && activeSidebarDetailsUuidRef.current === uuid) {
-            setSummaryLoading(true);
-            setAiIndexReport(null);
-            setSummaryStatus('none');
-        }
-
-        try {
-            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'preview' } });
-            const data = normalizeAiIndexReport(resp.data);
-            const summaryText = typeof data.summary === 'string' ? data.summary : '';
-            const units = Array.isArray(data.units) ? data.units : [];
-            const hasIndexData = units.length > 0 || (typeof data.point_count === 'number' && data.point_count > 0);
-            const hasSummary = Boolean(summaryText) && !AI_INDEX_PLACEHOLDER_SUMMARIES.has(summaryText.trim());
-
-            if (hasSummary || hasIndexData) {
-                const report: AiIndexReport = {
-                    ...data,
-                    summary: summaryText,
-                    units,
-                };
-                aiIndexCacheRef.current.set(uuid, report);
-                if (activeSidebarDetailsUuidRef.current !== uuid) return;
-                setAiIndexReport(report);
-                setSummaryStatus('completed');
-            } else {
-                if (activeSidebarDetailsUuidRef.current !== uuid) return;
-                if (!background) {
-                    // Check if it's in queue
-                    const tasksResp = await apiClient.get(api.fs('tasks/pending'));
-                    if (activeSidebarDetailsUuidRef.current !== uuid) return;
-                    const isQueued = (tasksResp.data || []).some((t: any) =>
-                        t.task_type === 'rag_index' && t.payload?.uuid === uuid
-                    );
-                    if (isQueued) {
-                        setSummaryStatus('queued');
-                    } else {
-                        // Optimized: even if not in pending list, it might be currently processing (claimed from the task queue)
-                        // So we still set to 'queued' to allow SSE to pick up 'generating' or 'token' events.
-                        setSummaryStatus('queued');
-                    }
-                }
-                if (!background) {
-                    setAiIndexReport(null);
-                }
-            }
-        } catch (err) {
-            console.error('Failed to fetch AI summary:', err);
-            if (!background && activeSidebarDetailsUuidRef.current === uuid) {
-                setAiIndexReport(null);
-                setSummaryStatus('none');
-                setSummaryLoading(false);
-                setAiServiceAvailable(false);
-                setAiSummaryFetchStopped(true);
-            }
-            return;
-        }
-
-        if (!background && activeSidebarDetailsUuidRef.current === uuid) {
-            setSummaryLoading(false);
-        }
-    }, [aiSummaryEnabled]);
-
-    const fetchRichMetadata = React.useCallback(async (uuid: string) => {
-        const cached = richMetadataCacheRef.current.get(uuid);
-        if (cached) {
-            if (activeSidebarDetailsUuidRef.current === uuid) {
-                setRichMetadata(cached);
-                setMetadataLoading(false);
-            }
-            return;
-        }
-
-        if (activeSidebarDetailsUuidRef.current === uuid) {
-            setMetadataLoading(true);
-            setRichMetadata(null);
-        }
-        try {
-            const resp = await apiClient.get(api.fs(`files/${uuid}/metadata/rich`));
-            richMetadataCacheRef.current.set(uuid, resp.data);
-            if (activeSidebarDetailsUuidRef.current === uuid) {
-                setRichMetadata(resp.data);
-            }
-        } catch (err) {
-            console.error('Failed to fetch rich metadata:', err);
-        }
-        if (activeSidebarDetailsUuidRef.current === uuid) {
-            setMetadataLoading(false);
-        }
-    }, []);
-
-    const clearSidebarDetails = React.useCallback(() => {
-        sidebarDetailsLoadedKeyRef.current = null;
-        activeSidebarDetailsUuidRef.current = null;
-        setAiIndexReport(null);
-        closeAiIndexModal();
-        setSummaryStatus('none');
-        setSummaryLoading(false);
-        setRichMetadata(null);
-        setMetadataLoading(false);
-    }, [closeAiIndexModal]);
-
-    useEffect(() => {
-        const nextUuid = sidebarSelectedFile?.file_uuid?.trim() || null;
-
-        if (!sidebarSelectedFile || sidebarSelectedFile.kind === 'Directory' || !nextUuid) {
-            clearSidebarDetails();
-            return;
-        }
-
-        if (!sidebarDetailsVisible) {
-            if (sidebarDetailsLoadedKeyRef.current !== sidebarDetailsKey) {
-                clearSidebarDetails();
-            }
-            return;
-        }
-
-        if (sidebarDetailsLoadedKeyRef.current === sidebarDetailsKey) {
-            return;
-        }
-
-        sidebarDetailsLoadedKeyRef.current = sidebarDetailsKey;
-        activeSidebarDetailsUuidRef.current = nextUuid;
-
-        if (aiSummaryEnabled) {
-            void fetchAiSummary(nextUuid);
-        } else {
-            setAiIndexReport(null);
-            closeAiIndexModal();
-            setSummaryStatus('none');
-            setSummaryLoading(false);
-        }
-
-        if (supportsRichMediaMetadata(sidebarSelectedFile.name)) {
-            void fetchRichMetadata(nextUuid);
-        } else {
-            setRichMetadata(null);
-            setMetadataLoading(false);
-        }
-    }, [aiSummaryEnabled, clearSidebarDetails, closeAiIndexModal, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile, supportsRichMediaMetadata]);
 
     const buildPathStackForIno = async (targetIno: number) => {
         if (targetIno <= 1) return [{ id: 1, name: t('explorer.root') }];
@@ -1887,44 +1661,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setFileUuidInUrl(selectedFileUuid || null);
     }, [fullPreviewFile, selectedFiles]);
 
-    // AI Summary SSE
-    const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
-    const isAiIndexingSession = summaryStatus === 'queued' || summaryStatus === 'indexing';
-
-    useEffect(() => {
-        if (!primaryFileUuid || !isAiIndexingSession || !aiSummaryEnabled || !isPageVisible) return;
-
-        console.log(`Subscribing to summary events for ${primaryFileUuid}...`);
-        const eventSource = new EventSource(api.fs(`files/${primaryFileUuid}/summary/events`), { withCredentials: true });
-
-        eventSource.onmessage = (e) => {
-            try {
-                const data = JSON.parse(e.data);
-                if (data.status === 'generating') {
-                    setSummaryStatus('indexing');
-                    setAiIndexReport(null);
-                } else if (data.status === 'token') {
-                    setSummaryStatus('indexing');
-                } else if (data.status === 'completed') {
-                    setSummaryStatus('completed');
-                    if (primaryFileUuid) {
-                        void fetchAiSummary(primaryFileUuid, true, true);
-                    }
-                } else if (data.status === 'error') {
-                    setSummaryStatus('error');
-                    setAiIndexReport(null);
-                }
-            } catch (err) {
-                console.error('Failed to parse summary SSE:', err);
-            }
-        };
-
-        return () => {
-            console.log(`Unsubscribing from summary events for ${primaryFileUuid}`);
-            eventSource.close();
-        };
-    }, [primaryFileUuid, isAiIndexingSession, aiSummaryEnabled, fetchAiSummary, isPageVisible]); // Only reconnect if file changes or we enter/exit indexing mode
-
     const handleDoubleClick = async (file: Inode) => {
         // While touch-selecting, a quick double tap is two toggles, not "open".
         if (touchSelectionModeRef.current) return;
@@ -2153,14 +1889,14 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         pendingUploadRevealIdsRef.current = null;
 
         if (visibleTargets.length > 1) {
-            activeSidebarDetailsUuidRef.current = null;
+            detachSidebarDetails();
             selectionAnchorIdRef.current = visibleTargets[0]?.id ?? null;
             setKeyboardFocusFileId(visibleTargets[0]?.id ?? null);
             setSelectedFiles(visibleTargets);
         }
 
         scrollFileIntoView(visibleTargets[0]);
-    }, [files, scrollFileIntoView, sortedFiles]);
+    }, [detachSidebarDetails, files, scrollFileIntoView, sortedFiles]);
 
     React.useEffect(() => {
         if (!isCreatingFolder) return;
@@ -2328,7 +2064,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         }
 
         setKeyboardFocusFileId(targetFile.id);
-        activeSidebarDetailsUuidRef.current = null;
+        detachSidebarDetails();
         setSelectedFiles(range);
         setSidebarOpen(true);
     };
@@ -2358,7 +2094,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             if (key === 'a') {
                 e.preventDefault();
                 cancelPendingSingleClick();
-                activeSidebarDetailsUuidRef.current = null;
+                detachSidebarDetails();
                 setSelectedFiles(sortedFiles);
                 const anchorFile = sortedFiles[0] ?? null;
                 const focusFile = sortedFiles[sortedFiles.length - 1] ?? null;
@@ -2426,7 +2162,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             }
 
             setKeyboardFocusFileId(currentFile.id);
-            activeSidebarDetailsUuidRef.current = null;
+            detachSidebarDetails();
             setSelectedFiles(prev => (prev.some(file => file.id === currentFile.id) ? prev : [...prev, currentFile]));
             if (selectionAnchorIdRef.current == null) {
                 selectionAnchorIdRef.current = selectedFiles[0]?.id ?? currentFile.id;
