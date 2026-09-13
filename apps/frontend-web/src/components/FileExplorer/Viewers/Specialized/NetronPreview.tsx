@@ -40,8 +40,15 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
     // In our case, passing the absolute path for our API works well.
     const iframeSrc = `${netronBaseUrl}?url=${encodeURIComponent(modelUrl)}&identifier=${encodeURIComponent(resolvedIdentifier)}`;
 
-    useEffect(() => {
+    // Reset the loading overlay whenever the iframe target changes. Done during render
+    // (previous-value pattern) so the new src is committed already hidden behind the spinner.
+    const [prevIframeSrc, setPrevIframeSrc] = useState(iframeSrc);
+    if (iframeSrc !== prevIframeSrc) {
+        setPrevIframeSrc(iframeSrc);
         setLoading(true);
+    }
+
+    useEffect(() => {
         const handleIframeLoad = () => {
             setLoading(false);
         };

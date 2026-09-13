@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import yaml from 'js-yaml';
 import { TreePalm, Boxes, Settings, Database } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -38,61 +38,57 @@ const UNITY_CLASSES: Record<string, string> = {
     '224': 'RectTransform',
 };
 
+const parseUnityYaml = (text: string): UnityObject[] => {
+    const objects: UnityObject[] = [];
+    const parts = text.split(/^---/m);
+
+    parts.forEach(part => {
+        const match = part.match(/!u!(\d+)\s+&(\d+)/);
+        if (match) {
+            const classId = match[1];
+            const id = match[2];
+            try {
+                // Pre-process to wrap large IDs in quotes to avoid JS precision loss
+                let yamlContent = part.replace(/^.*!u!\d+.*$/m, '').trim();
+                yamlContent = yamlContent.replace(/fileID: (\d{10,})/g, 'fileID: "$1"');
+
+                const data = yaml.load(yamlContent) as any;
+                const key = Object.keys(data || {})[0];
+                if (!key) return;
+                const actualData = data[key];
+
+                let name = actualData?.m_Name;
+                if (!name) {
+                    // For some objects like Prefabs, name might be in a different place
+                    if (actualData?.m_RootOrder !== undefined) {
+                        name = `${key} [RootOrder: ${actualData.m_RootOrder}]`;
+                    } else {
+                        name = key;
+                    }
+                }
+
+                objects.push({
+                    id,
+                    classId,
+                    data: actualData,
+                    name: String(name)
+                });
+            } catch (e) {
+                console.warn(`Failed to parse Unity object ${id}:`, e);
+            }
+        }
+    });
+    return objects;
+};
+
 export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
-    const [parsedData, setParsedData] = useState<UnityObject[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
 
     const ext = filename.split('.').pop()?.toLowerCase() || '';
 
-    const parseUnityYaml = useCallback((text: string) => {
-        const objects: UnityObject[] = [];
-        const parts = text.split(/^---/m);
-
-        parts.forEach(part => {
-            const match = part.match(/!u!(\d+)\s+&(\d+)/);
-            if (match) {
-                const classId = match[1];
-                const id = match[2];
-                try {
-                    // Pre-process to wrap large IDs in quotes to avoid JS precision loss
-                    let yamlContent = part.replace(/^.*!u!\d+.*$/m, '').trim();
-                    yamlContent = yamlContent.replace(/fileID: (\d{10,})/g, 'fileID: "$1"');
-
-                    const data = yaml.load(yamlContent) as any;
-                    const key = Object.keys(data || {})[0];
-                    if (!key) return;
-                    const actualData = data[key];
-
-                    let name = actualData?.m_Name;
-                    if (!name) {
-                        // For some objects like Prefabs, name might be in a different place
-                        if (actualData?.m_RootOrder !== undefined) {
-                            name = `${key} [RootOrder: ${actualData.m_RootOrder}]`;
-                        } else {
-                            name = key;
-                        }
-                    }
-
-                    objects.push({
-                        id,
-                        classId,
-                        data: actualData,
-                        name: String(name)
-                    });
-                } catch (e) {
-                    console.warn(`Failed to parse Unity object ${id}:`, e);
-                }
-            }
-        });
-        setParsedData(objects);
-    }, []);
-
-    useEffect(() => {
-        if (value) {
-            parseUnityYaml(value);
-        }
-    }, [parseUnityYaml, value]);
+    // parsedData is a pure function of the file text, so derive it during render instead of mirroring it into state.
+    const parsedData = useMemo<UnityObject[]>(() => (value ? parseUnityYaml(value) : []), [value]);
 
     const hierarchy = useMemo(() => {
         if (ext !== 'unity' && ext !== 'prefab') return null;

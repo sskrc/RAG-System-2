@@ -60,14 +60,21 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
     const containerRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    // Reset the load/error state during render when the document source changes,
+    // so the loading overlay shows before the effect below starts fetching it
+    // (render-time reset, no extra effect commit).
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, filename });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.filename !== filename) {
+        setPrevSource({ fileUuid, shareToken, filename });
+        setLoading(true);
+        setError(null);
+    }
 
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
 
         let cancelled = false;
-        setLoading(true);
-        setError(null);
 
         (async () => {
             try {

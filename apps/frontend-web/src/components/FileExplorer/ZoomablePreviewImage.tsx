@@ -125,6 +125,31 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const rotationScaleMv = useMotionValue(1);
     const [rotationTransient, setRotationTransient] = useState(false);
 
+    // Per-source state is reset during render (React's "storing information from
+    // previous renders" pattern) rather than in an effect, so the first committed
+    // frame for a new source never carries the previous image's zoom, selection
+    // or src. The ref / motion-value half of the reset lives in the effect below.
+    const [prevSource, setPrevSource] = useState({ sourceKey, previewSrc, originalSrc, deferOriginalLoad });
+    if (
+        prevSource.sourceKey !== sourceKey
+        || prevSource.previewSrc !== previewSrc
+        || prevSource.originalSrc !== originalSrc
+        || prevSource.deferOriginalLoad !== deferOriginalLoad
+    ) {
+        setPrevSource({ sourceKey, previewSrc, originalSrc, deferOriginalLoad });
+        setNaturalSize(null);
+        setZoom(1);
+        setOffset({ x: 0, y: 0 });
+        setImageLoaded(false);
+        setIsOriginalLoading(false);
+        setIsSourceSwapping(false);
+        setOcrSelectionActive(false);
+        setSelectedRegionId(null);
+        setCopyState('idle');
+        setDisplaySrc(previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null));
+        setRotationTransient(false);
+    }
+
     // `naturalSize` is the decoded pixel size of the loaded bytes; the effective size
     // reflects the client-side session rotation on top of that.
     const effectiveNaturalSize = useMemo(() => (
@@ -142,6 +167,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         () => ocrRegions.find((region) => region.id === selectedRegionId) ?? null,
         [ocrRegions, selectedRegionId],
     );
+    // A selection whose region is no longer in the current OCR set is dropped
+    // during render; the condition clears itself once the id is null.
+    if (selectedRegionId && !selectedRegion) {
+        setSelectedRegionId(null);
+    }
     const ocrStatusMessage = ocrMetadataStatus === 'loading'
         ? t('preview.ocrSelection.loading', 'Loading OCR...')
         : (ocrMetadataStatus === 'error'
@@ -179,28 +209,21 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         longPressStartRef.current = null;
     }, []);
 
+    // Imperative half of the per-source reset (the state half runs during render,
+    // next to the state declarations): refs and motion values cannot be written
+    // during render, and this must run before the source-swap effect below so a
+    // stale preload cannot survive the source change.
     useEffect(() => {
         zoomRef.current = 1;
         offsetRef.current = { x: 0, y: 0 };
         naturalSizeRef.current = null;
         hasUserInteractedRef.current = false;
-        setNaturalSize(null);
-        setZoom(1);
-        setOffset({ x: 0, y: 0 });
-        setImageLoaded(false);
-        setIsOriginalLoading(false);
-        setIsSourceSwapping(false);
-        setOcrSelectionActive(false);
-        setSelectedRegionId(null);
-        setCopyState('idle');
-        setDisplaySrc(previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null));
         pendingOcrSelectionPointRef.current = null;
         originalPreloadRef.current = null;
         rotationAnimsRef.current.forEach((anim) => anim.stop());
         rotationAnimsRef.current = [];
         rotationMv.jump(0);
         rotationScaleMv.jump(1);
-        setRotationTransient(false);
     }, [deferOriginalLoad, originalSrc, previewSrc, rotationMv, rotationScaleMv, sourceKey]);
 
     useEffect(() => {
@@ -490,12 +513,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         selectRegionByClientPoint(pendingPoint.clientX, pendingPoint.clientY);
     }, [ocrRegions, ocrSelectionActive, selectRegionByClientPoint]);
 
-    useEffect(() => {
-        if (!selectedRegionId) return;
-        if (ocrRegions.some((region) => region.id === selectedRegionId)) return;
-        setSelectedRegionId(null);
-    }, [ocrRegions, selectedRegionId]);
-
     useLayoutEffect(() => {
         const container = containerRef.current;
         if (!container) return undefined;
@@ -558,6 +575,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
             const preloadImage = new Image();
             originalPreloadRef.current = { src: originalSrc, image: preloadImage };
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the loading flag must flip in the same pass that starts this `new Image()` preload; the in-flight load is deliberately held in a ref (see above), so no state exists to derive it from
             setIsOriginalLoading(true);
 
             preloadImage.onload = () => {

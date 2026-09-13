@@ -32,6 +32,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
 
     useEffect(() => {
         if (isOpen) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-open: fetchDirectories flips loading=true as it fires the request (the rule reports the callee's setState here, and it also counts the post-await ones because the callee is async)
             fetchDirectories();
         }
     }, [fetchDirectories, isOpen]);

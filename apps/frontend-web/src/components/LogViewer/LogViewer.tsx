@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiClient } from '../../lib/api';
 import { RefreshCw, Clock, User, Menu } from 'lucide-react';
@@ -82,6 +82,11 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         setLoading(false);
     };
 
+    // The mount effect below must run exactly once (it owns the SSE connection),
+    // but fetchLogs is re-created on every render. An effect event lets the
+    // one-shot effect call the latest closure without listing it as a dependency.
+    const fetchInitialLogs = useEffectEvent(() => fetchLogs(true));
+
     useEffect(() => {
         let es: EventSource | null = null;
         let reconnectTimer: number | null = null;
@@ -130,7 +135,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             };
         };
 
-        fetchLogs(true).finally(connect);
+        fetchInitialLogs().finally(connect);
 
         return () => {
             stopped = true;

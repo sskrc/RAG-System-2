@@ -572,8 +572,12 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 `axios` の直接 import 禁止、グローバル `fetch` 禁止。この 3 本は実際に退行を止めている
 (`api` パスのハードコードは現在 0 箇所)。つまり「全部 warn」ではなくなった。
 
-- 方向: 新規ファイルだけ `error` にする段階導入 (`files:` を絞った override) が現実的。
-  336 件の warning を一度に消す作業にはしない。
+- 2026-09-13: `react-hooks/exhaustive-deps` / `set-state-in-effect` / `unsupported-syntax` を
+  全件解消したうえで **`error` に昇格**し、Unused eslint-disable も `error` にした
+  ([frontend.md](frontend.md) F 節)。残る warning は `no-explicit-any` 260 と
+  `react-refresh/only-export-components` 12 だけ (計 272)。
+- 方向: `no-explicit-any` は新規ファイルだけ `error` にする段階導入 (`files:` を絞った
+  override) が現実的。260 件を一度に消す作業にはしない。
 
 ## [ ] 28. 巨大コンポーネントの残り (3-11)
 

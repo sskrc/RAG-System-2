@@ -71,6 +71,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const fetcher = React.useCallback((url: string) => apiClient.get(url).then(r => r.data), []);
 
     const singleFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
+    const singleFileId = singleFile ? singleFile.id : null;
     const isFfmpegSupportedFile = (fileName: string) => (
         (isVideoFile(fileName) || isAudioFile(fileName) || isImageFile(fileName)) && !isModelFile(fileName)
     );
@@ -82,8 +83,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
         { revalidateOnFocus: false }
     );
     const publishedPages = React.useMemo(
-        () => (publishedPagesRaw || []).filter((p: any) => singleFile ? p.inode_id === singleFile.id : true),
-        [publishedPagesRaw, singleFile?.id]
+        () => (publishedPagesRaw || []).filter((p: any) => singleFileId !== null ? p.inode_id === singleFileId : true),
+        [publishedPagesRaw, singleFileId]
     );
 
     const [publishModalOpen, setPublishModalOpen] = React.useState(false);
@@ -97,14 +98,14 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
     React.useEffect(() => {
         const handleUpdate = (e: any) => {
-            if (singleFile && e.detail?.fileId === singleFile.id) {
+            if (singleFileId !== null && e.detail?.fileId === singleFileId) {
                 refreshPublished();
             }
         };
 
         window.addEventListener('published-updated', handleUpdate);
         return () => window.removeEventListener('published-updated', handleUpdate);
-    }, [singleFile?.id, refreshPublished]);
+    }, [singleFileId, refreshPublished]);
 
     if (selectedFiles.length === 0) return null;
     if (isMobile && !mobileOpen) return null;

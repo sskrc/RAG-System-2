@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Eye, Play, Pause } from 'lucide-react';
 import { Thumbnail } from '../Components/Thumbnail';
 import AudioAnalysisPlayer from '../Viewers/Audio/AudioAnalysisPlayer';
@@ -44,9 +44,16 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
 }) => {
     const [hasStartedVideo, setHasStartedVideo] = useState(false);
 
-    useEffect(() => {
+    // Reset the "video has started" flag when the previewed file changes.
+    // Done during render (React's "storing information from previous renders"
+    // pattern) rather than in an effect, so the thumbnail overlay is never
+    // committed with the previous file's value for one frame.
+    const fileKey = `${file.id}:${file.file_uuid ?? ''}`;
+    const [prevFileKey, setPrevFileKey] = useState(fileKey);
+    if (prevFileKey !== fileKey) {
+        setPrevFileKey(fileKey);
         setHasStartedVideo(false);
-    }, [file.id, file.file_uuid]);
+    }
 
     const isPhysicalStorage = file.storage_mode === 'FileSystem';
 

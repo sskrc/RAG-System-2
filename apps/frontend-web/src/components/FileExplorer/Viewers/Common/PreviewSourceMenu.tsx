@@ -14,13 +14,17 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
 }) => {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
+    const [prevVisible, setPrevVisible] = useState(visible);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
+    // Close the menu when the badge is hidden so it does not reappear open
+    // once `visible` flips back (render-time reset, no extra effect commit).
+    if (prevVisible !== visible) {
+        setPrevVisible(visible);
         if (!visible) {
             setOpen(false);
         }
-    }, [visible]);
+    }
 
     useEffect(() => {
         if (!open) return;

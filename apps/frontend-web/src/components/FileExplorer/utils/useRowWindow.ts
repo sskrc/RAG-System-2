@@ -108,6 +108,7 @@ export const useRowMetrics = ({
         const scrollElement = getScrollElement();
         const rowsElement = getRowsElement();
         if (!scrollElement) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- the scroll container is gone, so a window measured from it must be dropped in this commit; deferring a frame like `schedule` would let computeWindow hide rows behind spacers sized for an element that no longer exists
             measure();
             return undefined;
         }

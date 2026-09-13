@@ -58,6 +58,7 @@ export const readError = (e: unknown, fallback: string) => {
 };
 
 const SMART_THUMBNAIL_ROOT_MARGIN = '10% 0px';
+const hasIntersectionObserver = () => typeof IntersectionObserver !== 'undefined';
 
 export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
   if (asset.thumbnail_url) return asset.thumbnail_url;
@@ -135,21 +136,30 @@ export const SmartThumbnailImage: React.FC<{
   onError?: React.ReactEventHandler<HTMLImageElement>;
 }> = ({ src, fallbackSrc, alt = '', className, style, fallback = null, onLoad, onError }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const [shouldLoad, setShouldLoad] = useState(false);
+  // Without IntersectionObserver there is nothing to wait for, so load right away.
+  const [shouldLoad, setShouldLoad] = useState(() => !hasIntersectionObserver());
   const [failed, setFailed] = useState(false);
   const [usingFallbackSrc, setUsingFallbackSrc] = useState(false);
-  const activeSrc = usingFallbackSrc && fallbackSrc ? fallbackSrc : src;
-
-  useEffect(() => {
-    setShouldLoad(false);
+  // Reset the lazy-load, failure and fallback state whenever the source pair changes,
+  // so a new image gets a fresh load attempt. Done during render by comparing against
+  // the previous props instead of in an effect, so the reset lands before the new src
+  // is committed (no stale <img src> flash, no extra committed render).
+  const [prevSrc, setPrevSrc] = useState(src);
+  const [prevFallbackSrc, setPrevFallbackSrc] = useState(fallbackSrc);
+  if (prevSrc !== src || prevFallbackSrc !== fallbackSrc) {
+    setPrevSrc(src);
+    setPrevFallbackSrc(fallbackSrc);
+    setShouldLoad(!hasIntersectionObserver());
     setFailed(false);
     setUsingFallbackSrc(false);
+  }
+  const activeSrc = usingFallbackSrc && fallbackSrc ? fallbackSrc : src;
+
+  // Re-arm the observer on every source change (fallbackSrc included), because the
+  // render-time reset above has put shouldLoad back to false.
+  useEffect(() => {
     const node = imgRef.current;
-    if (!node || !src) return undefined;
-    if (typeof IntersectionObserver === 'undefined') {
-      setShouldLoad(true);
-      return undefined;
-    }
+    if (!node || !src || !hasIntersectionObserver()) return undefined;
 
     const observer = new IntersectionObserver(
       (entries) => {

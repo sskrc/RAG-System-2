@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Volume2, VolumeX, Settings, Activity, Waves, Image as ImageIcon, FileText } from 'lucide-react';
 import VerticalResetSlider from './VerticalResetSlider';
@@ -84,7 +84,6 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     // Visualization State
     const [visType, setVisType] = useState<'spectrum' | 'scope' | 'artwork'>('spectrum');
     const [hasArtwork, setHasArtwork] = useState(false);
-    const [artworkLoaded, setArtworkLoaded] = useState(false);
     const [visChangedByUser, setVisChangedByUser] = useState(false);
     const [isNarrowLayout, setIsNarrowLayout] = useState(false);
 
@@ -157,6 +156,11 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         return buildThumbnailUrl(fileUuid, shareToken);
     };
 
+    // The audio graph below is built once per source; later volume changes are
+    // applied to the live GainNode by the Volume Updates effect, so the setup only
+    // needs the volume current at creation time without re-running for it.
+    const readInitialVolume = useEffectEvent(() => volume);
+
     // --- Initialization ---
     useEffect(() => {
         // Create Audio element programmatically to avoid "already connected" error in Strict Mode
@@ -177,7 +181,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         sourceRef.current = source;
 
         const gainNode = ctx.createGain();
-        gainNode.gain.value = volume;
+        gainNode.gain.value = readInitialVolume();
         gainNodeRef.current = gainNode;
         const monitorNode = ctx.createGain();
         monitorNode.gain.value = 1.0;
@@ -274,20 +278,20 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     }, [fileUuid, compact, shareToken, shareSubPath]); // Re-run if source changes
 
     // --- Artwork mode defaults ---
-    useEffect(() => {
+    // Per-source view state (artwork, visualizer choice, open panels) is reset when
+    // the audio source changes. This is done during render by comparing against the
+    // previously rendered source so the stale state never reaches the screen;
+    // volume / EQ / playback rate intentionally survive a source change.
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, shareSubPath });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.shareSubPath !== shareSubPath) {
+        setPrevSource({ fileUuid, shareToken, shareSubPath });
         setHasArtwork(false);
-        setArtworkLoaded(false);
         setVisChangedByUser(false);
         setVisType('spectrum');
         setShowEq(false);
         setShowTranscript(false);
         setShowSubtitles(false);
-    }, [fileUuid, shareToken, shareSubPath]);
-
-    useEffect(() => {
-        if (!artworkLoaded || !hasArtwork || visChangedByUser) return;
-        setVisType('artwork');
-    }, [artworkLoaded, hasArtwork, visChangedByUser]);
+    }
 
     // --- EQ Updates ---
     useEffect(() => {
@@ -772,11 +776,12 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         alt=""
                         style={{ display: 'none' }}
                         onLoad={() => {
-                            setArtworkLoaded(true);
                             setHasArtwork(true);
+                            // Show the artwork as soon as it is available unless the
+                            // user already picked a visualizer for this source.
+                            if (!visChangedByUser) setVisType('artwork');
                         }}
                         onError={() => {
-                            setArtworkLoaded(true);
                             setHasArtwork(false);
                             if (visType === 'artwork') setVisType('spectrum');
                         }}

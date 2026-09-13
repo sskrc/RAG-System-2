@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useEffectEvent, useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { startConversion, getJobStatus, getStatusString, cancelJob as serviceCancelJob } from '../services/ConversionService';
 import type { ConversionJob } from '../services/ConversionService';
@@ -39,6 +39,10 @@ export const ConversionProvider: React.FC<ConversionProviderProps> = ({ children
         const s = typeof j.status === 'string' ? j.status : Object.keys(j.status)[0];
         return s === 'Pending' || s === 'Running';
     });
+    // Every poll result replaces a job object, so `activeJobs` gets a new identity each
+    // second; key the polling interval on the set of active ids instead so it is only
+    // re-created when a job starts or finishes.
+    const activeJobIdsKey = activeJobs.map(j => j.id).join(',');
 
     const pollJob = useCallback(async (jobId: string) => {
         try {
@@ -49,15 +53,19 @@ export const ConversionProvider: React.FC<ConversionProviderProps> = ({ children
         }
     }, []);
 
+    const pollActiveJobs = useEffectEvent(() => {
+        activeJobs.forEach(job => pollJob(job.id));
+    });
+
     useEffect(() => {
-        if (activeJobs.length === 0) return;
+        if (activeJobIdsKey === '') return;
 
         const intervalId = setInterval(() => {
-            activeJobs.forEach(job => pollJob(job.id));
+            pollActiveJobs();
         }, 1000); // Poll every second
 
         return () => clearInterval(intervalId);
-    }, [activeJobs.map(j => j.id).join(','), pollJob]);
+    }, [activeJobIdsKey]);
 
     const addJob = async (source: string, targetFormat: string, saveToStorage: boolean = true, options?: Record<string, string>) => {
         try {

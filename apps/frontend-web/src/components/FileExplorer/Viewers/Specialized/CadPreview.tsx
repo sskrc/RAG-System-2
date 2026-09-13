@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Loader2, Compass } from 'lucide-react';
@@ -12,9 +12,12 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
+    // The placeholder scene never draws `value`; it is read once, at mount, only
+    // to decide whether to build the scene at all, so it must not be a dependency.
+    const hasContent = useEffectEvent(() => Boolean(value));
 
     useEffect(() => {
-        if (!containerRef.current || !value) return;
+        if (!containerRef.current || !hasContent()) return;
 
         const container = containerRef.current;
         const scene = new THREE.Scene();
@@ -67,6 +70,7 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
         };
         animate();
 
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the three.js renderer canvas is appended synchronously above and needs the committed container ref, so the spinner can only be dropped here, not in a lazy useState initialiser
         setLoading(false);
 
         const handleResize = () => {

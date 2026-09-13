@@ -1538,7 +1538,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setSummaryLoading(false);
         setRichMetadata(null);
         setMetadataLoading(false);
-    }, []);
+    }, [closeAiIndexModal]);
 
     useEffect(() => {
         const nextUuid = sidebarSelectedFile?.file_uuid?.trim() || null;
@@ -1577,7 +1577,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             setRichMetadata(null);
             setMetadataLoading(false);
         }
-    }, [aiSummaryEnabled, clearSidebarDetails, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile, supportsRichMediaMetadata]);
+    }, [aiSummaryEnabled, clearSidebarDetails, closeAiIndexModal, fetchAiSummary, fetchRichMetadata, sidebarDetailsKey, sidebarDetailsVisible, sidebarSelectedFile, supportsRichMediaMetadata]);
 
     const buildPathStackForIno = async (targetIno: number) => {
         if (targetIno <= 1) return [{ id: 1, name: t('explorer.root') }];

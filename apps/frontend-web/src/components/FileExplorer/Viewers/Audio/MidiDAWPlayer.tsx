@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Midi } from '@tonejs/midi';
 import * as Tone from 'tone';
@@ -384,7 +384,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }
                     return nw;
                 });
-                if (!isPlayingRef.current) requestAnimationFrame(draw);
+                if (!isPlayingRef.current) requestAnimationFrame(drawEvent);
             }
         };
 
@@ -413,7 +413,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 if (ghostRef.current) {
                     ghostRef.current.style.width = `${maxTickRef.current * nw + 600}px`;
                 }
-                if (!isPlayingRef.current) requestAnimationFrame(draw);
+                if (!isPlayingRef.current) requestAnimationFrame(drawEvent);
             }
         };
 
@@ -563,17 +563,29 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         }
     };
 
+    // `draw` is re-created every render because it closes over onStateChange,
+    // but the effects that trigger a repaint must not re-run for that (they
+    // bind listeners once or start the rAF loop when playback starts). They
+    // paint through this event, which always calls the latest `draw`.
+    const drawEvent = useEffectEvent(draw);
+
     /* keep isPlayingRef in sync and restart loop if needed */
     useEffect(() => {
         isPlayingRef.current = isPlaying;
         if (isPlaying) {
-            draw();
+            drawEvent();
         }
     }, [isPlaying]);
 
     /* ═══════════════════════════════════════════════════════
        INIT  –  load MIDI + instruments
        ═══════════════════════════════════════════════════════ */
+    // The loader is keyed on the file only. It reads the synth settings once,
+    // when it creates the audio nodes; later changes reach those nodes through
+    // the volume and synth-settings effects. Reading them through an event
+    // keeps the loader from restarting (refetching every instrument) on each
+    // slider move.
+    const readSynthSettings = useEffectEvent(() => ({ volume, oscillatorType, adsr }));
     useEffect(() => {
         let dead = false;
 
@@ -588,7 +600,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 if (rawCtx) {
                     masterGainRef.current = rawCtx.createGain();
                     masterGainRef.current.connect(rawCtx.destination);
-                    masterGainRef.current.gain.value = volume;
+                    masterGainRef.current.gain.value = readSynthSettings().volume;
                 }
             }
             try {
@@ -828,9 +840,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                 // Create fallback Tone.PolySynth (used when WAF instruments fail to load)
                 if (!fallbackSynthRef.current) {
+                    const synthSettings = readSynthSettings();
                     fallbackSynthRef.current = new Tone.PolySynth(Tone.Synth, {
-                        oscillator: { type: oscillatorType as any },
-                        envelope: adsr,
+                        oscillator: { type: synthSettings.oscillatorType as any },
+                        envelope: synthSettings.adsr,
                     });
                     fallbackSynthRef.current.maxPolyphony = 64;
                     fallbackSynthRef.current.volume.value = 0
@@ -925,7 +938,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 resetSchedulerIndices(0);
 
                 setLoading(false);
-                requestAnimationFrame(draw);
+                requestAnimationFrame(drawEvent);
 
             } catch (err) {
                 console.error('MIDI Init Error:', err);
@@ -1008,7 +1021,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             resetSchedulerIndices(initialTick);
 
             if (!isPlayingRef.current) {
-                requestAnimationFrame(draw);
+                requestAnimationFrame(drawEvent);
             }
         }
     }, [initialTick, initialPlaying, loading, loadError]);
@@ -1165,6 +1178,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         }
     };
 
+    // The Space handler below is bound once per `compact`; it calls the latest
+    // `togglePlay` (which closes over onStateChange) through this event rather
+    // than re-binding the window listener every render.
+    const togglePlayEvent = useEffectEvent(togglePlay);
+
     /* ── Space Play/Pause (full mode only) ── */
     useEffect(() => {
         if (compact) return; // No space key control for compact/preview mode
@@ -1176,7 +1194,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
                 e.preventDefault();
-                togglePlay();
+                togglePlayEvent();
             }
         };
         window.addEventListener('keydown', handleKeyDown);

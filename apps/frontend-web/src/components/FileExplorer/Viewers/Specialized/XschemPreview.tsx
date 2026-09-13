@@ -66,13 +66,22 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
     useEffect(() => { showLabelsRef.current = showLabels; requestDraw(); }, [showLabels, requestDraw]);
 
-    useEffect(() => {
-        let cancelled = false;
+    // Reset the per-file state during render when the load target changes
+    // (React's "storing information from previous renders" pattern) rather than
+    // from inside the load effect, so the previous file's schematic, error or
+    // missing-symbol list is never committed for one frame under the new file.
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, shareParentUuid, parentIno, initialText });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.shareParentUuid !== shareParentUuid || prevSource.parentIno !== parentIno || prevSource.initialText !== initialText) {
+        setPrevSource({ fileUuid, shareToken, shareParentUuid, parentIno, initialText });
         setLoading(true);
         setError(null);
         setNotXschem(null);
         setLoaded(null);
         setMissing([]);
+    }
+
+    useEffect(() => {
+        let cancelled = false;
         loadedRef.current = null;
 
         (async () => {

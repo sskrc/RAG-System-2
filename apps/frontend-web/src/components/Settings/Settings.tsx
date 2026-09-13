@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Menu, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -127,6 +127,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const stackGap = isMobile ? '24px' : '32px';
   const davUrl = typeof window !== 'undefined' ? new URL('/dav/', window.location.origin).href : '/dav/';
 
+  // Read the latest translation without making the one-shot config load re-run
+  // (and reset `loading` / discard unsaved edits) whenever the language changes.
+  const loadErrorMessage = useEffectEvent(() => t('settings.load_error', 'Failed to load settings'));
+
   useEffect(() => {
     let cancelled = false;
 
@@ -140,7 +144,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         console.error('Failed to fetch runtime config:', error);
         if (!cancelled) {
           setConfig(null);
-          setStatus({ type: 'error', message: t('settings.load_error', 'Failed to load settings') });
+          setStatus({ type: 'error', message: loadErrorMessage() });
         }
       } finally {
         if (!cancelled) {

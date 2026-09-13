@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useState } from 'react';
 import { Save } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import BackendOffline from './BackendOffline';
@@ -31,8 +31,16 @@ const SetupWizard: React.FC = () => {
     }
   };
 
+  // One-shot mount initialisation. `initialize` is re-created every render (and must stay a plain
+  // function because it is also passed as `onRetry`), so it is read through an Effect Event rather
+  // than listed as a dependency: re-running it on language change would reload the defaults and
+  // discard the user's in-progress edits.
+  const initializeOnMount = useEffectEvent(() => {
+    void initialize();
+  });
+
   useEffect(() => {
-    initialize();
+    initializeOnMount();
   }, []);
 
   useEffect(() => {

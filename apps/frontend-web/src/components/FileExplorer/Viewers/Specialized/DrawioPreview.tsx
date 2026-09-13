@@ -110,7 +110,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
 
         window.addEventListener('message', handleMessage);
         return () => window.removeEventListener('message', handleMessage);
-    }, [fileUuid, i18n.language, shareToken, shareSubPath, readOnly, editorOrigin]);
+    }, [fileUuid, i18n.language, shareToken, shareSubPath, readOnly, editorOrigin, onDirtyStateChange, t]);
 
     if (service.isLoading) return null;
 

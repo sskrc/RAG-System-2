@@ -38,14 +38,23 @@ const DeferredThumbnailImage: React.FC<{
     const imgRef = useRef<HTMLImageElement | null>(null);
     const [shouldLoad, setShouldLoad] = useState(false);
 
-    useEffect(() => {
+    // Reset during render when the src changes (same pattern as Thumbnail.tsx):
+    // doing it in the effect below let the <img> commit with the new src while
+    // `shouldLoad` was still true from the previous image, starting a request
+    // before the observer had a chance to defer it.
+    const [loadedFor, setLoadedFor] = useState(src);
+    if (loadedFor !== src) {
+        setLoadedFor(src);
         setShouldLoad(false);
+    }
+
+    // Without IntersectionObserver there is nothing to wait for, so the src is
+    // set on the first render instead of by an effect setState.
+    const lazyLoads = typeof IntersectionObserver !== 'undefined';
+
+    useEffect(() => {
         const node = imgRef.current;
-        if (!node || !src) return undefined;
-        if (typeof IntersectionObserver === 'undefined') {
-            setShouldLoad(true);
-            return undefined;
-        }
+        if (!node || !src || !lazyLoads) return undefined;
 
         const observer = new IntersectionObserver(
             (entries) => {
@@ -58,12 +67,12 @@ const DeferredThumbnailImage: React.FC<{
         );
         observer.observe(node);
         return () => observer.disconnect();
-    }, [src]);
+    }, [src, lazyLoads]);
 
     return (
         <img
             ref={imgRef}
-            src={shouldLoad ? src : undefined}
+            src={src && (shouldLoad || !lazyLoads) ? src : undefined}
             alt={alt}
             onError={onError}
             style={style}

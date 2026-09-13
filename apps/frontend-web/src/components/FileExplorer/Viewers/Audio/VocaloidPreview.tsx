@@ -188,55 +188,56 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         activeSourcesRef.current.push({ trackIndex: tIdx, node: source });
     }, []);
 
-    const processSynthesisQueue = async (data: UfDataDocument) => {
-        if (!isSynthesizingRef.current || synthesisQueueRef.current.length === 0) {
-            isSynthesizingRef.current = false;
-            return;
-        }
+    // Drains the queue one task per tick. Written as a loop rather than a
+    // self-rescheduling setTimeout chain so the callback can be memoised: the
+    // React Compiler bails on a useCallback that refers to its own binding.
+    const processSynthesisQueue = useCallback(async (data: UfDataDocument) => {
+        while (isSynthesizingRef.current && synthesisQueueRef.current.length > 0) {
+            const task = synthesisQueueRef.current.shift()!;
+            const key = `${task.trackIndex}_${task.noteIndex}`;
 
-        const task = synthesisQueueRef.current.shift()!;
-        const key = `${task.trackIndex}_${task.noteIndex}`;
+            if (!renderedNotesRef.current.has(key)) {
+                const track = data.project.tracks[task.trackIndex];
+                const note = track.notes[task.noteIndex];
+                const times = noteTimesRef.current[task.trackIndex]?.[task.noteIndex];
+                const player = trackPlayerRef.current;
 
-        if (!renderedNotesRef.current.has(key)) {
-            const track = data.project.tracks[task.trackIndex];
-            const note = track.notes[task.noteIndex];
-            const times = noteTimesRef.current[task.trackIndex]?.[task.noteIndex];
-            const player = trackPlayerRef.current;
-
-            let entry: RenderedEntry = 'failed';
-            if (player && times) {
-                try {
-                    const result = await player.renderNote({
-                        lyric: note.lyric,
-                        note: note.key,
-                        lengthMs: (times.end - times.start) * 1000,
-                        prevVowel: prevVowelsRef.current[task.trackIndex]?.[task.noteIndex] ?? null,
-                    });
-                    if (result === 'rest') entry = 'rest';
-                    else if (result) entry = result;
-                } catch (e) {
-                    console.warn(`VocaloidPreview: render failed for "${note.lyric}"`, e);
+                let entry: RenderedEntry = 'failed';
+                if (player && times) {
+                    try {
+                        const result = await player.renderNote({
+                            lyric: note.lyric,
+                            note: note.key,
+                            lengthMs: (times.end - times.start) * 1000,
+                            prevVowel: prevVowelsRef.current[task.trackIndex]?.[task.noteIndex] ?? null,
+                        });
+                        if (result === 'rest') entry = 'rest';
+                        else if (result) entry = result;
+                    } catch (e) {
+                        console.warn(`VocaloidPreview: render failed for "${note.lyric}"`, e);
+                    }
                 }
-            }
 
-            renderedNotesRef.current.set(key, entry);
-            setNoteStatus(task.trackIndex, task.noteIndex, entry === 'failed' ? 'failed' : 'ready');
+                renderedNotesRef.current.set(key, entry);
+                setNoteStatus(task.trackIndex, task.noteIndex, entry === 'failed' ? 'failed' : 'ready');
 
-            // If we're playing and this note is (over)due, let it join immediately
-            if (isPlayingRef.current && !playStateRef.current?.buffering && entry !== 'failed' && entry !== 'rest') {
-                const st = playStateRef.current;
-                const ctx = audioCtxRef.current;
-                if (st && ctx) {
-                    const now = st.baseTime + (ctx.currentTime - st.ctxBase);
-                    if (times && times.start >= now && times.start < now + 0.6 && trackEnabledRef.current[task.trackIndex]) {
-                        scheduleNote(task.trackIndex, task.noteIndex, entry);
+                // If we're playing and this note is (over)due, let it join immediately
+                if (isPlayingRef.current && !playStateRef.current?.buffering && entry !== 'failed' && entry !== 'rest') {
+                    const st = playStateRef.current;
+                    const ctx = audioCtxRef.current;
+                    if (st && ctx) {
+                        const now = st.baseTime + (ctx.currentTime - st.ctxBase);
+                        if (times && times.start >= now && times.start < now + 0.6 && trackEnabledRef.current[task.trackIndex]) {
+                            scheduleNote(task.trackIndex, task.noteIndex, entry);
+                        }
                     }
                 }
             }
-        }
 
-        setTimeout(() => processSynthesisQueue(data), 5);
-    };
+            await new Promise(resolve => setTimeout(resolve, 5));
+        }
+        isSynthesizingRef.current = false;
+    }, [setNoteStatus, scheduleNote]);
 
     const startSynthesisLoop = useCallback((startPosMs: number, data: UfDataDocument, enabled: boolean[]) => {
         if (!data) return;
@@ -270,7 +271,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             isSynthesizingRef.current = true;
             processSynthesisQueue(data);
         }
-    }, []);
+    }, [processSynthesisQueue]);
 
     const stopScheduledNotes = useCallback(() => {
         activeSourcesRef.current.forEach(item => { try { item.node.stop(); } catch { /* no-op */ } });
@@ -428,7 +429,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             isSynthesizingRef.current = false;
             synthesisQueueRef.current = [];
         };
-    }, [fileUuid, filename]);
+    }, [fileUuid, filename, shareToken, startSynthesisLoop, stopPlayback]);
 
     const scheduleNotesFrom = useCallback((startTimeSec: number, data: UfDataDocument, enabled: boolean[], targetTrackIdx?: number) => {
         const ctx = audioCtxRef.current;

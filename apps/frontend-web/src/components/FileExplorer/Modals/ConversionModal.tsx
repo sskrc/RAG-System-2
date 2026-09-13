@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Play, AlertTriangle, FileVideo } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -34,8 +34,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
     const { addJob } = useConversion();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
-    const [mediaType, setMediaType] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [fetchError, setFetchError] = useState<string | null>(null);
     const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
 
     useEffect(() => {
@@ -43,9 +42,10 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
             try {
                 const caps = await getCapabilities();
                 setCapabilities(caps);
+                setFetchError(null);
             } catch (err) {
                 console.error("Failed to fetch conversion capabilities", err);
-                setError(t('conversion.errors.fetchFailed'));
+                setFetchError(t('conversion.errors.fetchFailed'));
             }
         };
         fetchCaps();
@@ -57,39 +57,45 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
         { label: t('conversion.qualityOptions.low'), value: 'low' }
     ];
 
-    useEffect(() => {
-        if (isOpen && files.length > 0 && capabilities) {
-            // Detect type
-            const types = new Set<string>();
-            files.forEach(f => {
-                const ext = f.name.split('.').pop()?.toLowerCase() || '';
-                let type = capabilities.extensions[ext];
-                const metadataType = files.length === 1 ? getMetadataMediaType(richMetadata) : null;
-                if (metadataType) {
-                    type = metadataType;
-                } else if (ext === 'webm' && isWebmAudioOnly(f.name, richMetadata)) {
-                    type = 'audio';
-                }
-                if (type) types.add(type);
-            });
-
-            if (types.size === 1) {
-                const type = Array.from(types)[0];
-                setMediaType(type);
-                // Set default format
-                if (capabilities.formats[type]) {
-                    setTargetFormat(capabilities.formats[type][0]);
-                }
-                setError(null);
-            } else if (types.size > 1) {
-                setMediaType(null);
-                setError(t('conversion.errors.mixedTypes'));
-            } else {
-                setMediaType(null);
-                setError(t('conversion.errors.unsupported'));
-            }
+    // Media type and detection error are derived from the selection and the fetched capabilities
+    const detection = useMemo((): { mediaType: string | null; error: string | null } => {
+        if (!isOpen || files.length === 0 || !capabilities) {
+            return { mediaType: null, error: null };
         }
+        // Detect type
+        const types = new Set<string>();
+        files.forEach(f => {
+            const ext = f.name.split('.').pop()?.toLowerCase() || '';
+            let type = capabilities.extensions[ext];
+            const metadataType = files.length === 1 ? getMetadataMediaType(richMetadata) : null;
+            if (metadataType) {
+                type = metadataType;
+            } else if (ext === 'webm' && isWebmAudioOnly(f.name, richMetadata)) {
+                type = 'audio';
+            }
+            if (type) types.add(type);
+        });
+
+        if (types.size === 1) {
+            return { mediaType: Array.from(types)[0], error: null };
+        }
+        if (types.size > 1) {
+            return { mediaType: null, error: t('conversion.errors.mixedTypes') };
+        }
+        return { mediaType: null, error: t('conversion.errors.unsupported') };
     }, [isOpen, files, capabilities, richMetadata, t]);
+    const mediaType = detection.mediaType;
+    const error = fetchError ?? detection.error;
+
+    // Re-apply the default format whenever the detected media type changes
+    const [prevMediaType, setPrevMediaType] = useState<string | null>(null);
+    if (mediaType !== prevMediaType) {
+        setPrevMediaType(mediaType);
+        const defaultFormat = mediaType ? capabilities?.formats[mediaType]?.[0] : undefined;
+        if (defaultFormat) {
+            setTargetFormat(defaultFormat);
+        }
+    }
 
     const handleStart = (save: boolean) => {
         if (!mediaType) return;

@@ -24,6 +24,16 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
     const [whiteBg, setWhiteBg] = useState(false);
     const [xpmData, setXpmData] = useState<{ width: number, height: number, pixels: string[][] } | null>(null);
 
+    // Reset the loading flag during render when the requested URL changes, so
+    // the placeholder shows before the effect below starts fetching it
+    // (render-time reset, no extra effect commit).
+    const url = contentUrl(fileUuid);
+    const [prevUrl, setPrevUrl] = useState(url);
+    if (prevUrl !== url) {
+        setPrevUrl(url);
+        setLoading(true);
+    }
+
     const computeAutoZoom = (cw: number, ch: number, iw: number, ih: number) => {
         if (!iw || !ih) return 1;
         const padding = 48;
@@ -170,8 +180,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
     }, [xpmData]);
 
     useEffect(() => {
-        setLoading(true);
-        apiClient.get(contentUrl(fileUuid), { responseType: 'text' })
+        apiClient.get(url, { responseType: 'text' })
             .then(res => {
                 try {
                     const parsed = parseXpm(res.data);
@@ -187,7 +196,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 setError(t('common.errorLoadingFile'));
                 setLoading(false);
             });
-    }, [fileUuid, t, contentUrl]);
+    }, [url, t]);
 
     useEffect(() => {
         if (xpmData) {
@@ -196,6 +205,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 const cw = containerRef.current.clientWidth;
                 const ch = containerRef.current.clientHeight;
                 const scale = computeAutoZoom(cw, ch, xpmData.width, xpmData.height);
+                // eslint-disable-next-line react-hooks/set-state-in-effect -- auto-fit needs the container's committed clientWidth/clientHeight; the container is unmounted while loading, so the size cannot be read or derived during render
                 setZoom(scale > 0 ? scale : 1);
             }
         }

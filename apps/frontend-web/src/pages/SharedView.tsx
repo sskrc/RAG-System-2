@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiClient, isApiError } from '../lib/api';
 import { motion } from 'framer-motion';
@@ -177,12 +177,16 @@ const SharedView: React.FC = () => {
         setCurrentDirectoryUuid(normalizedUuid);
     }, []);
 
-    useEffect(() => {
+    const initializeOnMount = useEffectEvent(() => {
         const pathParts = window.location.pathname.split('/');
         const tokenFromUrl = pathParts[pathParts.length - 1];
         setToken(tokenFromUrl);
         fetchInfo(tokenFromUrl);
         fetchSystemLanguage();
+    });
+
+    useEffect(() => {
+        initializeOnMount();
     }, []);
 
     useEffect(() => {
@@ -192,11 +196,15 @@ const SharedView: React.FC = () => {
         }
     }, [currentPath]);
 
+    const loadDirectoryContents = useEffectEvent((shareTokenValue: string, directoryUuid: string) => {
+        void fetchContents(shareTokenValue, directoryUuid);
+    });
+
     useEffect(() => {
         if (token && info?.is_dir && currentDirectoryUuid && !needsPassword) {
-            void fetchContents(token, currentDirectoryUuid);
+            loadDirectoryContents(token, currentDirectoryUuid);
         }
-    }, [currentDirectoryUuid, needsPassword]);
+    }, [token, info?.is_dir, currentDirectoryUuid, needsPassword]);
 
     useEffect(() => {
         setSelectedFiles([]);

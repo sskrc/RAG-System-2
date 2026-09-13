@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
 import { useTranslation } from 'react-i18next';
@@ -176,9 +176,31 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         onMountRef.current = onMount;
     }, [onChange, onMount, onPeerCountChange]);
 
-    const [status, setStatus] = useState<CollabStatus>('connecting');
-    const [isReady, setIsReady] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+    // `status` / `isReady` mirror flags owned by the CollabSession, so they are
+    // read through useSyncExternalStore instead of being copied into state.
+    // The session is acquired and released by the effect below, so that effect
+    // forwards the session's 'status' / 'ready' events -- and its own
+    // attach/detach of sessionRef -- to the store subscribers.
+    const sessionStateListenersRef = useRef(new Set<() => void>());
+    const notifySessionStateChange = useCallback(() => {
+        sessionStateListenersRef.current.forEach((listener) => listener());
+    }, []);
+    const subscribeToSessionState = useCallback((onStoreChange: () => void) => {
+        const listeners = sessionStateListenersRef.current;
+        listeners.add(onStoreChange);
+        return () => {
+            listeners.delete(onStoreChange);
+        };
+    }, []);
+    const getStatusSnapshot = useCallback(
+        (): CollabStatus => sessionRef.current?.getStatus() ?? 'connecting',
+        []
+    );
+    const getReadySnapshot = useCallback(() => sessionRef.current?.isReady() ?? false, []);
+    const status = useSyncExternalStore(subscribeToSessionState, getStatusSnapshot);
+    const isReady = useSyncExternalStore(subscribeToSessionState, getReadySnapshot);
 
     const emitChange = useCallback((content: string, source: TextChangeSource) => {
         const session = sessionRef.current;
@@ -391,17 +413,16 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
         const session = acquireCollabSession(fileUuid);
         sessionRef.current = session;
         typedBeforeReadyRef.current = false;
-        setStatus(session.getStatus());
-        setIsReady(session.isReady());
+        notifySessionStateChange();
 
         const unsubscribers = [
             session.on('content', ({ content, source }) => emitChange(content, source)),
             session.on('saved', () => emitChange(session.getContent(), 'remote')),
             session.on('ready', () => {
-                setIsReady(true);
+                notifySessionStateChange();
                 tryBindEditor();
             }),
-            session.on('status', (next) => setStatus(next)),
+            session.on('status', notifySessionStateChange),
             session.on('error', (message) => setErrorMessage(message)),
             session.on('peers', (count) => {
                 onPeerCountChangeRef.current?.(count);
@@ -423,11 +444,11 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 remoteStylesRef.current = null;
             }
             sessionRef.current = null;
-            setIsReady(false);
+            notifySessionStateChange();
             onPeerCountChangeRef.current?.(1);
             session.release();
         };
-    }, [emitChange, fileUuid, readOnly, tryBindEditor, unbindEditor, updateRemoteCursorStyles]);
+    }, [emitChange, fileUuid, notifySessionStateChange, readOnly, tryBindEditor, unbindEditor, updateRemoteCursorStyles]);
 
     useEffect(() => {
         if (!sessionRef.current) return;

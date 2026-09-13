@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, apiFetch, isApiError } from '../../../../lib/api';
 
@@ -14,6 +14,14 @@ interface DocumentPreviewProps {
 const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, onDirtyStateChange, readOnly, shareToken }) => {
     const { t, i18n } = useTranslation();
     const [iframeUrl, setIframeUrl] = useState<string>('');
+
+    // The setup effect below fetches a WOPI token and (re)loads the Collabora
+    // iframe, so it must only re-run when the document identity or its
+    // permissions change. The dirty-state callback is read through an Effect
+    // Event so a new callback identity never reloads the open document.
+    const notifyDirtyState = useEffectEvent((dirty: boolean) => {
+        onDirtyStateChange?.(dirty);
+    });
 
     useEffect(() => {
         let cancelled = false;
@@ -99,7 +107,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
 
                 if (data.MessageId === 'App_HasChanges') {
-                    onDirtyStateChange?.(data.Values.HasChanges);
+                    notifyDirtyState(data.Values.HasChanges);
                 } else if (data.MessageId === 'Doc_StatusChanged') {
                     // Doc state changed, could be used for dirty state as well
                 }

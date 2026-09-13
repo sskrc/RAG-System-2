@@ -12,14 +12,20 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
     const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
     const [isLoaded, setIsLoaded] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // Reset the load/error state during render when a new score arrives, so the
+    // loading placeholder shows before the effect below starts loading it.
+    const [prevXmlContent, setPrevXmlContent] = useState(xmlContent);
+    if (prevXmlContent !== xmlContent) {
+        setPrevXmlContent(xmlContent);
+        setIsLoaded(false);
+        setError(null);
+    }
 
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
 
         let dead = false;
-        setIsLoaded(false);
-        setError(null);
         container.innerHTML = '';
 
         const osmd = new OpenSheetMusicDisplay(container, {

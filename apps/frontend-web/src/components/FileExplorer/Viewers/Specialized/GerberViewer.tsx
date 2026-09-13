@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Layers, Eye, EyeOff, Settings2, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -80,11 +80,11 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
         return (richMetadata?.gerber_files || []) as string[];
     }, [richMetadata]);
 
-    const resolveUrl = (entryPath: string, type: 'extract' | 'list' = 'extract') => (
+    const resolveUrl = useCallback((entryPath: string, type: 'extract' | 'list' = 'extract') => (
         type === 'extract'
             ? buildArchiveExtractUrl(fileUuid, entryPath, shareToken)
             : buildArchiveListUrl(fileUuid, shareToken)
-    );
+    ), [fileUuid, shareToken]);
 
     useEffect(() => {
         const loadLayers = async () => {
@@ -209,7 +209,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
             setLoading(false);
             setError(t('preview.gerberNoMetadata', "ガーバー情報が見つかりません。"));
         }
-    }, [gerberFiles, fileUuid, shareToken, t]);
+    }, [gerberFiles, fileUuid, shareToken, resolveUrl, t]);
 
     const toggleLayer = (id: string) => {
         setLayers(prev => prev.map(l => l.id === id ? { ...l, visible: !l.visible } : l));

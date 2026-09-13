@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { User } from 'lucide-react';
 import { faceThumbnailUrlById } from './photoGallery';
 import { SmartThumbnailImage } from './photoShared';
@@ -14,9 +14,16 @@ const FaceThumbnailAvatar: React.FC<{
   const [failed, setFailed] = useState(false);
   const cssSize = typeof size === 'number' ? `${size}px` : size;
   const fallbackIconSize = typeof size === 'number' ? Math.max(16, Math.round(size * 0.43)) : 24;
-  useEffect(() => {
+  // Reset the failure flag whenever the face (or the API origin it is fetched from)
+  // changes, so a new face gets a fresh load attempt. Done during render by comparing
+  // against the previous key instead of in an effect, to avoid a fallback-icon flash
+  // and an extra committed render.
+  const thumbKey = `${apiBasePath}\u0000${faceId}`;
+  const [prevThumbKey, setPrevThumbKey] = useState(thumbKey);
+  if (prevThumbKey !== thumbKey) {
+    setPrevThumbKey(thumbKey);
     setFailed(false);
-  }, [apiBasePath, faceId]);
+  }
 
   return (
     <span

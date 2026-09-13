@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -84,6 +84,17 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
 
     const isPhysicalStorage = storageMode === 'FileSystem' || (!storageMode && fileUuid && /^\d+$/.test(fileUuid));
 
+    // The WebGL scene below is torn down and rebuilt only when the file itself
+    // changes. The share token and the parent-directory identity are needed
+    // solely to build URLs, so they are read through Effect Events: a parent
+    // that resolves late (SharedView fills `parentUuid` from the share info)
+    // must not dispose the renderer and re-download the model.
+    const resolveUrl = useEffectEvent((uuid: string) => buildContentUrl(uuid, shareToken));
+    const resolveSiblings = useEffectEvent(() => ({
+        parentIno,
+        childrenUrl: buildChildrenUrl(parentIno, shareToken, shareParentUuid),
+    }));
+
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
@@ -143,8 +154,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         scene.add(gridHelper);
 
         // Load model
-        const resolveUrl = (uuid: string) => buildContentUrl(uuid, shareToken);
-
         const url = resolveUrl(fileUuid);
         const ext = filename.split('.').pop()?.toLowerCase() || '';
         let disposed = false;
@@ -187,7 +196,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
 
             // The share listing reports `is_dir`, the authenticated one `kind`;
             // normalizing both here is what makes textures resolve on a share link.
-            const byName = await fetchSiblingIndex(buildChildrenUrl(parentIno, shareToken, shareParentUuid));
+            const byName = await fetchSiblingIndex(resolveSiblings().childrenUrl);
 
             siblingResolver = (requested: string) => {
                 const raw = (requested || '').trim();
@@ -458,14 +467,13 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             .map((m) => m.split(/[\\/]/).pop() || m)
                             .filter((m) => m.length > 0);
 
-                        if (!parentIno || mtllibRefs.length === 0) {
+                        const siblings = resolveSiblings();
+                        if (!siblings.parentIno || mtllibRefs.length === 0) {
                             loadObjOnly();
                             return;
                         }
 
-                        const siblingsByName = await fetchSiblingIndex(
-                            buildChildrenUrl(parentIno, shareToken, shareParentUuid)
-                        );
+                        const siblingsByName = await fetchSiblingIndex(siblings.childrenUrl);
                         const mtlUuid = mtllibRefs
                             .map((ref) => siblingsByName.get(ref.toLowerCase()))
                             .find(Boolean);

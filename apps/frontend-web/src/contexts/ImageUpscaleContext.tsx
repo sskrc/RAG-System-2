@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useCallback, useRef, useState, type ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useEffectEvent, useCallback, useRef, useState, type ReactNode } from 'react';
 import { api, isApiError } from '../lib/api';
 import {
     startImageUpscale,
@@ -92,6 +92,7 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
 
     const activeJobs = jobs.filter(job => isActiveStatus(job.status));
     const activeJobIdsKey = activeJobs.map(job => job.id).sort().join(',');
+    const hasActiveJobs = activeJobs.length > 0;
 
     const closeEventSource = useCallback((jobId: string) => {
         const eventSource = eventSourcesRef.current.get(jobId);
@@ -101,9 +102,12 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
     }, []);
 
     useEffect(() => {
+        // The Map is created once and never reassigned, so this local is the
+        // same object the cleanup would otherwise read back from the ref.
+        const eventSources = eventSourcesRef.current;
         return () => {
-            eventSourcesRef.current.forEach((eventSource) => eventSource.close());
-            eventSourcesRef.current.clear();
+            eventSources.forEach((eventSource) => eventSource.close());
+            eventSources.clear();
         };
     }, []);
 
@@ -124,19 +128,29 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
         }
     }, []);
 
+    // Reads the current active set on every tick. The interval itself is only
+    // re-created when the set of active job ids changes, so the progress
+    // updates arriving every second do not keep resetting the 1s timer.
+    const pollActiveJobs = useEffectEvent(() => {
+        activeJobs.forEach(job => {
+            void pollJob(job.id);
+        });
+    });
+
     useEffect(() => {
-        if (activeJobs.length === 0) return;
+        if (!hasActiveJobs) return;
 
         const intervalId = window.setInterval(() => {
-            activeJobs.forEach(job => {
-                void pollJob(job.id);
-            });
+            pollActiveJobs();
         }, 1000);
 
         return () => window.clearInterval(intervalId);
-    }, [activeJobs.map(job => job.id).join(','), pollJob]);
+    }, [hasActiveJobs, activeJobIdsKey]);
 
-    useEffect(() => {
+    // Opening an EventSource is a one-shot setup per job, so this must run only
+    // when the set of active job ids changes, while still seeing the job
+    // objects (events_url) of the render that changed it.
+    const syncEventSources = useEffectEvent(() => {
         const activeIds = new Set(activeJobs.map(job => job.id));
 
         eventSourcesRef.current.forEach((eventSource, jobId) => {
@@ -191,7 +205,11 @@ export const ImageUpscaleProvider: React.FC<ImageUpscaleProviderProps> = ({ chil
                 }
             };
         });
-    }, [activeJobIdsKey, closeEventSource]);
+    });
+
+    useEffect(() => {
+        syncEventSources();
+    }, [activeJobIdsKey]);
 
     const addJob = useCallback(async (source: string, modelId: string, saveToStorage: boolean = true) => {
         const response = await startImageUpscale(source, modelId, saveToStorage);

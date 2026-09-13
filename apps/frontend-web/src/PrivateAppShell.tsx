@@ -167,11 +167,25 @@ const AppContent = () => {
     }
   }, [apiDown, setupRequired, config]);
 
+  // 写真エクスプローラーが無効なら photos タブからエクスプローラーへ退避する。
+  // タブ状態はレンダー中に補正し (React の「props 変化時の state 調整」パターン)、
+  // URL の書き換えだけを下の effect に残す。条件は補正後に成立しなくなるのでループしない。
+  const photosDisabled = config?.photo_explorer_enabled === false;
+  if (activeTab === 'photos' && photosDisabled) {
+    setActiveTab('explorer');
+  }
+
+  // 上の補正でタブが explorer に確定した後、URL がまだ /photos を指していれば
+  // 履歴を積まずに置き換える (navigateToTab('explorer', { replace: true }) と同じ結果)。
+  // 依存配列は持たせない: 補正前の 'photos' は commit されないので、直前の commit も
+  // explorer だった場合 (戻るボタンで /photos に来た等) は [activeTab, photosDisabled] の
+  // 比較では変化として見えず、URL だけが /photos のまま残る。毎 commit で確かめる方が
+  // 安全で、コストは比較 3 回と pathname の読み取りだけ。
   useEffect(() => {
-    if (activeTab === 'photos' && config?.photo_explorer_enabled === false) {
-      navigateToTab('explorer', { replace: true });
+    if (photosDisabled && activeTab === 'explorer' && tabFromLocation() === 'photos') {
+      window.history.replaceState(null, '', '/explorer');
     }
-  }, [activeTab, config?.photo_explorer_enabled, navigateToTab]);
+  });
 
   if (apiDown) {
     return (

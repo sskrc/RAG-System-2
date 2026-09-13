@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Box, Loader2, RotateCcw } from 'lucide-react';
@@ -151,7 +151,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
     const [error, setError] = useState<string | null>(null);
     const [stats, setStats] = useState<MeshStats | null>(null);
 
-    const resolveUrl = () => buildContentUrl(fileUuid, shareToken);
+    const resolveUrl = useCallback(() => buildContentUrl(fileUuid, shareToken), [fileUuid, shareToken]);
 
     const fitCameraToObject = (object: THREE.Object3D) => {
         const camera = cameraRef.current;
@@ -331,7 +331,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
             rendererRef.current = null;
             modelRef.current = null;
         };
-    }, [fileUuid, filename, shareToken, shareSubPath]);
+    }, [fileUuid, filename, shareToken, shareSubPath, resolveUrl]);
 
     const handleResetView = () => {
         if (modelRef.current) {

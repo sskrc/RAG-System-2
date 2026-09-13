@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { api, apiClient } from '../../../lib/api';
 import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
@@ -146,7 +146,10 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
     // Filter formats to exclude the current file's extension
     const currentExt = filename.substring(filename.lastIndexOf('.')).toLowerCase();
-    const availableFormats = SUPPORTED_OUTPUT_FORMATS.filter(fmt => fmt.ext !== currentExt);
+    const availableFormats = useMemo(
+        () => SUPPORTED_OUTPUT_FORMATS.filter(fmt => fmt.ext !== currentExt),
+        [currentExt]
+    );
 
     // Initial selection logic
     useEffect(() => {
@@ -154,7 +157,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
             const hasVsqx = availableFormats.find(f => f.value === 'vsqx');
             setTargetFormat(hasVsqx ? 'vsqx' : availableFormats[0].value);
         }
-    }, [isOpen, filename]);
+    }, [isOpen, filename, availableFormats]);
 
     const handleAddRule = () => {
         setReplacementRules([...replacementRules, {

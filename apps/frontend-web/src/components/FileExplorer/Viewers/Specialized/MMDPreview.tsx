@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -217,6 +217,15 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
         }
     }, [physicsEnabled, loop, volume]);
 
+    // The scene setup effect below builds the whole WebGL scene (renderer,
+    // Ammo physics, model load) once per model, so it must only re-run when the
+    // model identity changes. The sibling index (which also depends on
+    // parentIno) and the physics flag are read through Effect Events: a new
+    // parentIno must not rebuild the scene, and physics toggles after load are
+    // applied live by the helper.enable effect further down.
+    const indexSiblings = useEffectEvent(() => loadSiblings());
+    const readPhysicsEnabled = useEffectEvent(() => physicsEnabled);
+
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
@@ -229,7 +238,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 setError(null);
 
                 await initAmmo();
-                await loadSiblings();
+                await indexSiblings();
 
                 if (isDisposed) return;
 
@@ -330,7 +339,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
 
                         helper.add(mesh, {
                             animation: mesh.animations,
-                            physics: physicsEnabled
+                            physics: readPhysicsEnabled()
                         });
 
                         setLoading(false);
@@ -415,7 +424,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
             }
             if (controlsRef.current) controlsRef.current.dispose();
         };
-    }, [fileUuid, contentUrl]);
+    }, [fileUuid, contentUrl, getMixer]);
 
     // Handle physics toggle without recreating the scene
     useEffect(() => {

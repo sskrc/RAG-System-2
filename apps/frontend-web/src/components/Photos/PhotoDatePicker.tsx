@@ -35,12 +35,21 @@ const PhotoDatePicker: React.FC<{
     ? formatLocalizedDate(selectedDate, locale, { year: 'numeric', month: 'short', day: 'numeric' })
     : placeholder;
 
-  useEffect(() => {
-    if (!open) return;
-    const selected = parseDateInputValue(value) ?? new Date();
-    setViewDate(new Date(selected.getFullYear(), selected.getMonth(), 1));
-    setViewMode('days');
-  }, [open, value]);
+  // Reset the calendar view to the selected month whenever the popover opens
+  // or `value` changes while it is open. Done during render (comparing against
+  // the previous render's props) instead of in an effect, so the reset lands
+  // in the same commit as the change that triggered it.
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevOpen !== open || prevValue !== value) {
+    setPrevOpen(open);
+    setPrevValue(value);
+    if (open) {
+      const selected = parseDateInputValue(value) ?? new Date();
+      setViewDate(new Date(selected.getFullYear(), selected.getMonth(), 1));
+      setViewMode('days');
+    }
+  }
 
   useEffect(() => {
     if (!open) return undefined;
