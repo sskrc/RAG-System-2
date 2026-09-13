@@ -33,20 +33,24 @@
 
 ---
 
-## [ ] 4. 共有 writer と async ハンドラの同期呼び出し
+## [~] 4. 共有 writer の待ちを踏まえた書き込みハンドラの整理
 
-SQLite の書き込み接続を `Database::writer()` の 1 本にしたことで `SQLITE_BUSY_SNAPSHOT` は
-消えたが、代わりに **長いトランザクションが他の書き手を Mutex で待たせる**。
-`photo_store` のスキャン時 upsert 群や顔クラスタのマージが走っている間、FUSE のメタデータ
-書き込み（= マウント全体）がその分待つ。逆も同じ。
+SQLite の書き込み接続を `Database::writer()` の 1 本にしたことで
+`SQLITE_BUSY_SNAPSHOT` は消えたが、代わりに**長いトランザクションが他の書き手を
+Mutex で待たせる**。`photo_store` のスキャン時 upsert 群や顔クラスタのマージが走っている間、
+FUSE のメタデータ書き込み (= マウント全体) がその分待つ。逆も同じ。
 
-`api/` からストアを同期で呼ぶ箇所は 82、`spawn_blocking` は 13。待ち時間が伸びると tokio
-ワーカーを占有する。2026-09-12 の計測（create→unlink p99 ≈ 3〜9 ms、書き込み負荷下でも同程度）
-では問題になっていないが、写真の大量スキャンと同時に測っていない。
+**済み (2026-09-13)**: 待ち時間の計測を入れた。`Database::writer()` は取得待ちを
+log2 バケットのヒストグラムに記録し、`GET /system/stats` の `database.writer_wait` が
+acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す。
+単発で 500ms 以上待った場合は WARN ログを出す。
 
-- 方向: 書き込みが重いハンドラを `spawn_blocking` に寄せる、大きなトランザクションを分割する、
-  `Database::writer()` の取得待ち時間を計測して p99 をログ / メトリクスに出す。
-- 検証: 数千枚の写真スキャン中に FUSE の `unlink` p99 を測る。
+**残り**: その数字を見てから決める部分 — `api/` からストアを同期で呼ぶ 82 箇所のうち
+書き込みが重いものを `spawn_blocking` に寄せる、大きなトランザクションを分割する。
+2026-09-12 の計測 (create→unlink p99 ≈ 3〜9 ms) では問題になっていないが、
+**写真の大量スキャンと同時には測っていない**。
+
+- 検証: 数千枚の写真スキャン中に FUSE の `unlink` p99 と `database.writer_wait` を並べて見る。
 
 ---
 
@@ -111,19 +115,25 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
   [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) と
   既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
 
-## [ ] 8. 既定値・しきい値の調整余地(モデル / score_threshold / NUM_CTX)
+## [~] 8. 既定値・しきい値の調整余地 (モデル / score_threshold)
 
-- ビジョン既定 `llava:7b`([`ai_chat/mod.rs:44`](../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
+**済み (2026-09-13)**: `AI_OLLAMA_NUM_CTX=auto` が常に最大値 32,768 を要求していたのを、
+名前どおり `/api/show` の `model_info.<arch>.context_length` からモデル自身の
+コンテキスト長を読み、`AI_OLLAMA_NUM_CTX_MIN`〜`MAX` にクランプする実装にした
+(読めなければ従来どおり最大値)。
+
+**残り (実機材と実データでの判断が要る)**:
+
+- ビジョン既定 `llava:7b` ([`ai_chat/mod.rs:44`](../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
   [`rag_index_worker/config.rs:19`](../../apps/backend-rs/src/workers/rag_index_worker/config.rs#L19)、
-  `app_config.rs`、`bootstrap/setup.rs`)は日本語キャプションの品質が低い。
-  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は差し替え対応
-  済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値がある。
+  `app_config.rs`、`bootstrap/setup.rs`) は日本語キャプションの品質が低い。
+  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は
+  差し替え対応済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値があるが、既定を変えると
+  全環境で新しいモデルの pull が要るのでユーザー判断。
 - Qdrant に `score_threshold` が無く常に `limit` 件返る。加点(
   [`+0.18` 等](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1082))は手調整の定数で dense_score
-  0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
-- [`AI_OLLAMA_NUM_CTX=auto`](../../apps/backend-rs/src/ai_chat/config.rs#L74) は常に最大値
-  32,768 を要求する。名前どおり `/api/show` のコンテキスト長から決めるか、名前を変える。
-- いずれも運用機材(Pascal 機は Vulkan 必須)と実データでの判断が必要。
+  0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。実データで
+  効果を測らないと閾値は決められない。
 
 ---
 

@@ -202,6 +202,12 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
             "pools": storage_stats,
             "fuse_performance": fuse_perf
         },
+        // Contention on the single SQLite write connection. A rising p99 here
+        // is what "the photo scan is stalling the mount" looks like before
+        // anyone notices it as slowness (docs/problem/remaining.md 4).
+        "database": {
+            "writer_wait": crate::stores::db::writer_wait_stats(),
+        },
         "system": {
             "os": os_info,
             "uptime_seconds": uptime,

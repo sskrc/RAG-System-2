@@ -40,6 +40,35 @@ fn ollama_values_include_vision(values: Option<&Value>) -> bool {
     }
 }
 
+/// The model's own context length from an `/api/show` payload.
+///
+/// Ollama reports it in `model_info` under an architecture-prefixed key
+/// (`qwen2.context_length`, `llama.context_length`, ...), so match on the
+/// suffix rather than enumerating architectures.
+pub(super) fn ollama_show_response_context_length(show_data: &Value) -> Option<usize> {
+    let info = show_data
+        .get("model_info")
+        .or_else(|| show_data.get("details").and_then(|d| d.get("model_info")))
+        .and_then(Value::as_object)?;
+    info.iter()
+        .filter(|(key, _)| key.ends_with(".context_length") || *key == "context_length")
+        .filter_map(|(_, value)| value.as_u64())
+        .max()
+        .map(|value| value as usize)
+}
+
+/// What to pass as `num_ctx` for `model`, given its `/api/show` payload.
+pub(super) fn resolve_num_ctx(cfg: &OllamaConfig, show: &Value) -> usize {
+    if !cfg.num_ctx_auto {
+        return cfg.num_ctx;
+    }
+    let (min, max) = super::config::ollama_chat_num_ctx_bounds();
+    match ollama_show_response_context_length(show) {
+        Some(length) => length.clamp(min, max),
+        None => cfg.num_ctx,
+    }
+}
+
 pub(super) fn ollama_show_response_supports_images(show_data: &Value) -> bool {
     let Some(obj) = show_data.as_object() else {
         return false;
@@ -284,14 +313,15 @@ pub(super) async fn ollama_chat_once(
 ) -> Result<AssistantReply, String> {
     let cfg = resolve_state_config(state);
     let model = model.trim().to_string();
-    ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+    let show = ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+    let num_ctx = resolve_num_ctx(&cfg, &show);
     let mut body = json!({
         "model": model.clone(),
         "messages": messages,
         "stream": stream,
         "options": {
             "temperature": 0.2,
-            "num_ctx": cfg.num_ctx
+            "num_ctx": num_ctx
         }
     });
     if let Some(tools) = tools {
@@ -459,4 +489,51 @@ pub(super) fn parse_tool_call(value: &Value) -> Option<ParsedToolCall> {
         name,
         arguments,
     })
+}
+
+#[cfg(test)]
+mod num_ctx_tests {
+    use super::*;
+
+    fn cfg(num_ctx: usize, auto: bool) -> OllamaConfig {
+        OllamaConfig {
+            base_url: "http://127.0.0.1:11434".to_string(),
+            chat_model: "m".to_string(),
+            vision_model: "v".to_string(),
+            num_ctx,
+            num_ctx_auto: auto,
+        }
+    }
+
+    #[test]
+    fn context_length_is_read_from_the_architecture_prefixed_key() {
+        let show = json!({ "model_info": {
+            "general.architecture": "qwen2",
+            "qwen2.context_length": 32768,
+            "qwen2.embedding_length": 3584,
+        }});
+        assert_eq!(ollama_show_response_context_length(&show), Some(32768));
+        assert_eq!(
+            ollama_show_response_context_length(&json!({"model_info": {}})),
+            None
+        );
+        assert_eq!(ollama_show_response_context_length(&json!({})), None);
+    }
+
+    #[test]
+    fn auto_follows_the_model_and_stays_inside_the_configured_bounds() {
+        // Defaults are min 8192 / max 32768.
+        let small = json!({ "model_info": { "llama.context_length": 4096 }});
+        let large = json!({ "model_info": { "llama.context_length": 131072 }});
+        let mid = json!({ "model_info": { "llama.context_length": 16384 }});
+
+        assert_eq!(resolve_num_ctx(&cfg(32768, true), &mid), 16384);
+        // Below the floor and above the ceiling are both clamped.
+        assert_eq!(resolve_num_ctx(&cfg(32768, true), &small), 8192);
+        assert_eq!(resolve_num_ctx(&cfg(32768, true), &large), 32768);
+        // No model_info: fall back to the configured value.
+        assert_eq!(resolve_num_ctx(&cfg(32768, true), &json!({})), 32768);
+        // An explicit setting ignores the model entirely.
+        assert_eq!(resolve_num_ctx(&cfg(12000, false), &mid), 12000);
+    }
 }

@@ -97,7 +97,12 @@ struct OllamaConfig {
     base_url: String,
     chat_model: String,
     vision_model: String,
+    /// Context window to request, or the fallback when `num_ctx_auto` is set
+    /// and the model's own length cannot be read.
     num_ctx: usize,
+    /// `AI_OLLAMA_NUM_CTX=auto`: take the model's context length from
+    /// `/api/show` instead of asking for the configured maximum.
+    num_ctx_auto: bool,
 }
 
 #[derive(Debug, Clone)]

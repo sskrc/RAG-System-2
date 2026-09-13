@@ -18,8 +18,8 @@
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use parking_lot::{Mutex, MutexGuard};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// Numbered migrations, applied in order. `user_version` records the last one
 /// applied. `0001_init.sql` was rewritten in place during the 2026-09 redesign
@@ -141,6 +141,97 @@ pub struct Database {
     next_reader: AtomicUsize,
 }
 
+/// Process-wide writer-wait histogram.
+///
+/// Deliberately not per-`Database`: the question it answers — "is the one
+/// writer a bottleneck?" — is about the process, and a deployment routing
+/// several storage backends has one of these per database file, which would
+/// otherwise split the answer across objects nobody holds together.
+static WRITER_WAIT: std::sync::OnceLock<WriterWaitStats> = std::sync::OnceLock::new();
+
+fn writer_wait() -> &'static WriterWaitStats {
+    WRITER_WAIT.get_or_init(WriterWaitStats::default)
+}
+
+/// Snapshot of how long callers have been waiting for the shared writer,
+/// for `/system/stats`.
+pub fn writer_wait_stats() -> serde_json::Value {
+    writer_wait().snapshot()
+}
+
+/// How long callers wait to get the shared writer.
+///
+/// One writer connection means one queue: while the photo scan commits a batch
+/// of upserts, the FUSE dispatch thread's next metadata write — and therefore
+/// the whole mount — is stopped behind it, and vice versa
+/// (docs/problem/remaining.md 4). Whether that matters is a question about the
+/// tail, not the mean, so this keeps a cheap log2-bucketed histogram that
+/// `/system/stats` reports as percentiles. Counters only: no allocation, no
+/// lock, nothing on the acquisition path but a clock read and two atomic adds.
+#[derive(Debug, Default)]
+pub struct WriterWaitStats {
+    /// Bucket `i` counts waits in `[2^(i-1), 2^i)` ms; bucket 0 is `< 1 ms`.
+    buckets: [AtomicU64; WAIT_BUCKETS],
+    total_us: AtomicU64,
+    max_us: AtomicU64,
+}
+
+/// Buckets up to `2^15` ms ≈ 32 s; anything longer lands in the last one.
+const WAIT_BUCKETS: usize = 16;
+
+/// A single wait longer than this is logged: it means someone held the writer
+/// for most of a second, which on the FUSE side is a visible stall.
+const SLOW_WRITER_WAIT: Duration = Duration::from_millis(500);
+
+impl WriterWaitStats {
+    fn record(&self, waited: Duration) {
+        let micros = waited.as_micros().min(u64::MAX as u128) as u64;
+        self.total_us.fetch_add(micros, Ordering::Relaxed);
+        self.max_us.fetch_max(micros, Ordering::Relaxed);
+        let millis = waited.as_millis() as u64;
+        let bucket = if millis == 0 {
+            0
+        } else {
+            (64 - millis.leading_zeros() as usize).min(WAIT_BUCKETS - 1)
+        };
+        self.buckets[bucket].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Snapshot as JSON: totals plus the p50/p90/p99 upper bucket bounds in
+    /// milliseconds. Percentiles are bucket bounds, so they read as "at most
+    /// this many ms", which is the honest resolution of a log2 histogram.
+    pub fn snapshot(&self) -> serde_json::Value {
+        let counts: Vec<u64> = self
+            .buckets
+            .iter()
+            .map(|bucket| bucket.load(Ordering::Relaxed))
+            .collect();
+        let total: u64 = counts.iter().sum();
+        let percentile = |p: f64| -> Option<u64> {
+            if total == 0 {
+                return None;
+            }
+            let target = (total as f64 * p).ceil() as u64;
+            let mut seen = 0u64;
+            for (index, count) in counts.iter().enumerate() {
+                seen += count;
+                if seen >= target {
+                    return Some(if index == 0 { 1 } else { 1u64 << index });
+                }
+            }
+            None
+        };
+        serde_json::json!({
+            "acquisitions": total,
+            "total_wait_ms": self.total_us.load(Ordering::Relaxed) / 1000,
+            "max_wait_ms": self.max_us.load(Ordering::Relaxed) / 1000,
+            "p50_wait_ms_at_most": percentile(0.50),
+            "p90_wait_ms_at_most": percentile(0.90),
+            "p99_wait_ms_at_most": percentile(0.99),
+        })
+    }
+}
+
 /// Read connections per database. Bounded: each is a full SQLite connection
 /// with its own page cache, and beyond a handful the readers contend on the
 /// WAL index rather than on each other.
@@ -205,9 +296,36 @@ impl Database {
     }
 
     /// The shared write connection.
+    ///
+    /// Every wait for it is measured (see [`WriterWaitStats`]) so the cost of
+    /// having only one is visible rather than inferred.
     pub fn writer(&self) -> MutexGuard<'_, Connection> {
-        self.writer.lock()
+        if let Some(guard) = self.writer.try_lock() {
+            writer_wait().record(Duration::ZERO);
+            return guard;
+        }
+        let started = Instant::now();
+        let guard = self.writer.lock();
+        let waited = started.elapsed();
+        writer_wait().record(waited);
+        if waited >= SLOW_WRITER_WAIT {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "WARN",
+                    "source": "DB",
+                    "message": format!(
+                        "waited {} ms for the shared SQLite writer; a long transaction is \
+                         stalling other writers (FUSE metadata writes included)",
+                        waited.as_millis()
+                    ),
+                })
+            );
+        }
+        guard
     }
+
+
 
     /// A read-only connection from the pool. Prefers an idle connection
     /// (round-robin `try_lock`); when every reader is busy, waits on the
@@ -424,6 +542,44 @@ mod tests {
         assert!(a
             .execute("INSERT INTO system_kv (key, value) VALUES ('x', 'y')", [])
             .is_err());
+    }
+
+    #[test]
+    fn writer_wait_stats_bucket_and_report_percentiles() {
+        let stats = WriterWaitStats::default();
+        // 90 fast acquisitions and a 10% slow tail: the point of the histogram
+        // is that the tail shows up in p99 while the mean stays flat.
+        for _ in 0..90 {
+            stats.record(Duration::from_micros(200));
+        }
+        for _ in 0..10 {
+            stats.record(Duration::from_millis(700));
+        }
+        let snapshot = stats.snapshot();
+        assert_eq!(snapshot["acquisitions"], 100);
+        assert_eq!(snapshot["p50_wait_ms_at_most"], 1);
+        assert_eq!(snapshot["max_wait_ms"], 700);
+        // 700 ms lands in the "< 1024 ms" bucket.
+        assert_eq!(snapshot["p90_wait_ms_at_most"], 1);
+        assert_eq!(snapshot["p99_wait_ms_at_most"], 1024);
+
+        let empty = WriterWaitStats::default().snapshot();
+        assert_eq!(empty["acquisitions"], 0);
+        assert!(empty["p99_wait_ms_at_most"].is_null());
+    }
+
+    #[test]
+    fn acquiring_the_writer_is_counted() {
+        let db = Database::open_temp().unwrap();
+        let before = writer_wait_stats()["acquisitions"].as_u64().unwrap();
+        {
+            let _guard = db.writer();
+        }
+        let after = writer_wait_stats()["acquisitions"].as_u64().unwrap();
+        assert!(
+            after > before,
+            "the acquisition should have been counted ({before} -> {after})"
+        );
     }
 
     #[test]

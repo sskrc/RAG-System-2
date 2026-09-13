@@ -20,12 +20,13 @@ pub(super) fn ollama_config(state: &ApiState) -> OllamaConfig {
         .filter(|value| !value.is_empty())
         .or_else(|| normalized_env_value("OLLAMA_VISION_MODEL"))
         .unwrap_or_else(|| DEFAULT_VISION_MODEL.to_string());
-    let num_ctx = ollama_chat_num_ctx();
+    let (num_ctx, num_ctx_auto) = ollama_chat_num_ctx();
     OllamaConfig {
         base_url: base_url.trim_end_matches('/').to_string(),
         chat_model,
         vision_model,
         num_ctx,
+        num_ctx_auto,
     }
 }
 
@@ -71,22 +72,36 @@ pub(super) fn photo_explorer_enabled(state: &ApiState) -> bool {
     resolve_config_bool(state, |cfg| cfg.photo_explorer_enabled, true)
 }
 
-fn ollama_chat_num_ctx() -> usize {
-    let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
-    let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
+/// The chat context window, and whether it is still to be decided.
+///
+/// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",
+/// which is not what the name says and asks a small model for a window it
+/// does not have (docs/problem/remaining.md 8). It now means what it reads
+/// like: the caller looks the model's own context length up from
+/// `/api/show` and clamps it to the configured bounds. The returned `usize`
+/// is the fallback for when that lookup fails.
+fn ollama_chat_num_ctx() -> (usize, bool) {
+    let (min, max) = ollama_chat_num_ctx_bounds();
     let setting = std::env::var("AI_OLLAMA_NUM_CTX")
         .ok()
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "auto".to_string());
     if matches!(setting.as_str(), "auto" | "default") {
-        return max;
+        return (max, true);
     }
-    setting
+    let explicit = setting
         .parse::<usize>()
         .ok()
         .map(|value| value.clamp(min, max))
-        .unwrap_or(max)
+        .unwrap_or(max);
+    (explicit, false)
+}
+
+pub(super) fn ollama_chat_num_ctx_bounds() -> (usize, usize) {
+    let min = env_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
+    let max = env_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
+    (min, max)
 }
 
 fn env_usize(key: &str) -> Option<usize> {
