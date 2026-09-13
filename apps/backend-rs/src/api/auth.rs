@@ -6,15 +6,17 @@ use axum::{
     response::{IntoResponse, Redirect},
 };
 use axum_extra::extract::cookie::{Cookie, Key, PrivateCookieJar, SameSite};
-use base64::Engine;
 use openidconnect::{
-    core::{CoreAuthenticationFlow, CoreIdToken},
-    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, LogoutRequest, Nonce,
-    PkceCodeChallenge, PkceCodeVerifier, PostLogoutRedirectUrl, ProviderMetadataWithLogout,
-    RedirectUrl, Scope, TokenResponse,
+    core::{
+        CoreAuthenticationFlow, CoreGenderClaim, CoreIdToken, CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm,
+    },
+    AdditionalClaims, AuthorizationCode, ClientId, ClientSecret, CsrfToken, IdToken, IssuerUrl,
+    LogoutRequest, Nonce, PkceCodeChallenge, PkceCodeVerifier, PostLogoutRedirectUrl,
+    ProviderMetadataWithLogout, RedirectUrl, Scope, TokenResponse,
 };
 use reqwest::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -523,47 +525,59 @@ fn parse_env_admin_roles() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn decode_jwt_payload(id_token: &str) -> Option<serde_json::Value> {
-    let mut parts = id_token.split('.');
-    let _header = parts.next()?;
-    let payload = parts.next()?;
-    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(payload)
-        .ok()?;
-    serde_json::from_slice(&decoded).ok()
+/// The non-standard claims this integration reads from the ID token. Typed
+/// so they come out of the same signature + nonce verified path as the
+/// standard claims instead of a hand-rolled base64 decode of the raw token
+/// (remaining.md 22). Authentik emits both as arrays; some IdPs send a single
+/// string, which `string_or_list` accepts too.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+struct RoleClaims {
+    #[serde(default, deserialize_with = "string_or_list")]
+    roles: Vec<String>,
+    #[serde(default, deserialize_with = "string_or_list")]
+    groups: Vec<String>,
 }
 
-fn extract_claim_string_array(payload: &serde_json::Value, key: &str) -> Vec<String> {
-    payload
-        .get(key)
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_str())
-                .map(|s| s.trim().to_ascii_lowercase())
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
+impl AdditionalClaims for RoleClaims {}
+
+/// `CoreIdToken` with [`RoleClaims`] attached; verified with the same
+/// `CoreIdTokenVerifier` as the standard token.
+type RoleIdToken = IdToken<
+    RoleClaims,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+
+fn string_or_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StringOrList {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Option::<StringOrList>::deserialize(deserializer)? {
+        None => Vec::new(),
+        Some(StringOrList::One(value)) => vec![value],
+        Some(StringOrList::Many(values)) => values,
+    })
 }
 
-fn has_oidc_admin_role(id_token: &str) -> bool {
+fn has_oidc_admin_role(claims: &RoleClaims) -> bool {
     let expected_roles = parse_env_admin_roles();
     if expected_roles.is_empty() {
         return false;
     }
-
-    let payload = match decode_jwt_payload(id_token) {
-        Some(v) => v,
-        None => return false,
-    };
-
-    let mut user_roles = extract_claim_string_array(&payload, "roles");
-    user_roles.extend(extract_claim_string_array(&payload, "groups"));
-
-    user_roles
-        .into_iter()
-        .any(|role| expected_roles.iter().any(|expected| expected == &role))
+    claims
+        .roles
+        .iter()
+        .chain(claims.groups.iter())
+        .map(|role| role.trim().to_ascii_lowercase())
+        .filter(|role| !role.is_empty())
+        .any(|role| expected_roles.iter().any(|expected| *expected == role))
 }
 
 pub async fn callback_handler(
@@ -699,7 +713,22 @@ pub async fn callback_handler(
         }
     };
 
-    let oidc_admin = has_oidc_admin_role(id_token.to_string().as_str());
+    // Re-verify the same token with the role claims typed in. Signature and
+    // nonce are checked again (cheap: keys are cached with the provider
+    // metadata), so admin status is derived only from verified claims.
+    let role_token: RoleIdToken = id_token.to_string().parse().map_err(|e| {
+        (
+            StatusCode::UNAUTHORIZED,
+            format!("ID token could not be re-parsed for role claims: {e}"),
+        )
+    })?;
+    let role_claims = role_token
+        .claims(
+            &client.id_token_verifier(),
+            &Nonce::new(nonce_cookie.value().to_string()),
+        )
+        .map_err(|e| (StatusCode::UNAUTHORIZED, e.to_string()))?;
+    let oidc_admin = has_oidc_admin_role(role_claims.additional_claims());
     state.api_state.set_oidc_admin_uid(uid, oidc_admin);
 
     println!(
@@ -814,6 +843,23 @@ mod tests {
         assert!(decode_session_value_at("1000:admin", 10, HOUR, "").is_none());
         assert!(decode_session_value_at("v2:1000:user:5", 10, HOUR, "").is_none());
         assert!(decode_session_value_at("v2:1000:user:5:", 10, HOUR, "").is_some());
+    }
+
+    #[test]
+    fn role_claims_accept_string_or_list_and_match_case_insensitively() {
+        let many: RoleClaims =
+            serde_json::from_str(r#"{"groups":["Staff","rag-admins"],"roles":"Operator"}"#)
+                .unwrap();
+        assert_eq!(many.groups, vec!["Staff", "rag-admins"]);
+        assert_eq!(many.roles, vec!["Operator"]);
+        let none: RoleClaims = serde_json::from_str(r#"{"sub":"x"}"#).unwrap();
+        assert!(none.groups.is_empty() && none.roles.is_empty());
+
+        std::env::set_var(ENV_OIDC_ADMIN_ROLES, "RAG-Admins, ops");
+        assert!(has_oidc_admin_role(&many));
+        assert!(!has_oidc_admin_role(&none));
+        std::env::remove_var(ENV_OIDC_ADMIN_ROLES);
+        assert!(!has_oidc_admin_role(&many));
     }
 
     #[test]

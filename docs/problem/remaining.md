@@ -4,7 +4,8 @@
 **コードと突き合わせて実際に未対応と確認できたものだけ**を 1 本にまとめたもの。
 元の監査文書はすべて削除済み。
 
-運用: **1 件直すごとに**該当見出しの `[ ]` を `[x] ✅` にする (先に付けない)。
+運用: **1 件直すごとに**該当セクションを**この文書から削除する** (2026-09-13 変更。要約はコミットメッセージに残す)。
+部分完了は見出しを `[~]` にして残作業だけに本文を縮める。⏸ は理由付きの保留。
 検証環境は `rag-system-dev` (`/mnt/rag`、DB は 2026-09-12 に新スキーマで再作成済み)。
 
 | 節 | 項目 | 由来 |
@@ -12,7 +13,7 @@
 | [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
-| [セキュリティ](#セキュリティ) | 12〜22 | `audit-remaining-2026-09-10.md` (削除済み) |
+| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17・18・21) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 | 同上 |
 | [リポジトリ衛生](#リポジトリ衛生) | 29〜32 | 同上 + 全体監査 |
@@ -354,62 +355,6 @@ API 層で `Inode::is_visible` を直接使っているのは
   構造 (12 箇所) も同じ問題系。
   [whole-repo-audit-2026-09-12.md #15](whole-repo-audit-2026-09-12.md) 参照。
 
-## [x] ✅ 14. 管理者権限の剥奪が最長 7 日反映されない (B-2)
-
-> ✅ 2026-09-13: 方向 (a) の変形として、**admin フラグ付きセッションだけ** `FS_ADMIN_SESSION_MAX_AGE_SECONDS`(既定 3600 秒、通常セッション期限を上限にクランプ)で失効させる。失効 → 401 → OIDC 再ログインでロールが再評価される(IdP セッションが生きていればリダイレクトは無言)。一般ユーザーは従来どおり 7 日。`api/mod.rs` の呼び出し側コメントも実態(Cookie の主張を集合へ写すだけ・IdP には聞かない)に直し、全セッション即時失効は `FS_SESSION_GENERATION` 更新 + 再起動と明記。設定名の `settings_table` 登録は 12 の Caddy 修正と同じコミットで行う。
-
-重要度: 中。
-
-admin 判定の権威は**セッション Cookie に焼かれた `admin` フラグ**。
-[`api/mod.rs:1205`](../../apps/backend-rs/src/api/mod.rs#L1205) は毎リクエスト
-`state.set_oidc_admin_uid(session.uid, session.oidc_admin)` を呼ぶが、これは Cookie の主張を
-プロセス内集合へ反映しているだけで IdP へ問い合わせてはいない。
-IdP 側で管理者ロールを外しても**既存セッションは Cookie 期限 (既定 7 日) まで管理者のまま**。
-
-`set_oidc_admin_uid` 側の doc comment は 2026-09-12 時点で実態に合う記述に直っているが、
-呼び出し側 [`api/mod.rs:1203-1204`](../../apps/backend-rs/src/api/mod.rs#L1203-L1204) の
-「revoked admin is downgraded rather than retaining stale privileges」は依然として実態と逆
-(降格されるのは再ログイン後のみ)。
-
-- 方向: 呼び出し側コメントを直したうえで、(a) 既定セッション期間を短くする、
-  (b) admin 判定だけは Cookie を信用せず `admin_groups::resolver()` / NSS 側を毎回引く、
-  (c) 剥奪時の運用手順として `FS_SESSION_GENERATION` の更新を明記する、のいずれか。
-
-## [x] ✅ 15. `X-Forwarded-For` の先頭を信用しており試行回数上限を回避できる (B-3)
-
-> ✅ 2026-09-13: `client_ip` を XFF の**末尾**要素(Caddy が追記した実 IP)採用に変更し、先頭偽装のテストを追加。Caddy 側の `trusted_proxies` は 12 の Caddy 修正と同時に入れる。
-
-重要度: 中。
-
-[`api/util.rs:157-175`](../../apps/backend-rs/src/api/util.rs#L157-L175) の `client_ip` は
-`x-forwarded-for` の **先頭**要素を採用する (`.split(',').next()`)。
-Caddy は既定で受信済み XFF に実クライアント IP を**追記**する (`trusted_proxies` 未設定) ため、
-攻撃者が `X-Forwarded-For: <ランダム>` を付けると先頭は攻撃者の任意値になる。
-結果、共有リンク / 公開ページのパスワード試行に対する「クライアントあたり 10 回 / 5 分」の上限が
-リクエストごとに実質無効化される。
-
-- 影響の限界: リンクあたり 200 回 / 5 分の上限は残るが、4 桁 PIN 相当は現実的な時間で破れる。
-- 方向: Caddy に `trusted_proxies` を設定して XFF を正規化するか、`client_ip` を
-  XFF の**末尾**(直近プロキシが追記した実 IP) 採用に変更する。
-
-## [x] ✅ 16. パスワード付き共有のメタデータがパスワード検証前に漏れる (B-4)
-
-> ✅ 2026-09-13: `public_share_info_for_request` を新設し、パスワード付きで Cookie 未検証のときは `name` / `size` / `mtime` / `file_uuid` / `preview_url` / `mime_type` / `allow_*` を伏せて `has_password` / `expires_at` / `is_dir` / `is_photo_album` だけ返す(`/info` と OGP を埋める `serve_public_share_page` の両方)。応答に `password_verified` を追加し、`SharedView` は検証成功後に info を再取得する(Cookie 保持者の再訪では入力も省ける)。単体テスト追加。
-
-重要度: 中。
-
-[`api/shares.rs:1281`](../../apps/backend-rs/src/api/shares.rs#L1281) `get_public_share_info` と
-[`:1290`](../../apps/backend-rs/src/api/shares.rs#L1290) `serve_public_share_page` は
-どちらも `load_public_share(&state, &token, None)` と headers を `None` で呼ぶため
-`ensure_share_cookie` を通らない。返る `PublicShareInfo` には
-**ファイル名 / サイズ / mtime / `file_uuid` / MIME / プレビュー URL** が含まれる。
-`serve_public_share_page` はさらにそれを OGP の `og:title` / `og:description` / `og:image` として
-HTML に埋めるので、リンクを SNS に貼っただけでクローラに拾われる。
-
-- 方向: パスワード付きの場合は `name` (または伏せ字) と `has_password` / `expires_at` のみ返し、
-  `file_uuid` / `preview_url` / `size` / `mtime` はパスワード検証後に別途取得させる。
-  `file_uuid` は他の内部 API のキーでもあるため露出は不要。
-
 ## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
 
 > ✅ 2026-09-13 (frontend 分): `axios ^1.18.0` / `js-yaml ^4.3.1` / `mermaid ^11.16.1` に範囲を上げて `pnpm install` → 1.20.0 / 4.3.2 / 11.17.2 (mermaid は 11 系のまま、12.0.0 は見送り)。`pnpm audit --prod`: critical 1 / high 57 / moderate 59 / low 7 → **critical 1 / high 50 / moderate 42 / low 7** (残りは monaco-editor → dompurify、webtorrent 系など推移依存)。`pnpm test` 23 files / 368 pass、`tsc` clean、`pnpm build` 成功。Rust 側 (`cargo audit`) は未実施 — メインセッションが完了させる。
@@ -452,29 +397,6 @@ HTML に埋めるので、リンクを SNS に貼っただけでクローラに�
   初回セットアップで明示的に opt-in させる。少なくとも設定画面に
   「外部送信が発生する機能」として明記する。
 
-## [x] ✅ 19. `whisper_service` の内部トークン比較だけ非定数時間 (B-7)
-
-> ✅ 2026-09-13: `check_token` を `crate::common::util::constant_time_eq` に置き換えた。
-
-重要度: 低 / 1 行。
-
-[`workers/whisper_service.rs:59`](../../apps/backend-rs/src/workers/whisper_service.rs#L59)
-の `if provided != expected`。他は全て `constant_time_eq` (Rust) /
-`hmac.compare_digest` (Python) に揃っているのにここだけ素の `!=`。
-トークン未設定時は 503 で fail-closed なのは正しい。
-
-- 方向: `crate::common::util::constant_time_eq` に置き換える。
-
-## [x] ✅ 20. OIDC に PKCE がない (B-8)
-
-> ✅ 2026-09-13: `login_handler` が `PkceCodeChallenge::new_random_sha256()` を認可 URL に付け、verifier を暗号化 Cookie `rag_pkce` に保存。`callback_handler` は `set_pkce_verifier` で code 交換し、Cookie 欠落は 400。ログアウト時の Cookie 掃除にも追加。実 IdP(authentik)との往復は本番でのログインで確認する(ヘッドレスからは不可、35 参照)。
-
-重要度: 低。
-
-[`api/auth.rs:414`](../../apps/backend-rs/src/api/auth.rs#L414) は `CsrfToken::new_random` と
-`Nonce` は使っているが `set_pkce_challenge` / `PkceCodeVerifier` がない。
-confidential client (client_secret あり) なので必須ではないが、認可コード横取りへの多層防御として推奨。
-
 ## [x] ✅ 21. `sandbox` なしの iframe が 11 箇所 (B-10)
 
 > ✅ 2026-09-13: EmulatorJS 2 箇所に `sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"` + `allow="autoplay; gamepad; fullscreen"` (ヘッドレス Chrome で sandbox 有無ともコアが起動することを確認)、外部サイト 2 箇所 (`MediaInfoSheet` の OSM 埋め込み / `DrawioPreview`) に `sandbox` + `referrerPolicy="no-referrer"`。PDF 3 箇所は計測の結果 `sandbox` 不可 (下記)、Collabora / Scratch は設計上不可 — この 5 箇所は直前行の `// no-sandbox:` コメントで理由を明記し、`iframeSandbox.test.ts` で全 iframe を固定。
@@ -496,20 +418,6 @@ confidential client (client_secret あり) なので必須ではないが、認�
   ([`api/files.rs:117`](../../apps/backend-rs/src/api/files.rs#L117) `is_active_content_type`)。
   それ以外の MIME で active content を仕込む余地がないか、`media_types.rs` の拡張追加時に
   セットで確認する運用が要る。
-
-## [ ] 22. OIDC の admin 判定が検証済みクレームを使っていない (9-3)
-
-重要度: 低 / **実害なしと再評価済み**。
-
-[`api/auth.rs:431`](../../apps/backend-rs/src/api/auth.rs#L431) `has_oidc_admin_role` /
-`decode_jwt_payload` — 直前に `id_token.claims()` で署名検証したのに、同じトークンを
-手で base64 デコードし直している。呼び出し (`auth.rs:644`) の直前に
-`id_token.claims(&client.id_token_verifier(), &nonce)` で署名と nonce を検証済みの同一トークンを渡しており、
-値は IdP のトークンエンドポイントから TLS で受け取ったもの。
-Cookie 由来の `rag_id_token` に対しては呼ばれていない (呼び出しは 1 箇所のみ) ため実害はない。
-
-- 方向: 可読性の問題として、`openidconnect` の `AdditionalClaims` に `groups` / `roles` を
-  型付けすれば約 40 行が消え、検証済みの値だけを使う形になる。優先度は低い。
 
 ---
 
