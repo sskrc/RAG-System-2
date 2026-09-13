@@ -160,13 +160,13 @@ pub async fn start_setup_server(branding_dir: PathBuf) -> Option<SetupPayload> {
         .parse()
         .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port)));
 
-    println!("Starting First-Time Setup Wizard on http://{}", addr);
+    tracing::info!(url = %format!("http://{addr}"), "starting the first-time setup wizard");
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
 
     let server = axum::serve(listener, app).with_graceful_shutdown(async move {
         shutdown_rx.recv().await;
-        println!("Setup complete. Shutting down Setup Server to start main system...");
+        tracing::info!("setup complete; shutting down the setup server to start the main system");
     });
 
     let _ = server.await;

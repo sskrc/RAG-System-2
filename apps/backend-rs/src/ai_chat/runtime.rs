@@ -834,7 +834,7 @@ impl ChatGpuPriorityGuard {
                 .task_queue
                 .set_group_priority(&group, &holder, CHAT_GPU_PRIORITY_LEASE_SECONDS)
         {
-            eprintln!("AI chat failed to raise GPU priority: {error}");
+            tracing::warn!(%error, "AI chat failed to raise the GPU priority");
             return None;
         }
         let refresher = tokio::spawn({
@@ -893,7 +893,7 @@ pub async fn chat_activity(State(state): State<Arc<ApiState>>) -> StatusCode {
             .task_queue
             .set_group_priority(&group, "ai-chat-typing", chat_typing_standby_seconds())
     {
-        eprintln!("AI chat typing standby failed: {error}");
+        tracing::warn!(%error, "AI chat typing standby failed");
     }
     StatusCode::OK
 }

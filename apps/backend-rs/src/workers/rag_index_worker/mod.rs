@@ -293,9 +293,10 @@ async fn coordinate_or_finalize(
     match backend.spawn_children(&task.id, &children).await {
         Ok(()) => CoordinationOutcome::SpawnedChildren,
         Err(error) => {
-            eprintln!(
-                "RAG index worker failed to spawn children for {}: {error}; processing inline",
-                task.id
+            tracing::warn!(
+                task_id = task.id,
+                %error,
+                "RAG index worker failed to spawn children; processing inline"
             );
             let success = process_ingestion(
                 config,
@@ -366,15 +367,13 @@ async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
             .release_task(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS)
             .await
         {
-            eprintln!(
-                "RAG index worker failed to release task {}: {error}",
-                task.id
-            );
+            tracing::error!(task_id = task.id, %error, "RAG index worker failed to release a task");
         }
     }
-    eprintln!(
-        "RAG index worker released {} task(s) back to the queue: {reason}",
-        tasks.len()
+    tracing::warn!(
+        released = tasks.len(),
+        reason,
+        "RAG index worker released tasks back to the queue"
     );
 }
 
@@ -480,7 +479,7 @@ async fn process_repath(
     let refreshed = match refresh_metadata_unit_vectors(config, qdrant, file_uuid, &filename, &path).await {
         Ok(count) => count,
         Err(error) => {
-            eprintln!("RAG repath: vector refresh skipped for {file_uuid}: {error}");
+            tracing::warn!(uuid = file_uuid, %error, "RAG repath: vector refresh skipped");
             0
         }
     };
@@ -661,9 +660,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .checked_sub(Duration::from_secs(config.remote_config_refresh_seconds))
         .unwrap_or_else(Instant::now);
 
-    println!(
-        "RAG index worker started. Polling {}, {} and {}",
-        DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME
+    tracing::info!(
+        queues = %format!("{DELETE_QUEUE_NAME}, {REPATH_QUEUE_NAME}, {INDEX_QUEUE_NAME}"),
+        "RAG index worker started"
     );
 
     let worker_id = worker_identity().to_string();
@@ -681,7 +680,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             Ok(_) => break,
             Err(error) => {
                 if attempt == 29 {
-                    eprintln!("RAG index worker startup reset failed: {error}");
+                    tracing::error!(%error, "RAG index worker startup reset failed");
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
@@ -716,12 +715,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         backend.fail_task(&task.id, "rag_delete failed", true).await
                     };
                     if let Err(error) = ack {
-                        eprintln!("RAG index worker failed to ack delete task: {error}");
+                        tracing::error!(%error, "RAG index worker failed to ack a delete task");
                     }
                 }
                 Ok(None) => break,
                 Err(error) => {
-                    eprintln!("RAG index worker claim error: {error}");
+                    tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
                     tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
                     break;
                 }
@@ -743,12 +742,12 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         backend.fail_task(&task.id, "rag_repath failed", true).await
                     };
                     if let Err(error) = ack {
-                        eprintln!("RAG index worker failed to ack repath task: {error}");
+                        tracing::error!(%error, "RAG index worker failed to ack a repath task");
                     }
                 }
                 Ok(None) => break,
                 Err(error) => {
-                    eprintln!("RAG index worker repath claim error: {error}");
+                    tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
                     break;
                 }
             }
@@ -775,9 +774,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .get("filename")
                         .and_then(Value::as_str)
                         .unwrap_or("unknown");
-                    println!(
-                        "Worker: Coordinating task {} - {} ({})",
-                        task.id, task.task_type, filename
+                    tracing::info!(
+                        task_id = task.id,
+                        task_type = task.task_type,
+                        filename,
+                        "RAG index worker coordinating a task"
                     );
                     match coordinate_or_finalize(
                         &config,
@@ -797,9 +798,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                                 backend.fail_task(&task.id, "rag_index failed", true).await
                             };
                             if let Err(error) = ack {
-                                eprintln!(
-                                    "RAG index worker failed to ack task {}: {error}",
-                                    task.id
+                                tracing::error!(
+                                    task_id = task.id,
+                                    %error,
+                                    "RAG index worker failed to ack a task"
                                 );
                             }
                         }
@@ -811,7 +813,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 }
                 Ok(None) => break,
                 Err(error) => {
-                    eprintln!("RAG index worker claim error: {error}");
+                    tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
                     break;
                 }
             }
@@ -831,7 +833,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     Ok(Some(task)) => batch.push(task),
                     Ok(None) => break,
                     Err(error) => {
-                        eprintln!("RAG index worker claim error: {error}");
+                        tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
                         break;
                     }
                 }
@@ -840,11 +842,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 continue;
             }
             progressed = true;
-            println!(
-                "RAG index worker claimed {} {} task(s)",
-                batch.len(),
-                model_queue
-            );
+            tracing::info!(claimed = batch.len(), queue = model_queue, "RAG index worker claimed tasks");
 
             // Pick an endpoint for this service whose resource group is
             // free (a group is one physical resource, concurrency 1).
@@ -862,7 +860,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 }
             };
             if service_endpoints.is_empty() {
-                eprintln!("No endpoint configured for service {model_queue}; releasing batch");
+                tracing::error!(service = model_queue, "no endpoint configured; releasing the batch");
                 for task in &batch {
                     let _ = backend
                         .fail_task(&task.id, "no endpoint configured", true)
@@ -920,7 +918,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                             break;
                         }
                         Ok(false) => {}
-                        Err(error) => eprintln!("RAG index worker slot error: {error}"),
+                        Err(error) => tracing::warn!(%error, "RAG index worker slot error"),
                     }
                 }
                 if let Some(chosen) = chosen {
@@ -935,9 +933,11 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .await;
                 }
             };
-            println!(
-                "RAG index worker running {} batch on {} (group {})",
-                model_queue, chosen.url, chosen.group
+            tracing::info!(
+                queue = model_queue,
+                endpoint = chosen.url,
+                group = chosen.group,
+                "RAG index worker running a batch"
             );
 
             // The chosen endpoint's group is one physical resource: evict
@@ -1025,7 +1025,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
             heartbeat.abort();
             if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
-                eprintln!("RAG index worker failed to release slot: {error}");
+                tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
             }
         }
 

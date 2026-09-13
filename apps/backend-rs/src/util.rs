@@ -74,18 +74,28 @@ pub fn log_event(
         get_full_path(metadata, ino).unwrap_or_else(|_| "unknown".to_string())
     };
 
-    eprintln!(
-        "{}",
-        serde_json::json!({
-            "level": level,
-            "service": service,
-            "action": action,
-            "ino": ino,
-            "uuid": final_uuid,
-            "path": final_path,
-            "message": message,
-        })
-    );
+    // `level` is a runtime string, and the `tracing` macros need a const
+    // level, so the dispatch is spelled out. Unknown levels fall back to INFO
+    // rather than being dropped.
+    macro_rules! emit {
+        ($level:ident) => {
+            tracing::$level!(
+                service,
+                action,
+                ino,
+                uuid = final_uuid.as_deref(),
+                path = %final_path,
+                "{message}"
+            )
+        };
+    }
+    match level.to_ascii_uppercase().as_str() {
+        "ERROR" => emit!(error),
+        "WARN" | "WARNING" => emit!(warn),
+        "DEBUG" => emit!(debug),
+        "TRACE" => emit!(trace),
+        _ => emit!(info),
+    }
 }
 
 // Deprecated alias for transition

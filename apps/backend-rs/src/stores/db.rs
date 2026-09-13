@@ -309,17 +309,11 @@ impl Database {
         let waited = started.elapsed();
         writer_wait().record(waited);
         if waited >= SLOW_WRITER_WAIT {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "WARN",
-                    "source": "DB",
-                    "message": format!(
-                        "waited {} ms for the shared SQLite writer; a long transaction is \
-                         stalling other writers (FUSE metadata writes included)",
-                        waited.as_millis()
-                    ),
-                })
+            tracing::warn!(
+                source = "DB",
+                waited_ms = waited.as_millis() as u64,
+                "waited for the shared SQLite writer; a long transaction is \
+                 stalling other writers (FUSE metadata writes included)"
             );
         }
         guard

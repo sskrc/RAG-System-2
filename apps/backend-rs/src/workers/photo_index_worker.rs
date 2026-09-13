@@ -599,9 +599,10 @@ async fn apply_index_result(
     .await;
     if let Err(error) = refresh_similarity_for_asset(photo_store, event_tx, summary.asset.id).await
     {
-        eprintln!(
-            "Photo index worker similarity refresh failed for asset {}: {}",
-            summary.asset.id, error
+        tracing::error!(
+            asset_id = summary.asset.id,
+            %error,
+            "photo index worker similarity refresh failed"
         );
     }
     Ok(())
@@ -798,12 +799,12 @@ fn face_child_result(
         return Err(errors.join("; "));
     }
     if !errors.is_empty() {
-        eprintln!(
-            "Photo face analysis skipped {}/{} frame(s) of {}: {}",
-            errors.len(),
+        tracing::warn!(
+            skipped = errors.len(),
             total,
             filename,
-            errors.join("; ")
+            errors = %errors.join("; "),
+            "photo face analysis skipped frames"
         );
     }
     Ok(serde_json::json!({ "faces": faces }))
@@ -1017,7 +1018,7 @@ async fn pause_photo_for_chat_priority(
     if !task_queue.group_priority_active(group).unwrap_or(false) {
         return;
     }
-    println!("Photo worker pausing: AI chat holds GPU priority");
+    tracing::info!("photo worker pausing: AI chat holds GPU priority");
     ai_client.unload().await;
     let yield_group = format!("yield:{group}");
     let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
@@ -1026,7 +1027,7 @@ async fn pause_photo_for_chat_priority(
         let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
         if !task_queue.group_priority_active(group).unwrap_or(false) {
             let _ = task_queue.release_slot(&yield_group, worker_id);
-            println!("Photo worker resuming: GPU priority released");
+            tracing::info!("photo worker resuming: GPU priority released");
             return;
         }
     }
@@ -1114,16 +1115,13 @@ async fn photo_service_reachable(
 fn release_photo_tasks(task_queue: &TaskQueue, tasks: &[Task], reason: &str) {
     for task in tasks {
         if let Err(error) = task_queue.release(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS) {
-            eprintln!(
-                "Photo index worker failed to release task {}: {}",
-                task.id, error
-            );
+            tracing::error!(task_id = task.id, %error, "photo index worker failed to release a task");
         }
     }
-    eprintln!(
-        "Photo index worker released {} task(s) back to the queue: {}",
-        tasks.len(),
-        reason
+    tracing::warn!(
+        released = tasks.len(),
+        reason,
+        "photo index worker released tasks back to the queue"
     );
 }
 
@@ -1143,10 +1141,7 @@ pub async fn start_photo_index_worker(
     ) {
         Ok(client) => client,
         Err(error) => {
-            eprintln!(
-                "Photo index worker failed to initialize AI client: {}",
-                error
-            );
+            tracing::error!(%error, "photo index worker failed to initialize the AI client");
             return;
         }
     };
@@ -1156,16 +1151,13 @@ pub async fn start_photo_index_worker(
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
     if let Err(error) = task_queue.reset_worker(&worker_id) {
-        eprintln!("Photo index worker startup reset failed: {}", error);
+        tracing::error!(%error, "photo index worker startup reset failed");
     }
     // Long enough for multi-frame video analysis; expires automatically if
     // this process dies so the task is redelivered.
     const TASK_LEASE_SECONDS: u64 = 1800;
 
-    println!(
-        "Photo index worker started, coordinating {} into face/clip queues...",
-        queue_name
-    );
+    tracing::info!(queue = queue_name, "photo index worker started, coordinating into the face/clip queues");
 
     loop {
         let config = config_store.load().ok().flatten().unwrap_or_default();
@@ -1189,7 +1181,7 @@ pub async fn start_photo_index_worker(
             ) {
                 Ok(claimed) => claimed,
                 Err(error) => {
-                    eprintln!("Photo index worker queue error: {}", error);
+                    tracing::error!(queue = queue_name, %error, "photo index worker queue error");
                     break;
                 }
             };
@@ -1211,7 +1203,7 @@ pub async fn start_photo_index_worker(
             {
                 PhotoCoordinationOutcome::Completed(Ok(())) => {
                     if let Err(error) = task_queue.complete(&task.id) {
-                        eprintln!("Photo index worker failed to ack {}: {}", task.id, error);
+                        tracing::error!(task_id = task.id, %error, "photo index worker failed to ack a task");
                     }
                 }
                 PhotoCoordinationOutcome::Completed(Err(error)) => {
@@ -1224,7 +1216,7 @@ pub async fn start_photo_index_worker(
                         let _ = task_queue.complete(&task.id);
                         continue;
                     }
-                    eprintln!("Photo index worker failed for task {}: {}", task.id, error);
+                    tracing::error!(task_id = task.id, %error, "photo index worker failed for a task");
                     // Transient failures (e.g. "database is locked" while the
                     // photo scan holds a write lock) must not park the task on
                     // the first hit: requeue with backoff until the queue's
@@ -1248,7 +1240,7 @@ pub async fn start_photo_index_worker(
                     Ok(Some(task)) => batch.push(task),
                     Ok(None) => break,
                     Err(error) => {
-                        eprintln!("Photo index worker queue error: {}", error);
+                        tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
                         break;
                     }
                 }
@@ -1257,11 +1249,7 @@ pub async fn start_photo_index_worker(
                 continue;
             }
             progressed = true;
-            println!(
-                "Photo index worker claimed {} {} task(s)",
-                batch.len(),
-                model_queue
-            );
+            tracing::info!(claimed = batch.len(), queue = model_queue, "photo index worker claimed tasks");
 
             // Pick an endpoint for this service whose resource group is
             // free; a group is one physical resource (concurrency 1).
@@ -1319,7 +1307,7 @@ pub async fn start_photo_index_worker(
                         }
                         Ok(None) => {}
                         Err(error) => {
-                            eprintln!("Photo index worker slot error: {}", error);
+                            tracing::warn!(%error, "photo index worker slot error");
                         }
                     }
                 }
@@ -1405,9 +1393,11 @@ pub async fn start_photo_index_worker(
                             });
                         }
                         Err(error) => {
-                            eprintln!(
-                                "Photo {} input preparation failed for {}: {}",
-                                model_queue, context.filename, error
+                            tracing::error!(
+                                queue = model_queue,
+                                filename = context.filename,
+                                %error,
+                                "photo input preparation failed"
                             );
                             let _ = task_queue.fail(&task.id, &error, true);
                         }
@@ -1436,19 +1426,20 @@ pub async fn start_photo_index_worker(
                             Ok(results) => Some(results),
                             Err(PhotoBatchError::Unsupported(detail)) => {
                                 batch_input_supported = false;
-                                println!(
-                                    "Photo {} endpoint does not accept batched images ({}); \
-                                     falling back to one image per request",
-                                    model_queue, detail
+                                tracing::info!(
+                                    queue = model_queue,
+                                    detail,
+                                    "photo endpoint does not accept batched images; \
+                                     falling back to one image per request"
                                 );
                                 None
                             }
                             Err(PhotoBatchError::Failed(detail)) => {
-                                eprintln!(
-                                    "Photo {} batch of {} image(s) failed ({}); retrying them individually",
-                                    model_queue,
-                                    inputs.len(),
-                                    detail
+                                tracing::warn!(
+                                    queue = model_queue,
+                                    images = inputs.len(),
+                                    detail,
+                                    "photo batch failed; retrying the images individually"
                                 );
                                 None
                             }
@@ -1485,9 +1476,11 @@ pub async fn start_photo_index_worker(
                             if let Err(error) =
                                 task_queue.complete_child(&prepared_task.task_id, &result.to_string())
                             {
-                                eprintln!(
-                                    "Photo index worker failed to report {} result: {}",
-                                    model_queue, error
+                                tracing::error!(
+                                    queue = model_queue,
+                                    task_id = prepared_task.task_id,
+                                    %error,
+                                    "photo index worker failed to report a result"
                                 );
                             }
                         }
@@ -1508,9 +1501,11 @@ pub async fn start_photo_index_worker(
                                 released = true;
                                 break;
                             }
-                            eprintln!(
-                                "Photo {} analysis failed for {}: {}",
-                                model_queue, prepared_task.context.filename, error
+                            tracing::error!(
+                                queue = model_queue,
+                                filename = prepared_task.context.filename,
+                                %error,
+                                "photo analysis failed"
                             );
                             // Retries with backoff; the terminal failure becomes
                             // an error result so the parent still finalizes.

@@ -32,7 +32,7 @@ pub async fn start_media_metadata_event_worker(
     media_metadata_store: Arc<MediaMetadataStore>,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
-    println!("Media metadata event worker started, listening for FsEvents...");
+    tracing::info!("media metadata event worker started, listening for FsEvents");
     let (queue_tx, mut queue_rx) = mpsc::channel(MEDIA_EVENT_QUEUE_CAPACITY);
 
     tokio::spawn(async move {
@@ -41,9 +41,9 @@ pub async fn start_media_metadata_event_worker(
             let event = match event_rx.recv().await {
                 Ok(event) => event,
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    eprintln!(
-                        "Media metadata event worker lagged behind the event bus; {} events dropped",
-                        missed
+                    tracing::warn!(
+                        missed,
+                        "media metadata event worker lagged behind the event bus; events dropped"
                     );
                     continue;
                 }
@@ -95,10 +95,10 @@ pub async fn start_media_metadata_event_worker(
             )
             .await
             {
-                eprintln!(
-                    "Media metadata event worker failed for ino {}: {}",
-                    item.ino(),
-                    error
+                tracing::error!(
+                    ino = item.ino(),
+                    %error,
+                    "media metadata event worker failed"
                 );
             }
         }

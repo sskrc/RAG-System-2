@@ -55,14 +55,12 @@ pub struct WopiTokenResponse {
 }
 
 fn log_wopi(level: &str, message: String) {
-    eprintln!(
-        "{}",
-        serde_json::json!({
-            "level": level,
-            "source": "WOPI",
-            "message": message,
-        })
-    );
+    match level.to_ascii_uppercase().as_str() {
+        "ERROR" => tracing::error!(source = "WOPI", "{message}"),
+        "WARN" | "WARNING" => tracing::warn!(source = "WOPI", "{message}"),
+        "DEBUG" => tracing::debug!(source = "WOPI", "{message}"),
+        _ => tracing::info!(source = "WOPI", "{message}"),
+    }
 }
 
 /// Fixed internal URL Collabora uses to reach the WOPI endpoints, e.g.

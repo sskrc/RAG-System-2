@@ -51,13 +51,13 @@ pub async fn start_rag_event_worker(
     mut event_rx: broadcast::Receiver<FsEvent>,
     ai_processing_enabled: bool,
 ) {
-    println!(
-        "RAG event worker started, listening for FsEvents (indexing {})...",
-        if ai_processing_enabled {
+    tracing::info!(
+        indexing = if ai_processing_enabled {
             "enabled"
         } else {
             "disabled; deletions still cleaned up"
-        }
+        },
+        "RAG event worker started, listening for FsEvents"
     );
     let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
 
@@ -89,10 +89,10 @@ pub async fn start_rag_event_worker(
                 }) => RagWorkItem::Delete { ino, file_uuid },
                 Ok(_) => continue,
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    eprintln!(
-                        "RAG event worker lagged behind the event bus; {} events dropped \
-                         (affected files stay stale until their next modification)",
-                        missed
+                    tracing::warn!(
+                        missed,
+                        "RAG event worker lagged behind the event bus; events dropped \
+                         (affected files stay stale until their next modification)"
                     );
                     continue;
                 }
@@ -134,7 +134,7 @@ pub async fn start_rag_event_worker(
     }
 
     if let Err(e) = dispatcher.await {
-        eprintln!("RAG event dispatcher failed: {}", e);
+        tracing::error!(error = %e, "RAG event dispatcher failed");
     }
 }
 
@@ -160,7 +160,7 @@ async fn handle_rename(
         Ok(Some(inode)) => inode,
         Ok(None) => return,
         Err(e) => {
-            eprintln!("RAG event worker: failed to resolve renamed ino {ino}: {e}");
+            tracing::error!(ino, error = %e, "RAG event worker failed to resolve a renamed ino");
             return;
         }
     };
@@ -170,10 +170,11 @@ async fn handle_rename(
         // reports a different path.
         let (files, truncated) = collect_subtree_files(metadata, ino);
         if truncated {
-            eprintln!(
-                "RAG event worker: subtree of renamed directory {ino} exceeded {} files; \
-                 the remainder keeps its old indexed path until it is next modified",
-                REPATH_SUBTREE_LIMIT
+            tracing::warn!(
+                ino,
+                limit = REPATH_SUBTREE_LIMIT,
+                "RAG event worker: subtree of a renamed directory exceeded the file limit; \
+                 the remainder keeps its old indexed path until it is next modified"
             );
         }
         for child in files {
@@ -211,10 +212,11 @@ async fn handle_acl_change(
     }
     let (files, truncated) = collect_subtree_files(metadata, ino);
     if truncated {
-        eprintln!(
-            "RAG event worker: subtree of re-ACLed directory {ino} exceeded {} files; \
-             the remainder keeps its old visibility hints until it is next touched",
-            REPATH_SUBTREE_LIMIT
+        tracing::warn!(
+            ino,
+            limit = REPATH_SUBTREE_LIMIT,
+            "RAG event worker: subtree of a re-ACLed directory exceeded the file limit; \
+             the remainder keeps its old visibility hints until it is next touched"
         );
     }
     for child in files {
@@ -238,7 +240,7 @@ fn collect_subtree_files(
         let entries = match metadata.readdir(dir) {
             Ok(entries) => entries,
             Err(e) => {
-                eprintln!("RAG event worker: readdir({dir}) failed during repath walk: {e}");
+                tracing::warn!(dir, error = %e, "RAG event worker: readdir failed during the repath walk");
                 continue;
             }
         };
@@ -270,7 +272,7 @@ async fn enqueue_rag_repath_for_ino(
         Ok(Some(inode)) => inode,
         Ok(None) => return,
         Err(e) => {
-            eprintln!("RAG event worker: failed to resolve ino {ino} for repath: {e}");
+            tracing::error!(ino, error = %e, "RAG event worker failed to resolve an ino for repath");
             return;
         }
     };
@@ -295,9 +297,11 @@ async fn enqueue_rag_repath_for_ino(
         }),
     };
     if let Err(e) = task_queue.enqueue(&task).await {
-        eprintln!(
-            "RAG event worker: failed to enqueue rag_repath for {} ({}): {}",
-            inode.name, file_uuid, e
+        tracing::error!(
+            name = inode.name,
+            uuid = file_uuid,
+            error = %e,
+            "RAG event worker failed to enqueue rag_repath"
         );
     }
 }
@@ -334,9 +338,10 @@ async fn enqueue_rag_delete(
         payload: serde_json::json!({ "uuid": file_uuid }),
     };
     if let Err(e) = task_queue.enqueue(&task).await {
-        eprintln!(
-            "RAG event worker: failed to enqueue rag_delete for {}: {}",
-            file_uuid, e
+        tracing::error!(
+            uuid = file_uuid,
+            error = %e,
+            "RAG event worker failed to enqueue rag_delete"
         );
     } else {
         crate::util::log_event(
@@ -362,7 +367,7 @@ async fn enqueue_rag_index_for_ino(
         // Already deleted again (or a race with a rename): nothing to index.
         Ok(None) => return,
         Err(e) => {
-            eprintln!("RAG event worker: failed to resolve ino {}: {}", ino, e);
+            tracing::error!(ino, error = %e, "RAG event worker failed to resolve an ino");
             return;
         }
     };
@@ -390,9 +395,11 @@ async fn enqueue_rag_index_for_ino(
         }),
     };
     if let Err(e) = task_queue.enqueue(&task).await {
-        eprintln!(
-            "RAG event worker: failed to enqueue rag_index for {} ({}): {}",
-            inode.name, file_uuid, e
+        tracing::error!(
+            name = inode.name,
+            uuid = file_uuid,
+            error = %e,
+            "RAG event worker failed to enqueue rag_index"
         );
     } else {
         crate::util::log_event(

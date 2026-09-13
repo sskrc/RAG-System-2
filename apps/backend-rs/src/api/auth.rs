@@ -331,7 +331,7 @@ async fn build_oidc_logout_redirect(
     let provider_metadata = match discover_provider_metadata(issuer_url, &oidc_http_client).await {
         Ok(metadata) => metadata,
         Err(err) => {
-            eprintln!("{}", err);
+            tracing::error!(error = %err, "OIDC provider metadata discovery failed");
             return None;
         }
     };
@@ -439,7 +439,7 @@ pub async fn login_handler(
     let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
-            eprintln!("{}", err);
+            tracing::error!(error = %err, "OIDC provider metadata discovery failed");
             (StatusCode::INTERNAL_SERVER_ERROR, err)
         })?;
 
@@ -636,7 +636,7 @@ pub async fn callback_handler(
     let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
-            eprintln!("{}", err);
+            tracing::error!(error = %err, "OIDC provider metadata discovery failed");
             (StatusCode::INTERNAL_SERVER_ERROR, err)
         })?;
 
@@ -663,7 +663,7 @@ pub async fn callback_handler(
         .await
         .map_err(|e| {
             let err = format!("OIDC Token exchange failed: {:?}", e);
-            eprintln!("{}", err);
+            tracing::error!(error = %err, "OIDC token exchange failed");
             (StatusCode::INTERNAL_SERVER_ERROR, err)
         })?;
 
@@ -732,10 +732,7 @@ pub async fn callback_handler(
     let oidc_admin = has_oidc_admin_role(role_claims.additional_claims());
     state.api_state.set_oidc_admin_uid(uid, oidc_admin);
 
-    println!(
-        "Successful login for user '{}' (UID: {}, oidc_admin: {})",
-        username, uid, oidc_admin
-    );
+    tracing::info!(username, uid, oidc_admin, "successful login");
 
     // Create a simple session cookie with the UID.
     // In a real production system with high security requirements, this should be a signed JWT or a random session ID stored in Redis.

@@ -353,11 +353,11 @@ pub async fn proxy_collabora_cool_html(
                         chain.push_str(&cause.to_string());
                         source = cause.source();
                     }
-                    eprintln!(
-                        "Collabora proxy: attempt {} on {} failed: {}",
-                        attempt + 1,
-                        upstream_base,
-                        chain
+                    tracing::warn!(
+                        attempt = attempt + 1,
+                        upstream = %upstream_base,
+                        error = %chain,
+                        "Collabora proxy attempt failed"
                     );
                     attempt_errors.push(format!("{} ({})", upstream_base, chain));
                 }
@@ -367,9 +367,9 @@ pub async fn proxy_collabora_cool_html(
 
     let Some(response) = response else {
         let header_names: Vec<&str> = headers.keys().map(|name| name.as_str()).collect();
-        eprintln!(
-            "Collabora proxy: all attempts failed; incoming headers: [{}]",
-            header_names.join(", ")
+        tracing::error!(
+            headers = %header_names.join(", "),
+            "Collabora proxy: all attempts failed"
         );
         return (
             StatusCode::BAD_GATEWAY,

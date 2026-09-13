@@ -105,13 +105,9 @@ fn load_cookie_key() -> Key {
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
     let Some(encoded) = configured else {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "WARN",
-                "source": "API",
-                "message": "FS_COOKIE_KEY is not set; generating a per-process cookie key. All sessions will be invalidated on restart.",
-            })
+        tracing::warn!(
+            source = "API",
+            "FS_COOKIE_KEY is not set; generating a per-process cookie key. All sessions will be invalidated on restart."
         );
         return Key::generate();
     };
@@ -121,15 +117,10 @@ fn load_cookie_key() -> Key {
     match Key::try_from(bytes.as_slice()) {
         Ok(key) => key,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "ERROR",
-                    "source": "API",
-                    "message": format!(
-                        "FS_COOKIE_KEY is invalid ({error}); it must decode to at least 64 bytes. Falling back to a per-process key."
-                    ),
-                })
+            tracing::error!(
+                source = "API",
+                %error,
+                "FS_COOKIE_KEY is invalid; it must decode to at least 64 bytes. Falling back to a per-process key."
             );
             Key::generate()
         }
@@ -232,13 +223,9 @@ pub async fn start_api_server(
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "ERROR",
-                    "source": "API",
-                    "message": "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart).",
-                })
+            tracing::error!(
+                source = "API",
+                "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart)."
             );
             let mut bytes = [0u8; 32];
             rand::thread_rng().fill_bytes(&mut bytes);
@@ -820,7 +807,7 @@ pub async fn start_api_server(
         .unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{}:{}", bind_host, port);
     let listener = TcpListener::bind(&addr).await?;
-    println!("Core API Server listening on {}", addr);
+    tracing::info!(addr, "core API server listening");
 
     // `ConnectInfo` gives `auth_middleware` the TCP peer for the internal
     // token's source check.
@@ -1118,13 +1105,10 @@ pub async fn auth_middleware(
         Ok(Some(config)) => config.auth_enabled.unwrap_or(false),
         Ok(None) => false,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "ERROR",
-                    "source": "API",
-                    "message": format!("auth config load failed; failing closed: {error}"),
-                })
+            tracing::error!(
+                source = "API",
+                %error,
+                "auth config load failed; failing closed"
             );
             true
         }
@@ -1142,17 +1126,12 @@ pub async fn auth_middleware(
             .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
             .map(|info| info.0.ip());
         if let Err(reason) = util::internal_caller_check(req.headers(), peer) {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "WARN",
-                    "source": "API",
-                    "message": format!(
-                        "refused X-Internal-Token from untrusted caller ({reason:?}) for {} {}",
-                        req.method(),
-                        req.uri().path()
-                    ),
-                })
+            tracing::warn!(
+                source = "API",
+                ?reason,
+                method = %req.method(),
+                path = req.uri().path(),
+                "refused X-Internal-Token from untrusted caller"
             );
             return Err(axum::http::StatusCode::FORBIDDEN.into_response());
         }
@@ -1176,16 +1155,10 @@ pub async fn auth_middleware(
         // whole API as `no_auth_uid()`.
         static WARN_NO_AUTH: std::sync::Once = std::sync::Once::new();
         WARN_NO_AUTH.call_once(|| {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "WARN",
-                    "source": "API",
-                    "message": format!(
-                        "authentication is DISABLED; serving all requests as uid={} without credentials. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended.",
-                        no_auth_uid()
-                    ),
-                })
+            tracing::warn!(
+                source = "API",
+                uid = no_auth_uid(),
+                "authentication is DISABLED; serving all requests without credentials. Set auth_enabled=true (or FS_API_BIND_HOST=127.0.0.1) if this is not intended."
             );
         });
         if let Ok(header_val) = axum::http::HeaderValue::from_str(&no_auth_uid().to_string()) {

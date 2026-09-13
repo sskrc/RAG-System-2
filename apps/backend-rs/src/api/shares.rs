@@ -1367,10 +1367,7 @@ pub async fn serve_public_share_page(
     let base_html = match load_frontend_index_html() {
         Ok(html) => html,
         Err(err) => {
-            eprintln!(
-                "Failed to load frontend index.html for shared page: {}",
-                err
-            );
+            tracing::error!(error = %err, "failed to load the frontend index.html for a shared page");
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Frontend assets are not built",

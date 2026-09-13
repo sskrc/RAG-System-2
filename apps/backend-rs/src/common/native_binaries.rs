@@ -916,11 +916,11 @@ pub fn probe_selection(kind: NativeBinaryKind, selection: &NativeBinarySelection
 
     let result = probe_selection_uncached(kind, selection);
     if !result.ok {
-        eprintln!(
-            "native-binaries: probe rejected {} [{}]: {}",
-            selection.executable_path.display(),
-            selection.backend,
-            result.detail.as_deref().unwrap_or("unknown error")
+        tracing::warn!(
+            executable = %selection.executable_path.display(),
+            backend = %selection.backend,
+            detail = result.detail.as_deref().unwrap_or("unknown error"),
+            "probe rejected the native binary"
         );
     }
     if let Ok(mut guard) = cache.lock() {
@@ -951,9 +951,9 @@ fn resolve_component_candidates(
         ordered.insert(0, verified);
         ordered
     } else {
-        eprintln!(
-            "native-binaries: no {} candidate passed the startup probe; keeping static order",
-            kind.binary_name()
+        tracing::warn!(
+            binary = kind.binary_name(),
+            "no candidate passed the startup probe; keeping the static order"
         );
         candidates
     }

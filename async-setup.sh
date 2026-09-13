@@ -221,6 +221,7 @@ FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可す�
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
+FS_LOG_FORMAT|cb|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)

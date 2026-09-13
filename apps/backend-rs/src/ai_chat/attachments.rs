@@ -55,7 +55,7 @@ pub(super) async fn prepare_attachment_context(
         match resolve_ollama_image_model(state).await {
             Ok(model) => Some(model),
             Err(error) => {
-                eprintln!("Ollama image model resolution failed: {error}");
+                tracing::warn!(%error, "Ollama image model resolution failed");
                 None
             }
         }

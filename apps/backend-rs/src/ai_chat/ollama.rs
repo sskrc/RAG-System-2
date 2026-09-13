@@ -194,7 +194,7 @@ pub(super) async fn ollama_pull_model(
         return Err("Ollama model name is empty".to_string());
     }
 
-    eprintln!("Ollama model is missing; pulling {model}");
+    tracing::info!(model, "Ollama model is missing; pulling it");
     let response = client
         .post(ollama_url(base_url, "/api/pull"))
         .json(&json!({
@@ -220,7 +220,7 @@ pub(super) async fn ollama_pull_model(
         }
     }
 
-    eprintln!("Ollama model is ready: {model}");
+    tracing::info!(model, "Ollama model is ready");
     Ok(())
 }
 
@@ -256,7 +256,7 @@ pub(super) async fn ollama_chat_model_supports_images(state: &ApiState) -> bool 
     match ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await {
         Ok(show) => ollama_show_response_supports_images(&show),
         Err(error) => {
-            eprintln!("Ollama chat model vision check failed for {chat_model}: {error}");
+            tracing::warn!(model = chat_model, %error, "Ollama chat model vision check failed");
             false
         }
     }
@@ -271,7 +271,7 @@ pub(super) async fn resolve_ollama_image_model(state: &ApiState) -> Result<Strin
         let chat_show =
             ensure_ollama_model_available(&state.ai_client, &cfg.base_url, chat_model).await?;
         if ollama_show_response_supports_images(&chat_show) {
-            eprintln!("Ollama image analysis now uses chat model {chat_model}");
+            tracing::info!(model = chat_model, "Ollama image analysis now uses the chat model");
             return Ok(chat_model.to_string());
         }
     }
@@ -280,11 +280,11 @@ pub(super) async fn resolve_ollama_image_model(state: &ApiState) -> Result<Strin
         let vision_show =
             ensure_ollama_model_available(&state.ai_client, &cfg.base_url, vision_model).await?;
         if ollama_show_response_supports_images(&vision_show) {
-            eprintln!("Ollama image analysis fallback model selected: {vision_model}");
+            tracing::info!(model = vision_model, "Ollama image analysis fallback model selected");
             return Ok(vision_model.to_string());
         }
         if model_name_suggests_vision(vision_model) {
-            eprintln!("Ollama vision support could not be confirmed for {vision_model}");
+            tracing::warn!(model = vision_model, "Ollama vision support could not be confirmed");
         }
     }
 

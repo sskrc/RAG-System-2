@@ -127,7 +127,7 @@ pub(super) async fn ollama_pull_model(
     base_url: &str,
     model: &str,
 ) -> Result<(), String> {
-    eprintln!("Ollama model is missing; pulling {model}");
+    tracing::info!(model, "Ollama model is missing; pulling it");
     let response = client
         .post(format!("{}/api/pull", base_url.trim_end_matches('/')))
         .json(&json!({
@@ -153,7 +153,7 @@ pub(super) async fn ollama_pull_model(
         }
     }
 
-    eprintln!("Ollama model is ready: {model}");
+    tracing::info!(model, "Ollama model is ready");
     Ok(())
 }
 
@@ -452,7 +452,7 @@ pub(super) async fn pause_for_interactive_gpu(
     if !backend.gpu_priority_active(group).await {
         return;
     }
-    println!("Index batch pausing: AI chat holds priority on {group}");
+    tracing::info!(group, "index batch pausing: AI chat holds priority");
     unload_group_endpoints(http, &backend.internal_token, flags, group).await;
     // Mark this holder as yielded so the chat UI knows the resource is free
     // even though the batch slot is still held for the resume.
@@ -469,7 +469,7 @@ pub(super) async fn pause_for_interactive_gpu(
                 .set_gpu_yield(group, worker_identity(), false, 0)
                 .await;
             unload_group_endpoints(http, &backend.internal_token, flags, group).await;
-            println!("Index batch resuming: priority released on {group}");
+            tracing::info!(group, "index batch resuming: priority released");
             return;
         }
     }
@@ -535,7 +535,7 @@ pub(super) async fn unload_all_ollama_models(client: &reqwest::Client, base_url:
         }
         tokio::time::sleep(Duration::from_millis(1000)).await;
     }
-    eprintln!("Ollama still reports resident models after unload requests; continuing");
+    tracing::warn!("Ollama still reports resident models after the unload requests; continuing");
 }
 
 /// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
@@ -684,7 +684,7 @@ pub(super) async fn process_ollama_batch(
             })
         };
         if let Err(error) = backend.complete_child(&task.id, &result).await {
-            eprintln!("RAG index worker failed to report ollama result: {error}");
+            tracing::error!(task_id = task.id, %error, "RAG index worker failed to report an ollama result");
         }
     }
 

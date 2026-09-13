@@ -527,10 +527,10 @@ pub(super) async fn build_image_units(
     let mut units = vec![build_path_only_unit(filename, _path, "image")];
 
     if !caption_selection.warnings.is_empty() {
-        eprintln!(
-            "Image caption model selection warnings for {}: {}",
+        tracing::warn!(
             filename,
-            caption_selection.warnings.join("; ")
+            warnings = %caption_selection.warnings.join("; "),
+            "image caption model selection warnings"
         );
     }
 
@@ -726,10 +726,10 @@ pub(super) fn build_document_units(
     let extracted = extract_document_text(filename, file_bytes, config);
     if extracted.text.trim().is_empty() {
         if !extracted.warnings.is_empty() {
-            eprintln!(
-                "Document extraction failed for {}: {}",
+            tracing::warn!(
                 filename,
-                extracted.warnings.join("; ")
+                warnings = %extracted.warnings.join("; "),
+                "document extraction failed"
             );
         }
         return vec![build_path_only_unit(filename, path, "file")];

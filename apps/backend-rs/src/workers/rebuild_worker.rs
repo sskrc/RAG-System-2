@@ -47,16 +47,16 @@ pub fn start_rebuild_worker(
     let event_metadata = metadata.clone();
     let event_storage = storage.clone();
     tokio::spawn(async move {
-        println!("Mirror sync worker started (event-driven).");
+        tracing::info!("mirror sync worker started (event-driven)");
         loop {
             let ino = match event_rx.recv().await {
                 Ok(FsEvent::FileCreated { ino, .. }) | Ok(FsEvent::FileModified { ino, .. }) => ino,
                 Ok(_) => continue,
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    eprintln!(
-                        "Mirror sync worker lagged behind the event bus; {} events dropped \
-                         (the periodic sweep still catches those mirrors)",
-                        missed
+                    tracing::warn!(
+                        missed,
+                        "mirror sync worker lagged behind the event bus; events dropped \
+                         (the periodic sweep still catches those mirrors)"
                     );
                     continue;
                 }
@@ -82,7 +82,7 @@ pub fn start_rebuild_worker(
     });
 
     tokio::spawn(async move {
-        println!("Mirror sweep worker started (periodic backstop).");
+        tracing::info!("mirror sweep worker started (periodic backstop)");
         loop {
             let metadata = metadata.clone();
             let storage = storage.clone();
@@ -92,11 +92,11 @@ pub fn start_rebuild_worker(
                 Ok(Ok(true)) => tokio::time::sleep(SWEEP_STEP_INTERVAL).await,
                 Ok(Ok(false)) => tokio::time::sleep(SWEEP_IDLE_INTERVAL).await,
                 Ok(Err(error)) => {
-                    eprintln!("Mirror sweep error: {}", error);
+                    tracing::error!(%error, "mirror sweep error");
                     tokio::time::sleep(SWEEP_IDLE_INTERVAL).await;
                 }
                 Err(error) => {
-                    eprintln!("Mirror sweep task failed: {}", error);
+                    tracing::error!(%error, "mirror sweep task failed");
                     tokio::time::sleep(SWEEP_IDLE_INTERVAL).await;
                 }
             }
@@ -222,7 +222,7 @@ fn sweep_iteration(
     for uuid in &blobs {
         match sync_mirrors(storage, uuid, false) {
             Ok(0) => {}
-            Ok(copied) => println!("Mirror sweep repaired {} mirror(s) of {}", copied, uuid),
+            Ok(copied) => tracing::info!(copied, uuid, "mirror sweep repaired mirrors"),
             Err(error) => crate::util::log_structured_error(
                 metadata.as_ref(),
                 0,

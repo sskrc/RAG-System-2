@@ -835,7 +835,7 @@ async fn wait_for_ai_worker_ready(
                 });
 
                 if status.is_success() && ai_worker_payload_is_ready(&payload) {
-                    eprintln!("AI worker is ready for {purpose}");
+                    tracing::info!(purpose, "AI worker is ready");
                     return Ok(());
                 }
 

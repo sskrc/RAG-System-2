@@ -446,9 +446,9 @@ impl VirtualFS {
     pub fn rebuild_visibility_cache(
         metadata: &dyn MetadataStore,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        println!("Rebuilding visibility index...");
+        tracing::info!("rebuilding the visibility index");
         metadata.rebuild_visibility()?;
-        println!("Visibility index rebuild complete.");
+        tracing::info!("visibility index rebuild complete");
         Ok(())
     }
 

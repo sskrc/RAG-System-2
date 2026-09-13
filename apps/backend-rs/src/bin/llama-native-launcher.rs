@@ -25,16 +25,18 @@ fn record_selection(selection: &NativeBinarySelection, probe: Option<&ProbeResul
         probe: probe.map(|probe| if probe.ok { "ok" } else { "failed" }.to_string()),
     };
     if let Err(error) = backend_runtime::write_launcher_selection(&state_dir, &record) {
-        eprintln!("llama-native-launcher: {error}");
+        tracing::warn!(%error, "failed to record the launcher selection");
     }
 }
 
 fn main() {
+    fs::common::logging::init();
+
     let candidates = native_binaries::resolve_llama_candidates();
     if candidates.is_empty() {
-        eprintln!(
-            "llama-native-launcher: no suitable llama-server binary was found under {}",
-            native_binaries::default_binary_root().display()
+        tracing::error!(
+            root = %native_binaries::default_binary_root().display(),
+            "no suitable llama-server binary was found"
         );
         std::process::exit(127);
     }
@@ -49,31 +51,27 @@ fn main() {
             selected = Some((candidate.clone(), Some(probe)));
             break;
         }
-        eprintln!(
-            "llama-native-launcher: skipping {} [{}]: {}",
-            candidate.display_label(),
-            candidate.backend,
-            probe.detail.as_deref().unwrap_or("probe failed")
+        tracing::warn!(
+            candidate = %candidate.display_label(),
+            backend = %candidate.backend,
+            detail = probe.detail.as_deref().unwrap_or("probe failed"),
+            "skipping candidate that failed the startup probe"
         );
     }
     let (selection, probe) = selected.unwrap_or_else(|| {
         let first = candidates[0].clone();
-        eprintln!(
-            "llama-native-launcher: no candidate passed the startup probe; using {} anyway",
-            first.display_label()
+        tracing::warn!(
+            candidate = %first.display_label(),
+            "no candidate passed the startup probe; using the first one anyway"
         );
         (first, None)
     });
 
-    eprintln!(
-        "llama-native-launcher: using {} [{}]{}",
-        selection.display_label(),
-        selection.backend,
-        probe
-            .as_ref()
-            .and_then(|probe| probe.device.as_deref())
-            .map(|device| format!(" device={device}"))
-            .unwrap_or_default()
+    tracing::info!(
+        selection = %selection.display_label(),
+        backend = %selection.backend,
+        device = probe.as_ref().and_then(|probe| probe.device.as_deref()),
+        "using llama-server binary"
     );
     record_selection(&selection, probe.as_ref());
 
@@ -94,10 +92,10 @@ fn main() {
     #[cfg(unix)]
     {
         let error = command.exec();
-        eprintln!(
-            "llama-native-launcher: failed to exec {}: {}",
-            selection.executable_path.display(),
-            error
+        tracing::error!(
+            executable = %selection.executable_path.display(),
+            %error,
+            "failed to exec the llama-server binary"
         );
         std::process::exit(127);
     }
@@ -105,10 +103,10 @@ fn main() {
     #[cfg(not(unix))]
     {
         let status = command.status().unwrap_or_else(|error| {
-            eprintln!(
-                "llama-native-launcher: failed to spawn {}: {}",
-                selection.executable_path.display(),
-                error
+            tracing::error!(
+                executable = %selection.executable_path.display(),
+                %error,
+                "failed to spawn the llama-server binary"
             );
             std::process::exit(127);
         });

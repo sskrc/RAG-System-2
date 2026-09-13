@@ -388,13 +388,10 @@ pub async fn run_upload_temp_cleanup() {
     loop {
         let removed = cleanup_expired_upload_sessions().await;
         if removed > 0 {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "level": "INFO",
-                    "source": "UPLOAD",
-                    "message": format!("removed {removed} expired upload temp dir(s)"),
-                })
+            tracing::info!(
+                source = "UPLOAD",
+                removed,
+                "removed expired upload temp dir(s)"
             );
         }
         tokio::time::sleep(std::time::Duration::from_secs(60 * 60)).await;

@@ -675,7 +675,7 @@ pub(super) async fn build_image_modality(
                 media_metadata = match backend.get_media_metadata(&file_uuid).await {
                     Ok(value) => value,
                     Err(error) => {
-                        eprintln!("Image metadata fetch failed for {}: {}", filename, error);
+                        tracing::warn!(filename, %error, "image metadata fetch failed");
                         None
                     }
                 };
@@ -1054,9 +1054,10 @@ pub(super) async fn build_media_modality(
                 if let Err(error) =
                     persist_media_transcription(backend, file_uuid, transcription).await
                 {
-                    eprintln!(
-                        "Failed to persist media transcription metadata for {}: {}",
-                        filename, error
+                    tracing::error!(
+                        filename,
+                        %error,
+                        "failed to persist media transcription metadata"
                     );
                 }
             }
@@ -1093,10 +1094,10 @@ pub(super) async fn build_media_modality(
                 )
                 .await;
                 if !caption_selection.warnings.is_empty() {
-                    eprintln!(
-                        "Video frame caption model selection warnings for {}: {}",
+                    tracing::warn!(
                         filename,
-                        caption_selection.warnings.join("; ")
+                        warnings = %caption_selection.warnings.join("; "),
+                        "video frame caption model selection warnings"
                     );
                 }
                 if let (Some(temp_path), Some(_)) =

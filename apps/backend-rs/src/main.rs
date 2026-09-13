@@ -144,11 +144,7 @@ fn is_env_config_explicitly_complete() -> bool {
 }
 
 fn main() {
-    use tracing_subscriber::fmt::format::FmtSpan;
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
-        .with_span_events(FmtSpan::CLOSE)
-        .init();
+    fs::common::logging::init();
 
     // 1. Initialize System Config Store (localized SQLite)
     let config_db_path = std::env::var("FS_SYSTEM_CONFIG_DB")
@@ -171,10 +167,7 @@ fn main() {
         });
     if let Some(parent) = config_db_path.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
-            eprintln!(
-                "Error: failed to create system config DB directory {:?}: {}",
-                parent, e
-            );
+            tracing::error!(dir = ?parent, error = %e, "failed to create the system config DB directory");
             std::process::exit(1);
         }
     }
@@ -192,7 +185,7 @@ fn main() {
         match Config::load_from_env() {
             Ok(cfg) => (cfg, ConfigSource::Env),
             Err(e) => {
-                println!("Error loading config from environment: {}", e);
+                tracing::error!(error = %e, "failed to load the config from the environment");
                 (Config::default(), ConfigSource::Env)
             }
         }
@@ -202,7 +195,7 @@ fn main() {
         match Config::load_from_env() {
             Ok(cfg) => (cfg, ConfigSource::Env),
             Err(e) => {
-                println!("Error loading config from environment: {}", e);
+                tracing::error!(error = %e, "failed to load the config from the environment");
                 (Config::default(), ConfigSource::Fallback)
             }
         }
@@ -221,19 +214,19 @@ fn main() {
     let setup_required =
         mountpoint.is_none() || !is_config_complete(&config) || strict_env_incomplete;
     if setup_required {
-        println!("Configuration is incomplete. Starting First-Time Setup UI...");
+        tracing::info!("configuration is incomplete; starting the first-time setup UI");
 
         // Start the temporary web server
         let rt = tokio::runtime::Runtime::new().unwrap();
         let ui_config = rt.block_on(async { fs::bootstrap::setup::start_setup_server(branding_dir).await });
 
         if let Some(payload) = ui_config {
-            println!("Setup finished. Applying configuration and booting...");
+            tracing::info!("setup finished; applying the configuration and booting");
             // let _setup_performed = true;
 
             // Enforce absolute paths for mount point
             if !payload.mount_point.starts_with('/') {
-                println!("Error: Mount point must be an absolute path.");
+                tracing::error!("mount point must be an absolute path");
                 std::process::exit(1);
             }
 
@@ -313,7 +306,7 @@ fn main() {
                     &payload.backends,
                 ) {
                     if root_mount_count(&backends) > 1 {
-                        println!("Error: Only one backend can be mounted at /");
+                        tracing::error!("only one backend can be mounted at /");
                         std::process::exit(1);
                     }
                     config.backends = Some(backends);
@@ -322,7 +315,7 @@ fn main() {
 
             mountpoint = Some(payload.mount_point);
         } else {
-            println!("Setup failed or aborted.");
+            tracing::error!("setup failed or was aborted");
             std::process::exit(1);
         }
     }
@@ -333,35 +326,33 @@ fn main() {
     if let Err(e) = std_fs::create_dir_all(&mountpoint) {
         match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
-                eprintln!(
-                    "Error: Permission denied when creating mount point: {}",
-                    mountpoint
-                );
-                eprintln!(
-                    "Please create it manually: sudo mkdir -p {} && sudo chown $(whoami) {}",
-                    mountpoint, mountpoint
+                tracing::error!(
+                    mountpoint,
+                    "permission denied when creating the mount point; create it manually: \
+                     sudo mkdir -p <mountpoint> && sudo chown $(whoami) <mountpoint>"
                 );
             }
             _ => {
-                eprintln!(
-                    "Error: Failed to create or verify mount point directory {}: {}",
-                    mountpoint, e
+                tracing::error!(
+                    mountpoint,
+                    error = %e,
+                    "failed to create or verify the mount point directory"
                 );
             }
         }
     }
 
     if !std::path::Path::new(&mountpoint).exists() {
-        eprintln!(
-            "Fatal: Mount point does not exist and could not be created: {}",
-            mountpoint
+        tracing::error!(
+            mountpoint,
+            "fatal: the mount point does not exist and could not be created"
         );
         std::process::exit(1);
     }
 
     // Persist configuration to DB for next boot
     if let Err(e) = config_store.save(&config) {
-        println!("Warning: Failed to persist system configuration: {}", e);
+        tracing::warn!(error = %e, "failed to persist the system configuration");
     }
 
     let db_type = "sqlite".to_string();
@@ -405,7 +396,7 @@ fn main() {
         let db = match Database::open(path) {
             Ok(db) => Arc::new(db),
             Err(e) => {
-                eprintln!("Error: failed to open metadata database {:?}: {}", path, e);
+                tracing::error!(path = ?path, error = %e, "failed to open the metadata database");
                 std::process::exit(1);
             }
         };
@@ -418,9 +409,11 @@ fn main() {
     let mut storage_opt = None;
     if let Some(backend_configs) = config.backends.as_ref() {
         for (i, bc) in backend_configs.iter().enumerate() {
-            println!(
-                "Initializing backend #{} ({}): {}",
-                i, bc.backend_type, bc.name
+            tracing::info!(
+                index = i,
+                backend_type = bc.backend_type,
+                name = bc.name,
+                "initializing backend"
             );
             match bc.backend_type.as_str() {
                 "object" => {
@@ -432,7 +425,7 @@ fn main() {
                     let pools = match &bc.storage_pools {
                         Some(pools) if !pools.is_empty() => pools.clone(),
                         _ => {
-                            eprintln!("Error: object backend '{}' requires storage_pools", bc.name);
+                            tracing::error!(name = bc.name, "object backend requires storage_pools");
                             std::process::exit(1);
                         }
                     };
@@ -454,7 +447,7 @@ fn main() {
                         base.join(db_conn_raw)
                     };
 
-                    println!("  Using metadata DB: {:?}", db_path);
+                    tracing::info!(db_path = ?db_path, "using metadata DB");
                     let db = open_database(&mut databases, &db_path);
                     let metadata = Arc::new(SqliteMetadataStore::new(db).unwrap());
 
@@ -485,9 +478,10 @@ fn main() {
                         match fs::storage::google_drive_backend::GoogleDriveBackend::from_config(bc) {
                             Ok(backend) => Arc::new(backend),
                             Err(e) => {
-                                eprintln!(
-                                    "Error initializing Google Drive backend '{}': {}",
-                                    bc.name, e
+                                tracing::error!(
+                                    name = bc.name,
+                                    error = %e,
+                                    "failed to initialize the Google Drive backend"
                                 );
                                 std::process::exit(1);
                             }
@@ -498,23 +492,23 @@ fn main() {
                     ));
                 }
                 _ => {
-                    eprintln!("Unsupported backend type: {}", bc.backend_type);
+                    tracing::error!(backend_type = bc.backend_type, "unsupported backend type");
                 }
             }
         }
     } else {
-        eprintln!("Error: FS_BACKENDS must define at least one backend.");
+        tracing::error!("FS_BACKENDS must define at least one backend");
         std::process::exit(1);
     }
 
     if backend_list.is_empty() {
-        eprintln!("Error: FS_BACKENDS must contain at least one supported backend.");
+        tracing::error!("FS_BACKENDS must contain at least one supported backend");
         std::process::exit(1);
     }
 
     let storage = storage_opt.unwrap_or_else(|| {
-        println!(
-            "No object backend configured; object-storage-only API features will be unavailable."
+        tracing::warn!(
+            "no object backend configured; object-storage-only API features will be unavailable"
         );
         Storage::empty()
     });
@@ -533,10 +527,7 @@ fn main() {
         .unwrap_or_else(|| auxiliary_metadata_db_path(&config_db_path));
     if let Some(parent) = runtime_metadata_db.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
-            eprintln!(
-                "Error: failed to create runtime metadata DB directory {:?}: {}",
-                parent, e
-            );
+            tracing::error!(dir = ?parent, error = %e, "failed to create the runtime metadata DB directory");
             std::process::exit(1);
         }
     }
@@ -571,7 +562,7 @@ fn main() {
             .map(fs::common::audit::AuditLevel::parse)
             .unwrap_or_default(),
     ));
-    println!("FUSE audit level: {}", audit_level.get().as_str());
+    tracing::info!(level = audit_level.get().as_str(), "FUSE audit level");
 
     // Initialize the durable TaskQueue (SQLite; survives crashes/reboots)
     let task_queue_store = Arc::new(
@@ -738,7 +729,7 @@ fn main() {
             })
             .await
             {
-                eprintln!("API Server error: {}", e);
+                tracing::error!(error = %e, "API server error");
             }
         });
     });
@@ -751,7 +742,7 @@ fn main() {
         audit_level,
     );
 
-    println!("Mounting filesystem at: {}", mountpoint);
+    tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(
         fs,
         mountpoint,

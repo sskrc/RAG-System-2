@@ -536,7 +536,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
     collect_media_inodes(&state, 1, 0, true, 0, &mut media_inodes);
     let scanned = media_inodes.len();
     let existing_assets = state.photo_store.list_all_assets().unwrap_or_else(|e| {
-        eprintln!("Photo index scan failed to list existing assets: {}", e);
+        tracing::error!(error = %e, "photo index scan failed to list existing assets");
         Vec::new()
     });
     let mut seen_file_uuids = HashSet::new();
@@ -560,7 +560,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
                     }
                     Err(e) => {
                         skipped += 1;
-                        eprintln!("Photo index scan failed to upsert asset: {}", e);
+                        tracing::error!(error = %e, "photo index scan failed to upsert an asset");
                     }
                 }
             }
@@ -578,16 +578,14 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
                 emit_photo_asset_deleted(&state, &asset);
             }
             Ok(false) => {}
-            Err(e) => eprintln!(
-                "Photo index scan failed to delete stale asset {}: {}",
-                asset.id, e
+            Err(e) => tracing::error!(
+                asset_id = asset.id,
+                error = %e,
+                "photo index scan failed to delete a stale asset"
             ),
         }
     }
-    println!(
-        "Photo index scan complete indexed={} queued={} skipped={} deleted={}",
-        indexed, queued, skipped, deleted
-    );
+    tracing::info!(indexed, queued, skipped, deleted, "photo index scan complete");
     emit_photo_event(
         &state,
         PhotoEvent::ScanCompleted {
@@ -799,12 +797,12 @@ pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: 
                 .photo_store
                 .mark_asset_index_queued(asset.id, &task_id)
             {
-                eprintln!("Failed to mark photo asset queued: {}", e);
+                tracing::error!(asset_id = asset.id, error = %e, "failed to mark a photo asset queued");
             }
             true
         }
         Err(e) => {
-            eprintln!("Failed to enqueue photo index task: {}", e);
+            tracing::error!(error = %e, "failed to enqueue a photo index task");
             false
         }
     }
@@ -815,9 +813,6 @@ pub(crate) fn queue_photo_similarity_refresh(state: &Arc<crate::api::ApiState>, 
         .photo_similarity_tx
         .try_send(PhotoSimilarityJob { asset_id })
     {
-        eprintln!(
-            "Failed to enqueue photo similarity refresh for asset {}: {}",
-            asset_id, e
-        );
+        tracing::error!(asset_id, error = %e, "failed to enqueue a photo similarity refresh");
     }
 }

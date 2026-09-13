@@ -43,14 +43,12 @@ fn share_name() -> String {
 }
 
 fn log_smb(level: &str, message: String) {
-    eprintln!(
-        "{}",
-        serde_json::json!({
-            "level": level,
-            "source": "SMB",
-            "message": message,
-        })
-    );
+    match level.to_ascii_uppercase().as_str() {
+        "ERROR" => tracing::error!(source = "SMB", "{message}"),
+        "WARN" | "WARNING" => tracing::warn!(source = "SMB", "{message}"),
+        "DEBUG" => tracing::debug!(source = "SMB", "{message}"),
+        _ => tracing::info!(source = "SMB", "{message}"),
+    }
 }
 
 /// Salted fingerprints of the credentials last pushed to Samba, so repeated

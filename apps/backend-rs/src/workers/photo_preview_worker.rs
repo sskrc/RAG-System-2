@@ -84,18 +84,21 @@ async fn generate_for_asset(
         )
         .await
         {
-            Ok(Some(path)) => println!(
-                "Photo preview worker: cached HEIC high-quality PNG for {} at {}",
-                asset.filename,
-                path.display()
+            Ok(Some(path)) => tracing::info!(
+                filename = asset.filename,
+                path = %path.display(),
+                "photo preview worker cached the HEIC high-quality PNG"
             ),
-            Ok(None) => println!(
-                "Photo preview worker: HEIC original not found for {} ({})",
-                asset.filename, asset.file_uuid
+            Ok(None) => tracing::warn!(
+                filename = asset.filename,
+                uuid = asset.file_uuid,
+                "photo preview worker: HEIC original not found"
             ),
-            Err(error) => eprintln!(
-                "Photo preview worker: failed to cache HEIC high-quality PNG for {} ({}): {}",
-                asset.filename, asset.file_uuid, error
+            Err(error) => tracing::error!(
+                filename = asset.filename,
+                uuid = asset.file_uuid,
+                %error,
+                "photo preview worker failed to cache the HEIC high-quality PNG"
             ),
         }
     }
@@ -122,10 +125,10 @@ async fn generate_for_asset(
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
                 emit_asset_changed(&event_tx, &updated, "preview_ready");
             }
-            println!(
-                "Photo preview worker: cached preview for {} at {}",
-                asset.filename,
-                path.display()
+            tracing::info!(
+                filename = asset.filename,
+                path = %path.display(),
+                "photo preview worker cached a preview"
             );
         }
         Ok(None) => {
@@ -137,9 +140,10 @@ async fn generate_for_asset(
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
                 emit_asset_changed(&event_tx, &updated, "preview_missing");
             }
-            println!(
-                "Photo preview worker: original file not found for {} ({})",
-                asset.filename, asset.file_uuid
+            tracing::warn!(
+                filename = asset.filename,
+                uuid = asset.file_uuid,
+                "photo preview worker: original file not found"
             );
         }
         Err(e) => {
@@ -147,9 +151,11 @@ async fn generate_for_asset(
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
                 emit_asset_changed(&event_tx, &updated, "preview_error");
             }
-            eprintln!(
-                "Photo preview worker: failed to cache preview for {} ({}): {}",
-                asset.filename, asset.file_uuid, e
+            tracing::error!(
+                filename = asset.filename,
+                uuid = asset.file_uuid,
+                error = %e,
+                "photo preview worker failed to cache a preview"
             );
         }
     }
@@ -193,16 +199,13 @@ pub async fn start_photo_preview_worker(
 ) {
     let worker_count = photo_preview_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
-    println!(
-        "Photo preview worker started, listening for PhotoEvents with {} workers...",
-        worker_count
-    );
+    tracing::info!(worker_count, "photo preview worker started, listening for PhotoEvents");
 
     loop {
         let event = match event_rx.recv().await {
             Ok(event) => event,
             Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                eprintln!("Photo preview worker skipped {} lagged events", skipped);
+                tracing::warn!(skipped, "photo preview worker skipped lagged events");
                 continue;
             }
             Err(broadcast::error::RecvError::Closed) => break,
@@ -238,7 +241,7 @@ pub async fn start_photo_preview_worker(
                     )
                     .await
                     {
-                        eprintln!("Photo preview worker failed for asset {}: {}", asset_id, e);
+                        tracing::error!(asset_id, error = %e, "photo preview worker failed");
                     }
                 });
             }
@@ -274,7 +277,7 @@ pub async fn start_photo_preview_worker(
                     )
                     .await
                     {
-                        eprintln!("Photo preview worker failed for ino {}: {}", ino, e);
+                        tracing::error!(ino, error = %e, "photo preview worker failed");
                     }
                 });
             }

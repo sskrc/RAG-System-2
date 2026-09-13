@@ -40,15 +40,10 @@ pub fn try_extract_uid(headers: &axum::http::HeaderMap) -> Option<u32> {
 
 pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
     try_extract_uid(headers).unwrap_or_else(|| {
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "WARN",
-                "source": "API",
-                "message": format!(
-                    "handler reached without a valid X-User-ID; acting as nobody (uid {NOBODY_UID})"
-                ),
-            })
+        tracing::warn!(
+            source = "API",
+            uid = NOBODY_UID,
+            "handler reached without a valid X-User-ID; acting as nobody"
         );
         NOBODY_UID
     })
@@ -444,17 +439,7 @@ pub fn password_rate_limited_for(link_key: &str, client_key: &str) -> Option<u64
 }
 
 pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
-    eprintln!(
-        "{}",
-        serde_json::json!({
-            "level": "ERROR",
-            "source": "API",
-            "ino": ino,
-            "uuid": uuid,
-            "path": path,
-            "message": message,
-        })
-    );
+    tracing::error!(source = "API", ino, uuid, path, "{message}");
 }
 
 #[cfg(test)]

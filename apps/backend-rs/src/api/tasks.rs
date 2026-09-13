@@ -138,7 +138,7 @@ fn record_rag_index_state(state: &super::ApiState, uuid: &str, status: &str) {
         .metadata
         .record_rag_index_state(uuid, status, inode.size, mtime_ns)
     {
-        eprintln!("Failed to record rag index state for {uuid}: {error}");
+        tracing::error!(uuid, %error, "failed to record the RAG index state");
     }
 }
 

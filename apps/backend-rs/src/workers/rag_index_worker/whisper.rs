@@ -20,10 +20,7 @@ pub(super) async fn persist_whisper_run_log(
 ) {
     let log_dir = native_log_root().join("whisper-cpp");
     if let Err(error) = fs::create_dir_all(&log_dir).await {
-        eprintln!(
-            "Failed to create whisper.cpp log directory {:?}: {}",
-            log_dir, error
-        );
+        tracing::warn!(dir = ?log_dir, %error, "failed to create the whisper.cpp log directory");
         return;
     }
 
@@ -41,10 +38,7 @@ pub(super) async fn persist_whisper_run_log(
     {
         Ok(file) => file,
         Err(error) => {
-            eprintln!(
-                "Failed to open whisper.cpp log file {:?}: {}",
-                log_path, error
-            );
+            tracing::warn!(path = ?log_path, %error, "failed to open the whisper.cpp log file");
             return;
         }
     };
@@ -83,14 +77,11 @@ pub(super) async fn persist_whisper_run_log(
     body.push('\n');
 
     if let Err(error) = file.write_all(body.as_bytes()).await {
-        eprintln!(
-            "Failed to write whisper.cpp log file {:?}: {}",
-            log_path, error
-        );
+        tracing::warn!(path = ?log_path, %error, "failed to write the whisper.cpp log file");
         return;
     }
     let _ = file.flush().await;
-    println!("whisper.cpp run log written to {}", log_path.display());
+    tracing::info!(path = %log_path.display(), "whisper.cpp run log written");
 }
 
 #[derive(Debug, Clone)]
@@ -311,9 +302,10 @@ impl WhisperRuntime {
             let mut child = match command.spawn() {
                 Ok(child) => child,
                 Err(error) => {
-                    eprintln!(
-                        "whisper-server: {} failed to start: {error}; trying next backend",
-                        candidate.display_label()
+                    tracing::warn!(
+                        candidate = %candidate.display_label(),
+                        %error,
+                        "whisper-server failed to start; trying the next backend"
                     );
                     continue;
                 }
@@ -323,9 +315,10 @@ impl WhisperRuntime {
             let mut ready = false;
             for _ in 0..240 {
                 if let Ok(Some(status)) = child.try_wait() {
-                    eprintln!(
-                        "whisper-server: {} exited during startup with {status}",
-                        candidate.display_label()
+                    tracing::warn!(
+                        candidate = %candidate.display_label(),
+                        %status,
+                        "whisper-server exited during startup"
                     );
                     break;
                 }
@@ -343,9 +336,10 @@ impl WhisperRuntime {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             if ready {
-                println!(
-                    "whisper-server ready on {base_url} ({})",
-                    candidate.display_label()
+                tracing::info!(
+                    base_url,
+                    candidate = %candidate.display_label(),
+                    "whisper-server ready"
                 );
                 return Some(WhisperServerSession {
                     child,
@@ -508,9 +502,10 @@ impl WhisperRuntime {
             let completed = match run_command_with_live_logging(&mut command, "whisper.cpp").await {
                 Ok(completed) => completed,
                 Err(error) => {
-                    eprintln!(
-                        "whisper.cpp: {} failed to start: {error}; trying next backend",
-                        candidate.display_label()
+                    tracing::warn!(
+                        candidate = %candidate.display_label(),
+                        %error,
+                        "whisper.cpp failed to start; trying the next backend"
                     );
                     errors.push(format!("{}: {error}", candidate.display_label()));
                     continue;
@@ -550,10 +545,10 @@ impl WhisperRuntime {
             } else {
                 format!("whisper.cpp exited with {}", completed.status)
             };
-            eprintln!(
-                "whisper.cpp: {} failed: {}; trying next backend",
-                candidate.display_label(),
-                detail.chars().take(300).collect::<String>()
+            tracing::warn!(
+                candidate = %candidate.display_label(),
+                detail = %detail.chars().take(300).collect::<String>(),
+                "whisper.cpp failed; trying the next backend"
             );
             errors.push(format!("{}: {detail}", candidate.display_label()));
         }
@@ -995,7 +990,7 @@ pub(super) async fn process_whisper_batch(
             _ => json!({"error": "failed to download media for transcription"}),
         };
         if let Err(error) = backend.complete_child(&task.id, &result).await {
-            eprintln!("RAG index worker failed to report whisper result: {error}");
+            tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a whisper result");
         }
     }
 }

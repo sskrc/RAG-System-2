@@ -958,11 +958,11 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
             }
         }
         if let Err(error) = tokio::fs::copy(&primary, mirror).await {
-            eprintln!(
-                "HEIC high-quality: failed to mirror {} to {}: {}",
-                primary.display(),
-                mirror.display(),
-                error
+            tracing::warn!(
+                from = %primary.display(),
+                to = %mirror.display(),
+                %error,
+                "HEIC high-quality: failed to mirror the preview"
             );
         }
     }
@@ -1031,10 +1031,10 @@ pub(crate) async fn ensure_cached_photo_preview(
     if is_heic {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&primary);
         if let Err(e) = tokio::fs::write(&marker, b"").await {
-            eprintln!(
-                "Photo preview: failed to write cache marker {}: {}",
-                marker.display(),
-                e
+            tracing::warn!(
+                marker = %marker.display(),
+                error = %e,
+                "photo preview: failed to write the cache marker"
             );
         }
     }
@@ -1045,20 +1045,20 @@ pub(crate) async fn ensure_cached_photo_preview(
         }
         if let Some(parent) = mirror.parent() {
             if let Err(e) = tokio::fs::create_dir_all(parent).await {
-                eprintln!(
-                    "Photo preview: failed to create mirror dir {}: {}",
-                    parent.display(),
-                    e
+                tracing::warn!(
+                    dir = %parent.display(),
+                    error = %e,
+                    "photo preview: failed to create the mirror dir"
                 );
                 continue;
             }
         }
         if let Err(e) = tokio::fs::copy(&primary, mirror).await {
-            eprintln!(
-                "Photo preview: failed to mirror {} to {}: {}",
-                primary.display(),
-                mirror.display(),
-                e
+            tracing::warn!(
+                from = %primary.display(),
+                to = %mirror.display(),
+                error = %e,
+                "photo preview: failed to mirror the preview"
             );
         } else if is_heic {
             let marker = crate::common::thumbnail::heic_primary_cache_marker_path(mirror);

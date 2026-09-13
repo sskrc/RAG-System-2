@@ -219,8 +219,8 @@ async fn transcribe(
         // degenerate result like a failure — kill the server so the next
         // file starts clean, and redo this file via the CLI.
         Ok(result) if transcription_looks_degenerate(&result) => {
-            eprintln!(
-                "whisper service: server output looks like a repetition loop; restarting server and using CLI fallback"
+            tracing::warn!(
+                "whisper service: server output looks like a repetition loop; restarting the server and using the CLI fallback"
             );
             if let Some(active) = session.take() {
                 active.shutdown().await;
@@ -233,8 +233,9 @@ async fn transcribe(
             {
                 Ok(cli_result) => Ok(cli_result),
                 Err(error) => {
-                    eprintln!(
-                        "whisper service: CLI fallback failed ({error}); keeping server output"
+                    tracing::warn!(
+                        %error,
+                        "whisper service: CLI fallback failed; keeping the server output"
                     );
                     Ok(result)
                 }
@@ -242,7 +243,7 @@ async fn transcribe(
         }
         Ok(result) => Ok(result),
         Err(server_error) => {
-            eprintln!("whisper service: server path failed ({server_error}); using CLI fallback");
+            tracing::warn!(error = %server_error, "whisper service: server path failed; using the CLI fallback");
             state
                 .runtime
                 .transcribe_media_file(&media_path, "upload", "media")
@@ -283,7 +284,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .and_then(|value| value.trim().parse().ok())
         .unwrap_or(8604);
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-    println!("Whisper service listening on {host}:{port}");
+    tracing::info!(host, port, "whisper service listening");
     axum::serve(listener, app).await?;
     Ok(())
 }

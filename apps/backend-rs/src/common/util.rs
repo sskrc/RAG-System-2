@@ -155,13 +155,9 @@ fn cookie_signing_secret() -> &'static [u8] {
         {
             return format!("share-cookie:{s}").into_bytes();
         }
-        eprintln!(
-            "{}",
-            serde_json::json!({
-                "level": "WARN",
-                "source": "API",
-                "message": "FS_SHARE_COOKIE_SECRET is not set; share/page password cookies use a per-process key and expire on every restart.",
-            })
+        tracing::warn!(
+            source = "API",
+            "FS_SHARE_COOKIE_SECRET is not set; share/page password cookies use a per-process key and expire on every restart."
         );
         use rand::RngCore;
         let mut bytes = [0u8; 32];

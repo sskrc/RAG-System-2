@@ -35,19 +35,19 @@ pub async fn start_rag_reconcile_worker(
     ai_processing_enabled: bool,
 ) {
     if !ai_processing_enabled {
-        println!("RAG reconcile worker disabled (AI processing is off).");
+        tracing::info!("RAG reconcile worker disabled (AI processing is off)");
         return;
     }
-    println!(
-        "RAG reconcile worker started; first pass in {}s, then every {}s.",
-        FIRST_PASS_DELAY.as_secs(),
-        PASS_INTERVAL.as_secs()
+    tracing::info!(
+        first_pass_secs = FIRST_PASS_DELAY.as_secs(),
+        interval_secs = PASS_INTERVAL.as_secs(),
+        "RAG reconcile worker started"
     );
     tokio::time::sleep(FIRST_PASS_DELAY).await;
     loop {
         let queued = reconcile_pass(metadata.as_ref(), &task_queue).await;
         if queued > 0 {
-            println!("RAG reconcile queued {queued} file(s) missed by the event bus");
+            tracing::info!(queued, "RAG reconcile queued files missed by the event bus");
         }
         tokio::time::sleep(PASS_INTERVAL).await;
     }
@@ -68,7 +68,7 @@ async fn reconcile_pass(
     let stale = match metadata.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
         Ok(stale) => stale,
         Err(error) => {
-            eprintln!("RAG reconcile could not list stale files: {error}");
+            tracing::error!(%error, "RAG reconcile could not list stale files");
             return 0;
         }
     };
@@ -110,9 +110,11 @@ async fn enqueue_index(
         }),
     };
     if let Err(error) = task_queue.enqueue(&task).await {
-        eprintln!(
-            "RAG reconcile failed to enqueue {} ({}): {}",
-            inode.name, file_uuid, error
+        tracing::error!(
+            name = inode.name,
+            uuid = file_uuid,
+            %error,
+            "RAG reconcile failed to enqueue a file"
         );
         return false;
     }

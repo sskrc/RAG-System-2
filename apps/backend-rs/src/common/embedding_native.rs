@@ -374,9 +374,10 @@ pub async fn embed_texts_with_report(
                 // dead socket must not fail the caller while local
                 // llama-embedding binaries (with their own backend fallback)
                 // are available.
-                eprintln!(
-                    "embedding-native: llama-server at {server_url} failed ({error}); \
-                     falling back to the local llama-embedding CLI"
+                tracing::warn!(
+                    server_url,
+                    %error,
+                    "llama-server failed; falling back to the local llama-embedding CLI"
                 );
                 server_error = Some(error);
             }
@@ -421,10 +422,11 @@ pub async fn embed_texts_with_report(
         {
             Ok(output) => output,
             Err(error) => {
-                eprintln!(
-                    "embedding-native: {} [{}] failed to start: {error}",
-                    selection.display_label(),
-                    selection.backend
+                tracing::warn!(
+                    selection = %selection.display_label(),
+                    backend = %selection.backend,
+                    %error,
+                    "llama-embedding failed to start"
                 );
                 errors.push(format!("{}: {error}", selection.display_label()));
                 continue;
@@ -451,7 +453,7 @@ pub async fn embed_texts_with_report(
                     format!(": {}", detail.chars().take(500).collect::<String>())
                 }
             );
-            eprintln!("embedding-native: {message}; trying next backend");
+            tracing::warn!(%message, "llama-embedding failed; trying the next backend");
             errors.push(message);
             continue;
         }
@@ -475,7 +477,7 @@ pub async fn embed_texts_with_report(
             }
             Err(error) => {
                 let message = format!("{}: {error}", selection.display_label());
-                eprintln!("embedding-native: {message}; trying next backend");
+                tracing::warn!(%message, "llama-embedding output rejected; trying the next backend");
                 errors.push(message);
             }
         }

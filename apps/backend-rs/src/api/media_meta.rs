@@ -322,7 +322,7 @@ pub async fn get_rich_metadata(
             .metadata
             .set_rich_metadata(inode.id, Some(new_meta.clone()))
         {
-            eprintln!("Failed to save updated rich metadata: {}", e);
+            tracing::error!(ino = inode.id, error = %e, "failed to save updated rich metadata");
         }
 
         if let Ok(json) = serde_json::from_str::<Value>(&new_meta) {

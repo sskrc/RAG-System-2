@@ -53,7 +53,7 @@ impl Storage {
         // Ensure directories exist
         for p in &pools {
             if let Err(e) = std::fs::create_dir_all(&p.path) {
-                eprintln!("Failed to create storage dir {}: {}", p.path, e);
+                tracing::error!(path = p.path, error = %e, "failed to create storage dir");
             }
         }
 
@@ -406,7 +406,7 @@ impl Storage {
     /// Benchmark storage pools and sort them by read latency (fastest first).
     /// This optimization ensures that subsequent reads hit the fastest drive.
     fn run_full_benchmarks(&mut self) {
-        println!("Running full storage benchmarks for performance analysis...");
+        tracing::info!("running full storage benchmarks for performance analysis");
         use rand::RngCore;
 
         let pools_snapshot = self.pools.read().clone();
@@ -429,14 +429,14 @@ impl Storage {
             {
                 Ok(f) => f,
                 Err(e) => {
-                    eprintln!("Benchmark write open failed for {}: {}", pool.path, e);
+                    tracing::warn!(pool = pool.path, error = %e, "benchmark write open failed");
                     continue;
                 }
             };
 
             for _ in 0..num_chunks {
                 if let Err(e) = file.write_all(&data) {
-                    eprintln!("Benchmark write failed for {}: {}", pool.path, e);
+                    tracing::warn!(pool = pool.path, error = %e, "benchmark write failed");
                     break;
                 }
             }
@@ -461,14 +461,14 @@ impl Storage {
             let mut file = match std::fs::File::open(&test_file) {
                 Ok(f) => f,
                 Err(e) => {
-                    eprintln!("Benchmark read open failed for {}: {}", pool.path, e);
+                    tracing::warn!(pool = pool.path, error = %e, "benchmark read open failed");
                     continue;
                 }
             };
             let mut buffer = vec![0u8; chunk_size];
             for _ in 0..num_chunks {
                 if let Err(e) = file.read_exact(&mut buffer) {
-                    eprintln!("Benchmark read failed for {}: {}", pool.path, e);
+                    tracing::warn!(pool = pool.path, error = %e, "benchmark read failed");
                     break;
                 }
             }
@@ -503,9 +503,13 @@ impl Storage {
                 rand_read_iops,
             };
 
-            println!(
-                "Pool {}: Latency {}us, SeqR {:.2} MiB/s, SeqW {:.2} MiB/s, RandR {:.2} IOPS",
-                pool.path, latency_us, seq_read_mbps, seq_write_mbps, rand_read_iops
+            tracing::info!(
+                pool = pool.path,
+                latency_us,
+                seq_read_mibps = seq_read_mbps,
+                seq_write_mibps = seq_write_mbps,
+                rand_read_iops,
+                "storage pool benchmark"
             );
 
             temporary_stats.insert(pool.path.clone(), stats);
@@ -546,7 +550,7 @@ impl Storage {
             let mut pools_lock = self.pools.write();
             *pools_lock = sorted_pools;
         }
-        println!("Storage pools sorted by performance profile.");
+        tracing::info!("storage pools sorted by performance profile");
     }
 
     /// Benchmarks the FUSE system by performing I/O on the mount point.
@@ -557,7 +561,7 @@ impl Storage {
         let filename = format!(".noscan_benchmark_{}", random_id);
         let test_file = PathBuf::from(mount_point).join(&filename);
 
-        println!("Running FUSE system benchmark at {}...", mount_point);
+        tracing::info!(mount_point, "running FUSE system benchmark");
 
         let chunk_size = 1024 * 1024; // 1MB
         let num_chunks = 128; // 128MB total (fast enough for startup)
@@ -573,14 +577,14 @@ impl Storage {
         {
             Ok(f) => f,
             Err(e) => {
-                eprintln!("FUSE benchmark write open failed: {}", e);
+                tracing::warn!(error = %e, "FUSE benchmark write open failed");
                 return;
             }
         };
 
         for _ in 0..num_chunks {
             if let Err(e) = file.write_all(&data) {
-                eprintln!("FUSE benchmark write failed: {}", e);
+                tracing::warn!(error = %e, "FUSE benchmark write failed");
                 break;
             }
         }
@@ -604,14 +608,14 @@ impl Storage {
         let mut file = match std::fs::File::open(&test_file) {
             Ok(f) => f,
             Err(e) => {
-                eprintln!("FUSE benchmark read open failed: {}", e);
+                tracing::warn!(error = %e, "FUSE benchmark read open failed");
                 return;
             }
         };
         let mut buffer = vec![0u8; chunk_size];
         for _ in 0..num_chunks {
             if let Err(e) = file.read_exact(&mut buffer) {
-                eprintln!("FUSE benchmark read failed: {}", e);
+                tracing::warn!(error = %e, "FUSE benchmark read failed");
                 break;
             }
         }
@@ -645,9 +649,12 @@ impl Storage {
             rand_read_iops,
         };
 
-        println!(
-            "FUSE Performance: Latency {}us, SeqR {:.2} MiB/s, SeqW {:.2} MiB/s, RandR {:.2} IOPS",
-            latency_us, seq_read_mbps, seq_write_mbps, rand_read_iops
+        tracing::info!(
+            latency_us,
+            seq_read_mibps = seq_read_mbps,
+            seq_write_mibps = seq_write_mbps,
+            rand_read_iops,
+            "FUSE performance"
         );
 
         {

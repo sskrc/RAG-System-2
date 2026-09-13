@@ -10,6 +10,7 @@ pub mod http;
 pub mod hwaccel;
 pub mod image_upscale;
 pub mod inode;
+pub mod logging;
 pub mod media_types;
 pub mod media_values;
 pub mod metadata;

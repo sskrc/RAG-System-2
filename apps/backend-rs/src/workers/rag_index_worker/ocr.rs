@@ -161,7 +161,7 @@ pub(super) async fn process_yomitoku_batch(
             json!({"text": "", "provider": "disabled", "device": "disabled", "warnings": []})
         };
         if let Err(error) = backend.complete_child(&task.id, &result).await {
-            eprintln!("RAG index worker failed to report yomitoku result: {error}");
+            tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a yomitoku result");
         }
     }
     if ocr_ran {

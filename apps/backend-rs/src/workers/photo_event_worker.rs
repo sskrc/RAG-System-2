@@ -47,7 +47,7 @@ pub async fn start_photo_event_worker(
     mut event_rx: broadcast::Receiver<FsEvent>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
-    println!("Photo event worker started, listening for FsEvents...");
+    tracing::info!("photo event worker started, listening for FsEvents");
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
 
     let dispatcher = tokio::spawn(async move {
@@ -58,10 +58,10 @@ pub async fn start_photo_event_worker(
             let event = match event_rx.recv().await {
                 Ok(event) => event,
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    eprintln!(
-                        "Photo event worker lagged behind the event bus; {} events dropped \
-                         (affected files are picked up by the next scan or modification)",
-                        missed
+                    tracing::warn!(
+                        missed,
+                        "photo event worker lagged behind the event bus; events dropped \
+                         (affected files are picked up by the next scan or modification)"
                     );
                     continue;
                 }
@@ -119,7 +119,7 @@ pub async fn start_photo_event_worker(
     .await;
 
     if let Err(e) = dispatcher.await {
-        eprintln!("Photo event dispatcher failed: {}", e);
+        tracing::error!(error = %e, "photo event dispatcher failed");
     }
 }
 
@@ -251,13 +251,13 @@ async fn run_photo_work_item(
             )
             .await
             {
-                eprintln!("Photo event worker failed for ino {}: {}", ino, e);
+                tracing::error!(ino, error = %e, "photo event worker failed");
             }
         }
         PhotoWorkKind::Delete => {
             let deleted_assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
             if let Err(e) = photo_store.delete_assets_by_ino(ino) {
-                eprintln!("Photo event worker failed to remove ino {}: {}", ino, e);
+                tracing::error!(ino, error = %e, "photo event worker failed to remove an ino");
             } else {
                 for asset in deleted_assets {
                     emit_photo_event(event_tx, photo_asset_deleted_event(&asset));
@@ -332,9 +332,11 @@ fn handle_directory_moved(
                 count,
             },
         ),
-        Err(e) => eprintln!(
-            "Photo event worker failed to count moved assets {} -> {}: {}",
-            old_path, new_path, e
+        Err(e) => tracing::error!(
+            old_path,
+            new_path,
+            error = %e,
+            "photo event worker failed to count moved assets"
         ),
     }
 }

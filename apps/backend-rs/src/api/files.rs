@@ -73,10 +73,7 @@ fn ensure_directory_url_uuid(state: &super::ApiState, inode_arc: &Arc<Inode>) ->
     match state.metadata.save_inode(updated.clone()) {
         Ok(()) => updated,
         Err(e) => {
-            eprintln!(
-                "Failed to persist URL UUID for directory inode {}: {}",
-                inode_arc.id, e
-            );
+            tracing::error!(ino = inode_arc.id, error = %e, "failed to persist the URL UUID for a directory inode");
             inode_arc.clone()
         }
     }
@@ -1435,10 +1432,10 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             match crate::common::thumbnail::decode_heic_primary_png(&read_path_buf, Some(512)) {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    eprintln!(
-                        "Thumbnail: failed to decode HEIC primary image {}: {}",
-                        read_path_buf.display(),
-                        error
+                    tracing::warn!(
+                        path = %read_path_buf.display(),
+                        %error,
+                        "thumbnail: failed to decode the HEIC primary image"
                     );
                     return None;
                 }
@@ -1447,10 +1444,10 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             match crate::common::thumbnail::decode_jxr_primary_png(&read_path_buf, Some(512)) {
                 Ok(bytes) => bytes,
                 Err(error) => {
-                    eprintln!(
-                        "Thumbnail: failed to decode JXR primary image {}: {}",
-                        read_path_buf.display(),
-                        error
+                    tracing::warn!(
+                        path = %read_path_buf.display(),
+                        %error,
+                        "thumbnail: failed to decode the JXR primary image"
                     );
                     return None;
                 }
@@ -1506,12 +1503,12 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 ])?;
 
                 if !fallback.status.success() || fallback.stdout.is_empty() {
-                    println!("DEBUG: ImageMagick conversion failed for {}", ext_string);
+                    tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
                     return None;
                 }
                 fallback.stdout
             } else {
-                println!("DEBUG: ImageMagick conversion failed for {}", ext_string);
+                tracing::debug!(ext = ext_string, "ImageMagick conversion failed");
                 return None;
             }
         } else if is_3d {
@@ -1710,22 +1707,19 @@ pub async fn get_file_thumbnail(
     Path(uuid): Path<String>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    println!(
-        "DEBUG: Thumbnail requested for uuid: {}, uid: {}",
-        uuid, uid
-    );
+    tracing::debug!(uuid, uid, "thumbnail requested");
 
     // 1. Get inode by UUID to check permission
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
         _ => {
-            println!("DEBUG: Inode not found for uuid: {}", uuid);
+            tracing::debug!(uuid, "inode not found");
             return StatusCode::NOT_FOUND.into_response();
         }
     };
 
     if !check_visible(&state, &inode, uid) {
-        println!("DEBUG: Permission denied for thumbnail: {}", uuid);
+        tracing::debug!(uuid, "permission denied for thumbnail");
         return StatusCode::FORBIDDEN.into_response();
     }
 
@@ -1754,7 +1748,7 @@ pub async fn get_file_thumbnail(
             if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
                 continue;
             }
-            println!("DEBUG: serving cached thumbnail for uuid: {}", uuid);
+            tracing::debug!(uuid, "serving cached thumbnail");
             let etag = tokio::fs::metadata(path).await.ok().map(|meta| {
                 let mtime = meta
                     .modified()
@@ -1814,7 +1808,7 @@ pub async fn get_file_thumbnail(
         }
     }
 
-    println!("DEBUG: cached thumbnail not ready for uuid: {}", uuid);
+    tracing::debug!(uuid, "cached thumbnail not ready");
     axum::response::Response::builder()
         .status(StatusCode::NOT_FOUND)
         .header("Cache-Control", "no-store")

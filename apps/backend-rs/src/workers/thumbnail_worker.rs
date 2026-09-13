@@ -38,9 +38,10 @@ async fn refresh_zip_metadata(
         crate::common::metadata_extractor::extract_inode_rich_metadata(&read_path, &inode.name).await
     {
         if let Err(e) = metadata.set_rich_metadata(inode.id, Some(rich_meta)) {
-            println!(
-                "Thumbnail worker: failed to update ZIP rich metadata for {}: {}",
-                inode.name, e
+            tracing::warn!(
+                name = inode.name,
+                error = %e,
+                "thumbnail worker failed to update ZIP rich metadata"
             );
         }
     }
@@ -67,7 +68,7 @@ pub(crate) async fn generate_for_inode(
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
     let Some(read_path) = storage.get_read_path(uuid) else {
-        println!("Thumbnail worker: read path not found for {}", uuid);
+        tracing::warn!(uuid, "thumbnail worker: read path not found");
         return Ok(());
     };
 
@@ -84,9 +85,10 @@ pub(crate) async fn generate_for_inode(
     remove_cached_thumbnails(&storage, uuid).await;
     let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
     else {
-        println!(
-            "Thumbnail worker: generation returned None for {} ({})",
-            inode.name, uuid
+        tracing::debug!(
+            name = inode.name,
+            uuid,
+            "thumbnail worker: generation returned nothing"
         );
         return Ok(());
     };
@@ -107,10 +109,10 @@ pub(crate) async fn generate_for_inode(
         }
     }
 
-    println!(
-        "Thumbnail worker: saved thumbnail for {} ({} bytes)",
-        inode.name,
-        thumb_data.len()
+    tracing::info!(
+        name = inode.name,
+        bytes = thumb_data.len(),
+        "thumbnail worker saved a thumbnail"
     );
     Ok(())
 }
@@ -122,16 +124,13 @@ pub async fn start_thumbnail_worker(
 ) {
     let worker_count = thumbnail_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
-    println!(
-        "Thumbnail worker started, listening for FsEvents with {} workers...",
-        worker_count
-    );
+    tracing::info!(worker_count, "thumbnail worker started, listening for FsEvents");
 
     loop {
         let event = match event_rx.recv().await {
             Ok(event) => event,
             Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                eprintln!("Thumbnail worker skipped {} lagged events", skipped);
+                tracing::warn!(skipped, "thumbnail worker skipped lagged events");
                 continue;
             }
             Err(broadcast::error::RecvError::Closed) => break,
@@ -162,7 +161,7 @@ pub async fn start_thumbnail_worker(
         tokio::spawn(async move {
             let _permit = permit;
             if let Err(e) = generate_for_inode(metadata, storage, ino).await {
-                eprintln!("Thumbnail worker failed for ino {}: {}", ino, e);
+                tracing::error!(ino, error = %e, "thumbnail worker failed");
             }
         });
     }

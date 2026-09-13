@@ -273,17 +273,6 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 ## バックエンド構造
 
-## [ ] 25. ロギングが手書き JSON の `eprintln!` / `println!` (計 217 箇所) (3-5 / 9-4)
-
-`eprintln!` 147 + `println!` 70。対して `tracing` のマクロ利用は **8 箇所**
-(09-10 時点は 392 箇所 / tracing 7 箇所)。
-`tracing` / `tracing-subscriber` は依存に入っており、`rag_index_worker` の `main` では
-`tracing_subscriber::fmt()` を初期化までしているのに、そのワーカー自身も `eprintln!` で書いている。
-
-- 方向: `tracing-subscriber` の JSON フォーマッタに寄せれば
-  手書きの `serde_json::json!({"level": ...})` を全廃できる。
-  `system.rs` / `main.rs` に残る `println!` デバッグ出力もこれで解消する。
-
 ## [~] 26. 環境変数の直接読み取りが 164 箇所 (3-7)
 
 レジストリのずれ (旧「併せて」の半分) は 2026-09-13 に解消し CI で検査するようにした

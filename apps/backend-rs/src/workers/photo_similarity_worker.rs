@@ -15,7 +15,7 @@ pub async fn start_photo_similarity_worker(
     mut queue_rx: mpsc::Receiver<PhotoSimilarityJob>,
     event_tx: broadcast::Sender<FsEvent>,
 ) {
-    println!("Photo similarity worker started, processing one asset at a time...");
+    tracing::info!("photo similarity worker started, processing one asset at a time");
     while let Some(job) = queue_rx.recv().await {
         let worker_store = photo_store.clone();
         let asset_id = job.asset_id;
@@ -25,10 +25,7 @@ pub async fn start_photo_similarity_worker(
         .await
         {
             Ok(Ok(Some(group_id))) => {
-                println!(
-                    "Photo similarity worker: refreshed asset {} into group {}",
-                    asset_id, group_id
-                );
+                tracing::info!(asset_id, group_id, "photo similarity worker refreshed an asset into a group");
                 let _ = event_tx.send(FsEvent::PhotoUpdate {
                     event: PhotoEvent::SimilarityChanged {
                         asset_id: Some(asset_id),
@@ -40,16 +37,10 @@ pub async fn start_photo_similarity_worker(
             }
             Ok(Ok(None)) => {}
             Ok(Err(e)) => {
-                eprintln!(
-                    "Photo similarity worker failed for asset {}: {}",
-                    asset_id, e
-                );
+                tracing::error!(asset_id, error = %e, "photo similarity worker failed");
             }
             Err(e) => {
-                eprintln!(
-                    "Photo similarity worker task failed for asset {}: {}",
-                    asset_id, e
-                );
+                tracing::error!(asset_id, error = %e, "photo similarity worker task failed");
             }
         }
     }

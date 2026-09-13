@@ -16,7 +16,6 @@ pub(super) async fn collect_logged_output<R>(
     reader: R,
     label: String,
     stream_name: &'static str,
-    use_stderr: bool,
 ) -> String
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
@@ -32,11 +31,10 @@ where
             text.push('\n');
         }
         text.push_str(&line);
-        if use_stderr {
-            eprintln!("[{label}][{stream_name}] {line}");
-        } else {
-            println!("[{label}][{stream_name}] {line}");
-        }
+        // Live mirror of a child process's output. Which of our own streams
+        // it was echoed on used to be a parameter; the subscriber owns that
+        // now, so the child's stream name survives as a field instead.
+        tracing::info!(label, stream = stream_name, "{line}");
     }
     text
 }
@@ -60,18 +58,8 @@ pub(super) async fn run_command_with_live_logging(
         .take()
         .ok_or_else(|| format!("{label} stderr was not captured"))?;
 
-    let stdout_task = tokio::spawn(collect_logged_output(
-        stdout,
-        label.to_string(),
-        "stdout",
-        false,
-    ));
-    let stderr_task = tokio::spawn(collect_logged_output(
-        stderr,
-        label.to_string(),
-        "stderr",
-        true,
-    ));
+    let stdout_task = tokio::spawn(collect_logged_output(stdout, label.to_string(), "stdout"));
+    let stderr_task = tokio::spawn(collect_logged_output(stderr, label.to_string(), "stderr"));
 
     let status = child
         .wait()

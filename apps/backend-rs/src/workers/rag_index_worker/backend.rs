@@ -560,9 +560,9 @@ pub(super) async fn log_index_event(
     let target = normalized_target(filename, file_uuid);
     let detail = build_index_log_detail(file_uuid, filename, path, task_id, stage, extra);
     if status == 0 {
-        println!("AI index {}: {}", action.to_lowercase(), detail);
+        tracing::info!(action = action.to_lowercase(), "AI index: {detail}");
     } else {
-        eprintln!("AI index {}: {}", action.to_lowercase(), detail);
+        tracing::error!(action = action.to_lowercase(), status, "AI index: {detail}");
     }
     backend
         .post_log(1000, action, &target, status, &detail)

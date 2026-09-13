@@ -28,9 +28,10 @@ async fn run_probe(program: &str, args: &[&str]) -> Option<std::process::Output>
         Ok(result) => result.ok(),
         // Dropping the child kills it (kill_on_drop).
         Err(_) => {
-            eprintln!(
-                "metadata extractor: {program} exceeded {}s; killed",
-                PROBE_TIMEOUT.as_secs()
+            tracing::warn!(
+                program,
+                timeout_secs = PROBE_TIMEOUT.as_secs(),
+                "metadata extractor exceeded its timeout; killed"
             );
             None
         }
