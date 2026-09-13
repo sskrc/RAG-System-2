@@ -92,7 +92,7 @@ pub async fn start_rag_event_worker(
                     tracing::warn!(
                         missed,
                         "RAG event worker lagged behind the event bus; events dropped \
-                         (affected files stay stale until their next modification)"
+                         (rag_reconcile_worker picks the affected files up on its next pass)"
                     );
                     continue;
                 }

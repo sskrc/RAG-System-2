@@ -956,13 +956,13 @@ impl MetadataStore for SqliteMetadataStore {
         &self,
         modified_before_ns: i64,
         limit: usize,
-    ) -> Result<Vec<u64>, BoxError> {
+    ) -> Result<Vec<(u64, bool)>, BoxError> {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int). A row whose recorded size
         // and mtime still match is current, whether it succeeded or failed for
         // good; anything else needs the index task run again.
         let mut stmt = conn.prepare_cached(
-            "SELECT i.ino
+            "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
                FROM inodes i
                LEFT JOIN rag_index_state r ON r.blob_id = i.blob_id
               WHERE i.kind = 0
@@ -975,12 +975,12 @@ impl MetadataStore for SqliteMetadataStore {
               LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![modified_before_ns, limit as i64], |row| {
-            row.get::<_, i64>(0)
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
         })?;
         Ok(rows
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
-            .map(|ino| ino as u64)
+            .map(|(ino, had_state)| (ino as u64, had_state))
             .collect())
     }
 

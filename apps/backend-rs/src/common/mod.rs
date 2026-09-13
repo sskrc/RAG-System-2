@@ -14,6 +14,7 @@ pub mod logging;
 pub mod media_types;
 pub mod media_values;
 pub mod metadata;
+pub mod qdrant;
 pub mod metadata_extractor;
 pub mod names;
 pub mod pe_icon;

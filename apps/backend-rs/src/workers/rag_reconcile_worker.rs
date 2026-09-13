@@ -43,43 +43,109 @@ pub async fn start_rag_reconcile_worker(
         interval_secs = PASS_INTERVAL.as_secs(),
         "RAG reconcile worker started"
     );
+    let http = reqwest::Client::new();
     tokio::time::sleep(FIRST_PASS_DELAY).await;
     loop {
-        let queued = reconcile_pass(metadata.as_ref(), &task_queue).await;
-        if queued > 0 {
-            tracing::info!(queued, "RAG reconcile queued files missed by the event bus");
+        let outcome = reconcile_pass(metadata.as_ref(), &task_queue, &http).await;
+        if outcome.queued > 0 || outcome.adopted > 0 {
+            tracing::info!(
+                queued = outcome.queued,
+                adopted = outcome.adopted,
+                "RAG reconcile pass finished"
+            );
         }
         tokio::time::sleep(PASS_INTERVAL).await;
     }
 }
 
-/// One pass. Returns how many files were queued.
+#[derive(Default)]
+struct PassOutcome {
+    /// Files handed to the index queue.
+    queued: usize,
+    /// Files that turned out to be indexed already, and were recorded as such
+    /// instead of being re-indexed.
+    adopted: usize,
+}
+
+/// One pass.
 async fn reconcile_pass(
     metadata: &(dyn MetadataStore + Send + Sync),
     task_queue: &TaskQueue,
-) -> usize {
+    http: &reqwest::Client,
+) -> PassOutcome {
     let cutoff_ns = match SystemTime::now()
         .checked_sub(SETTLE_PERIOD)
         .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
     {
         Some(duration) => duration.as_nanos() as i64,
-        None => return 0,
+        None => return PassOutcome::default(),
     };
     let stale = match metadata.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
         Ok(stale) => stale,
         Err(error) => {
             tracing::error!(%error, "RAG reconcile could not list stale files");
-            return 0;
+            return PassOutcome::default();
         }
     };
 
-    let mut queued = 0usize;
-    for ino in stale {
+    let mut outcome = PassOutcome::default();
+    for (ino, had_state) in stale {
+        // No state row means "we have no idea", not "never indexed" — which is
+        // what every file looks like the first time this runs on a deployment
+        // that was indexing long before the table existed. Re-indexing all of
+        // them would re-run whisper and every frame caption across the whole
+        // corpus, so ask the vector store first and adopt what is already
+        // there. A row that exists but disagrees with the file is a genuine
+        // re-index: the content changed after we indexed it.
+        if !had_state && adopt_if_already_indexed(metadata, http, ino).await {
+            outcome.adopted += 1;
+            continue;
+        }
         if enqueue_index(metadata, task_queue, ino).await {
-            queued += 1;
+            outcome.queued += 1;
         }
     }
-    queued
+    outcome
+}
+
+/// If the vector store already holds this file, record that and skip it.
+///
+/// Returns false when it is genuinely unindexed — and also when Qdrant cannot
+/// be reached, in which case the file is left to `enqueue_index`; a task that
+/// waits in a durable queue is the right answer while the vector store is
+/// down, and the task itself will retry.
+async fn adopt_if_already_indexed(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    http: &reqwest::Client,
+    ino: u64,
+) -> bool {
+    let Ok(Some(inode)) = metadata.get_inode(ino) else {
+        return false;
+    };
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return false;
+    };
+    match crate::common::qdrant::has_vectors_for(http, &file_uuid).await {
+        Ok(true) => {
+            let mtime_ns = inode
+                .mtime
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos() as i64;
+            if let Err(error) =
+                metadata.record_rag_index_state(&file_uuid, "ok", inode.size, mtime_ns)
+            {
+                tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
+                return false;
+            }
+            true
+        }
+        Ok(false) => false,
+        Err(error) => {
+            tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not ask Qdrant whether a file is indexed");
+            false
+        }
+    }
 }
 
 /// Queue one file, applying the same exclusions as the event path.
@@ -202,19 +268,22 @@ mod tests {
         let stale = store.list_rag_stale_inos(cutoff, 100).unwrap();
         assert_eq!(
             stale,
-            vec![10, 12],
-            "expected the unindexed and the rewritten file only"
+            vec![(10, false), (12, true)],
+            "expected the unindexed file (no state) and the rewritten one (stale state)"
         );
 
         // Once it is recorded as current, the rewritten file drops out.
         store
             .record_rag_index_state("blob-12", "ok", 5, ns(long_ago))
             .unwrap();
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![10]);
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
         store.clear_rag_index_state("blob-11").unwrap();
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![10, 11]);
+        assert_eq!(
+            store.list_rag_stale_inos(cutoff, 100).unwrap(),
+            vec![(10, false), (11, false)]
+        );
     }
 
     #[test]
@@ -224,7 +293,7 @@ mod tests {
         add_file(&store, 20, "just-written.txt", 3, now);
         add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
         let cutoff = ns(now - Duration::from_secs(600));
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![21]);
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(21, false)]);
     }
 
     #[test]
@@ -258,6 +327,6 @@ mod tests {
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
         let cutoff = ns(SystemTime::now());
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![30]);
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(30, false)]);
     }
 }

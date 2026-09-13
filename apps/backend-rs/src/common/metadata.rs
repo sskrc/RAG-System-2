@@ -278,11 +278,17 @@ pub trait MetadataStore: Send + Sync {
     /// Files whose content has never been indexed, or was indexed before its
     /// current bytes. `modified_before_ns` excludes files written moments ago,
     /// whose indexing task is most likely still in flight.
+    ///
+    /// Each entry is `(ino, had_state)`. `had_state == false` means we have no
+    /// record either way — which is every file in a deployment that predates
+    /// the table — and the caller is expected to ask the vector store before
+    /// concluding the file needs indexing. `true` means we recorded an index
+    /// and the content has changed since, so it definitely does.
     fn list_rag_stale_inos(
         &self,
         modified_before_ns: i64,
         limit: usize,
-    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<(u64, bool)>, Box<dyn std::error::Error + Send + Sync>> {
         let _ = (modified_before_ns, limit);
         Ok(Vec::new())
     }

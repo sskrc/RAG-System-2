@@ -899,8 +899,8 @@ async fn qdrant_query_points(
     limit: usize,
     filter: Option<Value>,
 ) -> Result<Vec<Value>, String> {
-    let collection = qdrant_collection_name();
-    let base_url = qdrant_url();
+    let collection = crate::common::qdrant::collection_name();
+    let base_url = crate::common::qdrant::url();
     let query_url = format!(
         "{}/collections/{}/points/query",
         base_url.trim_end_matches('/'),
@@ -948,7 +948,7 @@ async fn post_qdrant(state: &Arc<ApiState>, url: &str, body: &Value) -> Result<V
         .post(url)
         .json(body)
         .timeout(QDRANT_REQUEST_TIMEOUT);
-    if let Some(api_key) = qdrant_api_key() {
+    if let Some(api_key) = crate::common::qdrant::api_key() {
         request = request.header("api-key", api_key);
     }
     let response = request
@@ -1006,28 +1006,8 @@ fn embedding_native_model(state: &Arc<ApiState>) -> String {
         .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
 }
 
-fn qdrant_url() -> String {
-    std::env::var("QDRANT_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:6333".to_string())
-}
 
-fn qdrant_collection_name() -> String {
-    std::env::var("RAG_COLLECTION_NAME")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "rag_units_v3".to_string())
-}
 
-fn qdrant_api_key() -> Option<String> {
-    std::env::var("QDRANT_API_KEY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
 
 /// uuid → (current filename, current path) for content the caller may see;
 /// `None` records "gone or ACL-hidden". One search_rag call resolves each

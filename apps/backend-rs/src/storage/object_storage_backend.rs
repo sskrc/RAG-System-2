@@ -80,7 +80,7 @@ impl MetadataStore for ObjectStorageBackend {
         &self,
         modified_before_ns: i64,
         limit: usize,
-    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Vec<(u64, bool)>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.list_rag_stale_inos(modified_before_ns, limit)
     }
 
