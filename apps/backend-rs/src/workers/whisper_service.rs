@@ -56,7 +56,10 @@ fn check_token(state: &ServiceState, headers: &HeaderMap) -> Result<(), (StatusC
         .get("X-Internal-Token")
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if provided != expected {
+    // Constant-time like every other token check in the tree
+    // (`api::util::internal_token_matches`, ai-worker's `hmac.compare_digest`):
+    // a plain `!=` short-circuits on the first differing byte.
+    if !crate::common::util::constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
         return Err((StatusCode::FORBIDDEN, "Invalid internal token".to_string()));
     }
     Ok(())
