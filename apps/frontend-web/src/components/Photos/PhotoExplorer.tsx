@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
-import { CalendarDays, Check, ChevronDown, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { CalendarDays, Check, FolderOpen, Image as ImageIcon, GitMerge, Layers, Loader2, MapPin, Menu, RefreshCw, Search, Trash2, Users } from 'lucide-react';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { Inode } from '../../types';
@@ -14,11 +14,11 @@ import EmptyState from './EmptyState';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import InfiniteScrollSentinel from './InfiniteScrollSentinel';
 import PersonMergeModal from './PersonMergeModal';
-import PhotoDatePicker from './PhotoDatePicker';
 import PlacesView from './PlacesView';
 import { clearPlacesDetailHistory } from './placesShared';
 import MapAreaPicker from './MapAreaPicker';
-import type { GpsBoundsValue } from './MapAreaPicker';
+import PhotoFilterBar from './PhotoFilterBar';
+import type { PhotoCameraOption, PhotoFilterValues } from './PhotoFilterBar';
 import AlbumsView, { AlbumPickerModal } from './AlbumsView';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
@@ -61,17 +61,6 @@ interface PhotoSearchResponse {
 interface PhotoSummaryResponse {
   asset_count?: number;
 }
-
-interface PhotoCameraOption {
-  key: string;
-  label: string;
-  search_text: string;
-  asset_count: number;
-}
-
-type SearchPersonFilterOption =
-  | { key: 'all'; kind: 'all'; id: null; label: string; count: null; faceId: null }
-  | { key: string; kind: 'person'; id: number; label: string; count: number; faceId: number | null };
 
 type PhotoEvent =
   | {
@@ -152,21 +141,37 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [searchPeopleCandidates, setSearchPeopleCandidates] = useState<PhotoPerson[]>([]);
   const [clusters, setClusters] = useState<FaceCluster[]>([]);
   const [similarGroups, setSimilarGroups] = useState<SimilarityGroup[]>([]);
-  const [query, setQuery] = useState('');
-  const [camera, setCamera] = useState('');
   const [cameraOptions, setCameraOptions] = useState<PhotoCameraOption[]>([]);
-  const [cameraInputFocused, setCameraInputFocused] = useState(false);
-  const [personPickerOpen, setPersonPickerOpen] = useState(false);
-  const [gpsBounds, setGpsBounds] = useState<GpsBoundsValue | null>(null);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  // 絞り込みの UI は <PhotoFilterBar> に出してあるが、値はここが持つ:
+  // ペイロード生成 / SSE 差分の再判定 / イベント購読スコープが同じ値を読む。
   // 共有ギャラリーにはセマンティック検索の API ルートが無いため、AI 検索は
   // 所有者ビュー限定 (共有側は従来のテキスト検索のみ)。
-  const [aiSearch, setAiSearch] = useState(!isSharedGallery);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [selectedPersonIds, setSelectedPersonIds] = useState<number[]>([]);
-  const [personMatch, setPersonMatch] = useState<'any' | 'all'>('any');
-  const [selectedClusterId, setSelectedClusterId] = useState<number | ''>('');
+  const [filterValues, setFilterValues] = useState<PhotoFilterValues>(() => ({
+    query: '',
+    camera: '',
+    aiSearch: !isSharedGallery,
+    dateFrom: '',
+    dateTo: '',
+    gpsBounds: null,
+    selectedPersonIds: [],
+    personMatch: 'any',
+    selectedClusterId: '',
+  }));
+  const updateFilterValues = useCallback((patch: Partial<PhotoFilterValues>) => {
+    setFilterValues((current) => ({ ...current, ...patch }));
+  }, []);
+  const {
+    query,
+    camera,
+    aiSearch,
+    dateFrom,
+    dateTo,
+    gpsBounds,
+    selectedPersonIds,
+    personMatch,
+    selectedClusterId,
+  } = filterValues;
   const [activePersonId, setActivePersonId] = useState<number | null>(initialPhotoSubject.personId);
   const [activeClusterId, setActiveClusterId] = useState<number | null>(initialPhotoSubject.clusterId);
   const [personNameDraft, setPersonNameDraft] = useState('');
@@ -197,7 +202,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const lastAssetsKeyRef = useRef<string | null>(null);
   const assetsRequestSeqRef = useRef(0);
   const cameraOptionsRequestIdRef = useRef(0);
-  const personPickerRef = useRef<HTMLDivElement | null>(null);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
   const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
@@ -960,25 +964,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     setPersonNameDraft('');
   }, [activeCluster, activePerson]);
 
-  useEffect(() => {
-    if (!personPickerOpen) return undefined;
-    const closeOnPointerDown = (event: PointerEvent) => {
-      const node = personPickerRef.current;
-      if (node && !node.contains(event.target as Node)) {
-        setPersonPickerOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPersonPickerOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnPointerDown);
-    window.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnPointerDown);
-      window.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [personPickerOpen]);
-
   const assetFilterSnapshot = useMemo<AssetFilterSnapshot>(() => ({
     query: tab === 'search' && !aiSearch ? query : '',
     camera: tab === 'search' ? camera : '',
@@ -1535,399 +1520,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     );
   };
 
-  const personFilterOptions: SearchPersonFilterOption[] = [
-    { key: 'all', kind: 'all', id: null, label: t('photos.anyPerson', 'Any person'), count: null, faceId: null },
-    ...people.map((person) => ({
-      key: `person-${person.id}`,
-      kind: 'person' as const,
-      id: person.id,
-      label: visiblePhotoPersonName(person),
-      count: person.asset_count,
-      faceId: getPersonAvatarFaceId(person),
-    })),
-  ];
-  const selectedPersonFilters = personFilterOptions.filter((option) => (
-    option.kind === 'person' && selectedPersonIds.includes(option.id)
-  ));
-  const singleSelectedPerson = selectedPersonFilters.length === 1 ? selectedPersonFilters[0] : null;
-  const personFilterLabel = selectedPersonFilters.length === 0
-    ? t('photos.anyPerson', 'Any person')
-    : selectedPersonFilters.length === 1
-      ? selectedPersonFilters[0].label
-      : t('photos.search.selectedPeople', { count: selectedPersonFilters.length, defaultValue: '{{count}} people' });
-  const selectPersonFilter = (option: SearchPersonFilterOption) => {
-    if (option.kind === 'person') {
-      setSelectedPersonIds((current) => (
-        current.includes(option.id)
-          ? current.filter((id) => id !== option.id)
-          : [...current, option.id]
-      ));
-      setSelectedClusterId('');
-    } else {
-      setSelectedPersonIds([]);
-      setSelectedClusterId('');
-      setPersonPickerOpen(false);
-    }
-  };
-
-  const cameraSuggestions = useMemo(() => {
-    const needle = camera.trim().toLowerCase();
-    if (!needle) return cameraOptions;
-    return cameraOptions.filter((option) => option.search_text.toLowerCase().includes(needle));
-  }, [camera, cameraOptions]);
-  const showCameraSuggestions = cameraInputFocused;
-  const selectCameraSuggestion = (option: PhotoCameraOption) => {
-    setCamera(option.label);
-    setCameraInputFocused(false);
-  };
-
-  const filters = (
-    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: isMobile ? '12px' : '14px', borderRadius: '8px', marginBottom: '14px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '10px', alignItems: 'center' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="glass-input"
-            style={{ paddingLeft: '36px', paddingRight: isSharedGallery ? undefined : '62px' }}
-            placeholder={aiSearch
-              ? t('photos.searchPlaceholderAi', 'AI search')
-              : t('photos.searchPlaceholder', 'Search photos')}
-          />
-          {!isSharedGallery && <button
-            type="button"
-            onClick={() => {
-              setAiSearch((prev) => !prev);
-            }}
-            aria-pressed={aiSearch}
-            aria-label={t('photos.search.aiToggle', 'AI semantic search')}
-            title={t('photos.search.aiToggle', 'AI semantic search')}
-            style={{
-              position: 'absolute',
-              right: 6,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              minHeight: '30px',
-              padding: '0 9px',
-              borderRadius: '6px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              border: aiSearch ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-              background: aiSearch ? 'var(--accent-soft)' : 'var(--surface-hover)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Sparkles size={12} />
-            AI
-          </button>}
-        </div>
-        <div ref={personPickerRef} style={{ position: 'relative', minWidth: 0 }}>
-          <button
-            type="button"
-            className="glass-input"
-            onClick={() => setPersonPickerOpen((open) => !open)}
-            aria-haspopup="listbox"
-            aria-expanded={personPickerOpen}
-            style={{
-              minHeight: '43px',
-              padding: '7px 34px 7px 10px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: 'pointer',
-              textAlign: 'left',
-              position: 'relative',
-            }}
-          >
-            {!singleSelectedPerson ? (
-              <span
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: '999px',
-                  flex: '0 0 24px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'var(--surface-active)',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <Users size={14} />
-              </span>
-            ) : (
-              <FaceThumbnailAvatar faceId={singleSelectedPerson.faceId} label={singleSelectedPerson.label} size={24} apiBasePath={apiBasePath} eager />
-            )}
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {personFilterLabel}
-            </span>
-            <ChevronDown
-              size={16}
-              style={{
-                position: 'absolute',
-                right: 10,
-                top: '50%',
-                transform: `translateY(-50%) rotate(${personPickerOpen ? 180 : 0}deg)`,
-                color: 'var(--text-muted)',
-                transition: 'transform 0.16s ease',
-              }}
-            />
-          </button>
-          {personPickerOpen && (
-            <div
-              className="glass"
-              role="listbox"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 'calc(100% + 6px)',
-                zIndex: 130,
-                maxHeight: '280px',
-                overflowY: 'auto',
-                borderRadius: '8px',
-                padding: '6px',
-                border: '1px solid var(--border-color)',
-                background: 'rgba(11, 13, 22, 0.96)',
-                boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
-                backdropFilter: 'blur(18px)',
-              }}
-            >
-              {selectedPersonIds.length > 1 && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', padding: '2px 2px 7px' }}>
-                  {(['any', 'all'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setPersonMatch(mode)}
-                      aria-pressed={personMatch === mode}
-                      style={{
-                        minHeight: '34px',
-                        border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                        borderRadius: '6px',
-                        background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        fontSize: '11px',
-                        fontWeight: 800,
-                      }}
-                    >
-                      {mode === 'any'
-                        ? t('photos.search.matchAny', 'Any (OR)')
-                        : t('photos.search.matchAll', 'All together (AND)')}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {personFilterOptions.map((option) => {
-                const selected = option.kind === 'all'
-                  ? selectedPersonIds.length === 0
-                  : selectedPersonIds.includes(option.id);
-                return (
-                  <button
-                    key={option.key}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    className="photo-picker-option"
-                    onClick={() => selectPersonFilter(option)}
-                    style={{
-                      width: '100%',
-                      minHeight: '40px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '9px',
-                      padding: '7px 9px',
-                      border: 'none',
-                      borderRadius: '6px',
-                      background: selected ? 'var(--accent-soft)' : 'transparent',
-                      color: 'var(--text-primary)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    {option.kind === 'all' ? (
-                      <span
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: '999px',
-                          flex: '0 0 28px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          background: 'var(--surface-active)',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        <Users size={15} />
-                      </span>
-                    ) : (
-                      <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} apiBasePath={apiBasePath} eager />
-                    )}
-                    <span style={{ minWidth: 0, flex: 1 }}>
-                      <span style={{ display: 'block', fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {option.label}
-                      </span>
-                      {option.count !== null && (
-                        <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '11px' }}>
-                          {t('photos.personView.photosCount', { count: option.count, defaultValue: '{{count}} photos' })}
-                        </span>
-                      )}
-                    </span>
-                    {selected && <Check size={14} style={{ flex: '0 0 auto', color: 'var(--accent-primary)' }} />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        <div style={{ position: 'relative', minWidth: 0 }}>
-          <input
-            value={camera}
-            onChange={(e) => {
-              setCamera(e.target.value);
-              setCameraInputFocused(true);
-            }}
-            onFocus={() => setCameraInputFocused(true)}
-            onBlur={() => setCameraInputFocused(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setCameraInputFocused(false);
-                return;
-              }
-              if (e.key === 'Enter' && camera.trim().length > 0 && showCameraSuggestions && cameraSuggestions.length > 0) {
-                e.preventDefault();
-                setCamera(cameraSuggestions[0].label);
-                setCameraInputFocused(false);
-              }
-            }}
-            className="glass-input"
-            placeholder={t('photos.cameraPlaceholder', 'Camera')}
-            autoComplete="off"
-          />
-          {showCameraSuggestions && (
-            <div
-              className="glass"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 'calc(100% + 6px)',
-                zIndex: 120,
-                maxHeight: 'min(420px, 56vh)',
-                overflowY: 'auto',
-                borderRadius: '8px',
-                padding: '6px',
-                border: '1px solid var(--border-color)',
-                background: 'rgba(11, 13, 22, 0.96)',
-                boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
-                backdropFilter: 'blur(18px)',
-              }}
-            >
-              {cameraSuggestions.length === 0 ? (
-                <div
-                  style={{
-                    minHeight: '72px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '12px',
-                    color: 'var(--text-muted)',
-                    fontSize: '12px',
-                  }}
-                >
-                  {t('photos.empty.noCameraMatches', 'No matching cameras')}
-                </div>
-              ) : (
-                cameraSuggestions.map((option) => {
-                  return (
-                    <button
-                      key={option.key}
-                      type="button"
-                      className="photo-picker-option"
-                      onPointerDown={(event) => {
-                        event.preventDefault();
-                        selectCameraSuggestion(option);
-                      }}
-                      onClick={() => selectCameraSuggestion(option)}
-                      style={{
-                        width: '100%',
-                        minHeight: '44px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 10px',
-                        border: 'none',
-                        borderRadius: '8px',
-                        background: 'transparent',
-                        color: 'var(--text-primary)',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px', fontWeight: 700 }}>
-                        {option.label}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setMapPickerOpen(true)}
-          aria-pressed={!!gpsBounds}
-          title={gpsBounds
-            ? `${t('photos.mapFilter.active', 'Map area filter active')} (${gpsBounds.min_lat.toFixed(2)}, ${gpsBounds.min_lon.toFixed(2)}) – (${gpsBounds.max_lat.toFixed(2)}, ${gpsBounds.max_lon.toFixed(2)})`
-            : t('photos.mapFilter.button', 'Filter by map area')}
-          className="glass-input"
-          style={{
-            minHeight: '43px',
-            minWidth: 0,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-            textAlign: 'left',
-            border: gpsBounds ? '1px solid var(--accent-primary)' : undefined,
-            background: gpsBounds ? 'var(--accent-soft)' : undefined,
-            color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
-          }}
-        >
-          <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'rgba(165,180,252,0.95)' : 'var(--text-muted)' }} />
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {gpsBounds
-              ? t('photos.mapFilter.active', 'Map area filter active')
-              : t('photos.mapFilter.placeholder', 'Location (pick on map)')}
-          </span>
-        </button>
-        <PhotoDatePicker value={dateFrom} onChange={setDateFrom} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <PhotoDatePicker value={dateTo} onChange={setDateTo} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
-          {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
-            <button
-              onClick={() => { setQuery(''); setCamera(''); setGpsBounds(null); setDateFrom(''); setDateTo(''); setSelectedPersonIds([]); setPersonMatch('any'); setSelectedClusterId(''); }}
-              className="glass"
-              aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
-              title={t('photos.buttons.clearFilters', 'Clear filters')}
-              style={{ width: '42px', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer' }}
-            >
-              <X size={16} />
-            </button>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-
   if (activeFocusPerson) {
     const activePerson = activeFocusPerson;
     const activePersonName = visiblePhotoPersonName(activePerson);
@@ -2117,7 +1709,19 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             touchAction: 'pan-y',
           }}
         >
-          {tab === 'search' && filters}
+          {tab === 'search' && (
+            <PhotoFilterBar
+              values={filterValues}
+              onChange={updateFilterValues}
+              people={people}
+              cameraOptions={cameraOptions}
+              getAvatarFaceId={getPersonAvatarFaceId}
+              apiBasePath={apiBasePath}
+              isMobile={isMobile}
+              isSharedGallery={isSharedGallery}
+              onOpenMapPicker={() => setMapPickerOpen(true)}
+            />
+          )}
 
           {tab === 'albums' && !isSharedGallery && (
             <AlbumsView
@@ -2298,11 +1902,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         isMobile={isMobile}
         apiBasePath={apiBasePath}
         onApply={(next) => {
-          setGpsBounds(next);
+          updateFilterValues({ gpsBounds: next });
           setMapPickerOpen(false);
         }}
         onClear={() => {
-          setGpsBounds(null);
+          updateFilterValues({ gpsBounds: null });
           setMapPickerOpen(false);
         }}
         onClose={() => setMapPickerOpen(false)}
