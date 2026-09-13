@@ -1,0 +1,102 @@
+# 最小の CI (docs/problem/remaining.md 30)。
+# - backend : cargo build --locked / cargo test --lib / cargo clippy (警告 156 件を潰すまで non-fatal)
+# - frontend: pnpm lint / pnpm test / tsc -b
+#             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
+#              に依存するため CI では型検査のみ)
+# - audit   : cargo audit / pnpm audit --prod (remaining.md 17 の既知脆弱性を潰すまで non-fatal)
+# cargo fmt --check は現状クリーンでないため載せていない。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  backend:
+    name: backend (cargo)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend-rs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries
+        # ldap3 -> native-tls -> openssl-sys が libssl-dev と pkg-config を要求する。
+        # fuser は default-features=false (libfuse 非依存)、rusqlite は bundled、
+        # unrar_sys / bzip2-sys / zstd-sys は cc で同梱ソースをビルドするため他は不要。
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/backend-rs
+      - name: cargo build
+        run: cargo build --locked
+      - name: cargo test --lib
+        run: cargo test --lib --locked
+      - name: cargo clippy (non-fatal)
+        # 既存の警告 156 件 (remaining.md 30) を解消するまでは失敗にしない。
+        continue-on-error: true
+        run: cargo clippy --no-deps --locked -- -D warnings
+
+  frontend:
+    name: frontend (pnpm)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        # pnpm のバージョンは package.json の packageManager (pnpm@10.30.1) から取る
+        with:
+          package_json_file: apps/frontend-web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/frontend-web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - name: tsc -b (type check; pnpm build の前半と同じ)
+        run: pnpm exec tsc -b
+
+  audit:
+    name: audit (cargo audit / pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit (non-fatal)
+        # remaining.md 17 の既知脆弱性を潰すまでは失敗にしない。scripts/audit-deps.sh と同じコマンド。
+        continue-on-error: true
+        working-directory: apps/backend-rs
+        run: cargo audit
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/frontend-web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: pnpm audit --prod (non-fatal)
+        continue-on-error: true
+        working-directory: apps/frontend-web
+        run: pnpm audit --prod --audit-level high
