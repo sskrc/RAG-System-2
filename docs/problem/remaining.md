@@ -10,7 +10,7 @@
 
 | 節 | 項目 | 由来 |
 | --- | --- | --- |
-| [VFS](#vfs) | 1〜4 (残 1・3・4) | `vfs-fsevent-audit.md` ほか (削除済み) |
+| [VFS](#vfs) | 1〜4 (残 3・4) | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 (残 5〜8) | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
@@ -32,28 +32,6 @@
 ここには**実装後も残っている問題だけ**を書く。
 
 ---
-
-## [ ] 1. ミラーリング: FUSE / SMB 経由の書き込みが 1 プールにしか行かない ★
-
-[`object_storage_backend.rs:289-302`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L289-L302) の
-`open()` は、書き込みオープンでは `get_existing_paths(uuid)[0]`、新規ファイルでは
-`allocate_write_paths(uuid).first()` と **1 パスしか開かない**。
-一方 `truncate`（[:518-533](../../apps/backend-rs/src/storage/object_storage_backend.rs#L518-L533)）、
-`import_file`（[:440-452](../../apps/backend-rs/src/storage/object_storage_backend.rs#L440-L452)）、
-`replace_file_contents` は**全ミラーに書く**。経路によってミラー状態が食い違う。
-
-ミラーを埋めるはずの [`rebuild_worker.rs`](../../apps/backend-rs/src/workers/rebuild_worker.rs) は
-`main.rs` から起動されていない（呼び出し元なし。blob 走査は `list_blob_ids` に直してあるので
-配線すれば動く）。
-
-- 影響: ミラーグループを組んでいても、FUSE / SMB で作ったファイルは 1 プールにしか無く、
-  そのプールを失うと消える。読み取り（`get_read_path`）は最初に見つかった実体を返すので、
-  片側だけ更新された後はプール順序次第で古い内容を返しうる。
-- 方向: (a) `open()` が返す `BackendFile` を全ミラーへファンアウトする実装にする
-  （FUSE 単一スレッドで書き込みコストが N 倍）か、(b) 書き込みは 1 パスのまま
-  `release` の `FileModified` を契機に他ミラーへ非同期コピーする（rebuild_worker を
-  イベント駆動で配線）。現行の FsEvent 駆動設計に合うのは (b)。
-- 検証: 2 プール 1 グループの構成で `cp` → 両プールに実体があるか、片方を消して読めるか。
 
 ## [ ] 3. イベント取りこぼし後の再同期手段がない（RAG）
 
@@ -292,6 +270,9 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 - [ ] **8-4 / 8-5** systemd ハードニング / Caddy セキュリティヘッダ —
       次回 `async-setup.sh` 実行後にサービス起動と Caddy の検証
 - [ ] **5-5** セッション Cookie の期限・世代 — デプロイ直後の全員再ログインを確認
+- [ ] **ミラー同期** — 2 プール 1 グループの構成で FUSE 越しに `cp` し、両プールに同じ実体が
+      できること / 片方を消しても読めること。ユニットテスト (`rebuild_worker`) は実ファイルで
+      同期関数を確認済みだが、実マウントでのイベント発火は見ていない
 - 運用メモ: 新しい秘密 `FS_SHARE_COOKIE_SECRET` は次回セットアップで自動生成される。
   それまでは共有 / 公開ページのパスワード Cookie がバックエンド再起動で失効する (WARN ログで通知)。
 

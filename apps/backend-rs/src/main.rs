@@ -641,6 +641,9 @@ fn main() {
     let api_rag_event_task_queue = task_queue.clone();
     let api_rag_event_rx = event_tx.subscribe();
     let api_rag_event_ai_enabled = config.ai_processing_enabled.unwrap_or(false);
+    let api_mirror_metadata = metadata_store.clone();
+    let api_mirror_storage = storage.clone();
+    let api_mirror_rx = event_tx.subscribe();
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
@@ -692,6 +695,13 @@ fn main() {
                 api_rag_event_rx,
                 api_rag_event_ai_enabled,
             ));
+            // FUSE / SMB writes reach one pool of a mirror group; this copies
+            // them to the rest (docs/problem/remaining.md 1).
+            fs::workers::rebuild_worker::start_rebuild_worker(
+                api_mirror_metadata,
+                api_mirror_storage,
+                api_mirror_rx,
+            );
             fs::api::photos::spawn_place_geocode_backfill(
                 api_geocode_store,
                 api_geocode_config_store,
