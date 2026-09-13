@@ -127,6 +127,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#f3f4f6' }}>
+            {/* no-sandbox: Collabora Online's editor (WOPI postMessage, clipboard, dialogs, print/download) does not run sandboxed. docs/problem/remaining.md 21. */}
             <iframe
                 src={iframeUrl}
                 style={{

@@ -93,6 +93,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
         );
     }
 
+    // no-sandbox: Chrome refuses to instantiate its PDF viewer inside a sandboxed frame — with any `sandbox` value, allow-same-origin included, the frame shows the blocked-document placeholder instead (measured with Chrome 139, 2026-09-13). The built-in viewer is isolated by the browser itself. docs/problem/remaining.md 21.
     return <iframe src={pdfUrl} title={filename} style={{ width: '100%', height: '100%', border: 'none', background: '#333' }} />;
 };
 

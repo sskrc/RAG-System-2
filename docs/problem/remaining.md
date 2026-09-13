@@ -473,14 +473,19 @@ HTML に埋めるので、リンクを SNS に貼っただけでクローラに�
 `Nonce` は使っているが `set_pkce_challenge` / `PkceCodeVerifier` がない。
 confidential client (client_secret あり) なので必須ではないが、認可コード横取りへの多層防御として推奨。
 
-## [ ] 21. `sandbox` なしの iframe が 11 箇所 (B-10)
+## [x] ✅ 21. `sandbox` なしの iframe が 11 箇所 (B-10)
+
+> ✅ 2026-09-13: EmulatorJS 2 箇所に `sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"` + `allow="autoplay; gamepad; fullscreen"` (ヘッドレス Chrome で sandbox 有無ともコアが起動することを確認)、外部サイト 2 箇所 (`MediaInfoSheet` の OSM 埋め込み / `DrawioPreview`) に `sandbox` + `referrerPolicy="no-referrer"`。PDF 3 箇所は計測の結果 `sandbox` 不可 (下記)、Collabora / Scratch は設計上不可 — この 5 箇所は直前行の `// no-sandbox:` コメントで理由を明記し、`iframeSandbox.test.ts` で全 iframe を固定。
 
 重要度: 低。2026-09-12 の実測で iframe は 20 箇所、うち `sandbox` 付きは 9 箇所。
+**2026-09-13: 20 箇所のうち `sandbox` 付き 15 / 理由付きで無し 5** (PDF 3 + Collabora + Scratch)。
+`Viewers/__tests__/iframeSandbox.test.ts` が「`sandbox` があるか、直前行に `no-sandbox:` の理由があるか」を
+全 `<iframe>` に対して固定している (理由付き 5 件のファイル一覧も明示的に列挙)。
 
 | 箇所 | 中身 | 評価 |
 | --- | --- | --- |
 | `FullPreviewOverlay.tsx:1804,1821` | `/emulator.html?rom=...` (EmulatorJS) | 同一オリジンで大きな JS を走らせる。ROM はデータなので直接の XSS ではない |
-| `PdfPreview.tsx:62` / `AiPdfPreview.tsx:96` / `EmbeddedImagePreview.tsx:156` | ユーザーの PDF | ブラウザ内蔵 PDF ビューアは別途サンドボックス済み |
+| `PdfPreview.tsx:62` / `AiPdfPreview.tsx:96` / `EmbeddedImagePreview.tsx:156` | ユーザーの PDF | ブラウザ内蔵 PDF ビューアは別途サンドボックス済み。**`sandbox` を付けると Chrome はビューアを起動しない** (`allow-scripts allow-same-origin` を含むどの値でも「ブロックされた文書」のプレースホルダになる。Chrome 139 でヘッドレス計測、2026-09-13)。`no-sandbox:` 理由コメントで据え置き |
 | `MediaInfoSheet.tsx` / `DrawioPreview.tsx` | 外部サイト | 上の 18 (外部サービスへの送信) 参照 |
 | `DocumentPreview.tsx` / `ScratchPreview.tsx:283` | Collabora / 同梱 scratch-gui | 機能上サンドボックス不可 |
 

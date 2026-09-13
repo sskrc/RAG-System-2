@@ -477,6 +477,8 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                             filter: 'saturate(0.92) contrast(0.98)',
                         }}
                         loading="lazy"
+                        sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                        referrerPolicy="no-referrer"
                         onLoad={() => setLoadFailed(false)}
                         onError={() => setLoadFailed(true)}
                     />

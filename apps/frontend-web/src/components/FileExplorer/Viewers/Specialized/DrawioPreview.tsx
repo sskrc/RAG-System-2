@@ -151,6 +151,12 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
                         border: 'none'
                     }}
                     title={filename}
+                    // The editor talks to us over postMessage, which works under
+                    // sandbox as long as scripts run and it keeps its origin
+                    // (`evt.origin` above is what we check). Downloads and modals
+                    // cover its Export dialogs.
+                    sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads allow-modals"
+                    referrerPolicy="no-referrer"
                 />
             )}
         </div>

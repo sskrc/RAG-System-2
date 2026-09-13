@@ -1801,7 +1801,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 if (shouldUseEmulator) {
                                                     return (
                                                         <div style={{ width: '100%', height: '100%', background: '#000' }}>
-                                                            <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} allow="autoplay; gamepad" />
+                                                            <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
                                                         </div>
                                                     );
                                                 }
@@ -1818,7 +1818,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             if (shouldUseEmulator) {
                                                 return (
                                                     <div style={{ width: '100%', height: '100%', background: '#000' }}>
-                                                        <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} allow="autoplay; gamepad" />
+                                                        <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
                                                     </div>
                                                 );
                                             }
