@@ -26,6 +26,52 @@
 <body>
     <div id="game" style="width: 100%; height: 100%;"></div>
     <script>
+        // EmulatorJS is vendored under public/emulatorjs (web-assets.manifest.json,
+        // fetched by `scripts/web-assets-dist.sh ensure`). The runtime, its cores and
+        // its localization all load from this origin, so opening a ROM sends nothing
+        // off-site. EJS_CDN_FALLBACK re-introduces cdn.emulatorjs.org as a second
+        // try when the local copy is missing; it is off so a half-installed server
+        // fails visibly instead of quietly depending on a third party.
+        const EJS_LOCAL_DATA = '/emulatorjs/data/';
+        const EJS_CDN_DATA = 'https://cdn.emulatorjs.org/stable/data/';
+        const EJS_CDN_FALLBACK = false;
+
+        // The library reaches for the CDN on its own in two places that
+        // EJS_pathtodata does not cover, so the switch above is enforced on the
+        // transports rather than trusted to it:
+        //   - data/src/emulator.js checkForUpdates() GETs
+        //     cdn.emulatorjs.org/stable/data/version.json on every boot served
+        //     from localhost / 127.0.0.1 (i.e. every developer run)
+        //   - the same file re-tries a core that 404s locally against
+        //     cdn.emulatorjs.org/<version>/data/cores/, which its own comment
+        //     calls an unsupported failsafe
+        // Both are blocked while the fallback is off, so a missing core surfaces
+        // as "Error downloading core" instead of a silent third-party download.
+        if (!EJS_CDN_FALLBACK) {
+            const isCdn = (url) => {
+                try {
+                    return new URL(url, window.location.href).hostname === 'cdn.emulatorjs.org';
+                } catch (err) {
+                    return false;
+                }
+            };
+            const blocked = (url) => {
+                console.warn('EmulatorJS: blocked a request to the EmulatorJS CDN:', String(url));
+                return new Error('EmulatorJS CDN requests are disabled (EJS_CDN_FALLBACK is false)');
+            };
+            const nativeFetch = window.fetch.bind(window);
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : (input && input.url);
+                if (isCdn(url)) return Promise.reject(blocked(url));
+                return nativeFetch(input, init);
+            };
+            const nativeOpen = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+                if (isCdn(url)) throw blocked(url);
+                return nativeOpen.call(this, method, url, ...rest);
+            };
+        }
+
         const params = new URLSearchParams(window.location.search);
         const romUrl = params.get('rom');
         const requestedSystem = params.get('system');
@@ -71,7 +117,7 @@
             EJS_player = '#game';
             EJS_core = system;
             EJS_gameUrl = romUrl;
-            EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+            EJS_pathtodata = EJS_LOCAL_DATA;
             EJS_startOnLoaded = true;
             EJS_disableAutoLang = true;
             EJS_language = language;
@@ -85,9 +131,29 @@
             window.EJS_settings = {
                 // Add any default settings here if needed
             };
+
+            const showRuntimeMissing = () => {
+                document.body.innerHTML = '<div style="color:white;text-align:center;padding:20px;">'
+                    + 'EmulatorJS runtime is not installed on this server (public/emulatorjs). '
+                    + 'Run <code>scripts/web-assets-dist.sh ensure</code>.</div>';
+            };
+            const loadRuntime = (base, onError) => {
+                const script = document.createElement('script');
+                script.src = base + 'loader.js';
+                script.onerror = onError;
+                document.body.appendChild(script);
+            };
+            loadRuntime(EJS_LOCAL_DATA, () => {
+                if (!EJS_CDN_FALLBACK) {
+                    showRuntimeMissing();
+                    return;
+                }
+                console.warn('EmulatorJS: local runtime missing, falling back to', EJS_CDN_DATA);
+                EJS_pathtodata = EJS_CDN_DATA;
+                loadRuntime(EJS_CDN_DATA, showRuntimeMissing);
+            });
         }
     </script>
-    <script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script>
 </body>
 
 </html>

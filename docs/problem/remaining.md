@@ -337,7 +337,10 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 ここには**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため) を残す。
 
 **到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 260 warning (全て `no-explicit-any`、baseline 55 ファイル内) ・ `pnpm test` 24 files /
-375 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
+375 tests 全パス ・ 外部 CDN 実行時依存 0 (EmulatorJS だけは 2026-09-13 まで実行時に
+`cdn.emulatorjs.org` を読んでいた。`public/emulator.html` を vendoring 済みの
+`public/emulatorjs/` に向け、ライブラリ自身が持つ CDN 経路 2 つも同ファイルで遮断した) ・
+`/api/` リテラル / `axios` 直 import / 生 `fetch` 0
 (ESLint で禁止) ・ 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
 `style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは 0 (上の 28)。
 
