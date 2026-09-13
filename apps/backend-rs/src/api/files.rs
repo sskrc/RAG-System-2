@@ -959,8 +959,9 @@ pub async fn list_archive_contents(
                 });
             }
         } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-            let reader = sevenz_rust::SevenZReader::open(&path, sevenz_rust::Password::empty())
-                .map_err(|e| e.to_string())?;
+            let reader =
+                sevenz_rust2::ArchiveReader::open(&path, sevenz_rust2::Password::empty())
+                    .map_err(|e| e.to_string())?;
             let archive = reader.archive();
             for entry in &archive.files {
                 entries.push(ArchiveEntry {
@@ -2963,7 +2964,7 @@ pub async fn get_archive_file_content(
         } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
             let mut buf: Option<Result<Vec<u8>, String>> = None;
             let mut reader =
-                sevenz_rust::SevenZReader::open(&physical_path, sevenz_rust::Password::empty())
+                sevenz_rust2::ArchiveReader::open(&physical_path, sevenz_rust2::Password::empty())
                     .map_err(|e| e.to_string())?;
             reader
                 .for_each_entries(|entry, reader| {
@@ -3040,5 +3041,82 @@ pub async fn get_archive_file_content(
             }
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod sevenz_reader_tests {
+    /// The 7z reader moved from the unmaintained `sevenz-rust` to
+    /// `sevenz-rust2` (remaining.md 17). Both call sites in this file open an
+    /// `ArchiveReader` and then either walk `archive().files` or stream one
+    /// entry with `for_each_entries`, so exercise exactly that against an
+    /// archive built by the real 7z tool. Skipped where `7z` is absent.
+    #[test]
+    fn lists_and_reads_a_real_archive() {
+        let have_7z = std::process::Command::new("7z")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok();
+        if !have_7z {
+            eprintln!("skipping: 7z is not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "rag-7z-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("hello.txt"), b"hello seven zip").unwrap();
+        std::fs::write(dir.join("nested.txt"), b"nested entry").unwrap();
+        let archive = dir.join("sample.7z");
+        let built = std::process::Command::new("7z")
+            .args(["a", "-bso0", "-bsp0"])
+            .arg(&archive)
+            .arg(dir.join("hello.txt"))
+            .arg(dir.join("nested.txt"))
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        assert!(built, "7z failed to build the fixture");
+
+        let reader =
+            sevenz_rust2::ArchiveReader::open(&archive, sevenz_rust2::Password::empty()).unwrap();
+        let names: Vec<String> = reader
+            .archive()
+            .files
+            .iter()
+            .map(|entry| entry.name().to_string())
+            .collect();
+        assert!(
+            names.iter().any(|name| name.ends_with("hello.txt")),
+            "listing missed hello.txt: {names:?}"
+        );
+        assert!(
+            names.iter().any(|name| name.ends_with("nested.txt")),
+            "listing missed nested.txt: {names:?}"
+        );
+
+        let target = names
+            .iter()
+            .find(|name| name.ends_with("hello.txt"))
+            .cloned()
+            .unwrap();
+        let mut body = Vec::new();
+        let mut reader =
+            sevenz_rust2::ArchiveReader::open(&archive, sevenz_rust2::Password::empty()).unwrap();
+        reader
+            .for_each_entries(|entry, entry_reader| {
+                if entry.name() == target {
+                    entry_reader.read_to_end(&mut body).unwrap();
+                    Ok(false)
+                } else {
+                    Ok(true)
+                }
+            })
+            .unwrap();
+        assert_eq!(body, b"hello seven zip");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

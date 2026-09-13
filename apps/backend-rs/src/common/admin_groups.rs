@@ -64,14 +64,41 @@ impl GroupAdminResolver {
         let Some(user) = users::get_user_by_uid(uid) else {
             return false;
         };
-        let Some(groups) = users::get_user_groups(user.name(), user.primary_group_id()) else {
+        let primary_gid = user.primary_group_id();
+        let Some(groups) = users::get_user_groups(user.name(), primary_gid) else {
             return false;
         };
         groups.iter().any(|group| {
             let name = group.name().to_string_lossy().to_ascii_lowercase();
-            self.admin_groups.iter().any(|admin| admin == &name)
+            if !self.admin_groups.iter().any(|admin| admin == &name) {
+                return false;
+            }
+            confirm_membership(group.gid(), primary_gid, user.name())
         })
     }
+}
+
+/// Re-check one membership against the group's own entry.
+///
+/// `users` 0.11 appends `root` to every listing it returns
+/// (RUSTSEC-2025-0040, no fixed release), so a deployment that names `root`
+/// in `FS_OIDC_ADMIN_ROLES` would otherwise hand admin to every account. The
+/// listing is still how we discover candidate groups — it is the only call
+/// that understands NSS/SSSD name resolution — but a hit is confirmed by
+/// looking the group up by gid and checking the member list, which the bug
+/// does not touch. Cheap: it runs only for groups already named as admin.
+fn confirm_membership(gid: u32, primary_gid: u32, username: &std::ffi::OsStr) -> bool {
+    if gid == primary_gid {
+        return true;
+    }
+    use users::os::unix::GroupExt;
+    let Some(group) = users::get_group_by_gid(gid) else {
+        return false;
+    };
+    group
+        .members()
+        .iter()
+        .any(|member: &std::ffi::OsString| member.as_os_str() == username)
 }
 
 /// Process-wide resolver instance (the group list is env-derived and static).

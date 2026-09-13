@@ -85,9 +85,10 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - name: cargo audit (non-fatal)
-        # remaining.md 17 の既知脆弱性を潰すまでは失敗にしない。scripts/audit-deps.sh と同じコマンド。
-        continue-on-error: true
+      - name: cargo audit
+        # 修正版のある脆弱性は 0 件にしてあるので、これは失敗させる。
+        # 修正版が無いものだけ apps/backend-rs/.cargo/audit.toml に理由付きで
+        # 除外してある (scripts/audit-deps.sh と同じコマンド)。
         working-directory: apps/backend-rs
         run: cargo audit
       - uses: pnpm/action-setup@v4

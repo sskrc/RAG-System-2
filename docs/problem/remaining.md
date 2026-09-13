@@ -264,17 +264,22 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
   `rag_index_worker` は明示的に `X-User-ID: 0` を送っている
   ([`backend.rs:76`](../../apps/backend-rs/src/workers/rag_index_worker/backend.rs#L76))。
 
-## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
+## [~] 17. フロントの推移依存に残る既知脆弱性 (B-11 / 8-3)
 
-重要度: 低〜中。**フロント分は 2026-09-13 に完了** (commit `ce141a3`: `axios` 1.20.0 / `js-yaml` 4.3.2 /
-`mermaid` 11.17.2。`pnpm audit --prod` は critical 1 / high 57 / moderate 59 / low 7 → critical 1 / high 50 /
-moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系などの推移依存で、実行時依存の直接更新では下がらない)。
+重要度: 低。**Rust 側は 2026-09-13 に完了** — `cargo audit` を導入し、修正版のある脆弱性を 0 件にした
+(crossbeam-epoch 0.9.21 / quinn-proto 0.11.17 へ更新、`sevenz-rust` 0.6 → 維持されている
+`sevenz-rust2` 0.22 へ移行)。修正版の無い 2 件だけ理由付きで
+[`apps/backend-rs/.cargo/audit.toml`](../../apps/backend-rs/.cargo/audit.toml) に除外してあり、
+CI の cargo audit ジョブは失敗扱い (新規混入を止める)。
 
-**残作業は Rust 側**: `cargo audit` は**未インストールで一度も走っていない** (2026-09-12 再確認)。
-目視で気になるもの: `sevenz-rust 0.6` (メンテ終了、`sevenz-rust2` へ移行推奨)、`bzip2 0.4`、`rand 0.8` 系。
+**残り**: `pnpm audit --prod` が critical 1 / high 50 / moderate 42 / low 7。
+実行時依存の直接更新 (axios / js-yaml / mermaid) は済んでいて、残りは
+monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移依存**なので、
+親パッケージが上がるまで下がらない。
 
-- 方向: `cargo install cargo-audit && cargo audit` と `pnpm audit --prod` を `scripts/` に入れ、
-  下の 30 (CI がない) で回す。
+- 方向: 親パッケージの更新を待つか、`pnpm.overrides` で個別に上書きして動作確認する。
+  後者はビューア (Monaco / WebTorrent) の実機確認とセットでないと判断できない。
+  CI の pnpm audit ジョブは当面 `continue-on-error: true` のまま。
 
 ---
 
