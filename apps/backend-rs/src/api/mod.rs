@@ -822,7 +822,13 @@ pub async fn start_api_server(
     let listener = TcpListener::bind(&addr).await?;
     println!("Core API Server listening on {}", addr);
 
-    axum::serve(listener, app).await?;
+    // `ConnectInfo` gives `auth_middleware` the TCP peer for the internal
+    // token's source check.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
@@ -1125,8 +1131,32 @@ pub async fn auth_middleware(
         }
     };
 
-    // Internal token shortcut (for worker / trusted backend callers)
+    // Internal token shortcut (for worker / trusted backend callers). The
+    // token lets the caller choose `X-User-ID`, so it is only honoured from a
+    // trusted network position: not through the reverse proxy, not from a
+    // public peer (remaining.md 12). A token presented from anywhere else is
+    // refused outright rather than downgraded — a legitimate browser session
+    // never sends this header.
     if util::internal_token_matches(req.headers(), &state) {
+        let peer = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0.ip());
+        if let Err(reason) = util::internal_caller_check(req.headers(), peer) {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "level": "WARN",
+                    "source": "API",
+                    "message": format!(
+                        "refused X-Internal-Token from untrusted caller ({reason:?}) for {} {}",
+                        req.method(),
+                        req.uri().path()
+                    ),
+                })
+            );
+            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+        }
         let user_header_is_valid = req
             .headers()
             .get("X-User-ID")

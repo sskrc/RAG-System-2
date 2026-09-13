@@ -288,7 +288,9 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
 削除の内訳は末尾の 本節末尾の「統合時に落とした項目」 を参照。
 項目番号の括弧内は元レポートの番号 (`B-n` = 09-07 の新規発見、それ以外 = 09-06)。
 
-## [ ] 12. 内部トークンが「公開経路から任意 uid になりすませる万能鍵」★ (B-1)
+## [~] 12. 内部トークンが「公開経路から任意 uid になりすませる万能鍵」★ (B-1)
+
+> 🔧 2026-09-13 (方向 2 実装済み): `auth_middleware` の内部トークン分岐は `util::internal_caller_check` を通り、`X-Forwarded-*` / `Forwarded` を持つ(= Caddy 経由の)要求と、ループバック / プライベート帯 / CGNAT(Tailscale) 以外のピア(`ConnectInfo`、`into_make_service_with_connect_info` で有効化)からのトークン提示は **403 で拒否**する(降格ではない)。`ensure_internal_request` もヘッダ側の検査を再適用。逃げ道 `FS_INTERNAL_TOKEN_ALLOW_PROXIED=true`(プロキシ検査のみ解除)。方向 1(Caddy の `header_up -X-Internal-Token`)と 3(トークン分離)は下の追記を参照。
 
 重要度: **高 / 最優先**。
 

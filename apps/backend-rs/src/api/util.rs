@@ -126,6 +126,95 @@ pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState)
         })
 }
 
+/// Why a request presenting the internal token is nevertheless not trusted.
+#[derive(Debug, PartialEq, Eq)]
+pub enum UntrustedInternalCaller {
+    /// Arrived through the reverse proxy (carries `X-Forwarded-*` /
+    /// `Forwarded`): Caddy always adds these and a client cannot remove them,
+    /// so their presence proves the request came from the public side.
+    Proxied,
+    /// TCP peer is not loopback / a private range (the API is normally bound
+    /// to 127.0.0.1; this matters when `FS_API_BIND_HOST` is opened up).
+    PublicPeer(std::net::IpAddr),
+}
+
+/// The internal token is a bearer credential that lets the caller pick any
+/// `X-User-ID` (including 0 = admin). It is meant for workers on the same
+/// host / private network, never for the Internet, but the token is also
+/// distributed to AI nodes and Caddy does not strip the header on the public
+/// site (remaining.md 12). Refuse to honour it when the request evidently did
+/// not come from a trusted network position.
+///
+/// `FS_INTERNAL_TOKEN_ALLOW_PROXIED=true` disables the proxy-header check for
+/// deployments that deliberately route a remote worker through the reverse
+/// proxy; the peer-address check stays on.
+pub fn internal_caller_check(
+    headers: &axum::http::HeaderMap,
+    peer: Option<std::net::IpAddr>,
+) -> Result<(), UntrustedInternalCaller> {
+    internal_caller_check_with(headers, peer, internal_token_allow_proxied())
+}
+
+fn internal_caller_check_with(
+    headers: &axum::http::HeaderMap,
+    peer: Option<std::net::IpAddr>,
+    allow_proxied: bool,
+) -> Result<(), UntrustedInternalCaller> {
+    const PROXY_HEADERS: [&str; 4] = [
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "forwarded",
+    ];
+    if !allow_proxied && PROXY_HEADERS.iter().any(|name| headers.contains_key(*name)) {
+        return Err(UntrustedInternalCaller::Proxied);
+    }
+    if let Some(ip) = peer {
+        if !is_loopback_or_private(ip) {
+            return Err(UntrustedInternalCaller::PublicPeer(ip));
+        }
+    }
+    Ok(())
+}
+
+fn internal_token_allow_proxied() -> bool {
+    use std::sync::OnceLock;
+    static ALLOW: OnceLock<bool> = OnceLock::new();
+    *ALLOW.get_or_init(|| {
+        matches!(
+            std::env::var("FS_INTERNAL_TOKEN_ALLOW_PROXIED")
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
+/// Loopback, RFC 1918, link-local, CGNAT (100.64/10 — what Tailscale hands
+/// out), and their IPv6 counterparts (::1, fc00::/7, fe80::/10). IPv4-mapped
+/// IPv6 peers are classified by the embedded IPv4 address.
+pub fn is_loopback_or_private(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_loopback_or_private(IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            v6.is_loopback() || (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
 /// Guard for worker-only endpoints (task queue claim/ack, index-result
 /// callbacks, ...). The auth middleware lets any logged-in user reach
 /// `/api/v1/internal/*`, so handlers that must only be driven by trusted
@@ -143,7 +232,10 @@ pub fn ensure_internal_request(
         )
             .into_response());
     }
-    if internal_token_matches(headers, state) {
+    // The middleware already refused proxied callers, but this is the last
+    // line for worker-only endpoints, so re-apply the header half of the
+    // check (the peer address is not available from headers alone).
+    if internal_token_matches(headers, state) && internal_caller_check(headers, None).is_ok() {
         Ok(())
     } else {
         Err(StatusCode::FORBIDDEN.into_response())
@@ -220,6 +312,39 @@ pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn internal_token_is_refused_from_behind_the_proxy_or_a_public_peer() {
+        use std::net::IpAddr;
+        let mut proxied = axum::http::HeaderMap::new();
+        proxied.insert("x-forwarded-for", "203.0.113.9".parse().unwrap());
+        let direct = axum::http::HeaderMap::new();
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        let lan: IpAddr = "192.168.5.4".parse().unwrap();
+        let ts: IpAddr = "100.89.33.65".parse().unwrap();
+        let pub_ip: IpAddr = "203.0.113.9".parse().unwrap();
+        let mapped: IpAddr = "::ffff:10.1.2.3".parse().unwrap();
+
+        assert_eq!(internal_caller_check_with(&direct, Some(lo), false), Ok(()));
+        assert_eq!(internal_caller_check_with(&direct, Some(lan), false), Ok(()));
+        assert_eq!(internal_caller_check_with(&direct, Some(ts), false), Ok(()));
+        assert_eq!(internal_caller_check_with(&direct, Some(mapped), false), Ok(()));
+        assert_eq!(internal_caller_check_with(&direct, None, false), Ok(()));
+        assert_eq!(
+            internal_caller_check_with(&proxied, Some(lo), false),
+            Err(UntrustedInternalCaller::Proxied)
+        );
+        assert_eq!(
+            internal_caller_check_with(&direct, Some(pub_ip), false),
+            Err(UntrustedInternalCaller::PublicPeer(pub_ip))
+        );
+        // Escape hatch lifts the proxy check only; a public peer is still out.
+        assert_eq!(internal_caller_check_with(&proxied, Some(lo), true), Ok(()));
+        assert_eq!(
+            internal_caller_check_with(&proxied, Some(pub_ip), true),
+            Err(UntrustedInternalCaller::PublicPeer(pub_ip))
+        );
+    }
 
     #[test]
     fn client_ip_uses_the_proxy_appended_last_hop() {
