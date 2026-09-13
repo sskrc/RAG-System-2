@@ -410,7 +410,9 @@ HTML に埋めるので、リンクを SNS に貼っただけでクローラに�
   `file_uuid` / `preview_url` / `size` / `mtime` はパスワード検証後に別途取得させる。
   `file_uuid` は他の内部 API のキーでもあるため露出は不要。
 
-## [ ] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
+## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
+
+> ✅ 2026-09-13 (frontend 分): `axios ^1.18.0` / `js-yaml ^4.3.1` / `mermaid ^11.16.1` に範囲を上げて `pnpm install` → 1.20.0 / 4.3.2 / 11.17.2 (mermaid は 11 系のまま、12.0.0 は見送り)。`pnpm audit --prod`: critical 1 / high 57 / moderate 59 / low 7 → **critical 1 / high 50 / moderate 42 / low 7** (残りは monaco-editor → dompurify、webtorrent 系など推移依存)。`pnpm test` 23 files / 368 pass、`tsc` clean、`pnpm build` 成功。Rust 側 (`cargo audit`) は未実施 — メインセッションが完了させる。
 
 重要度: 低〜中。09-10 時点の `pnpm audit --prod` は critical 1 / high 57 / moderate 59 / low 7。
 大半は build チェーンの推移依存だが、**バンドルに乗る実行時依存**で更新が要るのは以下
@@ -418,9 +420,9 @@ HTML に埋めるので、リンクを SNS に貼っただけでクローラに�
 
 | パッケージ | 導入版 | 要求版 | 備考 |
 | --- | --- | --- | --- |
-| `axios` | 1.13.6 | >= 1.18.0 | プロトタイプ汚染ガジェット系 high が複数。フロント全体で使用 |
-| `js-yaml` | 4.1.1 | >= 4.3.1 | 二次関数的 CPU 消費 |
-| `mermaid` | 11.15.0 | >= 11.16.1 | プロトタイプ汚染 (`securityLevel: 'strict'` なので影響は限定的) |
+| `axios` | 1.13.6 → **1.20.0** (09-13) | >= 1.18.0 | プロトタイプ汚染ガジェット系 high が複数。フロント全体で使用 |
+| `js-yaml` | 4.1.1 → **4.3.2** (09-13) | >= 4.3.1 | 二次関数的 CPU 消費 |
+| `mermaid` | 11.15.0 → **11.17.2** (09-13) | >= 11.16.1 | プロトタイプ汚染 (`securityLevel: 'strict'` なので影響は限定的) |
 | `lodash-es` / `dompurify` / `engine.io` / `ws` | 推移依存 | - | monaco-editor / webtorrent 経由 |
 
 `cargo audit` は**未インストールで一度も走っていない** (2026-09-12 再確認)。
