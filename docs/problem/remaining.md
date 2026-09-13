@@ -311,20 +311,42 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 ## フロントエンド構造
 
-## [ ] 28. 巨大コンポーネントの残り (3-11)
+## [~] 28. 巨大コンポーネントの残り (3-11)
 
-09-10 時点の 3 つのうち `FullPreviewOverlay.tsx` は **3,848 → 2,037 行 / useState 21** まで縮んだ。
-残り 2 つ:
+09-10 時点の 3 つは `FullPreviewOverlay.tsx` **3,848 → 2,037 行 / useState 21**、
+`FileExplorer.tsx` **3,017 → 2,753 行 / useState 44 → 37** (上の 9、`utils/useSidebarFileDetails.ts`)、
+`PhotoExplorer.tsx` **2,552 → 2,345 行 / useState 45 → 44** (`utils/useGalleryZoom.ts`) まで縮んだ。
+3,000 行超は 0 になったが、2 ファイルはまだ大きい。
 
-| ファイル | 行数 | useState |
-| --- | --- | --- |
-| [`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 3,017 | 46 |
-| [`PhotoExplorer.tsx`](../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 2,551 | 46 |
+| ファイル | 行数 | useState | useRef |
+| --- | --- | --- | --- |
+| [`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,753 | 37 | 38 |
+| [`PhotoExplorer.tsx`](../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 2,345 | 44 | 14 |
 
-`FileExplorer.tsx` の切り出し単位は上の 9 (`FileExplorer.tsx` のサイドバー詳細クラスタが未分離) に書いた。
-`PhotoExplorer.tsx` は未分析。
+### `PhotoExplorer.tsx` のクラスタ分析 (2026-09-13、44 useState / 14 useRef を全件分類)
 
-- 方向: `useReducer` かカスタムフックへの分割。監査の「全部を一度に割ろうとしない」に従い 1 クラスタずつ。
+切り出し済みは**ギャラリー拡大**のみ
+([`utils/useGalleryZoom.ts`](../../apps/frontend-web/src/components/Photos/utils/useGalleryZoom.ts)、
+状態 3 + 約 200 行)。他クラスタとの結合が `activeFocusPerson` 1 つ
+(`<main ref={galleryScrollRef}>` が人物詳細と通常ギャラリーで別ノードになるため、
+リスナーの貼り直しに要る) しかなく、外から読まれるのが倍率 1 つだけだったため最初に切った。
+残りは結合の少ない順:
+
+| クラスタ | 状態 | 規模 | 他クラスタへの依存 |
+| --- | --- | --- | --- |
+| 重複削除 | `duplicateDeleteGroup` / `duplicateKeepIds` / `duplicateDeleting` | 約 55 行 | `deleteDuplicateSelection` 1 関数の中だけで similar / assets / people / error に触る。小さいが素直 |
+| 絞り込み | `query` / `camera` / `cameraOptions` / `cameraInputFocused` / `aiSearch` / `dateFrom` / `dateTo` / `gpsBounds` / `mapPickerOpen` / `personPickerOpen` / `selectedPersonIds` / `personMatch` / `selectedClusterId` (13) | ロジック約 130 行 + JSX 約 346 行 | `tab` / `people[]` の 2 つ。ただし戻り値が 25 個を超える。**フックより `<PhotoFilterBar>` コンポーネントとして出すほうが筋が良い** (かさばっているのは JSX のほう) |
+| ライトボックス | `detail` / `previewAsset` / `previewItems` / `regeneratingPreviewIds` (+ 履歴 ref 3) | 約 370 行 | popstate 復元 effect が people / nav と深く絡む |
+| 人物・顔 | `people` / `clusters` / `personAssets` / `activePersonId` / `activeClusterId` / `personNameDraft` / `personNameSaving` / `personMerge*` ほか (13) | 約 500 行 | nav / selection / lightbox / assets |
+| 資産読み込み + ページング | `assets` / `assetTotalCount` / `loading` / `loadingMoreAssets` / `hasMoreAssets` (+ ref 5) | 約 140 行 | 絞り込みのペイロード生成と一体で、分けると往復が増える |
+| SSE (`handlePhotoEvents`) | ref 2 | 約 175 行 | assets / people / lightbox / similar / filters / nav の**全部**。依存配列 15。切らない |
+| 選択 | `photoSelectionMode` / `selectedPhotoIds` | — | ジェスチャ層は `usePhotoMultiSelect.ts` に切り出し済み。残っているのは store だけ |
+| `error` | 1 本 | — | 書き込み 19 箇所の共通シンク。単独では切れない |
+
+- 次の 1 手: 重複削除 (小さく確実) か、絞り込みを**コンポーネントとして**出す。
+  監査の「全部を一度に割ろうとしない」に従い 1 クラスタずつ。
+- `FileExplorer.tsx` 側は 9 で挙げた塊を出し切ったので、次に切るなら
+  プレビュー / アップロード / URL 履歴のいずれかを改めて分析してから。
 
 ---
 

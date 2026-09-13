@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiClient, isApiError } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 
@@ -24,8 +24,9 @@ import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import PeopleWorkspace from './PeopleWorkspace';
+import { useGalleryZoom } from './utils/useGalleryZoom';
 
-import { GALLERY_WHEEL_ZOOM_SENSITIVITY, GALLERY_ZOOM_MAX, GALLERY_ZOOM_MIN, PHOTO_PAGE_SIZE, SEMANTIC_SEARCH_LIMIT, buildGalleryColumns, clamp, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
+import { PHOTO_PAGE_SIZE, SEMANTIC_SEARCH_LIMIT, buildGalleryColumns, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
 import type { AssetFilterSnapshot } from './photoGallery';
 import type { PhotoUiHistoryEntry } from './photoUiHistory';
 import {
@@ -36,7 +37,6 @@ import {
   getPhotoIdFromUrl,
   getPhotoSubjectFromUrl,
   getPhotoUiHistoryEntry,
-  normalizeWheelDelta,
   setPhotoIdInUrl,
   setPhotoSubjectInUrl,
   updatePhotoUiHistoryTarget,
@@ -72,14 +72,6 @@ interface PhotoCameraOption {
 type SearchPersonFilterOption =
   | { key: 'all'; kind: 'all'; id: null; label: string; count: null; faceId: null }
   | { key: string; kind: 'person'; id: number; label: string; count: number; faceId: number | null };
-
-type GalleryZoomAnchor = {
-  itemId: number;
-  clientX: number;
-  clientY: number;
-  relativeX: number;
-  relativeY: number;
-};
 
 type PhotoEvent =
   | {
@@ -197,7 +189,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
-  const [galleryZoom, setGalleryZoom] = useState(0.65);
   const photoEventTimerRef = useRef<NodeJS.Timeout | null>(null);
   const pendingPhotoEventsRef = useRef<PhotoEvent[]>([]);
   const assetsNextOffsetRef = useRef(0);
@@ -208,8 +199,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const cameraOptionsRequestIdRef = useRef(0);
   const personPickerRef = useRef<HTMLDivElement | null>(null);
   const galleryScrollRef = useRef<HTMLElement | null>(null);
-  const galleryZoomRef = useRef(galleryZoom);
-  const pendingGalleryZoomAnchorRef = useRef<GalleryZoomAnchor | null>(null);
   const previewHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const personHistoryEntryRef = useRef<PhotoUiHistoryEntry | null>(null);
   const unnamedClusters = clusters.filter((cluster) => !cluster.person_name);
@@ -1170,208 +1159,12 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     };
   }, [apiBasePath, handlePhotoEvents, photoEventQuery]);
 
-  useEffect(() => {
-    galleryZoomRef.current = galleryZoom;
-  }, [galleryZoom]);
-
-  useLayoutEffect(() => {
-    const container = galleryScrollRef.current;
-    const anchor = pendingGalleryZoomAnchorRef.current;
-    if (!container || !anchor) return;
-
-    const tile = container.querySelector<HTMLElement>(`[data-photo-gallery-item="${anchor.itemId}"]`);
-    if (!tile) {
-      pendingGalleryZoomAnchorRef.current = null;
-      return;
-    }
-
-    const rect = tile.getBoundingClientRect();
-    const desiredLeft = anchor.clientX - (anchor.relativeX * rect.width);
-    const desiredTop = anchor.clientY - (anchor.relativeY * rect.height);
-    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
-    const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-
-    const nextScrollLeft = clamp(container.scrollLeft + (rect.left - desiredLeft), 0, maxScrollLeft);
-    const nextScrollTop = clamp(container.scrollTop + (rect.top - desiredTop), 0, maxScrollTop);
-
-    if (Math.abs(nextScrollLeft - container.scrollLeft) > 0.5) {
-      container.scrollLeft = nextScrollLeft;
-    }
-    if (Math.abs(nextScrollTop - container.scrollTop) > 0.5) {
-      container.scrollTop = nextScrollTop;
-    }
-
-    pendingGalleryZoomAnchorRef.current = null;
-  }, [galleryZoom]);
-
-  const isInteractiveGalleryTarget = useCallback((target: EventTarget | null) => {
-    if (!(target instanceof Element)) return false;
-    // Photo tiles and people cards are the zoomable surface itself, even though
-    // they behave as buttons. Controls layered on top of tiles (e.g. the
-    // preview-retry button) stay interactive.
-    return Boolean(
-      target.closest(
-        'input, textarea, select, a, [contenteditable="true"], button:not([data-photo-gallery-item]), [role="button"]:not([data-photo-gallery-item])',
-      ),
-    );
-  }, []);
-
-  const buildGalleryAnchor = useCallback((clientX: number, clientY: number): GalleryZoomAnchor | null => {
-    const container = galleryScrollRef.current;
-    if (!container || typeof document === 'undefined') return null;
-
-    const hit = document.elementsFromPoint(clientX, clientY).find((element): element is HTMLElement => (
-      element instanceof HTMLElement && Boolean(element.closest('[data-photo-gallery-item]'))
-    ));
-    let tile = (hit?.closest('[data-photo-gallery-item]') as HTMLElement | null) ?? null;
-
-    if (!tile) {
-      const containerRect = container.getBoundingClientRect();
-      let closestDistance = Number.POSITIVE_INFINITY;
-      for (const candidate of Array.from(container.querySelectorAll<HTMLElement>('[data-photo-gallery-item]'))) {
-        const rect = candidate.getBoundingClientRect();
-        if (
-          rect.right < containerRect.left - 24 ||
-          rect.left > containerRect.right + 24 ||
-          rect.bottom < containerRect.top - 24 ||
-          rect.top > containerRect.bottom + 24
-        ) {
-          continue;
-        }
-
-        const candidateX = rect.left + (rect.width / 2);
-        const candidateY = rect.top + (rect.height / 2);
-        const distance = ((candidateX - clientX) ** 2) + ((candidateY - clientY) ** 2);
-        if (distance < closestDistance) {
-          closestDistance = distance;
-          tile = candidate;
-        }
-      }
-    }
-
-    if (!tile || !container.contains(tile)) return null;
-
-    const itemId = Number(tile.dataset.photoGalleryItem);
-    if (!Number.isFinite(itemId)) return null;
-
-    const rect = tile.getBoundingClientRect();
-    return {
-      itemId,
-      clientX,
-      clientY,
-      relativeX: rect.width > 0 ? clamp((clientX - rect.left) / rect.width, 0, 1) : 0.5,
-      relativeY: rect.height > 0 ? clamp((clientY - rect.top) / rect.height, 0, 1) : 0.5,
-    };
-  }, []);
-
-  const queueGalleryZoom = useCallback((targetZoom: number, anchor: GalleryZoomAnchor | null) => {
-    const nextZoom = clamp(targetZoom, GALLERY_ZOOM_MIN, GALLERY_ZOOM_MAX);
-    const currentZoom = galleryZoomRef.current;
-    if (Math.abs(nextZoom - currentZoom) < 0.0001) {
-      return false;
-    }
-
-    galleryZoomRef.current = nextZoom;
-    if (anchor) {
-      pendingGalleryZoomAnchorRef.current = anchor;
-    }
-    setGalleryZoom(nextZoom);
-    return true;
-  }, []);
-
-  const handleGalleryWheel = useCallback((event: WheelEvent) => {
-    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) return;
-
-    event.preventDefault();
-    if (isInteractiveGalleryTarget(event.target)) return;
-
-    const anchor = buildGalleryAnchor(event.clientX, event.clientY);
-    const normalizedDelta = normalizeWheelDelta(event);
-    if (!Number.isFinite(normalizedDelta) || normalizedDelta === 0) return;
-
-    const factor = Math.exp(-normalizedDelta * GALLERY_WHEEL_ZOOM_SENSITIVITY);
-    queueGalleryZoom(galleryZoomRef.current * factor, anchor);
-  }, [buildGalleryAnchor, isInteractiveGalleryTarget, queueGalleryZoom]);
-
-  useEffect(() => {
-    const container = galleryScrollRef.current;
-    if (!container) return undefined;
-
-    let pinchActive = false;
-    let pinchStartDistance = 0;
-    let pinchStartZoom = galleryZoomRef.current;
-
-    const handleTouchStart = (event: TouchEvent) => {
-      if (isInteractiveGalleryTarget(event.target)) return;
-      if (event.touches.length < 2) return;
-
-      const [firstTouch, secondTouch] = Array.from(event.touches).slice(0, 2);
-      const distance = Math.hypot(
-        secondTouch.clientX - firstTouch.clientX,
-        secondTouch.clientY - firstTouch.clientY,
-      );
-      if (distance <= 0) return;
-
-      pinchActive = true;
-      pinchStartDistance = distance;
-      pinchStartZoom = galleryZoomRef.current;
-      const centerX = (firstTouch.clientX + secondTouch.clientX) / 2;
-      const centerY = (firstTouch.clientY + secondTouch.clientY) / 2;
-      const anchor = buildGalleryAnchor(centerX, centerY);
-      if (anchor) {
-        pendingGalleryZoomAnchorRef.current = anchor;
-      }
-      event.preventDefault();
-    };
-
-    const handleTouchMove = (event: TouchEvent) => {
-      if (!pinchActive) return;
-      if (event.touches.length < 2) {
-        pinchActive = false;
-        return;
-      }
-
-      const [firstTouch, secondTouch] = Array.from(event.touches).slice(0, 2);
-      const distance = Math.hypot(
-        secondTouch.clientX - firstTouch.clientX,
-        secondTouch.clientY - firstTouch.clientY,
-      );
-      if (distance <= 0) return;
-
-      event.preventDefault();
-      const centerX = (firstTouch.clientX + secondTouch.clientX) / 2;
-      const centerY = (firstTouch.clientY + secondTouch.clientY) / 2;
-      const anchor = buildGalleryAnchor(centerX, centerY);
-      queueGalleryZoom(pinchStartZoom * (distance / pinchStartDistance), anchor);
-    };
-
-    const handleTouchEnd = (event: TouchEvent) => {
-      if (event.touches.length < 2) {
-        pinchActive = false;
-      }
-    };
-
-    const handleWindowWheel = (event: WheelEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (!container.contains(target)) return;
-      handleGalleryWheel(event);
-    };
-
-    window.addEventListener('wheel', handleWindowWheel, { passive: false, capture: true });
-    container.addEventListener('touchstart', handleTouchStart, { passive: false });
-    container.addEventListener('touchmove', handleTouchMove, { passive: false });
-    container.addEventListener('touchend', handleTouchEnd);
-    container.addEventListener('touchcancel', handleTouchEnd);
-
-    return () => {
-      window.removeEventListener('wheel', handleWindowWheel, true);
-      container.removeEventListener('touchstart', handleTouchStart);
-      container.removeEventListener('touchmove', handleTouchMove);
-      container.removeEventListener('touchend', handleTouchEnd);
-      container.removeEventListener('touchcancel', handleTouchEnd);
-    };
-  }, [activeFocusPerson, buildGalleryAnchor, handleGalleryWheel, isInteractiveGalleryTarget, queueGalleryZoom]);
+  const { zoom: galleryZoom } = useGalleryZoom({
+    scrollRef: galleryScrollRef,
+    // 人物詳細と通常ギャラリーは別の <main> を描くので、切り替わったら
+    // ホイール / ピンチのリスナーを新しいノードに貼り直す。
+    containerKey: activeFocusPerson,
+  });
 
   const savePersonName = async () => {
     if (!canEditPeople || !activeFocusType) return;
