@@ -186,7 +186,7 @@ pub fn is_physical_storage(inode: &crate::common::inode::Inode) -> bool {
 /// inode UUIDs mean this bypass allows cross-user access, so it must be opted
 /// into explicitly for single-tenant / shared-backend deployments. Defaults to
 /// off (fail closed) — set `FS_PHYSICAL_STORAGE_ACL_BYPASS=1` to enable.
-fn physical_storage_acl_bypass_enabled() -> bool {
+pub(crate) fn physical_storage_acl_bypass_enabled() -> bool {
     use std::sync::OnceLock;
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {

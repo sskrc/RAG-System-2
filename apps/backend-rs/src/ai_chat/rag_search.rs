@@ -308,6 +308,7 @@ async fn search_units(
             Vec::new()
         }
     };
+    let acl_prefilter = acl_prefilter(state, uid);
     let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
     for (variant, embedding) in search_variants.iter().zip(embeddings) {
         if searched_embeddings
@@ -317,7 +318,14 @@ async fn search_units(
             skipped_variants.push(variant.clone());
             continue;
         }
-        let points = match qdrant_query_points(state, embedding.clone(), candidate_limit).await {
+        let points = match qdrant_query_points(
+            state,
+            embedding.clone(),
+            candidate_limit,
+            acl_prefilter.clone(),
+        )
+        .await
+        {
             Ok(points) => points,
             Err(error) => {
                 variant_errors.push(json!({
@@ -859,10 +867,37 @@ fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
     dot / (norm_a.sqrt() * norm_b.sqrt())
 }
 
+/// Narrow the vector search to points the caller could plausibly see.
+///
+/// Visibility used to be decided only *after* Qdrant returned `limit` hits
+/// (`resolve_current_projection` drops the rest), so a user with access to a
+/// small slice of the corpus could have their whole candidate set discarded
+/// and come back with nothing (docs/problem/remaining.md 7).
+///
+/// The filter is deliberately permissive and is **not** the authority:
+/// `resolve_current_projection` still checks every surviving hit. It only has
+/// to avoid excluding something visible, hence the `should` (OR) shape and the
+/// `is_empty` arm, which lets points indexed before these payload keys existed
+/// through to the post-filter as before. Callers whose visibility this cannot
+/// express — admins, and the physical-storage ACL bypass — get no filter.
+fn acl_prefilter(state: &Arc<ApiState>, uid: u32) -> Option<Value> {
+    if state.is_admin_uid(uid) || crate::api::util::physical_storage_acl_bypass_enabled() {
+        return None;
+    }
+    Some(json!({
+        "should": [
+            { "key": "acl_principals", "match": { "any": [uid.to_string(), "*"] } },
+            { "key": "owner_uid", "match": { "value": uid as u64 } },
+            { "is_empty": { "key": "acl_principals" } },
+        ]
+    }))
+}
+
 async fn qdrant_query_points(
     state: &Arc<ApiState>,
     vector: Vec<f64>,
     limit: usize,
+    filter: Option<Value>,
 ) -> Result<Vec<Value>, String> {
     let collection = qdrant_collection_name();
     let base_url = qdrant_url();
@@ -871,12 +906,15 @@ async fn qdrant_query_points(
         base_url.trim_end_matches('/'),
         collection
     );
-    let query_body = json!({
+    let mut query_body = json!({
         "query": vector,
         "limit": limit,
         "with_payload": true,
         "with_vector": false,
     });
+    if let (Some(filter), Some(body)) = (filter.clone(), query_body.as_object_mut()) {
+        body.insert("filter".to_string(), filter);
+    }
     match post_qdrant(state, &query_url, &query_body).await {
         Ok(points) => return Ok(points),
         Err(error) if error.contains("HTTP 404") || error.contains("HTTP 405") => {}
@@ -888,12 +926,15 @@ async fn qdrant_query_points(
         base_url.trim_end_matches('/'),
         collection
     );
-    let search_body = json!({
+    let mut search_body = json!({
         "vector": query_body.get("query").cloned().unwrap_or_else(|| json!([])),
         "limit": limit,
         "with_payload": true,
         "with_vector": false,
     });
+    if let (Some(filter), Some(body)) = (filter, search_body.as_object_mut()) {
+        body.insert("filter".to_string(), filter);
+    }
     post_qdrant(state, &search_url, &search_body).await
 }
 

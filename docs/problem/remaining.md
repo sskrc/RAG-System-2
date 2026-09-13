@@ -11,7 +11,7 @@
 | 節 | 項目 | 由来 |
 | --- | --- | --- |
 | [VFS](#vfs) | 1〜4 (残 4) | `vfs-fsevent-audit.md` ほか (削除済み) |
-| [AI / RAG](#ai--rag) | 5〜8 (残 5〜8) | `AI.md` (削除済み) |
+| [AI / RAG](#ai--rag) | 5〜8 (残 5・8) | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 (残 25・26) | 同上 |
@@ -110,17 +110,6 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
 - 方向: 上を入れたうえで、再インデックス時に
   [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) と
   既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
-
-## [ ] 7. ACL が Qdrant の後段フィルタ(権限の狭いユーザーで再現率が落ちる)
-
-[`qdrant_query_points`](../../apps/backend-rs/src/ai_chat/rag_search.rs#L862) のクエリ本文に
-フィルタは無く、[`resolve_current_projection`](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1154)
-で不可視のヒットを捨てる。2026-09-12 にメモ化と `spawn_blocking` 化はしたが、後段フィルタのまま。
-
-- 影響: 上位候補が全部落ちると `top_k` 件に届かず再現率が下がる(安全側なので漏洩はしない)。
-- 方向: payload に `owner_uid` / ACL principal を持たせ、Qdrant の `filter` で事前に絞る。
-  ACL 変更時に `set_payload` で更新するタスクが要る(5 と同じ payload 更新経路)。
-- 検証: 一般ユーザーで検索し、stats の `candidate_count` と `source_count` の差を見る。
 
 ## [ ] 8. 既定値・しきい値の調整余地(モデル / score_threshold / NUM_CTX)
 

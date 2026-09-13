@@ -26,6 +26,8 @@ enum RagWorkItem {
         old_name: String,
         new_name: String,
     },
+    /// Permissions changed: refresh the visibility hints in the payload.
+    AclChanged(u64),
     /// Drop every vector stored for this file uuid (the inode is gone).
     Delete { ino: u64, file_uuid: String },
 }
@@ -79,6 +81,7 @@ pub async fn start_rag_event_worker(
                     old_name,
                     new_name,
                 },
+                Ok(FsEvent::AclUpdated { ino, .. }) => RagWorkItem::AclChanged(ino),
                 Ok(FsEvent::FileDeleted {
                     ino,
                     file_uuid: Some(file_uuid),
@@ -120,6 +123,9 @@ pub async fn start_rag_event_worker(
                     ai_processing_enabled,
                 )
                 .await;
+            }
+            RagWorkItem::AclChanged(ino) => {
+                handle_acl_change(metadata.as_ref(), &task_queue, ino).await;
             }
             RagWorkItem::Delete { ino, file_uuid } => {
                 enqueue_rag_delete(metadata.as_ref(), &task_queue, ino, &file_uuid).await;
@@ -185,6 +191,35 @@ async fn handle_rename(
         return;
     }
     enqueue_rag_repath_for_ino(metadata, task_queue, ino).await;
+}
+
+/// A permission change: the payload carries the principals the search
+/// pre-filters on, so it has to follow (remaining.md 7). Directories
+/// propagate their ACL downwards, so those take the subtree with them.
+async fn handle_acl_change(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+    ino: u64,
+) {
+    let inode = match metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        _ => return,
+    };
+    if inode.kind != FileKind::Directory {
+        enqueue_rag_repath_for_ino(metadata, task_queue, ino).await;
+        return;
+    }
+    let (files, truncated) = collect_subtree_files(metadata, ino);
+    if truncated {
+        eprintln!(
+            "RAG event worker: subtree of re-ACLed directory {ino} exceeded {} files; \
+             the remainder keeps its old visibility hints until it is next touched",
+            REPATH_SUBTREE_LIMIT
+        );
+    }
+    for child in files {
+        enqueue_rag_repath_for_ino(metadata, task_queue, child).await;
+    }
 }
 
 /// Every file inode under `root`, breadth-first, capped at

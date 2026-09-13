@@ -87,6 +87,8 @@ pub(super) async fn process_ingestion(
 
     let filename = resolved.filename;
     let path = resolved.path;
+    let owner_uid = resolved.owner_uid;
+    let acl_principals = resolved.acl_principals;
     log_index_event(
         backend,
         "PATH_RESOLVE",
@@ -153,6 +155,8 @@ pub(super) async fn process_ingestion(
         filename: &filename,
         path: &path,
         ext: &ext,
+        owner_uid,
+        acl_principals: &acl_principals,
     };
 
     let outcome = if is_image {
@@ -191,6 +195,8 @@ pub(super) async fn finalize_units(
         file_uuid,
         filename,
         path,
+        owner_uid,
+        acl_principals,
         ..
     } = *ctx;
     if units.is_empty() {
@@ -374,6 +380,17 @@ pub(super) async fn finalize_units(
             Value::String(unit.search_role.clone()),
         );
         payload.insert("timestamp".to_string(), Value::from(now));
+        // Visibility hints for the search-time pre-filter (remaining.md 7).
+        payload.insert("owner_uid".to_string(), Value::from(owner_uid));
+        payload.insert(
+            "acl_principals".to_string(),
+            Value::Array(
+                acl_principals
+                    .iter()
+                    .map(|principal| Value::String(principal.clone()))
+                    .collect(),
+            ),
+        );
         for (key, value) in &unit.metadata {
             payload.insert(key.clone(), value.clone());
         }
@@ -553,6 +570,8 @@ pub(super) struct IngestionContext<'a> {
     pub(super) filename: &'a str,
     pub(super) path: &'a str,
     pub(super) ext: &'a str,
+    pub(super) owner_uid: u64,
+    pub(super) acl_principals: &'a [String],
 }
 
 /// What a modality branch produced.

@@ -461,8 +461,20 @@ impl BackendClient {
         let Some(path) = path else {
             return Ok(None);
         };
+        let empty = Value::Null;
+        let inode_value = value.get("inode").unwrap_or(&empty);
+        let owner_uid = inode_value
+            .get("owner_uid")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let acl_principals = read_principals(inode_value);
 
-        Ok(Some(ResolvedMetadata { filename, path }))
+        Ok(Some(ResolvedMetadata {
+            filename,
+            path,
+            owner_uid,
+            acl_principals,
+        }))
     }
 
     pub(super) async fn get_media_metadata(&self, file_uuid: &str) -> Result<Option<Value>, String> {
@@ -474,6 +486,50 @@ impl BackendClient {
 pub(super) struct ResolvedMetadata {
     pub(super) filename: String,
     pub(super) path: String,
+    /// Owner uid, and the principals allowed to READ the file ("*" included).
+    /// Stored in the Qdrant payload so a search can narrow candidates to what
+    /// the caller could plausibly see, instead of fetching `limit` hits and
+    /// throwing most of them away (docs/problem/remaining.md 7).
+    pub(super) owner_uid: u64,
+    pub(super) acl_principals: Vec<String>,
+}
+
+/// Principals with read access, derived from the inode JSON the backend
+/// returns. Deliberately *permissive*: this only narrows the candidate set,
+/// and `resolve_current_projection` remains the authority on visibility, so
+/// an over-broad answer costs recall-free work while a too-narrow one would
+/// hide files. Admins, ghost traversal and the physical-storage bypass are
+/// not represented here at all — the search simply skips the filter for
+/// callers those apply to.
+pub(super) fn read_principals(inode: &Value) -> Vec<String> {
+    let mut principals = Vec::new();
+    let owner_uid = inode.get("owner_uid").and_then(Value::as_u64);
+    let mode = inode.get("mode").and_then(Value::as_u64).unwrap_or(0);
+    if let Some(owner) = owner_uid {
+        if mode & 0o400 != 0 {
+            principals.push(owner.to_string());
+        }
+    }
+    if let Some(entries) = inode
+        .get("acl")
+        .and_then(|acl| acl.get("entries"))
+        .and_then(Value::as_object)
+    {
+        for (principal, perms) in entries {
+            let can_read = perms
+                .as_array()
+                .map(|perms| {
+                    perms
+                        .iter()
+                        .any(|perm| perm.as_str() == Some("Read"))
+                })
+                .unwrap_or(false);
+            if can_read && !principals.contains(principal) {
+                principals.push(principal.clone());
+            }
+        }
+    }
+    principals
 }
 
 pub(super) async fn log_index_event(
@@ -497,4 +553,42 @@ pub(super) async fn log_index_event(
     backend
         .post_log(1000, action, &target, status, &detail)
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_principals_covers_owner_and_acl_readers() {
+        let inode = json!({
+            "owner_uid": 1001,
+            "mode": 0o640,
+            "acl": { "entries": {
+                "1002": ["Read", "Write"],
+                "1003": ["Write"],
+                "*": ["Read"],
+            }},
+        });
+        let mut principals = read_principals(&inode);
+        principals.sort();
+        assert_eq!(principals, vec!["*", "1001", "1002"]);
+    }
+
+    #[test]
+    fn an_owner_without_the_read_bit_is_not_listed() {
+        let inode = json!({
+            "owner_uid": 1001,
+            "mode": 0o200,
+            "acl": { "entries": {} },
+        });
+        assert!(read_principals(&inode).is_empty());
+    }
+
+    #[test]
+    fn a_missing_acl_is_not_an_error() {
+        let inode = json!({ "owner_uid": 7, "mode": 0o644 });
+        assert_eq!(read_principals(&inode), vec!["7".to_string()]);
+        assert!(read_principals(&Value::Null).is_empty());
+    }
 }

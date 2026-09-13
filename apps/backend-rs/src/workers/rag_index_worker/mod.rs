@@ -441,13 +441,20 @@ async fn process_repath(
             return false;
         }
     };
-    let filename = resolved.filename;
-    let path = resolved.path;
+    let filename = resolved.filename.clone();
+    let path = resolved.path.clone();
 
+    // Same payload-update path serves renames and ACL changes: both leave the
+    // vectors alone (remaining.md 5 / 7).
     if let Err(error) = qdrant
         .set_payload_by_uuid(
             file_uuid,
-            &json!({ "filename": filename.clone(), "path": path.clone() }),
+            &json!({
+                "filename": filename.clone(),
+                "path": path.clone(),
+                "owner_uid": resolved.owner_uid,
+                "acl_principals": resolved.acl_principals.clone(),
+            }),
         )
         .await
     {
