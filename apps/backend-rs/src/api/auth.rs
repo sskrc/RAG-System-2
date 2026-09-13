@@ -10,7 +10,8 @@ use base64::Engine;
 use openidconnect::{
     core::{CoreAuthenticationFlow, CoreIdToken},
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, LogoutRequest, Nonce,
-    PostLogoutRedirectUrl, ProviderMetadataWithLogout, RedirectUrl, Scope, TokenResponse,
+    PkceCodeChallenge, PkceCodeVerifier, PostLogoutRedirectUrl, ProviderMetadataWithLogout,
+    RedirectUrl, Scope, TokenResponse,
 };
 use reqwest::Client;
 use serde::Deserialize;
@@ -91,6 +92,9 @@ const COOKIE_CSRF_NAME: &str = "rag_csrf";
 const COOKIE_NONCE_NAME: &str = "rag_nonce";
 const COOKIE_RETURN_TO_NAME: &str = "rag_return_to";
 const COOKIE_ID_TOKEN_NAME: &str = "rag_id_token";
+/// PKCE code verifier for the login in flight. Lives in the encrypted jar
+/// like the CSRF token and nonce; consumed by the callback.
+const COOKIE_PKCE_NAME: &str = "rag_pkce";
 
 pub(crate) struct SessionClaims {
     pub uid: u32,
@@ -266,6 +270,7 @@ fn clear_auth_cookies(jar: PrivateCookieJar) -> PrivateCookieJar {
     jar.remove(build_logout_cookie(COOKIE_SESSION_NAME))
         .remove(build_logout_cookie(COOKIE_CSRF_NAME))
         .remove(build_logout_cookie(COOKIE_NONCE_NAME))
+        .remove(build_logout_cookie(COOKIE_PKCE_NAME))
         .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
         .remove(build_logout_cookie(COOKIE_ID_TOKEN_NAME))
 }
@@ -442,6 +447,12 @@ pub async fn login_handler(
     )
     .set_redirect_uri(redirect_url);
 
+    // PKCE (S256). We are a confidential client, so this is defence in depth
+    // against an intercepted authorization code rather than a requirement
+    // (remaining.md 20): the code alone is useless without the verifier,
+    // which never leaves this server's encrypted cookie jar.
+    let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
+
     let (auth_url, csrf_token, nonce): (url::Url, CsrfToken, Nonce) = client
         .authorize_url(
             CoreAuthenticationFlow::AuthorizationCode,
@@ -452,11 +463,20 @@ pub async fn login_handler(
         .add_scope(Scope::new("profile".to_string()))
         .add_scope(Scope::new("email".to_string()))
         .add_scope(Scope::new("groups".to_string()))
+        .set_pkce_challenge(pkce_challenge)
         .url();
 
-    // Store CSRF token, Nonce, and the post-login destination in cookies.
+    // Store CSRF token, Nonce, PKCE verifier, and the post-login destination in cookies.
     let return_to = sanitize_return_to(query.return_to.as_deref());
     let updated_jar = jar
+        .add(
+            Cookie::build((COOKIE_PKCE_NAME, pkce_verifier.secret().to_string()))
+                .path("/")
+                .http_only(true)
+                .secure(cookie_secure())
+                .same_site(SameSite::Lax)
+                .build(),
+        )
         .add(
             Cookie::build((COOKIE_CSRF_NAME, csrf_token.secret().to_string()))
                 .path("/")
@@ -557,6 +577,9 @@ pub async fn callback_handler(
     let nonce_cookie = jar
         .get(COOKIE_NONCE_NAME)
         .ok_or((StatusCode::BAD_REQUEST, "Missing Nonce cookie".to_string()))?;
+    let pkce_cookie = jar
+        .get(COOKIE_PKCE_NAME)
+        .ok_or((StatusCode::BAD_REQUEST, "Missing PKCE cookie".to_string()))?;
 
     if !crate::common::util::constant_time_eq(
         query.state.as_bytes(),
@@ -617,7 +640,8 @@ pub async fn callback_handler(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("OIDC client error: {}", e),
             )
-        })?;
+        })?
+        .set_pkce_verifier(PkceCodeVerifier::new(pkce_cookie.value().to_string()));
 
     let token_response = token_request
         .request_async(&oidc_http_client)
@@ -694,6 +718,7 @@ pub async fn callback_handler(
     let updated_jar = jar
         .remove(build_logout_cookie(COOKIE_CSRF_NAME))
         .remove(build_logout_cookie(COOKIE_NONCE_NAME))
+        .remove(build_logout_cookie(COOKIE_PKCE_NAME))
         .remove(build_logout_cookie(COOKIE_RETURN_TO_NAME))
         .add(
             Cookie::build((COOKIE_SESSION_NAME, encode_session_value(uid, oidc_admin)))

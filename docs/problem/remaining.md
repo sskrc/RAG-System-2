@@ -463,7 +463,9 @@ HTML に埋めるので、リンクを SNS に貼っただけでクローラに�
 
 - 方向: `crate::common::util::constant_time_eq` に置き換える。
 
-## [ ] 20. OIDC に PKCE がない (B-8)
+## [x] ✅ 20. OIDC に PKCE がない (B-8)
+
+> ✅ 2026-09-13: `login_handler` が `PkceCodeChallenge::new_random_sha256()` を認可 URL に付け、verifier を暗号化 Cookie `rag_pkce` に保存。`callback_handler` は `set_pkce_verifier` で code 交換し、Cookie 欠落は 400。ログアウト時の Cookie 掃除にも追加。実 IdP(authentik)との往復は本番でのログインで確認する(ヘッドレスからは不可、35 参照)。
 
 重要度: 低。
 
