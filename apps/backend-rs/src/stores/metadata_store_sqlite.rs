@@ -17,7 +17,6 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transact
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -80,17 +79,14 @@ pub struct SqliteMetadataStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
-    /// Second connection used only for reads. In WAL mode readers never block
-    /// on the writer, but only if they do not share the writer's `Mutex`; the
-    /// heavy `save_inode` transactions otherwise stall every `get_inode`.
-    read_conn: Mutex<Connection>,
     last_audit_prune: AtomicI64,
 }
 
 impl SqliteMetadataStore {
-    /// Lock the connection used for read-only statements.
+    /// A read-only connection from the shared pool ([`Database::reader`]).
+    /// Never waits on the writer.
     fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.read_conn.lock().unwrap()
+        self.db.reader()
     }
 
     /// Lock the shared write connection. Never call another store while
@@ -103,11 +99,9 @@ impl SqliteMetadataStore {
     /// store's read connection and seeds the root inode.
     pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
         prune_audit_logs(&db.writer())?;
-        let read_conn = db.open_reader()?;
 
         let store = Self {
             db,
-            read_conn: Mutex::new(read_conn),
             last_audit_prune: AtomicI64::new(now_secs()),
         };
 

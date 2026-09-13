@@ -17,6 +17,7 @@
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -114,14 +115,34 @@ impl From<std::io::Error> for DatabaseError {
 /// `writer()` is the *only* write connection in the process: every store
 /// (inodes, photos, media, task queue) writes through it, so two
 /// stores can never race for the SQLite write lock and `SQLITE_BUSY` /
-/// `SQLITE_BUSY_SNAPSHOT` cannot arise between them. Reads run on per-store
-/// `open_reader()` connections, which in WAL mode never wait on the writer.
+/// `SQLITE_BUSY_SNAPSHOT` cannot arise between them.
+///
+/// Reads run on `reader()`, a small pool of read-only connections shared by
+/// every store. WAL lets readers proceed while the writer commits, but only
+/// if they are not queued behind a single mutex: with one read connection per
+/// store, a FUSE `read` (one `get_inode` each), a directory listing's
+/// recursive size sum and a photo API full scan all serialized on the
+/// metadata store's one reader (remaining.md 23). The pool is round-robin
+/// with `try_lock`, so a long read on one connection does not block the
+/// others.
 ///
 /// Do not hold the writer guard while calling into another store: they all
 /// share this one mutex.
 pub struct Database {
     path: PathBuf,
     writer: Mutex<Connection>,
+    readers: Vec<Mutex<Connection>>,
+    next_reader: AtomicUsize,
+}
+
+/// Read connections per database. Bounded: each is a full SQLite connection
+/// with its own page cache, and beyond a handful the readers contend on the
+/// WAL index rather than on each other.
+fn reader_pool_size() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(2, 8)
 }
 
 impl std::fmt::Debug for Database {
@@ -149,9 +170,15 @@ impl Database {
         Self::configure(&conn)?;
         Self::migrate(&mut conn, &path)?;
         conn.busy_timeout(WRITER_BUSY_TIMEOUT)?;
+        let mut readers = Vec::with_capacity(reader_pool_size());
+        for _ in 0..reader_pool_size() {
+            readers.push(Mutex::new(Self::open_reader_at(&path)?));
+        }
         Ok(Self {
             path,
             writer: Mutex::new(conn),
+            readers,
+            next_reader: AtomicUsize::new(0),
         })
     }
 
@@ -176,6 +203,27 @@ impl Database {
         self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// A read-only connection from the pool. Prefers an idle connection
+    /// (round-robin `try_lock`); when every reader is busy, waits on the
+    /// next one in turn. Never waits on the writer.
+    pub fn reader(&self) -> MutexGuard<'_, Connection> {
+        let n = self.readers.len();
+        let start = self.next_reader.fetch_add(1, Ordering::Relaxed) % n;
+        for offset in 0..n {
+            if let Ok(guard) = self.readers[(start + offset) % n].try_lock() {
+                return guard;
+            }
+        }
+        self.readers[start]
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Number of pooled read connections.
+    pub fn reader_pool_len(&self) -> usize {
+        self.readers.len()
+    }
+
     /// A new read/write connection with the standard PRAGMAs. Production
     /// stores do not use this any more (they write through `writer()`); it is
     /// kept for tests and one-off tooling that need an independent writer.
@@ -185,11 +233,15 @@ impl Database {
         Ok(conn)
     }
 
-    /// A read-only connection. In WAL mode it never waits on the writer, so
-    /// hot read paths should run here rather than behind the writer's mutex.
+    /// A new, unpooled read-only connection. Stores use `reader()`; this is
+    /// for tests and tooling that want a connection of their own.
     pub fn open_reader(&self) -> Result<Connection, DatabaseError> {
+        Self::open_reader_at(&self.path)
+    }
+
+    fn open_reader_at(path: &Path) -> Result<Connection, DatabaseError> {
         let conn = Connection::open_with_flags(
-            &self.path,
+            path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         Self::configure(&conn)?;
@@ -339,6 +391,29 @@ mod tests {
             })
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn reader_pool_serves_concurrent_readers_on_distinct_connections() {
+        let db = Database::open_temp().unwrap();
+        assert!(db.reader_pool_len() >= 2);
+        // Two readers held at once must not block each other, and must be
+        // different connections (otherwise the second `reader()` would
+        // deadlock on the first guard).
+        let a = db.reader();
+        let b = db.reader();
+        assert!(!std::ptr::eq(&*a, &*b));
+        let n: i64 = a
+            .query_row("SELECT COUNT(*) FROM system_kv", [], |r| r.get(0))
+            .unwrap();
+        let m: i64 = b
+            .query_row("SELECT COUNT(*) FROM system_kv", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, m);
+        // Pool connections are read-only.
+        assert!(a
+            .execute("INSERT INTO system_kv (key, value) VALUES ('x', 'y')", [])
+            .is_err());
     }
 
     #[test]

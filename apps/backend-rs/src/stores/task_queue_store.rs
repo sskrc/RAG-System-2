@@ -8,7 +8,7 @@
 //! even across separate consumer processes.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::stores::db::Database;
@@ -24,9 +24,6 @@ pub struct TaskQueueStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
-    /// Reads run on their own connection so they never queue behind
-    /// the writer's mutex (see `reader`).
-    read_conn: Mutex<Connection>,
 }
 
 fn now_epoch() -> i64 {
@@ -43,22 +40,16 @@ impl TaskQueueStore {
         self.db.writer()
     }
 
-    /// Lock the read-only connection.
-    ///
-    /// In WAL mode readers never block on the writer — but only if they do
-    /// not share the writer's `Mutex`. Routing the read paths here keeps a
-    /// long write (a transcript upsert, an index result, a queue claim) from
-    /// stalling every concurrent read behind it.
+    /// A read-only connection from the shared pool ([`Database::reader`]).
+    /// Never waits on the writer.
     fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.read_conn.lock().unwrap()
+        self.db.reader()
     }
 
     /// Schema and PRAGMAs are owned by [`Database`].
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let read_conn = db.open_reader()?;
         let store = Self {
             db,
-            read_conn: Mutex::new(read_conn),
         };
         store.prune_failed()?;
         Ok(store)

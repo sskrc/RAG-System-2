@@ -14,7 +14,7 @@
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
-| [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
+| [バックエンド構造](#バックエンド構造) | 23〜26 (残 24〜26) | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 (残 28) | 同上 |
 | [フロントエンド設計](#フロントエンド設計) | 33〜35 | `frontend.md` (2026-09-13 に統合・削除) |
 
@@ -349,24 +349,6 @@ moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系な�
 ---
 
 ## バックエンド構造
-
-## [ ] 23. SQLite が全ストアで `Mutex<Connection>` の単一接続 (3-3)
-
-`stores/*.rs` の各ストアが読み取り用に `Mutex<Connection>` を 1 本ずつ持つ
-([`metadata_store_sqlite.rs:92`](../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L92)、
-[`media_metadata.rs:93`](../../apps/backend-rs/src/stores/media_metadata.rs#L93)、
-[`task_queue_store.rs:52`](../../apps/backend-rs/src/stores/task_queue_store.rs#L52) ほか)。
-WAL を有効にしているのに**読み取りの並列性を捨てている**。
-
-上の 4 (共有 writer と async ハンドラの同期呼び出し) が書き手側の話なのに対し、こちらは読み手側。
-2026-09-12 の全体監査で、この 1 本のミューテックスの上に
-「FUSE read ごとの `get_inode`」「一覧ごとの再帰サイズ集計」「写真 API の全件走査」が
-乗っていることが分かった —
-[whole-repo-audit-2026-09-12.md](whole-repo-audit-2026-09-12.md) の #1 / #2 / #3。
-接続プール化はそれらの前提になる。
-
-- 方向: 読み取り専用接続プール (`Vec<Mutex<Connection>>` のラウンドロビンで足りる) +
-  書き込み 1 本。`Database::open_reader()` が既にあるので、プールの生成自体は数行。
 
 ## [ ] 24. `lock().unwrap()` が 77 箇所 (3-4 / 9-6)
 
