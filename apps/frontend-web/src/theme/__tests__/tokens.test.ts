@@ -144,7 +144,7 @@ describe('token integrity', () => {
     it('every declared color is used somewhere', () => {
         // Scoped to the theme blocks: the bare `:root` block holds the
         // spacing scale, which is largely unused for a different reason
-        // (see docs/problem/frontend.md, item A).
+        // (see docs/problem/remaining.md, フロントエンド設計 / 決着済みの判断).
         const unused = dark.filter((token) => !readers.has(token));
         expect(unused).toEqual([]);
     });

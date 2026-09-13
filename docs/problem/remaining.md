@@ -1,6 +1,6 @@
-# 残課題 (2026-09-12)
+# 残課題 (2026-09-12、09-13 更新)
 
-これまでの個別監査 (VFS / AI・RAG / コード構造 / セキュリティ) のうち、
+これまでの個別監査 (VFS / AI・RAG / コード構造 / セキュリティ / フロントエンド) のうち、
 **コードと突き合わせて実際に未対応と確認できたものだけ**を 1 本にまとめたもの。
 元の監査文書はすべて削除済み。
 
@@ -16,10 +16,12 @@
 | [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 | 同上 |
 | [リポジトリ衛生](#リポジトリ衛生) | 29〜32 | 同上 + 全体監査 |
+| [フロントエンド設計](#フロントエンド設計) | 33〜35 | `frontend.md` (2026-09-13 に統合・削除) |
 
 ★ = 影響が大きいもの。別枠で [whole-repo-audit-2026-09-12.md](whole-repo-audit-2026-09-12.md)
-(2026-09-12 の全体監査で新規に見つかった 21 項目) と
-[frontend.md](frontend.md) (フロントの設計判断と未着手項目) がある。
+(2026-09-12 の全体監査で新規に見つかった 21 項目) がある。
+`frontend.md` (フロントの設計判断と未着手項目) は 2026-09-13 に未実装分を下の
+「フロントエンド設計」節へ移して削除した。
 
 ---
 
@@ -234,8 +236,8 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
 
 **先に決着がついていること(蒸し返さない)**:
 
-- **インラインスタイルの全面 CSS 化はやらないと決めてある**(2026-09-10 の第 2 巡、[frontend.md](frontend.md) /
-  [[component-class-vocabulary]])。`padding` の上書き 50 箇所は 3 段階が drift したのではなく
+- **インラインスタイルの全面 CSS 化はやらないと決めてある**(2026-09-10 の第 2 巡、下の
+  [フロントエンド設計](#フロントエンド設計) 節の「決着済みの判断」/ [[component-class-vocabulary]])。`padding` の上書き 50 箇所は 3 段階が drift したのではなく
   最初から場当たりで、段階を決めて当てるとボタン約 50 個を目視でしか検証できない。
   ビューア 28 個のアイコンボタンはダーク固定の段階移行と同時にやるべき。
   2026-09-12 の監査(E-5)が同じ提案を再掲したが、判断は理由ごと有効と再確認した
@@ -562,7 +564,7 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 
 ## フロントエンド構造
 
-## [ ] 27. `any` 213 箇所、ESLint 主要ルールが全て `warn` (3-10)
+## [ ] 27. ESLint の残 warning: `any` 260 件と `only-export-components` 12 件 (3-10)
 
 [`eslint.config.js`](../../apps/frontend-web/eslint.config.js) の
 `@typescript-eslint/no-explicit-any` / `react-hooks/exhaustive-deps` /
@@ -574,8 +576,15 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 
 - 2026-09-13: `react-hooks/exhaustive-deps` / `set-state-in-effect` / `unsupported-syntax` を
   全件解消したうえで **`error` に昇格**し、Unused eslint-disable も `error` にした
-  ([frontend.md](frontend.md) F 節)。残る warning は `no-explicit-any` 260 と
-  `react-refresh/only-export-components` 12 だけ (計 272)。
+  (commit `06de005`、経緯は下の [フロントエンド設計](#フロントエンド設計) 節)。
+  残る warning は `no-explicit-any` 260 と `react-refresh/only-export-components` 12 だけ (計 272)。
+- `no-explicit-any` 260 の大半は型を提供しないライブラリとの境界 (three.js のローダー /
+  x3dom / v86 / capstone / WebAudioFont) で、正しく直すには vendor の型を書くことになる。
+  「間違いを隠している」類ではないので後回し。
+- `only-export-components` 12 は `ShareContext` / `photoShared` / `UserContext` / `ConfigContext` /
+  `ConversionContext` / `FileUploadContext` / `ImageUpscaleContext` が context + hook + Provider を
+  1 ファイルに置いているため。直すなら `theme.ts` / `ThemeContext.ts` / `ThemeProvider.tsx` と
+  同じ 3 分割 ([[theme-switching-architecture]])。開発時の Fast Refresh だけの話で本番挙動には無関係。
 - 方向: `no-explicit-any` は新規ファイルだけ `error` にする段階導入 (`files:` を絞った
   override) が現実的。260 件を一度に消す作業にはしない。
 
@@ -610,7 +619,7 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 
 `.github/` が存在しない。一方で Rust の `#[test]` / `#[tokio::test]` が **217 個**、
 フロントの vitest が **22 ファイル / 310 ケース**、clippy の警告が **156 件**ある。
-[frontend.md](frontend.md) が「退行を止めている機構(消さないこと)」として挙げている
+下の [フロントエンド設計](#フロントエンド設計) 節が「退行を止めている機構(消さないこと)」として挙げている
 `styleConventions.test.ts` などは、人が手で `pnpm test` を打たない限り実際には何も止めていない。
 
 - 方向: `cargo test` / `cargo clippy` / `pnpm test` / `pnpm lint` / `tsc -b` を回す
@@ -633,6 +642,116 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 - 方向: `pip-compile` で `requirements.lock` を生成しハッシュ固定。
   `install_worker_requirements.py` は既に index を切り替えているので、lock を index 別に 2 本持つ
   (cu126 / cpu の 2 index で `pip-compile` を回せる環境が必要)。
+
+## フロントエンド設計
+
+`frontend.md` (`frontend-progress.md` / `frontend-followup.md` / `frontend-remaining.md` /
+`frontend-style-audit.md` を 2026-09-10 に統合したもの) を 2026-09-13 にコードと突き合わせ、
+着手可能だったもの — 理由の消えた eslint-disable 8 件、react-hooks の警告 56 件、z-index の
+第 2 の帯 — を修正 (commit `f42279b` / `06de005` / `eb8d514`) したうえで削除した。
+ここには**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため) を残す。
+
+**到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 272 warning (上の 27) ・ `pnpm test` 23 files /
+368 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
+(ESLint で禁止) ・ 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
+`style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは `FileExplorer.tsx` 3,017 のみ (上の 28)。
+
+**退行を止めている機構 (消さないこと)** — 新しい指摘を入れるときは、まずこの表のどれかで
+機械的に捕まえられないかを見る:
+
+| 機構 | 守っている不変条件 |
+|---|---|
+| `theme/__tests__/tokens.test.ts` | 全 `var(--x)` に書き手がいる / 両テーマが同じ集合を宣言 / 宣言した色は必ず参照される / 二重宣言なし / `--z-*` に同値なし・宣言順が昇順 |
+| `theme/__tests__/contrast.test.ts` | 文字と背景のトークン組み合わせのコントラスト (両テーマ、半透明は下地に合成して計算) |
+| `theme/__tests__/styleConventions.test.ts` | インラインがクラスの `:hover` を潰していない / `className` に定義がある / パーサ健全性 (JSX を TS のパーサで読む。正規表現版は「該当 0 件」と偽報告した) |
+| `locales/__tests__/translationKeys.test.ts` | 静的キーの en/ja 存在と両 catalog の一致 |
+| `Viewers/__tests__/registry.test.ts` | 拡張子索引が旧来の線形走査と全既知拡張子で一致 (宣言漏れの検出) |
+| `utils/__tests__/fileExtensions.test.ts` | 拡張子表の重複・大文字混じり・ビューア間の競合一覧 (インラインスナップショット) |
+| `preview-runtime/__tests__/reactEntry.test.ts` | 自己ホスト React エントリの re-export 列挙漏れ |
+| `eslint.config.js` | `/api/` リテラル禁止 / `axios` 直 import 禁止 / 生 `fetch` 禁止 (`src/lib/api/**` のみ除外) / `react-hooks` 3 ルールと Unused eslint-disable は `error` |
+
+**決着済みの判断 (蒸し返さない)**:
+
+- **`style={{}}` 3,586 箇所の全面 CSS 化と寸法トークン (`--radius-*` / `--font-size-*`) は採らない**。
+  「インラインでは表現できない」機能的な理由がある部分 (ホバー・フォーカス・モーダル外枠) は
+  片付いており、残りはレイアウト値で、CSS へ移す利得が小さいわりに全画面の再検証が要る。
+  **トークンだけ先に足すのも採らない** — `--space-*` 6 個は 7 回しか使われず (全部ユーティリティ
+  クラス内、`--space-xl` / `--space-2xl` は 0 回) 使われないトークンが増えるだけ。
+  `NestedModalShell` 化で減ったのは 55 箇所、`.viewer-status` 集約で 9 箇所と「自然に減る分」は小さい。
+  共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけを処理する (上の 10)。
+- **`ui-primary-action` / `ui-secondary-action` の `padding` 上書き約 50 箇所の一括吸収は採らない**。
+  値は 23〜25 種に散っていて 3 段階が drift したのではなく最初から場当たり。sm/md/lg を当てるのは
+  約 50 個のボタンを目視でしか検証できない変更。背景が状態を表す呼び出し側には
+  `.ui-secondary-action` の `--action-bg` の継ぎ目がある ([[component-class-vocabulary]])。
+- **`index.css` の自作ユーティリティ 23 クラス (計 95 回使用) の存廃は上の判断に従う**。
+  先に消すと移行先が無いままインラインが増える。使用 0 の 6 クラスは削除済み。
+- **z-index の局所値 (0〜130、`ExplorerToolbar` のドロップダウン 1000、`Sidebar` ユーザーメニュー
+  1100、ドラッグゴースト 1200、モバイル詳細シート 2000) はトークン化しない**。同じ stacking
+  context 内の前後関係でグローバルな層ではない。`#root` が `position: fixed` なのでアプリ全体が
+  1 つの stacking context で、`document.body` へのポータル (ビューア / モーダル / `FileContextMenu`)
+  は番号に関係なく常に上。ドロワー帯は `--z-floating-toolbar` 800 / `--z-drawer-backdrop` 900 /
+  `--z-drawer` 950 (`--z-viewer` 1000 の下)。`.animate-fade` に `forwards` を戻さないこと —
+  `to` の `translateY(0)` が残ると containing block になり fixed 子が箱に閉じ込められる
+  ([[z-index-bands-and-containing-blocks]])。ESLint で数値 `zIndex` を一律禁止すると正当な用法まで巻き込む。
+- **固定色のまま残すもの** (ユーザーコンテンツの上に乗るため、テーマに追従させてはいけない):
+  `Dashboard/StorageTreemap.tsx` (彩度の高い矩形の上のラベル) / `Sidebar/SidebarPreview.tsx`
+  (メディアサムネの上の再生アイコン) / `Photos/PhotoMap.tsx`・`MapAreaPicker.tsx` (地図タイルを
+  filter で暗くした自己完結スキン) / `FileExplorer/utils/ocrRegions.ts` (スキャン画像の上の OCR
+  領域配色) / `.file-grid-media-badge` / `.file-list-swipe-delete`。`--text-on-accent` と `--*-solid`
+  は**両テーマで白文字が乗る前提**の値 (既存ユーザー = ダーク固定で使ってきた全員の見た目を
+  変えずに light を足すため)。
+- **実ブラウザでホバーを測るときは `CSS.forcePseudoState` を使わない** — `getComputedStyle` に
+  反映されず、死んでいるホバーも生きているように見える。`Input.dispatchMouseEvent` で実際に
+  ポインタを動かす。プローブは 1 つずつ表示 (`.modal-backdrop` がマウスを奪う)、隠す →
+  `scrollIntoView` → 測るの順、実行ごとにランダムポート + 使い捨てプロファイル、テーマ切替後は
+  500ms 待つ ([[video-player-gestures-and-cdp-harness]])。
+
+## [ ] 33. ビューア 89 ファイルのダーク固定 (段階移行の途中)
+
+ビューア内の色リテラル約 1,400 箇所はもともと全部ダーク前提。`data-theme` は `:root` 限定にせず
+**任意の深さでマッチ**するので、[`FullPreviewOverlay.tsx:1511`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1511)
+と [`:1711`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1711) の
+コンテナに `data-theme="dark"` を付けるだけで部分木のトークンがダーク側に再解決され、light でも
+破綻しない。写真 / 動画 / 3D / コードのキャンバスがダークなのは Google Photos や VS Code と同じ慣習。
+
+- 手順: ビューアを 1 つトークン化 → そのビューアが `data-theme="dark"` の外に出せるか確認、を繰り返す。
+  全ビューアが移行し終わった時点で `FullPreviewOverlay` の 2 箇所の属性を外す。
+- **移行と同時にやる残件** (今切り離すともう一度触ることになる):
+  - 正方形アイコンボタン残 18〜28 箇所 (数え方で変わる。寸法 18〜56px・角丸 4/6/8/50%/999px)。
+    テーマ移行済みのクローム部分だけ `.ui-icon-button--framed` / `--round` に寄せてある
+  - レンジスライダー 3 箇所の `outline: 'none'` (`MMDPreview.tsx:527` / `VerticalResetSlider.tsx:27` /
+    `MidiDAWPlayer.tsx:1827`。`::-webkit-slider-thumb` まで書く必要がある)
+  - ホバー反応が無い `<button>` 244 / 415 (着手前 263)。残りはダーク固定ビューア内が大半
+  - 上の 10 の 140 桁超の行 (長い行の 60〜84% が `style={{`)
+
+## [ ] 34. パレット: dark の `--accent-solid` が白文字で 4.19:1
+
+dark の `--accent-solid` (#6366f1) は `--on-solid` の白文字で **4.19:1** (4.5 未満)。色を変えると
+既存ユーザーのボタンの見た目が変わるため、**下げずに実測値を閾値として `contrast.test.ts` に
+記録**してある (該当ペアの `min: 4`)。
+
+- 方向: パレット全体の見直しとして扱う。単独では動かさない。
+
+## [ ] 35. 実機で見ていないフロントの修正
+
+型・lint・テスト・`pnpm build` (LXD コンテナ内)・headless Chrome での部分検証までは通っているが、
+実インスタンスで描画を見ていない。本番は authentik SSO の後ろにあり、ヘッドレスからログイン
+できないため、コンポーネント単体を esbuild で iife バンドルして CDP で見る方式を採っている。
+
+- [ ] 共有リンクでの 13 ビューアの実機動作 (psd / xcf / xbm / xpm / netpbm / dds / tga / torrent /
+      url / x3d / sqlite / mmd / font)。特に **mmd は共有時にサブディレクトリのテクスチャを解決
+      できない** (share の children 一覧は inode を返さず、ディレクトリに uuid も無いため再帰不可)。
+      **共有フォルダ直下のテクスチャのみ解決する縮退動作**にしてある
+- [ ] 共有リンクでの `.ipynb` (`useFileUrls()` 経由に修正済み)
+- [ ] light テーマの実描画: サイドバー / ダッシュボード / 写真ビュー / AIChat。モーダル・ボタン・
+      ステータス配色・外観セクション・トークン一覧は CDP で両テーマ確認済み
+- [ ] z-index 修正 (commit `eb8d514`) のモバイル幅での確認: 写真ビューで選択ツールバーを出した
+      状態でドロワーを開き、ツールバーがスクリムの下に沈むこと / エクスプローラのモバイル詳細
+      シートが画面全体を覆うこと / ドラッグゴーストが指の位置に出ること。合成ページでの
+      `document.elementFromPoint` 確認までは済み、実インスタンスは未確認
+- [ ] react-hooks 修正 (commit `06de005`、37 ファイル) のブラウザでの実行時確認。
+      lint / tsc / vitest と 2 視点の反証レビューまでで、実際に開いて動かしてはいない。
+      特に `PrivateAppShell` の photos タブ無効時の URL 修復 (戻るボタンで `/photos` に来る経路)
 
 ---
 

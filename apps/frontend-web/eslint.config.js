@@ -27,14 +27,14 @@ export default defineConfig([
     },
     linterOptions: {
       // A disable comment whose rule no longer fires is a reason that quietly
-      // stopped being true (docs/problem/frontend.md, F-2). Fail on it.
+      // stopped being true (docs/problem/remaining.md, フロントエンド設計). Fail on it.
       reportUnusedDisableDirectives: 'error',
     },
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/ban-ts-comment': 'warn',
       // The three hook rules reached zero findings on 2026-09-13
-      // (docs/problem/frontend.md, F-1 / F-3). Keep them there: a new stale
+      // (docs/problem/remaining.md, item 27). Keep them there: a new stale
       // closure or a setState-in-effect should fail lint, not join a backlog.
       // A genuinely intentional exception carries
       // `// eslint-disable-next-line <rule> -- <why>` on the line above.

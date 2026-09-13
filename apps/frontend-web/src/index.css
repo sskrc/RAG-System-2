@@ -3585,7 +3585,7 @@ input:checked+.slider:before {
    Hover utilities for the viewer subtree.
 
    The viewers are pinned to `data-theme="dark"` while they migrate to tokens
-   (see docs/problem/frontend.md, item C), so these are the white-on-dark
+   (see docs/problem/remaining.md, item 33), so these are the white-on-dark
    overlays they already used inline — as classes, so they can be `:hover`
    instead of a pair of JS handlers.
    --------------------------------------------------------------------------- */

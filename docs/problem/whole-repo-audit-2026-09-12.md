@@ -395,7 +395,7 @@ AI_INDEX_BACKEND_ACTIVITY_CHECK  バックエンド活動状況をアイドル�
   i18n キー・KiCad/EAGLE パーサ・ページングなど、回帰を防ぐ意図が明確なもの)
 - clippy: 警告 **156 件** (`--all-targets`。`too_many_arguments` 36、`compiling a regex in a loop` 3 など)
 
-これらを自動で回す仕組みが**どこにもない**。`docs/problem/frontend.md` には
+これらを自動で回す仕組みが**どこにもない**。`docs/problem/remaining.md` の「フロントエンド設計」節には
 「退行を止めている機構(消さないこと)」として `styleConventions.test.ts` などが挙げられているが、
 人が手で `pnpm test` を打たない限り実際には何も止めていない。
 
