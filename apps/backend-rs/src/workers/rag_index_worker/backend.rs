@@ -461,8 +461,7 @@ impl BackendClient {
         let Some(path) = path else {
             return Ok(None);
         };
-        let empty = Value::Null;
-        let inode_value = value.get("inode").unwrap_or(&empty);
+        let inode_value = inode_object(&value);
         let owner_uid = inode_value
             .get("owner_uid")
             .and_then(Value::as_u64)
@@ -492,6 +491,21 @@ pub(super) struct ResolvedMetadata {
     /// throwing most of them away (docs/problem/remaining.md 7).
     pub(super) owner_uid: u64,
     pub(super) acl_principals: Vec<String>,
+}
+
+/// The inode fields of a `metadata/uuid/...` response.
+///
+/// The backend serializes `InodeMetadataResponse` with the inode flattened,
+/// so the fields sit at the top level next to `virtual_path` — but the shape
+/// with a nested `inode` object is what the struct reads like, and this
+/// module's filename lookup already tolerates both. Keep both accepted here
+/// too: reading the wrong one silently yields "no owner, no ACL", which fails
+/// open into "let the post-filter sort it out" rather than loudly.
+pub(super) fn inode_object(value: &Value) -> &Value {
+    match value.get("inode") {
+        Some(inode) if inode.is_object() => inode,
+        _ => value,
+    }
 }
 
 /// Principals with read access, derived from the inode JSON the backend
@@ -583,6 +597,30 @@ mod tests {
             "acl": { "entries": {} },
         });
         assert!(read_principals(&inode).is_empty());
+    }
+
+    /// The live response is flat (the inode is `#[serde(flatten)]`ed next to
+    /// `virtual_path`). Reading a nested `inode` key that is not there is
+    /// exactly the bug this guards against.
+    #[test]
+    fn inode_fields_are_found_in_both_response_shapes() {
+        let flat = json!({
+            "name": "a.txt",
+            "owner_uid": 1000,
+            "mode": 0o644,
+            "acl": { "entries": {} },
+            "virtual_path": "/a.txt",
+        });
+        assert_eq!(read_principals(inode_object(&flat)), vec!["1000".to_string()]);
+
+        let nested = json!({
+            "inode": { "name": "a.txt", "owner_uid": 1000, "mode": 0o644, "acl": { "entries": {} } },
+            "virtual_path": "/a.txt",
+        });
+        assert_eq!(
+            read_principals(inode_object(&nested)),
+            vec!["1000".to_string()]
+        );
     }
 
     #[test]

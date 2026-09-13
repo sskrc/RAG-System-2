@@ -187,26 +187,36 @@ impl QdrantClient {
             ));
         }
 
-        let index_payload = json!({
-            "field_name": "unit_index",
-            "field_schema": "integer",
-        });
-        let response = self
-            .request(
-                reqwest::Method::PUT,
-                &format!("collections/{}/index", self.collection_name),
-            )
-            .json(&index_payload)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
-        if !status.is_success() && status != reqwest::StatusCode::CONFLICT {
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!(
-                "Qdrant payload index creation failed: HTTP {status}: {body}"
-            ));
+        // Every field a filter touches: `uuid` for delete / set_payload /
+        // scroll, and the two visibility hints the search pre-filters on.
+        // Without an index Qdrant still answers, it just scans.
+        for (field_name, field_schema) in [
+            ("unit_index", "integer"),
+            ("uuid", "keyword"),
+            ("owner_uid", "integer"),
+            ("acl_principals", "keyword"),
+        ] {
+            let index_payload = json!({
+                "field_name": field_name,
+                "field_schema": field_schema,
+            });
+            let response = self
+                .request(
+                    reqwest::Method::PUT,
+                    &format!("collections/{}/index", self.collection_name),
+                )
+                .json(&index_payload)
+                .timeout(Duration::from_secs(30))
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            let status = response.status();
+            if !status.is_success() && status != reqwest::StatusCode::CONFLICT {
+                let body = response.text().await.unwrap_or_default();
+                return Err(format!(
+                    "Qdrant payload index creation failed for {field_name}: HTTP {status}: {body}"
+                ));
+            }
         }
         Ok(())
     }
