@@ -18,12 +18,160 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
     now > exp
 }
 
-pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
+/// Uid a handler sees when `X-User-ID` is missing or malformed.
+///
+/// `auth_middleware` sets the header on every authenticated route, so a
+/// handler reached without it is a routing bug (a route mounted outside the
+/// middleware that still asks for the caller). The old default, 1000 — the
+/// first ordinary user — made that bug fail *open*. `u32::MAX` matches no
+/// owner, no ACL principal and no admin set, so it fails closed while still
+/// letting the handler answer 403/404 instead of panicking (remaining.md 13).
+/// New handlers should take [`AuthUid`], which turns the same condition into
+/// a 401 before the handler body runs.
+pub const NOBODY_UID: u32 = u32::MAX;
+
+/// The caller's uid from `X-User-ID`, if present and well-formed.
+pub fn try_extract_uid(headers: &axum::http::HeaderMap) -> Option<u32> {
     headers
         .get("X-User-ID")
         .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(1000)
+        .and_then(|s| s.trim().parse().ok())
+}
+
+pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
+    try_extract_uid(headers).unwrap_or_else(|| {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "level": "WARN",
+                "source": "API",
+                "message": format!(
+                    "handler reached without a valid X-User-ID; acting as nobody (uid {NOBODY_UID})"
+                ),
+            })
+        );
+        NOBODY_UID
+    })
+}
+
+/// Extractor: the authenticated caller's uid, or `401` when the header the
+/// middleware should have set is missing.
+///
+/// ```ignore
+/// async fn handler(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) { .. }
+/// ```
+pub struct AuthUid(pub u32);
+
+#[axum::async_trait]
+impl<S> axum::extract::FromRequestParts<S> for AuthUid
+where
+    S: Send + Sync,
+{
+    type Rejection = axum::response::Response;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::response::IntoResponse;
+        try_extract_uid(&parts.headers).map(AuthUid).ok_or_else(|| {
+            (
+                axum::http::StatusCode::UNAUTHORIZED,
+                "Missing or invalid X-User-ID",
+            )
+                .into_response()
+        })
+    }
+}
+
+/// Extractor: the inode named by the route's `:uuid` (or `:ino`) parameter,
+/// already checked with [`check_visible`] for the caller.
+///
+/// One place to resolve-and-authorize instead of every handler choosing
+/// between `check_visible`, `Inode::is_visible` and `Vfs::is_visible` (three
+/// implementations that disagree on OIDC admins and ghost traversal —
+/// remaining.md 13). Unknown or invisible inodes are both `404`, so callers
+/// cannot probe for existence.
+pub struct VisibleInode {
+    pub uid: u32,
+    pub inode: std::sync::Arc<crate::common::inode::Inode>,
+}
+
+#[axum::async_trait]
+impl<S> axum::extract::FromRequestParts<S> for VisibleInode
+where
+    S: Send + Sync,
+    std::sync::Arc<ApiState>: axum::extract::FromRef<S>,
+{
+    type Rejection = axum::response::Response;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::extract::{FromRef, RawPathParams};
+        use axum::http::StatusCode;
+        use axum::response::IntoResponse;
+        use std::sync::Arc;
+
+        let AuthUid(uid) = AuthUid::from_request_parts(parts, state).await?;
+        let api_state = Arc::<ApiState>::from_ref(state);
+        let params = RawPathParams::from_request_parts(parts, state)
+            .await
+            .map_err(|e| e.into_response())?;
+        let mut target: Option<InodeRef> = None;
+        for (key, value) in params.iter() {
+            match key {
+                "uuid" => target = Some(InodeRef::Uuid(value.to_string())),
+                "ino" => target = value.parse::<u64>().ok().map(InodeRef::Ino),
+                _ => {}
+            }
+        }
+        let Some(target) = target else {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "route has no :uuid / :ino parameter for VisibleInode",
+            )
+                .into_response());
+        };
+        VisibleInode::resolve(&api_state, uid, &target).map_err(|e| e.into_response())
+    }
+}
+
+/// How a route names the inode it operates on.
+pub enum InodeRef {
+    Uuid(String),
+    Ino(u64),
+}
+
+impl VisibleInode {
+    /// Resolve + authorize outside the extractor path — for the public share
+    /// handlers, which act as the share's creator rather than as a logged-in
+    /// caller and therefore have no `X-User-ID` to extract.
+    pub fn for_uid(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, (axum::http::StatusCode, String)> {
+        Self::resolve(state, uid, &InodeRef::Uuid(uuid.to_string()))
+    }
+
+    fn resolve(
+        state: &ApiState,
+        uid: u32,
+        target: &InodeRef,
+    ) -> Result<Self, (axum::http::StatusCode, String)> {
+        use axum::http::StatusCode;
+        let looked_up = match target {
+            InodeRef::Uuid(uuid) => state.metadata.get_inode_by_uuid(uuid),
+            InodeRef::Ino(ino) => state.metadata.get_inode(*ino),
+        };
+        let inode = match looked_up {
+            Ok(Some(inode)) => inode,
+            Ok(None) => return Err((StatusCode::NOT_FOUND, "Not found".to_string())),
+            Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        };
+        if !check_visible(state, &inode, uid) {
+            return Err((StatusCode::NOT_FOUND, "Not found".to_string()));
+        }
+        Ok(VisibleInode { uid, inode })
+    }
 }
 
 pub fn is_physical_storage(inode: &crate::common::inode::Inode) -> bool {
@@ -343,6 +491,51 @@ mod tests {
         assert_eq!(
             internal_caller_check_with(&proxied, Some(pub_ip), true),
             Err(UntrustedInternalCaller::PublicPeer(pub_ip))
+        );
+    }
+
+    #[test]
+    fn missing_user_header_is_nobody_not_the_first_user() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert_eq!(try_extract_uid(&headers), None);
+        assert_eq!(extract_uid(&headers), NOBODY_UID);
+        headers.insert("X-User-ID", "abc".parse().unwrap());
+        assert_eq!(extract_uid(&headers), NOBODY_UID);
+        headers.insert("X-User-ID", " 1001 ".parse().unwrap());
+        assert_eq!(try_extract_uid(&headers), Some(1001));
+    }
+
+    /// The API layer must go through `check_visible` (or the `VisibleInode`
+    /// extractor). `Inode::is_visible` ignores OIDC / NSS admins and ghost
+    /// traversal, so a handler calling it directly answers 404 to people who
+    /// should see the file — and the reverse mistake is a leak.
+    #[test]
+    fn api_layer_does_not_call_inode_is_visible_directly() {
+        fn walk(dir: &std::path::Path, hits: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, hits);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    // Built at runtime so this test's own source does not match.
+                    let needle = format!(".is_{}(", "visible");
+                    for (n, line) in text.lines().enumerate() {
+                        if line.contains(&needle) && !line.trim_start().starts_with("//") {
+                            hits.push(format!("{}:{}", path.display(), n + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let mut hits = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api"),
+            &mut hits,
+        );
+        assert!(
+            hits.is_empty(),
+            "use check_visible / VisibleInode instead of Inode::is_visible in: {hits:?}"
         );
     }
 

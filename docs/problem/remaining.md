@@ -13,7 +13,7 @@
 | [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
-| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17) | `audit-remaining-2026-09-10.md` (削除済み) |
+| [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 (残 28) | 同上 |
 | [フロントエンド設計](#フロントエンド設計) | 33〜35 | `frontend.md` (2026-09-13 に統合・削除) |
@@ -319,40 +319,6 @@ curl -H 'X-Internal-Token: <token>' -H 'X-User-ID: 0' https://<app>/api/fs/files
      (`ConnectInfo<SocketAddr>` は axum で取得できる)。
   3. 中期: AI ノード向けと backend ワーカー向けでトークンを分け、AI 側トークンでは
      `X-User-ID` の指定を許さない (uid 0 に落とさない)。
-
-## [ ] 13. 可視性判定が 3 実装に分岐 → `VisibleInode` extractor へ寄せる (B-5 / 1-7)
-
-重要度: 中 (現状は fail-closed)。
-
-[`api/util.rs`](../../apps/backend-rs/src/api/util.rs) `check_visible`、
-[`common/inode.rs`](../../apps/backend-rs/src/common/inode.rs) `Inode::is_visible`、
-[`vfs/def.rs`](../../apps/backend-rs/src/vfs/def.rs) `Vfs::is_visible` の 3 つが微妙に異なる。
-
-| | admin 集合 | uid==0 特例 | ゴースト走査 | 物理ストレージ bypass |
-| --- | --- | --- | --- | --- |
-| `check_visible` | `is_admin_uid` (静的+OIDC+NSS) | なし | あり | env で opt-in |
-| `Inode::is_visible` | 渡された集合のみ | **あり** | なし | なし |
-| `Vfs::is_visible` | 静的集合 + NSS | あり (内部で `Inode::is_visible`) | あり | なし |
-
-API 層で `Inode::is_visible` を直接使っているのは
-[`api/media_meta.rs`](../../apps/backend-rs/src/api/media_meta.rs) の 254 / 357 / 378 の 3 ハンドラのみ
-(rich metadata・OCR・文字起こし。2026-09-12 再確認、変わっていない)。
-`state.admin_uids` を渡しているため **OIDC 由来の管理者と NSS グループ管理者が 404 になる**、
-かつディレクトリのゴースト走査が効かない。
-安全側に倒れるので漏洩はないが、「どちらを呼ぶか」がハンドラ作者任せである以上、
-逆向き (fail-open) の事故がいつ起きてもおかしくない。
-
-- 方向: `:uuid` / `:ino` を取るルートで必ず可視性チェックを通す `FromRequestParts` 実装
-  (`VisibleInode`) を用意し、該当ルートを extractor 経由に統一。少なくとも API 層からの
-  `Inode::is_visible` 直接利用を禁止し `check_visible` に寄せる。
-- **併せて解消できる (9-1)**: `extract_uid` の既定値 1000。
-  [`api/util.rs:26`](../../apps/backend-rs/src/api/util.rs#L26) ほか **10 箇所**に
-  `unwrap_or(1000)` がある (09-10 時点の見立ては 3 箇所。`shares.rs` 4 / `tasks.rs` 3 /
-  `mod.rs` 2 / `util.rs` 1)。ヘッダ欠落時に「最初の一般ユーザー」として振る舞う fail-open な既定値。
-  extractor 化の際に `Option<u32>` を返して欠落は 401 にする。
-- 併せて: 無認証の共有経路が `make_fake_user_headers` で作成者 uid を詐称して内部ハンドラを呼ぶ
-  構造 (12 箇所) も同じ問題系。
-  [whole-repo-audit-2026-09-12.md #15](whole-repo-audit-2026-09-12.md) 参照。
 
 ## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
 

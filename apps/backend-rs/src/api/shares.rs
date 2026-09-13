@@ -78,11 +78,8 @@ pub async fn create_share(
         ));
     }
 
-    let uid = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1000);
+    let uid = crate::api::util::try_extract_uid(&headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
 
     let is_admin = state.is_admin_uid(uid);
 
@@ -182,11 +179,8 @@ pub async fn list_shares(
         return Ok(Json(Vec::<serde_json::Value>::new()));
     }
 
-    let uid = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1000);
+    let uid = crate::api::util::try_extract_uid(&headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
 
     let is_admin = state.is_admin_uid(uid);
 
@@ -366,11 +360,8 @@ pub async fn list_all_shares(
         return Ok(Json(Vec::<serde_json::Value>::new()));
     }
 
-    let uid = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1000);
+    let uid = crate::api::util::try_extract_uid(&headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
     let is_admin = state.is_admin_uid(uid);
 
     let shares = state.metadata.list_all_shares().map_err(|e| {
@@ -454,11 +445,8 @@ pub async fn delete_share(
         ));
     }
 
-    let uid = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1000);
+    let uid = crate::api::util::try_extract_uid(&headers)
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
 
     let is_admin = state.is_admin_uid(uid);
 
@@ -1230,6 +1218,8 @@ impl SharePathKey {
 /// internal handler the *visitor's* headers and drop the share's authorisation.
 pub(crate) struct PublicShareTarget {
     pub uuid: String,
+    /// The share's creator: public callers act with that user's visibility.
+    pub owner_uid: u32,
     pub owner_headers: axum::http::HeaderMap,
 }
 
@@ -1259,6 +1249,7 @@ pub(crate) fn resolve_public_share_target(
     ))?;
     Ok(PublicShareTarget {
         uuid,
+        owner_uid: share.created_by,
         owner_headers: make_fake_user_headers(headers, share.created_by),
     })
 }
@@ -3501,8 +3492,9 @@ pub async fn get_public_share_rich_metadata(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
+    let visible = crate::api::util::VisibleInode::for_uid(&state, target.owner_uid, &target.uuid)?;
     Ok(
-        crate::api::media_meta::get_rich_metadata(target.owner_headers, Path(target.uuid), State(state))
+        crate::api::media_meta::get_rich_metadata(visible, Path(target.uuid), State(state))
             .await
             .into_response(),
     )
@@ -3515,8 +3507,9 @@ pub async fn get_public_share_ocr_metadata(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
+    let visible = crate::api::util::VisibleInode::for_uid(&state, target.owner_uid, &target.uuid)?;
     Ok(
-        crate::api::media_meta::get_ocr_metadata(target.owner_headers, Path(target.uuid), State(state))
+        crate::api::media_meta::get_ocr_metadata(visible, Path(target.uuid), State(state))
             .await
             .into_response(),
     )

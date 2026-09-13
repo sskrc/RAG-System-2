@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-use super::util::{check_visible, extract_uid};
+use super::util::{check_visible, extract_uid, VisibleInode};
 use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadata, MediaMetadataQuery};
 
 #[derive(Debug, Deserialize)]
@@ -238,22 +238,13 @@ pub async fn post_transcription(
 }
 
 pub async fn get_rich_metadata(
-    headers: axum::http::HeaderMap,
+    visible: VisibleInode,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-
-    // 1. Resolve path from UUID
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-    };
-
-    // Visibility check
-    if !inode.is_visible(uid, &state.admin_uids) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
+    // Resolution and the visibility check (admin sets, ghost traversal)
+    // happen in the extractor.
+    let inode = (*visible.inode).clone();
 
     let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
 
@@ -343,20 +334,10 @@ pub async fn get_rich_metadata(
 }
 
 pub async fn get_ocr_metadata(
-    headers: axum::http::HeaderMap,
+    _visible: VisibleInode,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-    };
-
-    if !inode.is_visible(uid, &state.admin_uids) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
 
     load_ocr_payload(&state, &uuid)
         .map(|payload| (StatusCode::OK, Json(payload)).into_response())
@@ -364,20 +345,10 @@ pub async fn get_ocr_metadata(
 }
 
 pub async fn get_transcription(
-    headers: axum::http::HeaderMap,
+    _visible: VisibleInode,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
-
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => (*i).clone(),
-        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
-    };
-
-    if !inode.is_visible(uid, &state.admin_uids) {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    }
 
     load_transcription_payload(&state, &uuid)
         .map(|payload| (StatusCode::OK, Json(payload)).into_response())

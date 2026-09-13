@@ -846,11 +846,9 @@ async fn get_user_info(
     headers: axum::http::HeaderMap,
     State(state): axum::extract::State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    let uid_str = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("1000"); // Default for testing
-    let uid: u32 = uid_str.parse().unwrap_or(1000);
+    let Some(uid) = util::try_extract_uid(&headers) else {
+        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+    };
 
     let is_admin = state.is_admin_uid(uid);
     let username = users::get_user_by_uid(uid)
@@ -862,6 +860,7 @@ async fn get_user_info(
         "username": username,
         "is_admin": is_admin
     }))
+    .into_response()
 }
 
 pub fn public_branding_router() -> Router<Arc<ApiState>> {

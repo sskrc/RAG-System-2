@@ -461,11 +461,9 @@ pub async fn get_queue_status(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid_str = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("1000");
-    let uid: u32 = uid_str.parse().unwrap_or(1000);
+    let Some(uid) = super::util::try_extract_uid(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
     if !state.is_admin_uid(uid) {
         return (
             StatusCode::FORBIDDEN,
@@ -488,11 +486,9 @@ pub async fn get_pending_tasks(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // Basic admin check
-    let uid_str = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("1000");
-    let uid: u32 = uid_str.parse().unwrap_or(1000);
+    let Some(uid) = super::util::try_extract_uid(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
@@ -518,11 +514,9 @@ pub async fn task_events(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // Basic admin check
-    let uid_str = headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("1000");
-    let uid: u32 = uid_str.parse().unwrap_or(1000);
+    let Some(uid) = super::util::try_extract_uid(&headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
