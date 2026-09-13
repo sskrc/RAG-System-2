@@ -2608,6 +2608,10 @@ install_ai_worker() {
   req_hash="$(sha256sum \
     /opt/rag-system/apps/ai-worker/requirements.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+    /opt/rag-system/apps/ai-worker/requirements.lock \
+    /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
+    /opt/rag-system/apps/ai-worker/requirements-torch-cpu.txt \
+    /opt/rag-system/apps/ai-worker/requirements-torch-cu126.txt \
     | sha256sum | awk '{print $1}')"
   marker=/opt/rag-system/apps/ai-worker/.venv-requirements.sha256
   if [[ -x .venv/bin/python && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
@@ -3976,6 +3980,10 @@ mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backe
 req_hash="$(sha256sum \
   /opt/rag-system/apps/ai-worker/requirements.txt \
   /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+  /opt/rag-system/apps/ai-worker/requirements.lock \
+  /opt/rag-system/apps/ai-worker/requirements-torch-pypi.txt \
+  /opt/rag-system/apps/ai-worker/requirements-torch-cpu.txt \
+  /opt/rag-system/apps/ai-worker/requirements-torch-cu126.txt \
   | sha256sum | awk '{print $1}')"
 venv=/var/lib/rag-system/dev/ai-worker-venv
 marker=/var/lib/rag-system/dev/ai-worker-requirements.sha256

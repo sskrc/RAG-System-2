@@ -472,16 +472,6 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 - 方向: 埋め込み Python を `scripts/` に独立ファイルとして出すだけでも大きく改善。
   `curl | sh` は rustup と ollama の 2 箇所 (公式手順どおりだがバージョン固定なし)。
 
-## [ ] 32. Python 依存が完全未固定 (8-2)
-
-重要度: 低。[`requirements.txt`](../../apps/ai-worker/requirements.txt) の全 14 パッケージに
-バージョン指定がない。torch / torchvision / onnxruntime の組み合わせ問題は既に運用で踏んでいる
-(Pascal 機の venv 再構築)。
-
-- 方向: `pip-compile` で `requirements.lock` を生成しハッシュ固定。
-  `install_worker_requirements.py` は既に index を切り替えているので、lock を index 別に 2 本持つ
-  (cu126 / cpu の 2 index で `pip-compile` を回せる環境が必要)。
-
 ## フロントエンド設計
 
 `frontend.md` (`frontend-progress.md` / `frontend-followup.md` / `frontend-remaining.md` /
