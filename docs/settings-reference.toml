@@ -188,6 +188,9 @@
 ## 画像アップスケール機能を有効にするか
 #FS_IMAGE_UPSCALE_ENABLED = "true"
 
+## ビューアが外部ホストへ出るのを許可するかとその宛先 (JSON: enabled/drawioUrl/plantumlUrl/mapTileUrl/mapTileAttribution/soundfontUrl)。空=既定 (draw.io / plantuml.com / OpenStreetMap / WebAudioFont)。閉域網では {"enabled":false} にすると各ビューアが無言で失敗せず理由を表示する
+#FS_EXTERNAL_SERVICES = ""
+
 ## Yomitoku OCR を有効にするか
 #FS_YOMITOKU_OCR_ENABLED = "true"
 
