@@ -288,37 +288,29 @@ base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) �
 削除の内訳は末尾の 本節末尾の「統合時に落とした項目」 を参照。
 項目番号の括弧内は元レポートの番号 (`B-n` = 09-07 の新規発見、それ以外 = 09-06)。
 
-## [~] 12. 内部トークンが「公開経路から任意 uid になりすませる万能鍵」★ (B-1)
+## [~] 12. 内部トークン: AI ノード用と backend ワーカー用でトークンが同じ ★ (B-1)
 
-> 🔧 2026-09-13 (方向 2 実装済み): `auth_middleware` の内部トークン分岐は `util::internal_caller_check` を通り、`X-Forwarded-*` / `Forwarded` を持つ(= Caddy 経由の)要求と、ループバック / プライベート帯 / CGNAT(Tailscale) 以外のピア(`ConnectInfo`、`into_make_service_with_connect_info` で有効化)からのトークン提示は **403 で拒否**する(降格ではない)。`ensure_internal_request` もヘッダ側の検査を再適用。逃げ道 `FS_INTERNAL_TOKEN_ALLOW_PROXIED=true`(プロキシ検査のみ解除)。方向 1(Caddy の `header_up -X-Internal-Token`)と 3(トークン分離)は下の追記を参照。
+重要度: 中 (2026-09-13 に公開経路からの悪用は塞いだ。残りは AI ノード侵害時の被害範囲)。
 
-重要度: **高 / 最優先**。
+**済み**: Caddy の公開サイトが全リバースプロキシで `header_up -X-Internal-Token` /
+`-X-User-ID` / `-X-User-Is-Admin` を剥がすようになり、`auth_middleware` の内部トークン分岐は
+`util::internal_caller_check` で「プロキシ経由 (`X-Forwarded-*` / `Forwarded` を持つ)」と
+「ループバック / プライベート帯 / CGNAT 以外のピア」を 403 で拒否する。
+つまり `curl -H 'X-Internal-Token: ...' -H 'X-User-ID: 0' https://<app>/api/fs/files` は通らない。
 
-[`api/mod.rs:1129-1141`](../../apps/backend-rs/src/api/mod.rs#L1129-L1141) の `auth_middleware` は
-最初に `internal_token_matches` を見て、一致すれば **クライアントが送った `X-User-ID` をそのまま採用**
-(妥当な数値ならそのまま、無ければ `0`) し、以降の認証を全てスキップする。
-`uid = 0` は `Inode::is_visible` が無条件 true を返し `is_admin_uid` も true を返すため事実上のスーパーユーザー。
+**残り**: 同じ `FS_INTERNAL_API_TOKEN` が AI ゲートウェイ・分離 AI ノード・各ワーカーに配られており、
+内部トークンを持つ呼び出し元は `X-User-ID` を自由に指定できる (指定しなければ `0` = 事実上の
+スーパーユーザー)。プライベート網の中からは今も有効なので、**AI ノード 1 台の侵害 =
+全ユーザーのファイルへの管理者アクセス**のままである。
 
-一方 Caddy は公開サイトで `X-Internal-Token` を剥がしていない
-(`async-setup.sh` の `header_up` は `X-Forwarded-*` と Collabora 向けの `-Cookie` のみ。
-2026-09-12 再確認、`header_up -X-Internal-Token` は無い)。
-`/api/fs/*` は `/api/v1/internal/*` に書き換えてバックエンドへ通すため、次がインターネット側から通る:
-
-```
-curl -H 'X-Internal-Token: <token>' -H 'X-User-ID: 0' https://<app>/api/fs/files
-```
-
-同じトークンは AI ゲートウェイ (`http://:${AI_GATEWAY_PORT}` = 全インターフェース)、分離 AI ノード、
-各ワーカー、`ai_client_builder` の既定ヘッダにまで配られている。
-つまり **AI ノード 1 台の侵害 = 全ユーザーのファイルへの管理者アクセス**。
-
-- 方向:
-  1. Caddy の公開サイト側 (`/api/fs*`, `/api/v1/public*`, `/api/wopi*`, `/dav*`, `/pages*`) に
-     `header_up -X-Internal-Token` / `-X-User-ID` / `-X-User-Is-Admin` を追加。
-  2. `auth_middleware` の内部トークン分岐を送信元アドレス (ループバック / プライベート帯) でガードする
-     (`ConnectInfo<SocketAddr>` は axum で取得できる)。
-  3. 中期: AI ノード向けと backend ワーカー向けでトークンを分け、AI 側トークンでは
-     `X-User-ID` の指定を許さない (uid 0 に落とさない)。
+- 方向: AI ノード向けトークン (`FS_AI_INTERNAL_API_TOKEN` など) を分け、そちらでは
+  `X-User-ID` の指定を許さず uid 0 にも落とさない。
+- 前提として要る変更: ai-worker は現在 `X-User-ID` を一切送らず、暗黙の uid 0 で
+  [`GET /config`](../../apps/backend-rs/src/api/config.rs#L170) (admin 必須) を読んでいる
+  ([`ai_worker_common.backend_headers`](../../apps/ai-worker/ai_worker_common.py#L175) に
+  `user_id` を渡す呼び出し元は 0 箇所)。AI トークン用に「設定読み取りだけ許す」経路が要る。
+  `rag_index_worker` は明示的に `X-User-ID: 0` を送っている
+  ([`backend.rs:76`](../../apps/backend-rs/src/workers/rag_index_worker/backend.rs#L76))。
 
 ## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
 

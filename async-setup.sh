@@ -335,10 +335,12 @@ AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動�
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
 FS_INTERNAL_API_TOKEN|cba|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)
+FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
 FS_SHARE_COOKIE_SECRET|cb|!secret:36|共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
 FS_COOKIE_KEY|cb|!secret:64|セッション Cookie の暗号鍵 (自動生成。未設定だとバックエンド再起動ごとに全員ログアウト)
 FS_SESSION_MAX_AGE_SECONDS|cb|604800|ログインセッションの有効期間 (秒)。超えると再ログイン
+FS_ADMIN_SESSION_MAX_AGE_SECONDS|cb|3600|管理者セッションの有効期間 (秒)。短いほど IdP でのロール剥奪が早く反映される (通常セッション期間で上限クランプ)
 FS_SESSION_GENERATION|cb||セッション世代文字列。値を変えると全ユーザーのセッションを一括失効できる
 FS_WOPI_TOKEN_TTL_SECONDS|cb|28800|Collabora (WOPI) アクセストークンの有効期間 (秒)。編集セッション全体を覆う長さにする
 FS_UPLOAD_SESSION_TTL_SECONDS|cb|86400|完了しないチャンクアップロードの一時ディレクトリを削除するまでの秒数
@@ -2853,6 +2855,14 @@ write_caddyfile() {
   fi
   log "Writing Caddy reverse proxy"
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
+  # 内部トークンは「どの uid にもなりすませる万能鍵」で、X-User-ID / X-User-Is-Admin
+  # はバックエンドが認証済み uid を載せるヘッダ。どれもクライアントが送ってよい
+  # ものではないので、公開サイトを通る要求からは必ず剥がす
+  # (docs/problem/remaining.md 12)。バックエンド側の送信元ガードとの二重防御。
+  local strip_client_auth_headers
+  strip_client_auth_headers='            header_up -X-Internal-Token
+            header_up -X-User-ID
+            header_up -X-User-Is-Admin'
   app_hostport="$(url_hostport "$APP_PUBLIC_URL")"
   app_scheme="$(url_scheme "$APP_PUBLIC_URL")"
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"
@@ -2870,6 +2880,7 @@ EOF
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2922,6 +2933,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2929,6 +2941,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2936,6 +2949,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2943,6 +2957,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2950,6 +2965,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2957,6 +2973,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2964,6 +2981,7 @@ ${security_headers}
         reverse_proxy 127.0.0.1:${FS_API_PORT} {
             header_up X-Forwarded-Proto ${app_scheme}
             header_up X-Forwarded-Host ${app_hostport}
+${strip_client_auth_headers}
         }
     }
 
@@ -2977,7 +2995,9 @@ ${security_headers}
     # shared per-host across ports) exceed coolwsd's header size limit, which
     # makes it hang without replying.
     handle /browser/dist/cool.html* {
-        reverse_proxy 127.0.0.1:${FS_API_PORT}
+        reverse_proxy 127.0.0.1:${FS_API_PORT} {
+${strip_client_auth_headers}
+        }
     }
 
     handle /browser* {

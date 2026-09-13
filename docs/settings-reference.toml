@@ -542,6 +542,9 @@
 ## 内部API共有トークン (X-Internal-Token、自動生成)
 #FS_INTERNAL_API_TOKEN = "(自動生成)"
 
+## true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
+#FS_INTERNAL_TOKEN_ALLOW_PROXIED = "false"
+
 ## WOPI トークン署名鍵 (自動生成)
 #FS_WOPI_TOKEN_SECRET = "(自動生成)"
 
@@ -553,6 +556,9 @@
 
 ## ログインセッションの有効期間 (秒)。超えると再ログイン
 #FS_SESSION_MAX_AGE_SECONDS = "604800"
+
+## 管理者セッションの有効期間 (秒)。短いほど IdP でのロール剥奪が早く反映される (通常セッション期間で上限クランプ)
+#FS_ADMIN_SESSION_MAX_AGE_SECONDS = "3600"
 
 ## セッション世代文字列。値を変えると全ユーザーのセッションを一括失効できる
 #FS_SESSION_GENERATION = ""
