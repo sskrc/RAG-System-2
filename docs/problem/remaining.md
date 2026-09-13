@@ -13,9 +13,9 @@
 | [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
-| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17・18・21) | `audit-remaining-2026-09-10.md` (削除済み) |
+| [セキュリティ](#セキュリティ) | 12〜22 (残 12・13・17・18) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 | 同上 |
-| [フロントエンド構造](#フロントエンド構造) | 27〜28 | 同上 |
+| [フロントエンド構造](#フロントエンド構造) | 27〜28 (残 28) | 同上 |
 | [リポジトリ衛生](#リポジトリ衛生) | 29〜32 | 同上 + 全体監査 |
 | [フロントエンド設計](#フロントエンド設計) | 33〜35 | `frontend.md` (2026-09-13 に統合・削除) |
 
@@ -357,24 +357,14 @@ API 層で `Inode::is_visible` を直接使っているのは
 
 ## [~] 17. 依存の脆弱性 (フロント既知脆弱性 + Rust 側は監査未実施) (B-11 / 8-3)
 
-> ✅ 2026-09-13 (frontend 分): `axios ^1.18.0` / `js-yaml ^4.3.1` / `mermaid ^11.16.1` に範囲を上げて `pnpm install` → 1.20.0 / 4.3.2 / 11.17.2 (mermaid は 11 系のまま、12.0.0 は見送り)。`pnpm audit --prod`: critical 1 / high 57 / moderate 59 / low 7 → **critical 1 / high 50 / moderate 42 / low 7** (残りは monaco-editor → dompurify、webtorrent 系など推移依存)。`pnpm test` 23 files / 368 pass、`tsc` clean、`pnpm build` 成功。Rust 側 (`cargo audit`) は未実施 — メインセッションが完了させる。
+重要度: 低〜中。**フロント分は 2026-09-13 に完了** (commit `ce141a3`: `axios` 1.20.0 / `js-yaml` 4.3.2 /
+`mermaid` 11.17.2。`pnpm audit --prod` は critical 1 / high 57 / moderate 59 / low 7 → critical 1 / high 50 /
+moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系などの推移依存で、実行時依存の直接更新では下がらない)。
 
-重要度: 低〜中。09-10 時点の `pnpm audit --prod` は critical 1 / high 57 / moderate 59 / low 7。
-大半は build チェーンの推移依存だが、**バンドルに乗る実行時依存**で更新が要るのは以下
-(バージョンは 2026-09-12 の実測。**どれも上がっていない**)。
-
-| パッケージ | 導入版 | 要求版 | 備考 |
-| --- | --- | --- | --- |
-| `axios` | 1.13.6 → **1.20.0** (09-13) | >= 1.18.0 | プロトタイプ汚染ガジェット系 high が複数。フロント全体で使用 |
-| `js-yaml` | 4.1.1 → **4.3.2** (09-13) | >= 4.3.1 | 二次関数的 CPU 消費 |
-| `mermaid` | 11.15.0 → **11.17.2** (09-13) | >= 11.16.1 | プロトタイプ汚染 (`securityLevel: 'strict'` なので影響は限定的) |
-| `lodash-es` / `dompurify` / `engine.io` / `ws` | 推移依存 | - | monaco-editor / webtorrent 経由 |
-
-`cargo audit` は**未インストールで一度も走っていない** (2026-09-12 再確認)。
+**残作業は Rust 側**: `cargo audit` は**未インストールで一度も走っていない** (2026-09-12 再確認)。
 目視で気になるもの: `sevenz-rust 0.6` (メンテ終了、`sevenz-rust2` へ移行推奨)、`bzip2 0.4`、`rand 0.8` 系。
 
-- 方向: 最低限 `axios` / `js-yaml` / `mermaid` を上げる。
-  `cargo install cargo-audit && cargo audit` と `pnpm audit --prod` を `scripts/` に入れ、
+- 方向: `cargo install cargo-audit && cargo audit` と `pnpm audit --prod` を `scripts/` に入れ、
   下の 30 (CI がない) で回す。
 
 ## [ ] 18. プレビュー機能がユーザーのファイル内容を外部サービスへ送る (B-6)
@@ -396,28 +386,6 @@ API 層で `Inode::is_visible` を直接使っているのは
 - 方向: 自ホスト構成 (PlantUML サーバをコンテナで同梱 / drawio セルフホスト) を既定にするか、
   初回セットアップで明示的に opt-in させる。少なくとも設定画面に
   「外部送信が発生する機能」として明記する。
-
-## [x] ✅ 21. `sandbox` なしの iframe が 11 箇所 (B-10)
-
-> ✅ 2026-09-13: EmulatorJS 2 箇所に `sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads"` + `allow="autoplay; gamepad; fullscreen"` (ヘッドレス Chrome で sandbox 有無ともコアが起動することを確認)、外部サイト 2 箇所 (`MediaInfoSheet` の OSM 埋め込み / `DrawioPreview`) に `sandbox` + `referrerPolicy="no-referrer"`。PDF 3 箇所は計測の結果 `sandbox` 不可 (下記)、Collabora / Scratch は設計上不可 — この 5 箇所は直前行の `// no-sandbox:` コメントで理由を明記し、`iframeSandbox.test.ts` で全 iframe を固定。
-
-重要度: 低。2026-09-12 の実測で iframe は 20 箇所、うち `sandbox` 付きは 9 箇所。
-**2026-09-13: 20 箇所のうち `sandbox` 付き 15 / 理由付きで無し 5** (PDF 3 + Collabora + Scratch)。
-`Viewers/__tests__/iframeSandbox.test.ts` が「`sandbox` があるか、直前行に `no-sandbox:` の理由があるか」を
-全 `<iframe>` に対して固定している (理由付き 5 件のファイル一覧も明示的に列挙)。
-
-| 箇所 | 中身 | 評価 |
-| --- | --- | --- |
-| `FullPreviewOverlay.tsx:1804,1821` | `/emulator.html?rom=...` (EmulatorJS) | 同一オリジンで大きな JS を走らせる。ROM はデータなので直接の XSS ではない |
-| `PdfPreview.tsx:62` / `AiPdfPreview.tsx:96` / `EmbeddedImagePreview.tsx:156` | ユーザーの PDF | ブラウザ内蔵 PDF ビューアは別途サンドボックス済み。**`sandbox` を付けると Chrome はビューアを起動しない** (`allow-scripts allow-same-origin` を含むどの値でも「ブロックされた文書」のプレースホルダになる。Chrome 139 でヘッドレス計測、2026-09-13)。`no-sandbox:` 理由コメントで据え置き |
-| `MediaInfoSheet.tsx` / `DrawioPreview.tsx` | 外部サイト | 上の 18 (外部サービスへの送信) 参照 |
-| `DocumentPreview.tsx` / `ScratchPreview.tsx:283` | Collabora / 同梱 scratch-gui | 機能上サンドボックス不可 |
-
-- 補足: サーバ側の `Content-Security-Policy: sandbox` は
-  `image/svg+xml` / `text/html` / `application/xhtml+xml` / `text/xml` / `application/xml` のみに付く
-  ([`api/files.rs:117`](../../apps/backend-rs/src/api/files.rs#L117) `is_active_content_type`)。
-  それ以外の MIME で active content を仕込む余地がないか、`media_types.rs` の拡張追加時に
-  セットで確認する運用が要る。
 
 ---
 
@@ -498,32 +466,6 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 
 ## フロントエンド構造
 
-## [x] ✅ 27. ESLint の残 warning: `any` 260 件と `only-export-components` 12 件 (3-10)
-
-> ✅ 2026-09-13: context 7 モジュール (`ShareContext` / `photoShared` / `UserContext` / `ConfigContext` / `ConversionContext` / `FileUploadContext` / `ImageUpscaleContext`) を `theme/` と同じ `<Name>Context.ts` (context + hook) + `<Name>Provider.tsx` (Provider) に分割して `only-export-components` 0 件 → `error` に昇格。`no-explicit-any` は `eslint.any-baseline.json` (現状 `any` を含む 55 ファイル) の**外**を `error` にする段階導入 — 新規ファイル / 既存の clean なファイルに `any` を書くと lint が落ちる。締め方は baseline から該当パスを消すこと (足すのは禁止)。
-
-[`eslint.config.js`](../../apps/frontend-web/eslint.config.js) の
-`@typescript-eslint/no-explicit-any` / `react-hooks/exhaustive-deps` /
-`react-hooks/set-state-in-effect` はいずれも `'warn'` なので `pnpm lint` は実質何も止めない。
-
-ただし 09-10 以降に**独自の `'error'` ルールが 3 本入っている** — 生の `/api/` リテラル禁止、
-`axios` の直接 import 禁止、グローバル `fetch` 禁止。この 3 本は実際に退行を止めている
-(`api` パスのハードコードは現在 0 箇所)。つまり「全部 warn」ではなくなった。
-
-- 2026-09-13: `react-hooks/exhaustive-deps` / `set-state-in-effect` / `unsupported-syntax` を
-  全件解消したうえで **`error` に昇格**し、Unused eslint-disable も `error` にした
-  (commit `06de005`、経緯は下の [フロントエンド設計](#フロントエンド設計) 節)。
-  残る warning は `no-explicit-any` 260 と `react-refresh/only-export-components` 12 だけ (計 272)。
-- `no-explicit-any` 260 の大半は型を提供しないライブラリとの境界 (three.js のローダー /
-  x3dom / v86 / capstone / WebAudioFont) で、正しく直すには vendor の型を書くことになる。
-  「間違いを隠している」類ではないので後回し。
-- `only-export-components` 12 は `ShareContext` / `photoShared` / `UserContext` / `ConfigContext` /
-  `ConversionContext` / `FileUploadContext` / `ImageUpscaleContext` が context + hook + Provider を
-  1 ファイルに置いているため。直すなら `theme.ts` / `ThemeContext.ts` / `ThemeProvider.tsx` と
-  同じ 3 分割 ([[theme-switching-architecture]])。開発時の Fast Refresh だけの話で本番挙動には無関係。
-- 方向: `no-explicit-any` は新規ファイルだけ `error` にする段階導入 (`files:` を絞った
-  override) が現実的。260 件を一度に消す作業にはしない。
-
 ## [ ] 28. 巨大コンポーネントの残り (3-11)
 
 09-10 時点の 3 つのうち `FullPreviewOverlay.tsx` は **3,848 → 2,037 行 / useState 21** まで縮んだ。
@@ -587,8 +529,8 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 第 2 の帯 — を修正 (commit `f42279b` / `06de005` / `eb8d514`) したうえで削除した。
 ここには**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため) を残す。
 
-**到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 272 warning (上の 27) ・ `pnpm test` 23 files /
-368 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
+**到達点 (実測 2026-09-13)**: `pnpm lint` 0 error / 260 warning (全て `no-explicit-any`、baseline 55 ファイル内) ・ `pnpm test` 24 files /
+372 tests 全パス ・ 外部 CDN 実行時依存 0 ・ `/api/` リテラル / `axios` 直 import / 生 `fetch` 0
 (ESLint で禁止) ・ 未定義トークン参照 / 未定義 `className` / 潰れたホバー 0 (テストで固定) ・
 `style={{` 3,586 対 `className=` 735 ・ 3,000 行超のコンポーネントは `FileExplorer.tsx` 3,017 のみ (上の 28)。
 
@@ -602,9 +544,10 @@ WAL を有効にしているのに**読み取りの並列性を捨てている**
 | `theme/__tests__/styleConventions.test.ts` | インラインがクラスの `:hover` を潰していない / `className` に定義がある / パーサ健全性 (JSX を TS のパーサで読む。正規表現版は「該当 0 件」と偽報告した) |
 | `locales/__tests__/translationKeys.test.ts` | 静的キーの en/ja 存在と両 catalog の一致 |
 | `Viewers/__tests__/registry.test.ts` | 拡張子索引が旧来の線形走査と全既知拡張子で一致 (宣言漏れの検出) |
+| `Viewers/__tests__/iframeSandbox.test.ts` | 全 `<iframe>` に `sandbox` があるか、直前行に `no-sandbox:` の理由がある / 理由付き 5 ファイルを明示列挙 (PDF 3: Chrome は sandbox 属性のある frame で内蔵ビューアを起動しない — Chrome 139 で実測 / Collabora / scratch-gui) / 両方付きは不許可 |
 | `utils/__tests__/fileExtensions.test.ts` | 拡張子表の重複・大文字混じり・ビューア間の競合一覧 (インラインスナップショット) |
 | `preview-runtime/__tests__/reactEntry.test.ts` | 自己ホスト React エントリの re-export 列挙漏れ |
-| `eslint.config.js` | `/api/` リテラル禁止 / `axios` 直 import 禁止 / 生 `fetch` 禁止 (`src/lib/api/**` のみ除外) / `react-hooks` 3 ルールと Unused eslint-disable は `error` |
+| `eslint.config.js` | `/api/` リテラル禁止 / `axios` 直 import 禁止 / 生 `fetch` 禁止 (`src/lib/api/**` のみ除外) / `react-hooks` 3 ルールと Unused eslint-disable は `error` / `react-refresh/only-export-components` は `error` (context は `<Name>Context.ts` + `<Name>Provider.tsx` に分ける) / `no-explicit-any` は `eslint.any-baseline.json` (55 ファイル) の**外**で `error` — 締めるときは baseline から消す、足すのは禁止 |
 
 **決着済みの判断 (蒸し返さない)**:
 
