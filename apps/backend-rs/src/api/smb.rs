@@ -19,7 +19,8 @@ use axum::response::IntoResponse;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::sync::{Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
 
 pub fn smb_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -138,7 +139,7 @@ pub fn sync_password_if_changed(username: &str, password: &str) -> Result<bool, 
     validate_credentials(username, password)?;
     let fingerprint = credential_fingerprint(username, password);
     {
-        let cache = sync_cache().lock().unwrap();
+        let cache = sync_cache().lock();
         if cache.get(username) == Some(&fingerprint) {
             return Ok(false);
         }
@@ -146,7 +147,6 @@ pub fn sync_password_if_changed(username: &str, password: &str) -> Result<bool, 
     run_smbpasswd(username, password)?;
     sync_cache()
         .lock()
-        .unwrap()
         .insert(username.to_string(), fingerprint);
     log_smb(
         "INFO",

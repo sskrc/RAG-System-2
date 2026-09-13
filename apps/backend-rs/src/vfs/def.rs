@@ -3,12 +3,15 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc,
     },
     time::{Duration, Instant, SystemTime},
 };
 
 use crate::common::audit::{AuditEntry, AuditLevelHandle};
+// parking_lot: a panic while holding one of these locks must not poison it and
+// take every later FUSE request down with it (remaining.md 24).
+use parking_lot::Mutex;
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::MetadataStore;
@@ -215,7 +218,7 @@ impl VirtualFS {
     /// Returns the size now recorded, if a flush happened.
     pub fn flush_handle_size(&self, fh: u64, force: bool) -> Result<Option<u64>, i32> {
         let (ino, size) = {
-            let mut open_files = self.open_files.lock().unwrap();
+            let mut open_files = self.open_files.lock();
             let Some(opened) = open_files.get_mut(&fh) else {
                 return Ok(None);
             };
@@ -237,7 +240,7 @@ impl VirtualFS {
     /// attribute read (getattr / lookup / setattr) sees the real size.
     pub fn flush_pending_size_for_ino(&self, ino: u64) {
         let handles: Vec<u64> = {
-            let open_files = self.open_files.lock().unwrap();
+            let open_files = self.open_files.lock();
             open_files
                 .iter()
                 .filter(|(_, f)| f.ino == ino && f.pending_size.is_some())
@@ -254,7 +257,6 @@ impl VirtualFS {
     pub fn has_writable_handle(&self, ino: u64) -> bool {
         self.open_files
             .lock()
-            .unwrap()
             .values()
             .any(|f| f.ino == ino && f.writable)
     }

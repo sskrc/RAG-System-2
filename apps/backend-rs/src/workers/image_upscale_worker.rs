@@ -11,7 +11,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::io::{AsyncBufReadExt, BufReader as AsyncBufReader};
@@ -274,7 +275,7 @@ fn terminal_status(status: &ImageUpscaleJobStatus) -> bool {
 }
 
 fn job_is_cancelled(jobs: &Arc<Mutex<HashMap<String, JobEntry>>>, job_id: &str) -> bool {
-    let jobs = jobs.lock().unwrap();
+    let jobs = jobs.lock();
     jobs.get(job_id)
         .map(|entry| matches!(entry.job.status, ImageUpscaleJobStatus::Cancelled))
         .unwrap_or(false)
@@ -286,7 +287,7 @@ fn update_job_snapshot(
     update: impl FnOnce(&mut ImageUpscaleJob),
 ) -> Option<ImageUpscaleJob> {
     let (snapshot, notifier) = {
-        let mut jobs_guard = jobs.lock().unwrap();
+        let mut jobs_guard = jobs.lock();
         let entry = jobs_guard.get_mut(job_id)?;
         update(&mut entry.job);
         (entry.job.clone(), entry.notifier.clone())
@@ -450,7 +451,7 @@ impl ImageUpscaleManager {
     }
 
     pub fn get_activity(&self) -> ImageUpscaleActivity {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         let pending = jobs
             .values()
             .filter(|entry| matches!(entry.job.status, ImageUpscaleJobStatus::Pending))
@@ -469,18 +470,18 @@ impl ImageUpscaleManager {
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<ImageUpscaleJob> {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         jobs.get(job_id).map(|entry| entry.job.clone())
     }
 
     pub fn subscribe_job(&self, job_id: &str) -> Option<watch::Receiver<ImageUpscaleJob>> {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         jobs.get(job_id).map(|entry| entry.notifier.subscribe())
     }
 
     pub fn cancel_job(&self, job_id: &str) {
         let handle = {
-            let mut tasks = self.active_tasks.lock().unwrap();
+            let mut tasks = self.active_tasks.lock();
             tasks.remove(job_id)
         };
         if let Some(handle) = handle {
@@ -549,7 +550,7 @@ impl ImageUpscaleManager {
         };
         let (notifier, _) = watch::channel(job.clone());
         {
-            let mut jobs = self.jobs.lock().unwrap();
+            let mut jobs = self.jobs.lock();
             jobs.insert(
                 job_id.clone(),
                 JobEntry {
@@ -612,11 +613,11 @@ impl ImageUpscaleManager {
             )
             .await;
 
-            let mut tasks = active_tasks.lock().unwrap();
+            let mut tasks = active_tasks.lock();
             tasks.remove(&job_id_for_task);
         });
         {
-            let mut tasks = self.active_tasks.lock().unwrap();
+            let mut tasks = self.active_tasks.lock();
             tasks.insert(job_id.clone(), handle);
         }
 
@@ -1299,8 +1300,8 @@ impl ImageUpscaleManager {
         let now = now_unix_seconds();
         let mut stale_ids = Vec::new();
         {
-            let jobs_guard = jobs.lock().unwrap();
-            let active_guard = active_tasks.lock().unwrap();
+            let jobs_guard = jobs.lock();
+            let active_guard = active_tasks.lock();
             for (job_id, entry) in jobs_guard.iter() {
                 if active_guard.contains_key(job_id) {
                     continue;
@@ -1315,7 +1316,7 @@ impl ImageUpscaleManager {
 
         for job_id in stale_ids {
             let target = {
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 jobs_guard.remove(&job_id).map(|entry| entry.job.target)
             };
             if let Some(target) = target {

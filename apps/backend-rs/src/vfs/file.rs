@@ -293,7 +293,7 @@ impl VirtualFS {
                 self.next_fh += 1;
                 let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
                 {
-                    let mut open_files = self.open_files.lock().unwrap();
+                    let mut open_files = self.open_files.lock();
                     open_files.insert(fh, crate::vfs::def::OpenedFile::new(ino, backend_file, writable));
                 }
                 reply.created(&TTL, &attr, 0, fh, flags as u32);
@@ -352,7 +352,7 @@ impl VirtualFS {
                 let fh = self.next_fh;
                 self.next_fh += 1;
                 let writable = (access_mask & WRITE_MASK) != 0;
-                let mut open_files = self.open_files.lock().unwrap();
+                let mut open_files = self.open_files.lock();
                 open_files.insert(fh, crate::vfs::def::OpenedFile::new(ino, backend_file, writable));
                 reply.opened(fh, flags as u32);
             }
@@ -388,7 +388,7 @@ impl VirtualFS {
             }
         }
 
-        let mut open_files = self.open_files.lock().unwrap();
+        let mut open_files = self.open_files.lock();
         if let Some(opened) = open_files.get_mut(&fh) {
             use std::io::{Read, Seek, SeekFrom};
             if !opened.audited {
@@ -448,7 +448,7 @@ impl VirtualFS {
             }
         }
 
-        let mut open_files = self.open_files.lock().unwrap();
+        let mut open_files = self.open_files.lock();
         if let Some(opened) = open_files.get_mut(&fh) {
             use std::io::{Seek, SeekFrom, Write};
             if !opened.audited {
@@ -513,7 +513,7 @@ impl VirtualFS {
         _flush: bool,
         reply: ReplyEmpty,
     ) {
-        let removed = self.open_files.lock().unwrap().remove(&fh);
+        let removed = self.open_files.lock().remove(&fh);
 
         if let Some(opened) = removed {
             let crate::vfs::def::OpenedFile {
@@ -572,7 +572,7 @@ impl VirtualFS {
             reply.error(err);
             return;
         }
-        let mut open_files = self.open_files.lock().unwrap();
+        let mut open_files = self.open_files.lock();
         if let Some(opened) = open_files.get_mut(&fh) {
             match opened.file.sync_all() {
                 Ok(_) => {}
@@ -596,7 +596,7 @@ impl VirtualFS {
             reply.error(err);
             return;
         }
-        let mut open_files = self.open_files.lock().unwrap();
+        let mut open_files = self.open_files.lock();
         if let Some(opened) = open_files.get_mut(&fh) {
             match opened.file.sync_all() {
                 Ok(_) => {
@@ -628,7 +628,7 @@ impl VirtualFS {
         reply: ReplyEmpty,
     ) {
         let result = {
-            let mut open_files = self.open_files.lock().unwrap();
+            let mut open_files = self.open_files.lock();
             match open_files.get_mut(&fh) {
                 Some(opened) => opened.file.fallocate(mode, offset, length),
                 None => {

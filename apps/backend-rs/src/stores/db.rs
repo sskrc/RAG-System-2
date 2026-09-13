@@ -17,8 +17,8 @@
 
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
+use parking_lot::{Mutex, MutexGuard};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 /// Numbered migrations, applied in order. `user_version` records the last one
@@ -200,7 +200,7 @@ impl Database {
 
     /// The shared write connection.
     pub fn writer(&self) -> MutexGuard<'_, Connection> {
-        self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.writer.lock()
     }
 
     /// A read-only connection from the pool. Prefers an idle connection
@@ -210,13 +210,11 @@ impl Database {
         let n = self.readers.len();
         let start = self.next_reader.fetch_add(1, Ordering::Relaxed) % n;
         for offset in 0..n {
-            if let Ok(guard) = self.readers[(start + offset) % n].try_lock() {
+            if let Some(guard) = self.readers[(start + offset) % n].try_lock() {
                 return guard;
             }
         }
-        self.readers[start]
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.readers[start].lock()
     }
 
     /// Number of pooled read connections.

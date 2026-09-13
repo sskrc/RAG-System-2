@@ -14,7 +14,7 @@
 | [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
-| [バックエンド構造](#バックエンド構造) | 23〜26 (残 24〜26) | 同上 |
+| [バックエンド構造](#バックエンド構造) | 23〜26 (残 25・26) | 同上 |
 | [フロントエンド構造](#フロントエンド構造) | 27〜28 (残 28) | 同上 |
 | [フロントエンド設計](#フロントエンド設計) | 33〜35 | `frontend.md` (2026-09-13 に統合・削除) |
 
@@ -349,18 +349,6 @@ moderate 42 / low 7。残りは monaco-editor → dompurify、webtorrent 系な�
 ---
 
 ## バックエンド構造
-
-## [ ] 24. `lock().unwrap()` が 77 箇所 (3-4 / 9-6)
-
-どこか 1 スレッドがロック保持中にパニックすると、以後そのロックを取る全リクエストが
-パニックの連鎖になる。09-10 時点の 196 箇所から 77 箇所まで減っているが、内訳は変わった。
-
-現在の上位: [`workers/ffmpeg_worker.rs`](../../apps/backend-rs/src/workers/ffmpeg_worker.rs) 21 /
-[`workers/image_upscale_worker.rs`](../../apps/backend-rs/src/workers/image_upscale_worker.rs) 12 /
-`vfs/file.rs` 8 / `storage/local_fs_backend.rs` 7 / `storage/google_drive_backend.rs` 7。
-(`photo_store` / `task_queue_store` は既に解消済み。)
-
-- 方向: `parking_lot::Mutex` (ポイズニングなし) への切り替えが最も安価。上位 2 ファイルから着手。
 
 ## [ ] 25. ロギングが手書き JSON の `eprintln!` / `println!` (計 217 箇所) (3-5 / 9-4)
 

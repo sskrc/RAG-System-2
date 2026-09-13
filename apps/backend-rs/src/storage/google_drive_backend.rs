@@ -14,7 +14,8 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 const DRIVE_API_BASE: &str = "https://www.googleapis.com/drive/v3";
@@ -158,12 +159,12 @@ impl GoogleDriveBackend {
             return ROOT_INODE;
         }
 
-        if let Some(ino) = self.id_to_ino.lock().unwrap().get(drive_id).copied() {
+        if let Some(ino) = self.id_to_ino.lock().get(drive_id).copied() {
             return ino;
         }
 
         let mut candidate = drive_id_to_ino(drive_id);
-        let mut ino_to_id = self.ino_to_id.lock().unwrap();
+        let mut ino_to_id = self.ino_to_id.lock();
         loop {
             match ino_to_id.get(&candidate) {
                 Some(existing) if existing != drive_id => {
@@ -179,7 +180,6 @@ impl GoogleDriveBackend {
         ino_to_id.insert(candidate, drive_id.to_string());
         self.id_to_ino
             .lock()
-            .unwrap()
             .insert(drive_id.to_string(), candidate);
         candidate
     }
@@ -187,16 +187,14 @@ impl GoogleDriveBackend {
     fn associate_inode(&self, ino: u64, drive_id: &str) {
         self.ino_to_id
             .lock()
-            .unwrap()
             .insert(ino, drive_id.to_string());
         self.id_to_ino
             .lock()
-            .unwrap()
             .insert(drive_id.to_string(), ino);
     }
 
     fn drive_id_for_ino(&self, ino: u64) -> Option<String> {
-        self.ino_to_id.lock().unwrap().get(&ino).cloned()
+        self.ino_to_id.lock().get(&ino).cloned()
     }
 
     fn parent_drive_id(&self, parent_ino: u64) -> Result<String, BoxError> {
@@ -607,8 +605,8 @@ impl StorageBackend for GoogleDriveBackend {
         if let Some(drive_id) = self.drive_id_for_ino(ino) {
             self.client.delete_file(&drive_id)?;
             self.remove_cached(&drive_id);
-            self.ino_to_id.lock().unwrap().remove(&ino);
-            self.id_to_ino.lock().unwrap().remove(&drive_id);
+            self.ino_to_id.lock().remove(&ino);
+            self.id_to_ino.lock().remove(&drive_id);
         }
         Ok(())
     }
@@ -733,7 +731,7 @@ impl GoogleDriveClient {
 
     fn access_token(&self) -> Result<String, BoxError> {
         {
-            let token = self.token.lock().unwrap();
+            let token = self.token.lock();
             if let Some(cached) = token.as_ref() {
                 if cached.expires_at > Instant::now() + Duration::from_secs(60) {
                     return Ok(cached.access_token.clone());
@@ -760,7 +758,7 @@ impl GoogleDriveClient {
             access_token: token_resp.access_token.clone(),
             expires_at: Instant::now() + Duration::from_secs(expires_in),
         };
-        *self.token.lock().unwrap() = Some(cached);
+        *self.token.lock() = Some(cached);
         Ok(token_resp.access_token)
     }
 

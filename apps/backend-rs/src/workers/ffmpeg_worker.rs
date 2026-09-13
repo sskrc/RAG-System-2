@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
@@ -82,7 +83,7 @@ impl ConversionManager {
     }
 
     pub fn get_activity(&self) -> ConversionActivity {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         let pending = jobs
             .values()
             .filter(|job| matches!(job.status, JobStatus::Pending))
@@ -137,7 +138,7 @@ impl ConversionManager {
         };
 
         {
-            let mut jobs = self.jobs.lock().unwrap();
+            let mut jobs = self.jobs.lock();
             jobs.insert(job_id.clone(), job);
         }
 
@@ -196,7 +197,7 @@ impl ConversionManager {
 
             // Check if completed successfully
             let (completed, save) = {
-                let jobs_guard = jobs_clone.lock().unwrap();
+                let jobs_guard = jobs_clone.lock();
                 if let Some(j) = jobs_guard.get(&job_id_clone) {
                     (j.status == JobStatus::Completed, j.save_to_storage)
                 } else {
@@ -234,13 +235,13 @@ impl ConversionManager {
 
             // Remove from active tasks
             {
-                let mut tasks = active_tasks_clone.lock().unwrap();
+                let mut tasks = active_tasks_clone.lock();
                 tasks.remove(&job_id_clone);
             }
         });
 
         {
-            let mut tasks = self.active_tasks.lock().unwrap();
+            let mut tasks = self.active_tasks.lock();
             tasks.insert(job_id.clone(), handle);
         }
 
@@ -248,11 +249,11 @@ impl ConversionManager {
     }
 
     pub fn cancel_job(&self, job_id: &str) {
-        let mut tasks = self.active_tasks.lock().unwrap();
+        let mut tasks = self.active_tasks.lock();
         if let Some(handle) = tasks.remove(job_id) {
             handle.abort();
 
-            let mut jobs = self.jobs.lock().unwrap();
+            let mut jobs = self.jobs.lock();
             if let Some(job) = jobs.get_mut(job_id) {
                 job.status = JobStatus::Cancelled;
             }
@@ -284,7 +285,7 @@ impl ConversionManager {
         // Remove jobs older than 24 hours from memory and disk
         let mut to_remove = Vec::new();
         {
-            let jobs_guard = jobs.lock().unwrap();
+            let jobs_guard = jobs.lock();
             for job in jobs_guard.values() {
                 if now - job.created_at > 86400 {
                     to_remove.push(job.id.clone());
@@ -294,7 +295,7 @@ impl ConversionManager {
 
         for id in to_remove {
             let target_path = {
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 jobs_guard.remove(&id).map(|j| j.target)
             };
             if let Some(path) = target_path {
@@ -339,7 +340,7 @@ impl ConversionManager {
                 Some(temp_path),
                 &format!("Converted file does not exist: {}", temp_path),
             );
-            let mut jobs_guard = jobs.lock().unwrap();
+            let mut jobs_guard = jobs.lock();
             if let Some(job) = jobs_guard.get_mut(job_id) {
                 job.status = JobStatus::Failed("Converted file missing".to_string());
             }
@@ -358,7 +359,7 @@ impl ConversionManager {
                     None,
                     "Conversion output parent is not a directory",
                 );
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(job_id) {
                     job.status = JobStatus::Failed("Parent is not a directory".to_string());
                 }
@@ -372,7 +373,7 @@ impl ConversionManager {
                     None,
                     "Conversion output parent not found",
                 );
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(job_id) {
                     job.status = JobStatus::Failed("Parent not found".to_string());
                 }
@@ -445,7 +446,7 @@ impl ConversionManager {
                     Some(temp_path),
                     &format!("Failed to import conversion output: {}", e),
                 );
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(job_id) {
                     job.status = JobStatus::Failed(format!("Failed to import output: {}", e));
                 }
@@ -467,7 +468,7 @@ impl ConversionManager {
 
         // Update job with output info
         {
-            let mut jobs_guard = jobs.lock().unwrap();
+            let mut jobs_guard = jobs.lock();
             if let Some(job) = jobs_guard.get_mut(job_id) {
                 job.output_uuid = new_uuid.clone();
                 job.output_filename = Some(final_filename.clone());
@@ -513,12 +514,12 @@ impl ConversionManager {
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<ConversionJob> {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         jobs.get(job_id).cloned()
     }
 
     pub fn get_all_jobs(&self) -> Vec<ConversionJob> {
-        let jobs = self.jobs.lock().unwrap();
+        let jobs = self.jobs.lock();
         jobs.values().cloned().collect()
     }
 
@@ -652,7 +653,7 @@ impl ConversionManager {
                     let current_seconds = us as f64 / 1_000_000.0;
                     if duration > 0.0 {
                         let progress = (current_seconds / duration * 100.0).min(99.0) as f32;
-                        let mut jobs_guard = jobs.lock().unwrap();
+                        let mut jobs_guard = jobs.lock();
                         if let Some(job) = jobs_guard.get_mut(job_id) {
                             job.progress = progress;
                         }
@@ -682,7 +683,7 @@ impl ConversionManager {
         let duration = Self::get_duration(&source).await.unwrap_or(0.0);
 
         {
-            let mut jobs_guard = jobs.lock().unwrap();
+            let mut jobs_guard = jobs.lock();
             if let Some(job) = jobs_guard.get_mut(&job_id) {
                 job.status = JobStatus::Running;
             }
@@ -705,7 +706,7 @@ impl ConversionManager {
                 .await
             {
                 Ok((status, _)) if status.success() => {
-                    let mut jobs_guard = jobs.lock().unwrap();
+                    let mut jobs_guard = jobs.lock();
                     if let Some(job) = jobs_guard.get_mut(&job_id) {
                         job.status = JobStatus::Completed;
                         job.progress = 100.0;
@@ -747,7 +748,7 @@ impl ConversionManager {
                         err_msg
                     ),
                 );
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(&job_id) {
                     job.progress = 0.0;
                 }
@@ -755,7 +756,7 @@ impl ConversionManager {
             }
 
             {
-                let mut jobs_guard = jobs.lock().unwrap();
+                let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(&job_id) {
                     job.status = JobStatus::Failed(err_msg.clone());
                 }

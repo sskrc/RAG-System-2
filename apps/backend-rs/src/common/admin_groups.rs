@@ -9,7 +9,8 @@
 // membership); this one just doesn't require a prior web login.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// How long a per-uid verdict is trusted before NSS is consulted again.
@@ -45,7 +46,7 @@ impl GroupAdminResolver {
             return false;
         }
         {
-            let cache = self.cache.lock().unwrap();
+            let cache = self.cache.lock();
             if let Some((verdict, resolved_at)) = cache.get(&uid) {
                 if resolved_at.elapsed() < CACHE_TTL {
                     return *verdict;
@@ -55,7 +56,6 @@ impl GroupAdminResolver {
         let verdict = self.lookup(uid);
         self.cache
             .lock()
-            .unwrap()
             .insert(uid, (verdict, Instant::now()));
         verdict
     }

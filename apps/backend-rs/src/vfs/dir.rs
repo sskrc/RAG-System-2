@@ -50,7 +50,6 @@ impl VirtualFS {
 
             self.open_dirs
                 .lock()
-                .unwrap()
                 .insert(fh, crate::vfs::def::OpenedDir { ino, entries });
 
             reply.opened(fh, flags as u32);
@@ -67,7 +66,7 @@ impl VirtualFS {
         offset: i64,
         mut reply: ReplyDirectory,
     ) {
-        let open_dirs = self.open_dirs.lock().unwrap();
+        let open_dirs = self.open_dirs.lock();
         if let Some(opened) = open_dirs.get(&fh) {
             let entries = &opened.entries;
             // . and .. are virtual
@@ -112,7 +111,7 @@ impl VirtualFS {
         _flags: i32,
         reply: ReplyEmpty,
     ) {
-        self.open_dirs.lock().unwrap().remove(&fh);
+        self.open_dirs.lock().remove(&fh);
         reply.ok();
     }
 

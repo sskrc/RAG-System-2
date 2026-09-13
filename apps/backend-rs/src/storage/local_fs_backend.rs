@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use parking_lot::Mutex;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 #[cfg(unix)]
@@ -76,7 +77,7 @@ impl LocalFSBackend {
         if ino == ROOT_INODE {
             return Some(self.root_path.clone());
         }
-        let cache = self.ino_to_path.lock().unwrap();
+        let cache = self.ino_to_path.lock();
         cache.get(&ino).cloned()
     }
 
@@ -119,7 +120,7 @@ impl LocalFSBackend {
         } else {
             Self::path_to_ino(&path)
         };
-        let mut cache = self.ino_to_path.lock().unwrap();
+        let mut cache = self.ino_to_path.lock();
         cache.insert(ino, path);
         ino
     }
@@ -268,7 +269,7 @@ impl MetadataStore for LocalFSBackend {
         if let Some(parent_path) = self.get_path(parent) {
             let child_path = self.safe_child_path(&parent_path, name)?;
             if child_path.exists() {
-                let mut cache = self.ino_to_path.lock().unwrap();
+                let mut cache = self.ino_to_path.lock();
                 cache.insert(child, child_path);
             }
         }
@@ -303,7 +304,7 @@ impl MetadataStore for LocalFSBackend {
             return Err(format!("'{}' already exists", new_name).into());
         }
         fs::rename(&from, &to)?;
-        let mut cache = self.ino_to_path.lock().unwrap();
+        let mut cache = self.ino_to_path.lock();
         let ino = Self::path_to_ino(&from);
         cache.insert(ino, to);
         Ok(())
@@ -328,7 +329,7 @@ impl MetadataStore for LocalFSBackend {
             .path_for_inode(&inode)
             .unwrap_or_else(|| self.root_path.clone());
 
-        let mut cache = self.ino_to_path.lock().unwrap();
+        let mut cache = self.ino_to_path.lock();
         cache.insert(inode.id, path.clone());
 
         #[cfg(unix)]
@@ -540,7 +541,6 @@ impl StorageBackend for LocalFSBackend {
         let path = self
             .ino_to_path
             .lock()
-            .unwrap()
             .get(&ino)
             .ok_or(libc::ENOENT)?
             .clone();
@@ -579,7 +579,7 @@ impl StorageBackend for LocalFSBackend {
     }
 
     fn remove_inode_data(&self, ino: u64) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut mapping = self.ino_to_path.lock().unwrap();
+        let mut mapping = self.ino_to_path.lock();
         if let Some(path) = mapping.remove(&ino) {
             if path.is_file() {
                 std::fs::remove_file(path)?;
@@ -666,7 +666,7 @@ impl StorageBackend for LocalFSBackend {
         ino: u64,
         size: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mapping = self.ino_to_path.lock().unwrap();
+        let mapping = self.ino_to_path.lock();
         if let Some(path) = mapping.get(&ino) {
             let file = std::fs::OpenOptions::new().write(true).open(path)?;
             file.set_len(size)?;

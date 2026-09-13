@@ -77,13 +77,13 @@ pub struct MediaMetadataStore {
 impl MediaMetadataStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).
-    fn writer(&self) -> std::sync::MutexGuard<'_, Connection> {
+    fn writer(&self) -> parking_lot::MutexGuard<'_, Connection> {
         self.db.writer()
     }
 
     /// A read-only connection from the shared pool ([`Database::reader`]).
     /// Never waits on the writer.
-    fn reader(&self) -> std::sync::MutexGuard<'_, Connection> {
+    fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
         self.db.reader()
     }
 

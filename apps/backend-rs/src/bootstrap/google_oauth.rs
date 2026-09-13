@@ -9,7 +9,8 @@ use base64::Engine;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -120,7 +121,7 @@ async fn start_oauth_inner(headers: HeaderMap, payload: GoogleOAuthStartRequest)
 
     let state = random_state();
     cleanup_pending_sessions();
-    pending_sessions().lock().unwrap().insert(
+    pending_sessions().lock().insert(
         state.clone(),
         PendingGoogleOAuth {
             client_id: client_id.clone(),
@@ -179,7 +180,7 @@ async fn oauth_callback(Query(query): Query<GoogleOAuthCallbackQuery>) -> impl I
     };
 
     cleanup_pending_sessions();
-    let pending = pending_sessions().lock().unwrap().remove(&state);
+    let pending = pending_sessions().lock().remove(&state);
     let Some(pending) = pending else {
         return popup_response(
             false,
@@ -288,7 +289,7 @@ fn pending_sessions() -> &'static Mutex<HashMap<String, PendingGoogleOAuth>> {
 }
 
 fn cleanup_pending_sessions() {
-    let mut sessions = pending_sessions().lock().unwrap();
+    let mut sessions = pending_sessions().lock();
     sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
 }
 

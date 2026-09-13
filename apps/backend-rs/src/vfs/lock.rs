@@ -15,7 +15,7 @@ impl VirtualFS {
         reply: ReplyLock,
     ) {
         {
-            let open_files = self.open_files.lock().unwrap();
+            let open_files = self.open_files.lock();
             if let Some(opened) = open_files.get(&fh) {
                 if let Some(fd) = opened.file.as_raw_fd() {
                     let mut flock = libc::flock {
@@ -71,7 +71,7 @@ impl VirtualFS {
         reply: ReplyEmpty,
     ) {
         let fd = {
-            let open_files = self.open_files.lock().unwrap();
+            let open_files = self.open_files.lock();
             match open_files.get(&fh).and_then(|opened| opened.file.as_raw_fd()) {
                 Some(fd) => fd,
                 None => {

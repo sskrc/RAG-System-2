@@ -17,7 +17,8 @@ use openidconnect::{
 };
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex, OnceLock};
+use parking_lot::Mutex;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 const ENV_OIDC_ADMIN_ROLES: &str = "FS_OIDC_ADMIN_ROLES";
@@ -58,7 +59,7 @@ async fn discover_provider_metadata(
     issuer_url: IssuerUrl,
     http_client: &Client,
 ) -> Result<ProviderMetadataWithLogout, String> {
-    if let Some(cached) = PROVIDER_METADATA_CACHE.lock().unwrap().as_ref() {
+    if let Some(cached) = PROVIDER_METADATA_CACHE.lock().as_ref() {
         if cached.issuer == issuer_url.as_str()
             && cached.fetched_at.elapsed() < PROVIDER_METADATA_TTL
         {
@@ -70,7 +71,7 @@ async fn discover_provider_metadata(
         .await
         .map_err(|e| format!("OIDC Discovery failed: {:?}", e))?;
 
-    *PROVIDER_METADATA_CACHE.lock().unwrap() = Some(CachedProviderMetadata {
+    *PROVIDER_METADATA_CACHE.lock() = Some(CachedProviderMetadata {
         issuer: issuer_url.as_str().to_string(),
         fetched_at: Instant::now(),
         metadata: metadata.clone(),

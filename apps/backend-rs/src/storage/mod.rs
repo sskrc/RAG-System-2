@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use parking_lot::{Mutex, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -30,7 +31,7 @@ struct CachedStats {
 
 #[derive(Debug, Clone)]
 pub struct Storage {
-    pools: Arc<std::sync::RwLock<Vec<StoragePool>>>,
+    pools: Arc<RwLock<Vec<StoragePool>>>,
     stats_cache: Arc<Mutex<HashMap<String, CachedStats>>>,
     perf_stats: Arc<Mutex<HashMap<String, PerformanceStats>>>,
     fuse_perf: Arc<Mutex<Option<PerformanceStats>>>,
@@ -40,7 +41,7 @@ pub struct Storage {
 impl Storage {
     pub fn empty() -> Self {
         Self {
-            pools: Arc::new(std::sync::RwLock::new(Vec::new())),
+            pools: Arc::new(RwLock::new(Vec::new())),
             stats_cache: Arc::new(Mutex::new(HashMap::new())),
             perf_stats: Arc::new(Mutex::new(HashMap::new())),
             fuse_perf: Arc::new(Mutex::new(None)),
@@ -57,7 +58,7 @@ impl Storage {
         }
 
         let storage = Self {
-            pools: Arc::new(std::sync::RwLock::new(pools)),
+            pools: Arc::new(RwLock::new(pools)),
             stats_cache: Arc::new(Mutex::new(HashMap::new())),
             perf_stats: Arc::new(Mutex::new(HashMap::new())),
             fuse_perf: Arc::new(Mutex::new(None)),
@@ -75,7 +76,7 @@ impl Storage {
     }
 
     pub fn get_pools(&self) -> Vec<StoragePool> {
-        self.pools.read().unwrap().clone()
+        self.pools.read().clone()
     }
 
     /// Helper: Group pools by their group name.
@@ -95,7 +96,7 @@ impl Storage {
     /// Allocates paths for a new UUID based on load balancing strategy.
     /// Returns all paths in the selected group (Mirroring).
     pub fn allocate_write_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         let groups = self.get_groups(&pools);
 
         // Calculate capacity for each group
@@ -136,7 +137,7 @@ impl Storage {
 
     /// Finds the first valid path for reading.
     pub fn get_read_path(&self, uuid: &str) -> Option<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
             if path.exists() {
@@ -149,7 +150,7 @@ impl Storage {
     /// Returns ALL existing paths for a UUID (across all pools).
     /// Used for updates (write to all mirrors) and deletions.
     pub fn get_existing_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         let mut paths = Vec::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -162,7 +163,7 @@ impl Storage {
 
     /// Returns ALL healthy pool paths that contain the given UUID.
     fn get_pools_with_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         pools
             .iter()
             .filter(|p| Self::path_in_pool(&p.path, uuid).exists())
@@ -205,7 +206,6 @@ impl Storage {
     pub fn get_all_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
         self.pools
             .read()
-            .unwrap()
             .iter()
             .map(|pool| {
                 PathBuf::from(&pool.path)
@@ -218,7 +218,7 @@ impl Storage {
     /// Returns possible photo preview locations across all pools.
     /// Useful for cleanup after the original mirror has already been removed.
     pub fn get_all_photo_preview_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         let mut paths = Vec::new();
         for p in pools.iter() {
             let pool = PathBuf::from(&p.path);
@@ -247,7 +247,7 @@ impl Storage {
     /// Returns all paths that SHOULD have the file based on where it currently exists.
     /// This keeps rebuilds within groups that already contain the file.
     pub fn get_mirrors_for_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         let mut groups_to_rebuild = std::collections::HashSet::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -274,7 +274,7 @@ impl Storage {
         }
         // If not found, return first possible location (allocation logic omitted here for simplicity)
         // Default to first pool
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         if let Some(first) = pools.first() {
             Self::path_in_pool(&first.path, uuid)
         } else {
@@ -309,8 +309,8 @@ impl Storage {
 
     /// Returns detailed stats for each pool (path, group, total, available, latency).
     pub fn get_pool_stats(&self) -> Vec<serde_json::Value> {
-        let pools = self.pools.read().unwrap();
-        let perf_stats = self.perf_stats.lock().unwrap();
+        let pools = self.pools.read();
+        let perf_stats = self.perf_stats.lock();
 
         pools
             .iter()
@@ -331,11 +331,11 @@ impl Storage {
 
     /// Returns the FUSE system performance stats.
     pub fn get_fuse_performance(&self) -> Option<PerformanceStats> {
-        self.fuse_perf.lock().unwrap().clone()
+        self.fuse_perf.lock().clone()
     }
 
     fn get_cached_stats(&self, path: &str) -> CachedStats {
-        let mut cache = self.stats_cache.lock().unwrap();
+        let mut cache = self.stats_cache.lock();
         if let Some(cached) = cache.get(path) {
             if cached.timestamp.elapsed() < self.ttl {
                 return cached.clone();
@@ -389,7 +389,7 @@ impl Storage {
         let mut total_avail = 0;
         let mut block_size = 4096; // Default
 
-        let pools = self.pools.read().unwrap();
+        let pools = self.pools.read();
         for p in pools.iter() {
             let stats = self.get_cached_stats(&p.path);
 
@@ -409,7 +409,7 @@ impl Storage {
         println!("Running full storage benchmarks for performance analysis...");
         use rand::RngCore;
 
-        let pools_snapshot = self.pools.read().unwrap().clone();
+        let pools_snapshot = self.pools.read().clone();
         let mut temporary_stats: HashMap<String, PerformanceStats> = HashMap::new();
 
         for pool in pools_snapshot.iter() {
@@ -517,7 +517,7 @@ impl Storage {
 
         // Store performance stats
         {
-            let mut perf_lock = self.perf_stats.lock().unwrap();
+            let mut perf_lock = self.perf_stats.lock();
             *perf_lock = temporary_stats.clone();
         }
 
@@ -543,7 +543,7 @@ impl Storage {
         }
 
         {
-            let mut pools_lock = self.pools.write().unwrap();
+            let mut pools_lock = self.pools.write();
             *pools_lock = sorted_pools;
         }
         println!("Storage pools sorted by performance profile.");
@@ -651,7 +651,7 @@ impl Storage {
         );
 
         {
-            let mut fuse_lock = self.fuse_perf.lock().unwrap();
+            let mut fuse_lock = self.fuse_perf.lock();
             *fuse_lock = Some(stats);
         }
 
