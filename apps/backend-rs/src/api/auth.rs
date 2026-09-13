@@ -108,6 +108,14 @@ pub(crate) struct SessionClaims {
 /// without touching the key.
 const SESSION_FORMAT_VERSION: &str = "v2";
 const DEFAULT_SESSION_MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
+/// Admin sessions expire sooner. The `admin` flag is evaluated from the ID
+/// token at login and then trusted for the life of the cookie — nothing
+/// re-asks the IdP — so a role revoked in the IdP would otherwise stay in
+/// force for the full 7 days (remaining.md 14). Expiring admin sessions after
+/// `FS_ADMIN_SESSION_MAX_AGE_SECONDS` (default 1 h) forces a re-login, which
+/// re-evaluates the roles; with an active IdP session that redirect is
+/// silent. Non-admin sessions keep the long lifetime.
+const DEFAULT_ADMIN_SESSION_MAX_AGE_SECS: u64 = 60 * 60;
 /// Tolerated clock skew for cookies whose `issued_at` is in the future.
 const SESSION_FUTURE_SKEW_SECS: u64 = 5 * 60;
 
@@ -117,6 +125,17 @@ pub(crate) fn session_max_age_secs() -> u64 {
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|v| *v >= 60)
         .unwrap_or(DEFAULT_SESSION_MAX_AGE_SECS)
+}
+
+/// Lifetime of a session that carries the admin flag; never longer than the
+/// ordinary session lifetime.
+pub(crate) fn admin_session_max_age_secs() -> u64 {
+    std::env::var("FS_ADMIN_SESSION_MAX_AGE_SECONDS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v >= 60)
+        .unwrap_or(DEFAULT_ADMIN_SESSION_MAX_AGE_SECS)
+        .min(session_max_age_secs())
 }
 
 fn session_generation() -> String {
@@ -147,9 +166,19 @@ pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
     decode_session_value_at(
         value,
         unix_now_secs(),
-        session_max_age_secs(),
+        SessionLifetimes {
+            max_age_secs: session_max_age_secs(),
+            admin_max_age_secs: admin_session_max_age_secs(),
+        },
         &session_generation(),
     )
+}
+
+#[derive(Clone, Copy)]
+struct SessionLifetimes {
+    max_age_secs: u64,
+    /// Applied instead of `max_age_secs` when the session carries the admin flag.
+    admin_max_age_secs: u64,
 }
 
 /// Legacy `{uid}` / `{uid}:{role}` cookies (no issue time) are rejected: they
@@ -157,7 +186,7 @@ pub(crate) fn decode_session_value(value: &str) -> Option<SessionClaims> {
 fn decode_session_value_at(
     value: &str,
     now: u64,
-    max_age_secs: u64,
+    lifetimes: SessionLifetimes,
     expected_generation: &str,
 ) -> Option<SessionClaims> {
     let mut parts = value.split(':');
@@ -177,6 +206,11 @@ fn decode_session_value_at(
     if issued_at > now.saturating_add(SESSION_FUTURE_SKEW_SECS) {
         return None;
     }
+    let max_age_secs = if oidc_admin {
+        lifetimes.admin_max_age_secs.min(lifetimes.max_age_secs)
+    } else {
+        lifetimes.max_age_secs
+    };
     if now.saturating_sub(issued_at) > max_age_secs {
         return None;
     }
@@ -704,29 +738,57 @@ pub async fn frontchannel_logout_handler(jar: PrivateCookieJar) -> impl IntoResp
 mod tests {
     use super::*;
 
+    const HOUR: SessionLifetimes = SessionLifetimes {
+        max_age_secs: 3600,
+        admin_max_age_secs: 3600,
+    };
+
     #[test]
     fn session_value_round_trips_and_expires() {
         let value = encode_session_value_at(1001, true, 1_000_000, "gen1");
-        let claims = decode_session_value_at(&value, 1_000_100, 3600, "gen1").unwrap();
+        let claims = decode_session_value_at(&value, 1_000_100, HOUR, "gen1").unwrap();
         assert_eq!(claims.uid, 1001);
         assert!(claims.oidc_admin);
 
         // expired
-        assert!(decode_session_value_at(&value, 1_000_000 + 3601, 3600, "gen1").is_none());
+        assert!(decode_session_value_at(&value, 1_000_000 + 3601, HOUR, "gen1").is_none());
         // generation bumped → every session invalid
-        assert!(decode_session_value_at(&value, 1_000_100, 3600, "gen2").is_none());
+        assert!(decode_session_value_at(&value, 1_000_100, HOUR, "gen2").is_none());
         // issued far in the future → reject
-        assert!(decode_session_value_at(&value, 999_000, 3600, "gen1").is_none());
+        assert!(decode_session_value_at(&value, 999_000, HOUR, "gen1").is_none());
         // small skew tolerated
-        assert!(decode_session_value_at(&value, 999_900, 3600, "gen1").is_some());
+        assert!(decode_session_value_at(&value, 999_900, HOUR, "gen1").is_some());
+    }
+
+    #[test]
+    fn admin_sessions_expire_on_the_shorter_admin_lifetime() {
+        let lifetimes = SessionLifetimes {
+            max_age_secs: 7 * 24 * 3600,
+            admin_max_age_secs: 3600,
+        };
+        let admin = encode_session_value_at(1001, true, 1_000_000, "");
+        let user = encode_session_value_at(1002, false, 1_000_000, "");
+        // Two hours later: the admin must log in again (roles re-evaluated),
+        // the ordinary user is still signed in.
+        let later = 1_000_000 + 2 * 3600;
+        assert!(decode_session_value_at(&admin, later, lifetimes, "").is_none());
+        assert!(decode_session_value_at(&user, later, lifetimes, "").is_some());
+        assert!(decode_session_value_at(&admin, 1_000_000 + 3599, lifetimes, "").is_some());
+        // A misconfigured admin lifetime longer than the session lifetime is
+        // clamped rather than extending admin sessions.
+        let inverted = SessionLifetimes {
+            max_age_secs: 3600,
+            admin_max_age_secs: 10 * 3600,
+        };
+        assert!(decode_session_value_at(&admin, later, inverted, "").is_none());
     }
 
     #[test]
     fn legacy_session_values_are_rejected() {
-        assert!(decode_session_value_at("1000", 10, 3600, "").is_none());
-        assert!(decode_session_value_at("1000:admin", 10, 3600, "").is_none());
-        assert!(decode_session_value_at("v2:1000:user:5", 10, 3600, "").is_none());
-        assert!(decode_session_value_at("v2:1000:user:5:", 10, 3600, "").is_some());
+        assert!(decode_session_value_at("1000", 10, HOUR, "").is_none());
+        assert!(decode_session_value_at("1000:admin", 10, HOUR, "").is_none());
+        assert!(decode_session_value_at("v2:1000:user:5", 10, HOUR, "").is_none());
+        assert!(decode_session_value_at("v2:1000:user:5:", 10, HOUR, "").is_some());
     }
 
     #[test]

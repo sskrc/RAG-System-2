@@ -1230,8 +1230,12 @@ pub async fn auth_middleware(
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
     if let Some(cookie) = jar.get(auth::COOKIE_SESSION_NAME) {
         if let Some(session) = auth::decode_session_value(cookie.value()) {
-            // Authoritatively reconcile admin status with this session's claim so a
-            // revoked admin is downgraded rather than retaining stale privileges.
+            // Mirror the cookie's admin claim into the process-wide set. This
+            // does NOT consult the IdP: a role revoked there is only noticed
+            // when the session is re-issued, which is why admin sessions have
+            // the short `FS_ADMIN_SESSION_MAX_AGE_SECONDS` lifetime (see
+            // `auth::admin_session_max_age_secs`). To cut every session at
+            // once, bump `FS_SESSION_GENERATION` and restart.
             state.set_oidc_admin_uid(session.uid, session.oidc_admin);
 
             if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
