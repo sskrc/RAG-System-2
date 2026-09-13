@@ -371,7 +371,9 @@ IdP 側で管理者ロールを外しても**既存セッションは Cookie 期
   (b) admin 判定だけは Cookie を信用せず `admin_groups::resolver()` / NSS 側を毎回引く、
   (c) 剥奪時の運用手順として `FS_SESSION_GENERATION` の更新を明記する、のいずれか。
 
-## [ ] 15. `X-Forwarded-For` の先頭を信用しており試行回数上限を回避できる (B-3)
+## [x] ✅ 15. `X-Forwarded-For` の先頭を信用しており試行回数上限を回避できる (B-3)
+
+> ✅ 2026-09-13: `client_ip` を XFF の**末尾**要素(Caddy が追記した実 IP)採用に変更し、先頭偽装のテストを追加。Caddy 側の `trusted_proxies` は 12 の Caddy 修正と同時に入れる。
 
 重要度: 中。
 

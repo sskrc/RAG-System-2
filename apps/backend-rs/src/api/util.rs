@@ -150,24 +150,30 @@ pub fn ensure_internal_request(
     }
 }
 
-/// Best-effort client address for rate-limit keys. Caddy sits in front of the
-/// API and sets `X-Forwarded-For`; the first entry is the original client.
-/// Falls back to `X-Real-IP`, then to a fixed marker so callers still get a
-/// usable (if shared) key when neither header is present.
+/// Best-effort client address for rate-limit keys.
+///
+/// Caddy sits in front of the API and *appends* the peer address to any
+/// `X-Forwarded-For` the client already sent (it has no `trusted_proxies`
+/// configured, so nothing is stripped). The only element the client cannot
+/// choose is therefore the LAST one — the first is whatever the client put
+/// there, which is how a guesser used to get a fresh per-client budget on
+/// every password attempt (remaining.md 15). Falls back to `X-Real-IP`, then
+/// to a fixed marker so callers still get a usable (if shared) key.
 pub fn client_ip(headers: &axum::http::HeaderMap) -> String {
-    headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
+    client_ip_from(
+        headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok()),
+        headers.get("x-real-ip").and_then(|v| v.to_str().ok()),
+    )
+}
+
+fn client_ip_from(forwarded_for: Option<&str>, real_ip: Option<&str>) -> String {
+    forwarded_for
+        .and_then(|v| v.rsplit(',').next())
         .map(|v| v.trim())
         .filter(|v| !v.is_empty())
-        .or_else(|| {
-            headers
-                .get("x-real-ip")
-                .and_then(|v| v.to_str().ok())
-                .map(|v| v.trim())
-                .filter(|v| !v.is_empty())
-        })
+        .or_else(|| real_ip.map(|v| v.trim()).filter(|v| !v.is_empty()))
         .unwrap_or("unknown")
         .chars()
         .take(64)
@@ -209,4 +215,21 @@ pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: 
             "message": message,
         })
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_ip_uses_the_proxy_appended_last_hop() {
+        // Attacker-supplied first element must not become the rate-limit key.
+        assert_eq!(
+            client_ip_from(Some("1.2.3.4, 203.0.113.9"), None),
+            "203.0.113.9"
+        );
+        assert_eq!(client_ip_from(Some("203.0.113.9"), None), "203.0.113.9");
+        assert_eq!(client_ip_from(Some(" , "), Some("10.0.0.5")), "10.0.0.5");
+        assert_eq!(client_ip_from(None, None), "unknown");
+    }
 }
