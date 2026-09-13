@@ -284,21 +284,26 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
   手書きの `serde_json::json!({"level": ...})` を全廃できる。
   `system.rs` / `main.rs` に残る `println!` デバッグ出力もこれで解消する。
 
-## [ ] 26. 環境変数の直接読み取りが 164 箇所 (3-7)
+## [~] 26. 環境変数の直接読み取りが 164 箇所 (3-7)
+
+レジストリのずれ (旧「併せて」の半分) は 2026-09-13 に解消し CI で検査するようにした
+(下記)。**残っているのは Rust 側の読み方**だけ。
 
 `QDRANT_URL` / `FS_INTERNAL_API_TOKEN` などを複数箇所で個別に `std::env::var`。
 `OnceLock` でキャッシュしている例
-([`api/util.rs:40`](../../apps/backend-rs/src/api/util.rs#L40) `physical_storage_acl_bypass_enabled`)
+([`api/util.rs`](../../apps/backend-rs/src/api/util.rs) `physical_storage_acl_bypass_enabled`)
 と毎回 `environ` を線形探索している例 (`trace_enabled()` はチャットのイベントごとに呼ばれる) が混在している。
 
-**併せて**: 2026-09-12 の全体監査で、`async-setup.sh` の `settings_table` と実装が
-両方向にずれていることが分かった — コードが読むのに表にない **37 件**
-(`FS_PHYSICAL_STORAGE_ACL_BYPASS` / `FS_CORS_ALLOWED_ORIGINS` /
-`FS_COLLABORA_ACCEPT_INVALID_CERTS` を含む) と、表にあるのに誰も読まない **5 件**。
-詳細は [whole-repo-audit-2026-09-12.md #10](whole-repo-audit-2026-09-12.md)。
-
-- 方向: 起動時に 1 回パースして `ApiState` に載せる。同時に
-  「コードが読む env 名 ⊆ `settings_table`」を CI で検査すれば以後ずれない。
+- 残作業: 起動時に 1 回パースして `ApiState` に載せ、ハンドラ/ワーカーからは
+  そこを見る。`std::env::var` が残ってよいのは起動前 (`main` / `*_from_env`) だけにする。
+- 済 (2026-09-13): `settings_table` と実装のずれを 0 にし、
+  [`scripts/check-settings-registry.sh`](../../scripts/check-settings-registry.sh) を
+  CI (`ci.yml` の `registry` ジョブ) で回すようにした。検査は
+  (a) コードが読む env 名 ⊆ 表 ∪ 許可リスト、(b) 表 ⊆ 参照される名前、
+  (c) 名前を静的に決められない呼び出しが許可リストで説明済みか、の 3 方向。
+  読み出しヘルパ (`env_string` / `env_usize` / `get_oidc_param` など 15 個) は
+  決め打ちせず実コードから導出する。表に載せない名前は
+  [`scripts/settings-registry-allow.txt`](../../scripts/settings-registry-allow.txt) に理由付きで置く。
 
 ---
 

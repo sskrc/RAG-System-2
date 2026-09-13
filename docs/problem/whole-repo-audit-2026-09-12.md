@@ -31,7 +31,7 @@
 | 7 | MIME 判定が 2 実装 → 経路で Content-Type が変わる | API | プレビュー可否が経路依存 |
 | 8 | AI チャットのプロンプトが日本語固定 | AI | 言語設定が効かない |
 | 9 | トレースログが既定 ON・相対パス・無回転 | AI | 無制限にファイルが育つ |
-| 10 | 設定レジストリと実装の乖離 (未掲載 37 / 死に設定 5) | 設定 | 触れない設定・嘘の設定 |
+| 10 | ~~設定レジストリと実装の乖離~~ **2026-09-13 解消・CI で検査** | 設定 | — |
 | 11 | FK 子カラムの索引欠落 | DB | 削除でフルスキャン |
 | 12 | ディスク使用量 API が木全体を JSON 化 | API/UI | 大規模ツリーで常に失敗 |
 | 13 | CI がない | 開発基盤 | 既存 527 テストが自動実行されていない |
@@ -292,48 +292,70 @@ fn trace_log_path() -> PathBuf { ... .unwrap_or_else(|| PathBuf::from("ai_chat_t
   サイズ上限 + 世代ローテーションを入れる。`tracing-subscriber` を既に依存に持っているので、
   専用のレイヤーとして実装すれば 2〜4 が一度に解決する。
 
-## 10. 設定レジストリと実装の乖離 — 未掲載 37 件 / 死んだ設定 5 件
+## [x] 10. 設定レジストリと実装の乖離 — 未掲載 37 件 / 死んだ設定 5 件 (2026-09-13 解消)
 
-`async-setup.sh` の `settings_table()`([async-setup.sh:156](async-setup.sh#L156)) が設定の単一の表、
-という設計になっているが、実装と突き合わせると両方向にずれている。
+`async-setup.sh` の `settings_table()` が設定の単一の表、という設計になっているのに
+実装と両方向にずれていた、という指摘。**2026-09-13 に解消し、以後は CI で検査する。**
 
-### (a) コードが読むのに表にない = `./async-setup.sh settings` に出ない / TOML で設定できない
+### やったこと
 
-`HOME` `LD_LIBRARY_PATH` `PE_ICON_*`(テスト用) を除いて **37 件**。特に問題なのは:
+1. [`scripts/check-settings-registry.sh`](../../scripts/check-settings-registry.sh)
+   (+ 抽出器 [`scripts/settings-registry-scan.awk`](../../scripts/settings-registry-scan.awk))
+   を追加。bash / awk / grep だけで動く。検査は 3 方向:
+   - (a) コードが読む env 名 ⊆ `settings_table` ∪ 許可リスト
+   - (b) `settings_table` (書き込み先 `x` を除く) ⊆ どこかから参照される名前
+   - (c) 名前を静的に決められない呼び出し (`match` 式や局所変数経由) が
+     許可リストの `@dynamic` で説明済みか — 黙って捨てずに件数と位置を出す
+   読み出しヘルパの名前は決め打ちにせず、「`名前: &str` を引数に取り、その引数を
+   `env::var` / 既知ヘルパへ渡している関数・クロージャ」を実コードから不動点まで
+   辿って導出する (現在 15 個)。`const X: &str = "ENV_NAME"` 経由の指定や、
+   env 名が第 1 引数でない呼び出し (`get_oidc_param(state, db_key, env_key, msg)`)
+   も引数リスト全体を見て解決する。
+2. `.github/workflows/ci.yml` に `registry` ジョブを追加。
+   `bash -n` (ホスト側 + コンテナ側ヒアドキュメント)、上記チェッカー、
+   `docs/settings-reference.toml` が `settings_table` と一致しているかの diff を回す。
+   ずれは 0 にしたので **fatal**。
 
-| 環境変数 | 何を決めるか |
-| --- | --- |
-| `FS_PHYSICAL_STORAGE_ACL_BYPASS` | 物理ストレージ inode の **ACL を丸ごとバイパス** ([api/util.rs:40](apps/backend-rs/src/api/util.rs#L40)) |
-| `FS_CORS_ALLOWED_ORIGINS` | CORS 許可オリジン ([api/mod.rs:147](apps/backend-rs/src/api/mod.rs#L147)) |
-| `FS_COLLABORA_ACCEPT_INVALID_CERTS` | Collabora の証明書検証を無効化 |
-| `RAG_AUDIT_LOG_RETENTION_DAYS` | 監査ログ保持期間 |
-| `AI_EDIT_BACKUP_*` (4 件) | AI 編集ツールのバックアップ容量/世代 |
-| `PHOTO_PREVIEW_CACHE_DIR` / `PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR` / `PHOTO_PREVIEW_WORKERS` | 派生画像キャッシュの置き場と並列度 |
-| `AI_OLLAMA_NUM_CTX` / `AI_AGENT_MAX_STEPS` / `AI_CHAT_GPU_PRIORITY*` | チャット動作の主要パラメータ |
-| `FS_WEBDAV_AUTH_CACHE_SECONDS` / `FS_UPLOAD_TEMP_DIR` / `RAG_FFMPEG_HWACCEL` | 運用パラメータ |
+### 突き合わせ結果 (検査導入時)
 
-セキュリティを緩める 3 つ(`*_ACL_BYPASS` / `*_ACCEPT_INVALID_CERTS` / `CORS_*`)が
-**設定一覧に載っていない**のは、既定が安全側であっても監査しづらい。
+監査時の「未掲載 37 件」は `env::var("...")` の直書きだけを数えたもの。
+ヘルパ経由・定数経由・Python 側まで数えると **70 件**あった。内訳:
 
-(全 37 件は `grep -rhoE 'env::var\("([A-Z0-9_]+)"\)' apps/backend-rs/src` と
-`settings_table` の差分で再現できる。)
+- **55 件を `settings_table` に追加** — 監査が名指ししていた
+  `FS_PHYSICAL_STORAGE_ACL_BYPASS` / `FS_CORS_ALLOWED_ORIGINS` /
+  `FS_COLLABORA_ACCEPT_INVALID_CERTS` / `RAG_AUDIT_LOG_RETENTION_DAYS` /
+  `AI_EDIT_BACKUP_*` / `PHOTO_PREVIEW_*` / `AI_OLLAMA_NUM_CTX*` /
+  `AI_AGENT_MAX_STEPS` / `AI_CHAT_GPU_PRIORITY*` / `FS_WEBDAV_AUTH_CACHE_SECONDS` /
+  `FS_UPLOAD_TEMP_DIR` / `RAG_FFMPEG_HWACCEL` をすべて含む。
+  既定値はコード側の `unwrap_or(...)` と同じ値にしてある (挙動は変えていない)。
+- **15 件を [`scripts/settings-registry-allow.txt`](../../scripts/settings-registry-allow.txt) に理由付きで登録** —
+  OS / ライブラリ標準 (`HOME` `PATH` `LD_LIBRARY_PATH` `XDG_CACHE_HOME` `HF_HOME`
+  `HUGGINGFACE_HUB_CACHE` `CUDA_VISIBLE_DEVICES`)、テスト専用 (`PE_ICON_*`)、
+  systemd ユニットがサービスごとに値を変えて渡すもの
+  (`AI_WORKER_MODE` `AI_WORKER_SERVICE_PORT` `WHISPER_SERVICE_PORT`)、
+  表にある設定の後方互換エイリアスで実際には読まれないもの
+  (`AI_MCP_SERVERS_JSON` = `AI_MCP_CONFIG_JSON`、
+  `AI_TRANSCRIPTION_MODEL_PATH` = `WHISPER_CPP_MODEL`、
+  `SSSD_LDAP_SEARCH_BASE` = `AUTHENTIK_LDAP_BASE_DN`)。
 
-### (b) 表にあるのにコードが読まない = 生成される env ファイルに書かれるが何もしない
+「表にあるのに誰も読まない」は 5 件ではなく **6 件**あり (シェル側での参照まで見た上で)、
+6 件とも表から削除した:
 
 ```
-AI_AGENT_NATIVE_TOOLS            エージェントのネイティブツール使用 (auto/on/off)
-AI_AGENT_STREAM_PROGRESS_TEXT    エージェント進捗テキストのストリーム配信
-AI_AGENT_STREAM_TOKEN_CHARS      ストリームのトークン粒度 (文字数)
-AI_CHAT_IMAGE_INPUT_MODE         チャットへの画像入力モード
-AI_INDEX_BACKEND_ACTIVITY_CHECK  バックエンド活動状況をアイドル判定に含めるか
+AI_AGENT_NATIVE_TOOLS            AI_CHAT_IMAGE_INPUT_MODE
+AI_AGENT_STREAM_PROGRESS_TEXT    AI_INDEX_BACKEND_ACTIVITY_CHECK
+AI_AGENT_STREAM_TOKEN_CHARS      SEARXNG_HOST
 ```
 
-`apps/` 配下(rs/py/ts/tsx)に参照が **1 件もない**。`./async-setup.sh settings` には
-説明付きで表示されるので、運用者は「効く設定」だと思って触る。
+`SEARXNG_HOST` は SearXNG のバインドが docker-compose 側で `0.0.0.0` 固定のため
+最初から効いていなかった。削除した 6 件は
+[`scripts/setup/load_toml_config.py`](../../scripts/setup/load_toml_config.py) の
+`REMOVED` に入れてあるので、古い TOML に残っていても「未知の設定」ではなく
+理由付きのエラーになる。
 
-- 方向: (a) は表に追加、(b) は表から削除(または実装)。
-  CI で「コードが読む env 名の集合 ⊆ 表の集合」「表の集合 ⊆ コードが読む集合 ∪ 明示的な例外」を
-  検査すれば、以後ずれない。
+静的に解決できない呼び出しは 3 箇所だけ (すべて `native_binaries.rs` の
+`match self { ... => *_ENV }` と、テストの `with_env()`)。名前自体は同ファイルの
+`const *_ENV` から拾えているので、ファイル単位で `@dynamic` に登録してある。
 
 ## 11. FK の子カラムに索引がなく、削除時にフルスキャンする
 

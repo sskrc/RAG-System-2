@@ -221,8 +221,10 @@ FS_EXTERNAL_SERVICES|cb||ビューアが外部ホストへ出るのを許可す�
 FS_YOMITOKU_OCR_ENABLED|cb|true|Yomitoku OCR を有効にするか
 FS_WHISPER_TRANSCRIPTION_ENABLED|cb|true|Whisper 文字起こしを有効にするか
 FS_AUDIT_LEVEL|cb|write|FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
+RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
+RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cba|true|写真エクスプローラ機能を有効にするか
 PHOTO_FACE_DETECTION_ENABLED|cba|true|写真の顔検出を有効にするか
 PHOTO_DERIVATIVE_GENERATION_ENABLED|cba|true|写真の派生画像 (プレビュー) 生成を有効にするか
@@ -232,14 +234,22 @@ PHOTO_PREVIEW_WEBP_QUALITY|cba|80|プレビュー WebP の品質
 PHOTO_PREVIEW_VIDEO_CRF|cba|80|動画プレビューの品質
 PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
 PHOTO_VIDEO_ANALYSIS_ENABLED|cba|true|動画のフレーム解析を有効にするか
+PHOTO_PREVIEW_WORKERS|cb||プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
+PHOTO_PREVIEW_CACHE_DIR|cb|/tmp/rag_photo_previews|プレビュー派生画像のフォールバック置き場
+PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR|cb|/tmp/rag_photo_heic_high_quality|HEIC 高品質変換のフォールバック置き場
 FS_ALLOW_SHARING|cb|true|ユーザー間共有を許可するか
 FS_ALLOW_PUBLISHING|cb|true|外部公開リンクを許可するか
 FS_SMB_ENABLED|cb|false|SMB (Samba) 共有を有効にするか
 FS_SMB_SHARE_NAME|cb|rag|SMB 共有名
 FS_DEFAULT_LANGUAGE|cb|ja|UI の既定言語
 FS_OIDC_ADMIN_ROLES|cb|RAG-Admin|管理者とみなす OIDC ロール (カンマ区切り)
+FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
+FS_PHYSICAL_STORAGE_ACL_BYPASS|cb|false|物理ストレージ inode の ACL 判定を丸ごとバイパスする (単一テナント/共有バックエンド向け。true にすると利用者間のアクセス制御が効かなくなる)
+FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
+FS_UPLOAD_TEMP_DIR|cb|/tmp/rag-system-uploads|チャンクアップロードの一時ディレクトリ
 FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL
 FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:9980|cool.html 取得に使う Collabora 直結URL
+FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
 FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabora からの WOPI コールバックURL
 QDRANT_URL|cb|http://127.0.0.1:6333|Qdrant の接続URL
 QDRANT_API_KEY|cb||Qdrant の APIキー (空=認証なし)
@@ -247,16 +257,28 @@ RAG_COLLECTION_NAME|cb|rag_units_v3|Qdrant のコレクション名
 AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
 AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
 AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得する pip インデックス (auto=GPUから自動判定)
+AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu/openvino またはパッケージ名)
+AI_WORKER_ONNXRUNTIME_INDEX_URL|c|auto|onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12 または URL)
+AI_WORKER_MAX_INFERENCE_BATCH|ca|16|AIサービスが 1 回の推論でまとめる最大件数
+AI_WORKER_IDLE_RESTART_SECONDS|ca|600|完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)
+AI_WORKER_MAX_IDLE_RSS_MB|ca|2048|アンロード後の RSS がこの MB を超えていたら自己再起動 (0=無効)
+AI_WORKER_DROP_FILE_CACHE|ca|true|アンロード後にモデルファイルのページキャッシュを落とす
+AI_WORKER_MODEL_CACHE_DIRS|ca||モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
 RAG_NATIVE_STACK_ROOT|cb|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
 RAG_NATIVE_SOURCE_ROOT|cb|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
 RAG_NATIVE_BUILD_ROOT|cb|$RAG_NATIVE_STACK_ROOT/build|native ビルド作業ディレクトリ
 RAG_NATIVE_WORK_ROOT|cb|$RAG_NATIVE_STACK_ROOT/work|native 一時作業ディレクトリ
 RAG_NATIVE_BINARY_ROOT|cb|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
+RAG_NATIVE_BACKEND|cb|auto|native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
+RAG_NATIVE_PROBE|cb|true|native バイナリを起動前に実プローブして使えるバックエンドを選ぶ (false で候補順のまま使う)
 WHISPER_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|whisper-cli の探索ルートまたはバイナリパス
 WHISPER_CPP_MODEL|cb|$RAG_NATIVE_SOURCE_ROOT/whisper.cpp/models/ggml-large-v3-turbo.bin|Whisper モデルファイル
 WHISPER_CPP_THREADS|cb|4|Whisper のスレッド数
 WHISPER_CPP_MAX_LEN|cb|0|セグメント最大長 (0=無制限)
 WHISPER_CPP_NO_GPU|cb|false|true で Whisper を CPU 強制
+WHISPER_CPP_BEAM_SIZE|cb|5|Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
+WHISPER_CPP_BACKEND|cb|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
+WHISPER_SERVICE_HOST|cb|127.0.0.1|文字起こしサービス (rag-whisper) のバインドアドレス
 AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 AI_IMAGE_UPSCALE_BINARY|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス
 AI_IMAGE_UPSCALE_MODEL_DIR|cb|$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ
@@ -266,6 +288,7 @@ AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK|cb|false|GPU不可時に CPU で実行する
 AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS|cb|86400|アップスケールジョブの保持秒数
 AI_IMAGE_UPSCALE_MAX_WORKERS|cb|1|アップスケールの並列数
 LLAMA_CPP_BIN|cb|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
+LLAMA_CPP_BACKEND|cb|auto|llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 AI_EMBEDDING_NATIVE_BIN|cb||llama-embedding バイナリの明示パス (空=自動探索)
 LLAMA_CPP_LIBRARY_PATH|c||llama.cpp 共有ライブラリの明示パス (空=自動)
 LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバインドアドレス
@@ -278,16 +301,38 @@ AI_EMBEDDING_NATIVE_BATCH|cb|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cb|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cb|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|ca|auto|OCR のデバイス (auto/cuda/cpu)
-AI_CHAT_IMAGE_INPUT_MODE|ca|auto|チャットへの画像入力モード
+AI_CHAT_PROVIDER|cb|ollama|チャットのプロバイダ
+AI_CAPTION_PROVIDER|cb|ollama|画像キャプションのプロバイダ
+AI_EMBEDDING_PROVIDER|cb|flagembedding|埋め込みのプロバイダ
+AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
+AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
+AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。空=OLLAMA_BASE_URL 等から同居構成を生成)
 AI_VECTOR_SIZE|ca|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|ca|false|yt-dlp でプライベートURLを許可するか
-AI_AGENT_NATIVE_TOOLS|ca|auto|エージェントのネイティブツール使用 (auto/on/off)
-AI_AGENT_STREAM_PROGRESS_TEXT|ca|true|エージェント進捗テキストのストリーム配信
-AI_AGENT_STREAM_TOKEN_CHARS|ca|1|ストリームのトークン粒度 (文字数)
 AI_CHAT_TRACE_ENABLED|cba|true|AIチャットのトレースログを有効にするか
 AI_CHAT_TRACE_LOG_PATH|cba|ai_chat_trace.log|トレースログのパス
 AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか
 AI_CHAT_TRACE_PREVIEW_CHARS|cba|240|トレースのプレビュー文字数
+AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
+AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
+AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限
+AI_AGENT_MAX_STEPS|cb|40|エージェントが 1 応答で回すツール実行の最大ステップ数
+AI_CHAT_GPU_PRIORITY|cb|true|チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
+AI_CHAT_GPU_PRIORITY_LINGER_SECONDS|cb|15|応答後も GPU 優先を保持する秒数
+AI_CHAT_TYPING_STANDBY_SECONDS|cb|15|入力中にモデルを常駐させておく秒数
+AI_CHAT_DIRECT_IMAGE_INPUT|cb|true|画像ファイルをテキスト化せず LLM 入力へ直接添付する
+AI_CHAT_DIRECT_IMAGE_MAX_BYTES|cb|20971520|直接添付する画像の上限バイト数
+AI_YTDLP_MAX_FILE_MB|cb|2048|yt-dlp で取得するファイルの上限 (MB)
+AI_READ_TOOL_MAX_FILE_BYTES|cb|16777216|読み取り系 AI ツールが 1 ファイルから読む上限バイト数
+AI_EDIT_TOOL_MAX_FILE_BYTES|cb|2097152|編集系 AI ツールが 1 ファイルから読む上限バイト数
+AI_EDIT_REQUIRE_READ|cb|true|AI が編集する前に同じファイルの read を必須にする
+AI_EDIT_READ_RECORD_TTL_SECS|cb|21600|read 済み記録の有効秒数 (これを過ぎると読み直しが要る)
+AI_PENDING_OPERATION_TTL_SECS|cb|21600|確認待ちの AI 操作を保持する秒数
+AI_EDIT_BACKUP_ENABLED|cb|true|AI が書き換える前に元の内容をバックアップする
+AI_EDIT_BACKUP_KEEP|cb|5|1 ファイルあたり保持するバックアップ世代数
+AI_EDIT_BACKUP_MAX_FILE_BYTES|cb|104857600|バックアップを取る 1 ファイルの上限バイト数
+AI_EDIT_BACKUP_MAX_TOTAL_BYTES|cb|536870912|バックアップ全体の上限バイト数
+AI_EDIT_BACKUP_DIR|cb||バックアップの置き場 (空=データDir配下)
 AI_MCP_ENABLED|cba|true|MCP ツール連携を有効にするか
 AI_MCP_CONFIG_JSON|cba|{}|MCP サーバ定義 (JSON文字列)
 AI_MCP_CONFIG_PATH|cba||MCP サーバ定義ファイルのパス
@@ -295,24 +340,28 @@ AI_MCP_ROOTS_JSON|cba||MCP roots 定義 (JSON)
 AI_MCP_TOOL_CACHE_SECONDS|cba|60|MCP ツール一覧のキャッシュ秒数
 AI_MCP_TIMEOUT_SECONDS|cba|20|MCP 呼び出しのタイムアウト秒
 AI_PHOTO_INDEX_QUEUE|cb|tasks:photo_index|写真インデックスのキュー名
+RAG_WORKER_ID|cb||task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 SEARXNG_MCP_ENABLED|cba|true|SearXNG 検索ツールを有効にするか
 SEARXNG_VERSION|ca|latest|SearXNG のイメージタグ
-SEARXNG_HOST|ca|127.0.0.1|SearXNG のバインドアドレス
 SEARXNG_PORT|ca|8080|SearXNG のポート
 SEARXNG_BASE_URL|ca|http://127.0.0.1:${SEARXNG_PORT}/|SearXNG が自認する公開URL
 SEARXNG_URL|cba|http://127.0.0.1:${SEARXNG_PORT}|バックエンドから見た SearXNG のURL
+SEARXNG_TIMEOUT_SECONDS|cb|20|SearXNG 検索のタイムアウト秒
+SEARXNG_USER_AGENT|cb|rag-system-searxng-rust/1.0|SearXNG へ送る User-Agent
 PHOTO_AI_DEVICE_POLICY|ca|auto|写真AI (face/clip) のデバイス選択ポリシー
 PHOTO_IMAGE_EMBEDDING_MODEL|ca|openai/clip-vit-base-patch32|CLIP 埋め込みモデル
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|ca|3|動画から解析する最大フレーム数
 AI_INDEX_REQUIRE_IDLE|cba|true|インデックスをアイドル時のみ実行するか
 AI_INDEX_IDLE_GRACE_SECONDS|cba|30|アイドル判定の猶予秒
-AI_INDEX_BACKEND_ACTIVITY_CHECK|ca|true|バックエンド活動状況をアイドル判定に含めるか
 AI_INDEX_MAX_UNITS_PER_FILE|ca|2|1ファイルあたりの最大インデックスユニット数
 AI_INDEX_MAX_IMAGE_PIXELS|cba|1572864|インデックス対象画像の最大ピクセル数
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cba|60|動画インデックスのフレーム間隔秒
 AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
 AI_INDEX_DEVICE_POLICY|cba|auto|インデックスAIのデバイス選択ポリシー
+AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cb|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
+AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cb|60|pdftotext のタイムアウト秒
+AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cb|60|soffice (Office→PDF 変換) のタイムアウト秒
 OLLAMA_VERSION|c||Ollama のバージョン固定 (空=最新)
 OLLAMA_HOST|ca|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|ca|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先

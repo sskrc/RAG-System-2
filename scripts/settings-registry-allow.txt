@@ -1,0 +1,32 @@
+# コードが読むが async-setup.sh の settings_table には載せない env 名。
+# 書式: 1 行 1 名前、"#" 以降が理由 (理由なしの行は追加しないこと)。
+# scripts/check-settings-registry.sh が読む。
+#
+# 末尾に "@dynamic <リポジトリ相対パス>" 形式の行を置くと、そのファイル内の
+# 「env 名を静的に決められない呼び出し」を説明済みとして扱う。
+
+# --- OS / ツールチェーンが決めるもの (rag-*.toml で運用者が触る設定ではない)
+HOME                        # ai_chat/mcp.rs: MCP サーバ定義の "~" 展開に使う。OS が渡す
+PATH                        # workers/rag_index_worker/documents.rs: soffice / pdftotext の探索。OS が渡す
+LD_LIBRARY_PATH             # common/native_binaries.rs・embedding_native.rs・bin/llama-native-launcher.rs: 子プロセスへ渡す値を組み立てる前に既存値を読むだけ
+XDG_CACHE_HOME              # ai-worker/ai_worker_common.py: モデルキャッシュ既定位置の算出 (XDG 標準)
+HF_HOME                     # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
+HUGGINGFACE_HUB_CACHE       # ai-worker/ai_worker_common.py: HuggingFace 標準の環境変数
+CUDA_VISIBLE_DEVICES        # ai-worker/ai_worker_common.py: NVIDIA 標準。空きVRAMでGPUを選ぶときの可視デバイス判定
+
+# --- テスト専用
+PE_ICON_SAMPLES             # common/pe_icon.rs の #[ignore] テストに検体 exe を渡す
+PE_ICON_OUT                 # 同上 (抽出したアイコンの出力先)
+
+# --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
+AI_WORKER_MODE              # async-setup.sh: rag-yomitoku / rag-face / rag-clip の各ユニットが Environment= で渡す
+AI_WORKER_SERVICE_PORT      # 同上 (8601 / 8602 / 8603)
+WHISPER_SERVICE_PORT        # async-setup.sh: rag-whisper.service が Environment=WHISPER_SERVICE_PORT=8604 で渡す (EnvironmentFile より後勝ち)
+
+# --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
+AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表が {} を必ず書くのでこちらまで来ない
+AI_TRANSCRIPTION_MODEL_PATH # rag_index_worker/whisper.rs・ai_chat/startup_benchmarks.rs: WHISPER_CPP_MODEL の別名
+SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
+
+# --- env 名を静的に決められない呼び出しがあるファイル
+@dynamic apps/backend-rs/src/common/native_binaries.rs   # NativeBinaryKind ごとに match 式や局所変数で *_ENV 定数を選ぶ (explicit_backend / resolve_binary) のと、テストの with_env() が env 名をタプル配列で受けるため。名前自体は同ファイルの const *_ENV から拾えている

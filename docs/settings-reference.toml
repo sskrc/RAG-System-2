@@ -200,11 +200,17 @@
 ## FUSE 監査ログの粒度 (off / write=変更操作のみ / all=lookup・open・read・access も記録。all は読み取り 1 回ごとに 1 行増える)
 #FS_AUDIT_LEVEL = "write"
 
+## 監査ログを保持する日数 (これより古い行は起動時に削除)
+#RAG_AUDIT_LOG_RETENTION_DAYS = "365"
+
 ## サムネイル生成の並列数 (空=自動)
 #FS_THUMBNAIL_WORKERS = ""
 
 ## ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
 #FS_THUMBNAIL_FFMPEG_HWACCEL = "auto"
+
+## メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
+#RAG_FFMPEG_HWACCEL = "auto"
 
 ## 写真エクスプローラ機能を有効にするか
 #FS_PHOTO_EXPLORER_ENABLED = "true"
@@ -233,6 +239,15 @@
 ## 動画のフレーム解析を有効にするか
 #PHOTO_VIDEO_ANALYSIS_ENABLED = "true"
 
+## プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
+#PHOTO_PREVIEW_WORKERS = ""
+
+## プレビュー派生画像のフォールバック置き場
+#PHOTO_PREVIEW_CACHE_DIR = "/tmp/rag_photo_previews"
+
+## HEIC 高品質変換のフォールバック置き場
+#PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR = "/tmp/rag_photo_heic_high_quality"
+
 ## ユーザー間共有を許可するか
 #FS_ALLOW_SHARING = "true"
 
@@ -251,11 +266,26 @@
 ## 管理者とみなす OIDC ロール (カンマ区切り)
 #FS_OIDC_ADMIN_ROLES = "RAG-Admin"
 
+## CORS で許可するオリジン (カンマ区切り。空=クロスオリジンを許可しない)
+#FS_CORS_ALLOWED_ORIGINS = ""
+
+## 物理ストレージ inode の ACL 判定を丸ごとバイパスする (単一テナント/共有バックエンド向け。true にすると利用者間のアクセス制御が効かなくなる)
+#FS_PHYSICAL_STORAGE_ACL_BYPASS = "false"
+
+## WebDAV の認証結果をキャッシュする秒数
+#FS_WEBDAV_AUTH_CACHE_SECONDS = "60"
+
+## チャンクアップロードの一時ディレクトリ
+#FS_UPLOAD_TEMP_DIR = "/tmp/rag-system-uploads"
+
 ## バックエンドから見た Collabora の入口URL
 #FS_COLLABORA_INTERNAL_URL = "http://127.0.0.1:${APP_SERVICE_PORT}"
 
 ## cool.html 取得に使う Collabora 直結URL
 #FS_COLLABORA_UPSTREAM_URL = "http://127.0.0.1:9980"
+
+## Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
+#FS_COLLABORA_ACCEPT_INVALID_CERTS = "false"
 
 ## Collabora からの WOPI コールバックURL
 #FS_WOPI_CALLBACK_URL = "http://host.docker.internal:${APP_SERVICE_PORT}"
@@ -278,6 +308,27 @@
 ## torch を取得する pip インデックス (auto=GPUから自動判定)
 #AI_WORKER_TORCH_INDEX_URL = "auto"
 
+## onnxruntime の配布指定 (auto/cpu/cuda/gpu/openvino またはパッケージ名)
+#AI_WORKER_ONNXRUNTIME_PACKAGE = "auto"
+
+## onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12 または URL)
+#AI_WORKER_ONNXRUNTIME_INDEX_URL = "auto"
+
+## AIサービスが 1 回の推論でまとめる最大件数
+#AI_WORKER_MAX_INFERENCE_BATCH = "16"
+
+## 完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)
+#AI_WORKER_IDLE_RESTART_SECONDS = "600"
+
+## アンロード後の RSS がこの MB を超えていたら自己再起動 (0=無効)
+#AI_WORKER_MAX_IDLE_RSS_MB = "2048"
+
+## アンロード後にモデルファイルのページキャッシュを落とす
+#AI_WORKER_DROP_FILE_CACHE = "true"
+
+## モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
+#AI_WORKER_MODEL_CACHE_DIRS = ""
+
 ## native-stack (プレビルドバイナリ+モデル) のルート
 #RAG_NATIVE_STACK_ROOT = "/opt/rag-system/native-stack"
 
@@ -293,6 +344,12 @@
 ## プレビルドバイナリのルート
 #RAG_NATIVE_BINARY_ROOT = "$RAG_NATIVE_STACK_ROOT/prebuilt-binaries"
 
+## native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
+#RAG_NATIVE_BACKEND = "auto"
+
+## native バイナリを起動前に実プローブして使えるバックエンドを選ぶ (false で候補順のまま使う)
+#RAG_NATIVE_PROBE = "true"
+
 ## whisper-cli の探索ルートまたはバイナリパス
 #WHISPER_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
 
@@ -307,6 +364,15 @@
 
 ## true で Whisper を CPU 強制
 #WHISPER_CPP_NO_GPU = "false"
+
+## Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
+#WHISPER_CPP_BEAM_SIZE = "5"
+
+## whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
+#WHISPER_CPP_BACKEND = "auto"
+
+## 文字起こしサービス (rag-whisper) のバインドアドレス
+#WHISPER_SERVICE_HOST = "127.0.0.1"
 
 ## UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 #AI_IMAGE_UPSCALE_MODEL_ID = "caidas/swin2SR-lightweight-x2-64"
@@ -334,6 +400,9 @@
 
 ## llama.cpp バイナリの探索ルート
 #LLAMA_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
+
+## llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
+#LLAMA_CPP_BACKEND = "auto"
 
 ## llama-embedding バイナリの明示パス (空=自動探索)
 #AI_EMBEDDING_NATIVE_BIN = ""
@@ -371,23 +440,29 @@
 ## OCR のデバイス (auto/cuda/cpu)
 #AI_OCR_DEVICE = "auto"
 
-## チャットへの画像入力モード
-#AI_CHAT_IMAGE_INPUT_MODE = "auto"
+## チャットのプロバイダ
+#AI_CHAT_PROVIDER = "ollama"
+
+## 画像キャプションのプロバイダ
+#AI_CAPTION_PROVIDER = "ollama"
+
+## 埋め込みのプロバイダ
+#AI_EMBEDDING_PROVIDER = "flagembedding"
+
+## 埋め込みモデル名
+#AI_EMBEDDING_MODEL = "BAAI/bge-m3"
+
+## 埋め込みのデバイス (auto/cuda/cpu)
+#AI_EMBEDDING_DEVICE = "auto"
+
+## AIサービスのエンドポイント表 (JSON配列: service/url/group。空=OLLAMA_BASE_URL 等から同居構成を生成)
+#AI_ENDPOINTS = ""
 
 ## 埋め込みベクトルの次元数
 #AI_VECTOR_SIZE = "1024"
 
 ## yt-dlp でプライベートURLを許可するか
 #AI_YTDLP_ALLOW_PRIVATE_URLS = "false"
-
-## エージェントのネイティブツール使用 (auto/on/off)
-#AI_AGENT_NATIVE_TOOLS = "auto"
-
-## エージェント進捗テキストのストリーム配信
-#AI_AGENT_STREAM_PROGRESS_TEXT = "true"
-
-## ストリームのトークン粒度 (文字数)
-#AI_AGENT_STREAM_TOKEN_CHARS = "1"
 
 ## AIチャットのトレースログを有効にするか
 #AI_CHAT_TRACE_ENABLED = "true"
@@ -400,6 +475,66 @@
 
 ## トレースのプレビュー文字数
 #AI_CHAT_TRACE_PREVIEW_CHARS = "240"
+
+## チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
+#AI_OLLAMA_NUM_CTX = "auto"
+
+## コンテキスト長の下限
+#AI_OLLAMA_NUM_CTX_MIN = "8192"
+
+## コンテキスト長の上限
+#AI_OLLAMA_NUM_CTX_MAX = "32768"
+
+## エージェントが 1 応答で回すツール実行の最大ステップ数
+#AI_AGENT_MAX_STEPS = "40"
+
+## チャット中はインデックス処理より GPU をチャットへ優先的に割り当てる
+#AI_CHAT_GPU_PRIORITY = "true"
+
+## 応答後も GPU 優先を保持する秒数
+#AI_CHAT_GPU_PRIORITY_LINGER_SECONDS = "15"
+
+## 入力中にモデルを常駐させておく秒数
+#AI_CHAT_TYPING_STANDBY_SECONDS = "15"
+
+## 画像ファイルをテキスト化せず LLM 入力へ直接添付する
+#AI_CHAT_DIRECT_IMAGE_INPUT = "true"
+
+## 直接添付する画像の上限バイト数
+#AI_CHAT_DIRECT_IMAGE_MAX_BYTES = "20971520"
+
+## yt-dlp で取得するファイルの上限 (MB)
+#AI_YTDLP_MAX_FILE_MB = "2048"
+
+## 読み取り系 AI ツールが 1 ファイルから読む上限バイト数
+#AI_READ_TOOL_MAX_FILE_BYTES = "16777216"
+
+## 編集系 AI ツールが 1 ファイルから読む上限バイト数
+#AI_EDIT_TOOL_MAX_FILE_BYTES = "2097152"
+
+## AI が編集する前に同じファイルの read を必須にする
+#AI_EDIT_REQUIRE_READ = "true"
+
+## read 済み記録の有効秒数 (これを過ぎると読み直しが要る)
+#AI_EDIT_READ_RECORD_TTL_SECS = "21600"
+
+## 確認待ちの AI 操作を保持する秒数
+#AI_PENDING_OPERATION_TTL_SECS = "21600"
+
+## AI が書き換える前に元の内容をバックアップする
+#AI_EDIT_BACKUP_ENABLED = "true"
+
+## 1 ファイルあたり保持するバックアップ世代数
+#AI_EDIT_BACKUP_KEEP = "5"
+
+## バックアップを取る 1 ファイルの上限バイト数
+#AI_EDIT_BACKUP_MAX_FILE_BYTES = "104857600"
+
+## バックアップ全体の上限バイト数
+#AI_EDIT_BACKUP_MAX_TOTAL_BYTES = "536870912"
+
+## バックアップの置き場 (空=データDir配下)
+#AI_EDIT_BACKUP_DIR = ""
 
 ## MCP ツール連携を有効にするか
 #AI_MCP_ENABLED = "true"
@@ -422,14 +557,14 @@
 ## 写真インデックスのキュー名
 #AI_PHOTO_INDEX_QUEUE = "tasks:photo_index"
 
+## task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
+#RAG_WORKER_ID = ""
+
 ## SearXNG 検索ツールを有効にするか
 #SEARXNG_MCP_ENABLED = "true"
 
 ## SearXNG のイメージタグ
 #SEARXNG_VERSION = "latest"
-
-## SearXNG のバインドアドレス
-#SEARXNG_HOST = "127.0.0.1"
 
 ## SearXNG のポート
 #SEARXNG_PORT = "8080"
@@ -439,6 +574,12 @@
 
 ## バックエンドから見た SearXNG のURL
 #SEARXNG_URL = "http://127.0.0.1:${SEARXNG_PORT}"
+
+## SearXNG 検索のタイムアウト秒
+#SEARXNG_TIMEOUT_SECONDS = "20"
+
+## SearXNG へ送る User-Agent
+#SEARXNG_USER_AGENT = "rag-system-searxng-rust/1.0"
 
 ## 写真AI (face/clip) のデバイス選択ポリシー
 #PHOTO_AI_DEVICE_POLICY = "auto"
@@ -458,9 +599,6 @@
 ## アイドル判定の猶予秒
 #AI_INDEX_IDLE_GRACE_SECONDS = "30"
 
-## バックエンド活動状況をアイドル判定に含めるか
-#AI_INDEX_BACKEND_ACTIVITY_CHECK = "true"
-
 ## 1ファイルあたりの最大インデックスユニット数
 #AI_INDEX_MAX_UNITS_PER_FILE = "2"
 
@@ -475,6 +613,15 @@
 
 ## インデックスAIのデバイス選択ポリシー
 #AI_INDEX_DEVICE_POLICY = "auto"
+
+## インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
+#AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS = "30"
+
+## pdftotext のタイムアウト秒
+#AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS = "60"
+
+## soffice (Office→PDF 変換) のタイムアウト秒
+#AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS = "60"
 
 ## Ollama のバージョン固定 (空=最新)
 #OLLAMA_VERSION = ""

@@ -9,8 +9,17 @@ import shlex
 import sys
 import tomllib
 
+_DEAD = '実装のどこからも参照されていないため削除しました (設定しても効きません)'
 REMOVED = {
     'AUTHENTIK_TAG': 'AUTHENTIK_IMAGE にタグ込みで指定してください (例: ghcr.io/goauthentik/server:2026.5.6)',
+    # 2026-09-13: settings_table と実装の突き合わせ (scripts/check-settings-registry.sh) で
+    # 参照が 1 件も無いと分かったもの。
+    'AI_AGENT_NATIVE_TOOLS': _DEAD,
+    'AI_AGENT_STREAM_PROGRESS_TEXT': _DEAD,
+    'AI_AGENT_STREAM_TOKEN_CHARS': _DEAD,
+    'AI_CHAT_IMAGE_INPUT_MODE': _DEAD,
+    'AI_INDEX_BACKEND_ACTIVITY_CHECK': _DEAD,
+    'SEARXNG_HOST': 'SearXNG のバインドは docker-compose 側で 0.0.0.0 固定です (SEARXNG_PORT / SEARXNG_BASE_URL を使ってください)',
 }
 known = set()
 generated = set()

@@ -4,6 +4,7 @@
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
 # - audit   : cargo audit / pnpm audit --prod (remaining.md 17 の既知脆弱性を潰すまで non-fatal)
+# - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ)
 # cargo fmt --check は現状クリーンでないため載せていない。
 name: CI
 
@@ -75,6 +76,25 @@ jobs:
       - run: pnpm test
       - name: tsc -b (type check; pnpm build の前半と同じ)
         run: pnpm exec tsc -b
+
+  registry:
+    name: settings registry (drift)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: async-setup.sh 構文検査 (ホスト側 + コンテナ側ヒアドキュメント)
+        run: |
+          bash -n async-setup.sh
+          awk '/<<'"'"'INSTALL'"'"'$/{f=1;next} /^INSTALL$/{f=0} f' async-setup.sh | bash -n
+      - name: settings_table と実装のずれ検査
+        # ずれは 2026-09-13 に 0 件にしたので、これは失敗させる
+        # (未掲載の設定は settings_table に、表に載せない名前は
+        #  scripts/settings-registry-allow.txt に理由付きで足すこと)。
+        run: scripts/check-settings-registry.sh
+      - name: docs/settings-reference.toml が settings_table と一致しているか
+        run: |
+          ./async-setup.sh settings --toml >/tmp/settings-reference.toml
+          diff -u docs/settings-reference.toml /tmp/settings-reference.toml
 
   audit:
     name: audit (cargo audit / pnpm audit)
