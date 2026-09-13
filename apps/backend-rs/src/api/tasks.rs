@@ -412,7 +412,7 @@ fn enrich_queue_status(
     let known_queues: Vec<&str> = crate::common::config::AI_ENDPOINT_SERVICES
         .iter()
         .copied()
-        .chain(["rag_index", "photo_index", "rag_delete"])
+        .chain(["rag_index", "photo_index", "rag_delete", "rag_repath"])
         .collect();
     let existing: Vec<serde_json::Value> = status
         .get("queues")

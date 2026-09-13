@@ -10,8 +10,8 @@
 
 | 節 | 項目 | 由来 |
 | --- | --- | --- |
-| [VFS](#vfs) | 1〜4 | `vfs-fsevent-audit.md` ほか (削除済み) |
-| [AI / RAG](#ai--rag) | 5〜8 | `AI.md` (削除済み) |
+| [VFS](#vfs) | 1〜4 (残 1・3・4) | `vfs-fsevent-audit.md` ほか (削除済み) |
+| [AI / RAG](#ai--rag) | 5〜8 (残 5〜8) | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
 | [バックエンド構造](#バックエンド構造) | 23〜26 (残 25・26) | 同上 |
@@ -55,23 +55,6 @@
   イベント駆動で配線）。現行の FsEvent 駆動設計に合うのは (b)。
 - 検証: 2 プール 1 グループの構成で `cp` → 両プールに実体があるか、片方を消して読めるか。
 
-## [ ] 2. RAG の `path` payload が古くなるケース（`rag_repath` 未実装）
-
-[`rag_event_worker.rs`](../../apps/backend-rs/src/workers/rag_event_worker.rs) の doc comment の
-とおり、`Renamed` は**名前が変わったときだけ**再インデックスする。次のケースでは Qdrant の
-`path` が古いまま残る:
-
-- ディレクトリの改名・移動（配下全ファイル）
-- 同名での別ディレクトリへの移動
-- ハードリンクの一方の名前を削除（`FileDeleted { file_uuid: None }`。ベクタは残すが
-  path は消えた名前のまま）
-
-写真側は `PhotoEvent::AssetsMoved` で `virtual_path` を書き換え済み。RAG だけが未対応。
-
-- 方向: Qdrant の `set_payload` で uuid 配下の `path` だけ書き換える軽量タスク `rag_repath`
-  を `rag_index_worker` に追加し、`Renamed`（同名移動を含む）と上記 `FileDeleted` で積む。
-  GPU 不要なので既存の「再インデックスは GPU パイプライン全体をやり直す」制約に触れない。
-
 ## [ ] 3. イベント取りこぼし後の再同期手段がない（RAG）
 
 [`main.rs:584`](../../apps/backend-rs/src/main.rs#L584) の broadcast 容量は 1024。
@@ -109,7 +92,7 @@ SQLite の書き込み接続を `Database::writer()` の 1 本にしたことで
 - FUSE 監査キュー（65536 件）が溢れた分はドロップして計数・警告する。
 - FUSE 書き込み中のサイズは 1 秒間隔でしか inode 行に反映されない（getattr / lookup /
   flush / fsync / release では強制反映）。Web の一覧表示だけ最大 1 秒遅れる。
-- ディレクトリ移動・同名移動で RAG を再インデックスしない（上記 2 の前提）。
+- ディレクトリ移動・同名移動では RAG を再インデックスしない (`rag_repath` で名前とパスだけ直す)。
 
 ## 回帰確認（dev、修正前は 100% 失敗 / 22 回目で EIO だったもの）
 
@@ -141,25 +124,26 @@ tool メッセージの本文 7 重複、チャンク重複の退化、同期 SQ
 boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失敗時の CLI フォールバック)のため
 元文書は削除した。ここには**未着手のものだけ**を書く。
 
-## [ ] 5. リネームで GPU パイプラインが丸ごと再実行される ★
+## [~] 5. 内容が変わっていない再インデックスで GPU 段をやり直す
 
-[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker/qdrant.rs#L27) が
-`filename: ...` を全ユニットの埋め込み文に焼き込んでいるため、
-[`rag_event_worker.rs:53`](../../apps/backend-rs/src/workers/rag_event_worker.rs#L53) は名前が
-変わると `rag_index` を積み直す。再インデックスは
-[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L853) で
-`files/{uuid}/metadata/transcription` に保存した文字起こしを**読み戻さない**(worker の
-`get_json` 呼び出しは tasks / metadata/uuid / metadata/media / config のみ)。フレームキャプションも同様。
+**済み (2026-09-13)**: リネーム・移動は `rag_index` ではなく `rag_repath` を積むようになった。
+ファイル名は `build_path_only_unit` が作る `metadata` ユニット 1 個だけが持ち、
+[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker/qdrant.rs#L27) も
+各ユニットの `search_text` も名前を含まない。したがってリネームは Qdrant の
+`set_payload` + そのユニット 1 個の再埋め込みで済み、whisper とフレームキャプションは走らない。
+拡張子が変わったときだけは取り込みパイプラインの選択が変わるので従来どおり再インデックスする。
 
-- 影響: 2 時間の動画をリネームすると whisper とフレームキャプションが全部やり直しになる。
-- 方向: (a) filename を別ユニット(または payload のみ)にして、名前変更は Qdrant の
-  `set_payload` で済ませる — VFS 2 の `rag_repath` と同じ経路に乗せられる。
-  (b) 再インデックス時に保存済み文字起こし(
-  [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) /
-  [`GET files/{uuid}/metadata/transcription`](../../apps/backend-rs/src/api/media_meta.rs#L366))と
-  既存フレームキャプション payload を読み戻し、blob が同じなら GPU 段を飛ばす。
-  (a) だけで リネームは解決し、(b) は内容不変の再インデックス全般に効く。
-- 検証: 動画をリネームして `rag_index` のログに transcription / caption ステージが出ないこと。
+**残り (方向 b)**: 内容が変わっていない再インデックス全般 (イベント取りこぼしの再処理など) では、
+[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L853) が
+保存した文字起こしを読み戻さず whisper をやり直す。フレームキャプションも同じ。
+
+- 前提として要る変更: 現状 `media_metadata_event_worker` は `FileModified` で
+  `media_transcriptions` 行を消さない (消すのは削除・非メディア化のときだけ)。
+  blob と inode は 1:1 で**内容を上書きしても uuid は変わらない**ため、無条件に読み戻すと
+  古い文字起こしを再利用してしまう。先に「内容が変わったら文字起こしを無効化する」経路が要る。
+- 方向: 上を入れたうえで、再インデックス時に
+  [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) と
+  既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
 
 ## [ ] 6. CLIP / 顔検出に推論バッチがない
 

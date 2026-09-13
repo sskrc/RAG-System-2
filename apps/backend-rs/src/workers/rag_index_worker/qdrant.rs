@@ -24,11 +24,19 @@ pub(super) struct QdrantClient {
     pub(super) vector_size: usize,
 }
 
+/// The text that actually gets embedded for one unit.
+///
+/// The file's NAME is deliberately absent here (and from every unit's
+/// `search_text` except the `metadata` unit built by `build_path_only_unit`).
+/// It used to be prefixed onto every unit, which made the vectors depend on
+/// the name, so a rename forced a full re-index — whisper, frame captions and
+/// all — for a file whose bytes never changed (remaining.md 5). With the name
+/// confined to one cheap unit, a rename is a `rag_repath` task: a payload
+/// update plus re-embedding that single unit.
 pub(super) fn unit_embedding_text(unit: &IndexUnit, filename: &str, path: Option<&str>) -> String {
-    let _ = path;
+    let _ = (filename, path);
     let search_text = unit.search_text.trim();
     let mut parts = vec![
-        format!("filename: {filename}"),
         format!("unit_type: {}", unit.unit_type),
         format!("search_role: {}", unit.search_role),
     ];
@@ -45,6 +53,11 @@ pub(super) fn unit_embedding_text(unit: &IndexUnit, filename: &str, path: Option
         .filter(|part| !part.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Qdrant filter selecting every point stored for one file uuid.
+fn uuid_filter(file_uuid: &str) -> Value {
+    json!({ "must": [{ "key": "uuid", "match": { "value": file_uuid } }] })
 }
 
 pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str) -> String {
@@ -219,19 +232,90 @@ impl QdrantClient {
         Ok(())
     }
 
-    pub(super) async fn delete_by_uuid(&self, file_uuid: &str) -> Result<(), String> {
+    /// Overwrite just these payload keys on every point of `file_uuid`,
+    /// leaving vectors and the rest of the payload alone. This is what makes
+    /// a rename cheap (remaining.md 2 / 5).
+    pub(super) async fn set_payload_by_uuid(
+        &self,
+        file_uuid: &str,
+        fields: &Value,
+    ) -> Result<(), String> {
         let payload = json!({
-            "filter": {
-                "must": [
-                    {
-                        "key": "uuid",
-                        "match": {
-                            "value": file_uuid,
-                        }
-                    }
-                ]
-            }
+            "payload": fields,
+            "filter": uuid_filter(file_uuid),
         });
+        let response = self
+            .request(
+                reqwest::Method::POST,
+                &format!("collections/{}/points/payload", self.collection_name),
+            )
+            .query(&[("wait", "true")])
+            .json(&payload)
+            .timeout(Duration::from_secs(60))
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("Qdrant set_payload failed: HTTP {status}: {body}"));
+        }
+        Ok(())
+    }
+
+    /// Every point stored for `file_uuid`, payload included, vectors excluded.
+    /// Paged, because a long transcript can run to hundreds of units.
+    pub(super) async fn points_for_uuid(&self, file_uuid: &str) -> Result<Vec<Value>, String> {
+        const PAGE: usize = 256;
+        let mut offset = Value::Null;
+        let mut points = Vec::new();
+        loop {
+            let mut body = json!({
+                "filter": uuid_filter(file_uuid),
+                "limit": PAGE,
+                "with_payload": true,
+                "with_vector": false,
+            });
+            if !offset.is_null() {
+                body["offset"] = offset.clone();
+            }
+            let response = self
+                .request(
+                    reqwest::Method::POST,
+                    &format!("collections/{}/points/scroll", self.collection_name),
+                )
+                .json(&body)
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await
+                .map_err(|error| error.to_string())?;
+            if !response.status().is_success() {
+                let status = response.status();
+                let text = response.text().await.unwrap_or_default();
+                return Err(format!("Qdrant scroll failed: HTTP {status}: {text}"));
+            }
+            let value: Value = response.json().await.map_err(|e| e.to_string())?;
+            let result = value.get("result").cloned().unwrap_or(Value::Null);
+            let page = result
+                .get("points")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let page_len = page.len();
+            points.extend(page);
+            offset = result
+                .get("next_page_offset")
+                .cloned()
+                .unwrap_or(Value::Null);
+            if offset.is_null() || page_len < PAGE {
+                break;
+            }
+        }
+        Ok(points)
+    }
+
+    pub(super) async fn delete_by_uuid(&self, file_uuid: &str) -> Result<(), String> {
+        let payload = json!({ "filter": uuid_filter(file_uuid) });
         let response = self
             .request(
                 reqwest::Method::POST,
@@ -249,5 +333,49 @@ impl QdrantClient {
             return Err(format!("Qdrant delete failed: HTTP {status}: {body}"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rename fix rests on this: content vectors must not encode the
+    /// file's name, and exactly one unit must (remaining.md 2 / 5).
+    #[test]
+    fn only_the_metadata_unit_embeds_the_filename() {
+        let chunk = build_text_units_from_text(
+            "quarterly-report.txt",
+            Some("/docs/quarterly-report.txt"),
+            "revenue grew by twelve percent",
+            "text",
+            "text",
+            "plain",
+            &[],
+        )
+        .into_iter()
+        .next()
+        .expect("one chunk");
+        let embedded = unit_embedding_text(&chunk, "quarterly-report.txt", Some("/docs"));
+        assert!(
+            !embedded.contains("quarterly-report"),
+            "content units must not embed the name: {embedded}"
+        );
+        assert!(embedded.contains("revenue grew"));
+
+        let named = build_path_only_unit("quarterly-report.txt", Some("/docs"), "file");
+        assert_eq!(named.unit_type, "metadata");
+        let embedded = unit_embedding_text(&named, "quarterly-report.txt", Some("/docs"));
+        assert!(
+            embedded.contains("quarterly-report.txt"),
+            "the metadata unit is the one that carries the name: {embedded}"
+        );
+    }
+
+    #[test]
+    fn uuid_filter_matches_one_file() {
+        let filter = uuid_filter("abc-123");
+        assert_eq!(filter["must"][0]["key"], "uuid");
+        assert_eq!(filter["must"][0]["match"]["value"], "abc-123");
     }
 }

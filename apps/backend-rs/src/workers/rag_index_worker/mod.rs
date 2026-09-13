@@ -378,6 +378,182 @@ async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
     );
 }
 
+/// A rename or a move: update the stored name and path, and re-embed the one
+/// unit that carries the name. No model runs here — that is the whole point
+/// (remaining.md 2 / 5): re-indexing a two-hour video because someone renamed
+/// it used to re-run whisper and every frame caption.
+async fn process_repath(
+    config: &RuntimeConfig,
+    backend: &BackendClient,
+    qdrant: &QdrantClient,
+    task: &Task,
+) -> bool {
+    let task_id = task.id.as_str();
+    let payload = task.payload.as_object().cloned().unwrap_or_default();
+    let Some(file_uuid) = payload.get("uuid").and_then(Value::as_str) else {
+        log_index_event(
+            backend,
+            "ERROR",
+            None,
+            None,
+            None,
+            Some(task_id),
+            Some("repath"),
+            1,
+            Some("missing uuid in repath task payload"),
+        )
+        .await;
+        return false;
+    };
+
+    // The name in the payload can already be stale (two renames in a row),
+    // so the backend is the authority for where the file is *now*.
+    let resolved = match backend.resolve_virtual_metadata(file_uuid).await {
+        Ok(Some(resolved)) => resolved,
+        Ok(None) => {
+            log_index_event(
+                backend,
+                "SKIPPED",
+                Some(file_uuid),
+                None,
+                None,
+                Some(task_id),
+                Some("repath"),
+                0,
+                Some("file no longer exists; rag_delete will clean up"),
+            )
+            .await;
+            return true;
+        }
+        Err(error) => {
+            log_index_event(
+                backend,
+                "ERROR",
+                Some(file_uuid),
+                None,
+                None,
+                Some(task_id),
+                Some("repath"),
+                1,
+                Some(&error),
+            )
+            .await;
+            return false;
+        }
+    };
+    let filename = resolved.filename;
+    let path = resolved.path;
+
+    if let Err(error) = qdrant
+        .set_payload_by_uuid(
+            file_uuid,
+            &json!({ "filename": filename.clone(), "path": path.clone() }),
+        )
+        .await
+    {
+        log_index_event(
+            backend,
+            "ERROR",
+            Some(file_uuid),
+            Some(&filename),
+            Some(&path),
+            Some(task_id),
+            Some("repath"),
+            1,
+            Some(&error),
+        )
+        .await;
+        return false;
+    }
+
+    // Refreshing the name-bearing unit's vector is a best-effort extra: the
+    // payload is already correct, and search projects the current name and
+    // path over the payload anyway. A missing embedding server must not make
+    // renames pile up retries.
+    let refreshed = match refresh_metadata_unit_vectors(config, qdrant, file_uuid, &filename, &path).await {
+        Ok(count) => count,
+        Err(error) => {
+            eprintln!("RAG repath: vector refresh skipped for {file_uuid}: {error}");
+            0
+        }
+    };
+
+    log_index_event(
+        backend,
+        "REPATH",
+        Some(file_uuid),
+        Some(&filename),
+        Some(&path),
+        Some(task_id),
+        Some("repath"),
+        0,
+        Some(&format!("payload updated; metadata units re-embedded={refreshed}")),
+    )
+    .await;
+    true
+}
+
+/// Re-embed the `metadata` units of `file_uuid` against the new name.
+async fn refresh_metadata_unit_vectors(
+    config: &RuntimeConfig,
+    qdrant: &QdrantClient,
+    file_uuid: &str,
+    filename: &str,
+    path: &str,
+) -> Result<usize, String> {
+    let points = qdrant.points_for_uuid(file_uuid).await?;
+    let mut updated = Vec::new();
+    for point in points {
+        let Some(payload) = point.get("payload").and_then(Value::as_object) else {
+            continue;
+        };
+        if payload.get("unit_type").and_then(Value::as_str) != Some("metadata") {
+            continue;
+        }
+        let Some(id) = point.get("id").cloned().filter(|id| !id.is_null()) else {
+            continue;
+        };
+        let modality = payload
+            .get("modality")
+            .and_then(Value::as_str)
+            .unwrap_or("file");
+        let unit = build_path_only_unit(filename, Some(path), modality);
+        let text = unit_embedding_text(&unit, filename, Some(path));
+        let vector = config
+            .embedding
+            .embed_texts(&[text])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| "embedding server returned no vector".to_string())?;
+        let mut payload = payload.clone();
+        payload.insert("filename".to_string(), Value::String(filename.to_string()));
+        payload.insert("path".to_string(), Value::String(path.to_string()));
+        payload.insert(
+            "source_text".to_string(),
+            Value::String(trim_for_payload(&unit.source_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "display_text".to_string(),
+            Value::String(trim_for_payload(&unit.display_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        payload.insert(
+            "summary".to_string(),
+            Value::String(trim_for_payload(&unit.summary, 1000)),
+        );
+        payload.insert(
+            "search_text".to_string(),
+            Value::String(trim_for_payload(&unit.search_text, TEXT_PAYLOAD_TRIM_LIMIT)),
+        );
+        updated.push(json!({ "id": id, "vector": vector, "payload": payload }));
+    }
+    let count = updated.len();
+    if !updated.is_empty() {
+        qdrant.upsert_points(&updated).await?;
+    }
+    Ok(count)
+}
+
 async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: &Task) -> bool {
     let task_id = task.id.as_str();
     let payload = task.payload.as_object().cloned().unwrap_or_default();
@@ -479,8 +655,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .unwrap_or_else(Instant::now);
 
     println!(
-        "RAG index worker started. Polling {} and {}",
-        DELETE_QUEUE_NAME, INDEX_QUEUE_NAME
+        "RAG index worker started. Polling {}, {} and {}",
+        DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME
     );
 
     let worker_id = worker_identity().to_string();
@@ -540,6 +716,32 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 Err(error) => {
                     eprintln!("RAG index worker claim error: {error}");
                     tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                    break;
+                }
+            }
+        }
+
+        // Renames / moves next: a payload update plus at most one embedding,
+        // so they must not queue behind the GPU stages.
+        loop {
+            match backend
+                .claim_task(&[REPATH_QUEUE_NAME], &worker_id, DELETE_LEASE_SECONDS)
+                .await
+            {
+                Ok(Some(task)) => {
+                    let success = process_repath(&config, &backend, &qdrant, &task).await;
+                    let ack = if success {
+                        backend.complete_task(&task.id).await
+                    } else {
+                        backend.fail_task(&task.id, "rag_repath failed", true).await
+                    };
+                    if let Err(error) = ack {
+                        eprintln!("RAG index worker failed to ack repath task: {error}");
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    eprintln!("RAG index worker repath claim error: {error}");
                     break;
                 }
             }

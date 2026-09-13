@@ -406,7 +406,9 @@ pub(super) fn build_text_units_from_text(
                     .chars()
                     .take(500)
                     .collect::<String>(),
-                search_text: format!("filename: {filename}\n{chunk}"),
+                // No `filename:` prefix: only the `metadata` unit carries the
+                // name, so a rename does not invalidate content vectors.
+                search_text: chunk.clone(),
                 search_role: "text".to_string(),
                 metadata,
             }
@@ -631,10 +633,7 @@ pub(super) async fn build_image_units(
                     .collect(),
             ),
         );
-        let search_text = [
-            Some(format!("filename: {filename}")),
-            Some(caption_text.clone()),
-        ]
+        let search_text = [Some(caption_text.clone())]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -689,7 +688,6 @@ pub(super) async fn build_image_units(
                 Value::String("remote".to_string()),
             );
             let search_text = [
-                Some(format!("filename: {filename}")),
                 Some(chunk.clone()),
                 caption_selection
                     .model
@@ -837,11 +835,7 @@ pub(super) fn build_media_transcript_units_from_text(
                     .chars()
                     .take(500)
                     .collect::<String>(),
-                search_text: [
-                    format!("filename: {filename}"),
-                    format!("media_kind: {media_kind}"),
-                    chunk,
-                ]
+                search_text: [format!("media_kind: {media_kind}"), chunk]
                 .join("\n"),
                 search_role: "transcript".to_string(),
                 metadata,

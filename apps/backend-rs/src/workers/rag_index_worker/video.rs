@@ -260,7 +260,7 @@ pub(super) async fn build_video_frame_caption_units(
             source_text: caption.clone(),
             display_text: format!("{heading}\n{caption}"),
             summary: caption.chars().take(500).collect(),
-            search_text: format!("filename: {filename}\nframe: {formatted_timestamp}\n{caption}"),
+            search_text: format!("frame: {formatted_timestamp}\n{caption}"),
             search_role: "caption".to_string(),
             metadata,
         });

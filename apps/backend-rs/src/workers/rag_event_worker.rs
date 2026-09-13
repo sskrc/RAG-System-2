@@ -9,9 +9,23 @@ use tokio::sync::{broadcast, mpsc};
 /// here instead of lagging the broadcast channel and dropping events.
 const RAG_EVENT_QUEUE_CAPACITY: usize = 8192;
 
+/// How deep a renamed directory is walked when refreshing the stored paths of
+/// everything under it. Beyond this the walk stops and says so: the payloads
+/// are only used for display and lexical scoring, so a truncated refresh
+/// degrades gracefully, whereas an unbounded walk under a rename of `/` would
+/// not.
+const REPATH_SUBTREE_LIMIT: usize = 20_000;
+
 enum RagWorkItem {
     /// Index (or re-index) the file behind this inode.
     Upsert(u64),
+    /// A rename or move: classified against the tree in the worker loop,
+    /// where the metadata store is available.
+    Renamed {
+        ino: u64,
+        old_name: String,
+        new_name: String,
+    },
     /// Drop every vector stored for this file uuid (the inode is gone).
     Delete { ino: u64, file_uuid: String },
 }
@@ -19,11 +33,16 @@ enum RagWorkItem {
 /// Single entry point for RAG index maintenance: every code path that
 /// materializes, rewrites, renames, or deletes file content only has to emit
 /// the matching `FsEvent` — this worker turns those events into durable
-/// `rag_index` / `rag_delete` tasks. `Renamed` re-indexes only when the NAME
-/// changed (filename is embedded in the vectors); a move to another
-/// directory with the same name is skipped, so directory renames/moves still
-/// leave stale `path` metadata in Qdrant — re-indexing whole subtrees would
-/// re-run the full GPU pipeline (whisper / frame captions are not reused).
+/// `rag_index` / `rag_repath` / `rag_delete` tasks.
+///
+/// Renames and moves produce `rag_repath`, not `rag_index`: since the file's
+/// name is confined to one index unit, refreshing it costs a payload update
+/// and at most one embedding instead of re-running whisper and every frame
+/// caption (remaining.md 2 / 5). Three cases feed it — renaming a file,
+/// moving one (the name need not change), and renaming or moving a directory,
+/// which changes the stored path of everything beneath it. A rename that
+/// changes the *extension* still re-indexes, because the extension is what
+/// selects the pipeline (a `.bin` renamed to `.mp4` has to be transcribed).
 pub async fn start_rag_event_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     task_queue: Arc<TaskQueue>,
@@ -55,14 +74,11 @@ pub async fn start_rag_event_worker(
                     old_name,
                     new_name,
                     ..
-                }) => {
-                    // Only the filename affects the embedded text; same-name
-                    // moves would re-run the GPU pipeline for nothing.
-                    if !ai_processing_enabled || old_name == new_name {
-                        continue;
-                    }
-                    RagWorkItem::Upsert(ino)
-                }
+                }) => RagWorkItem::Renamed {
+                    ino,
+                    old_name,
+                    new_name,
+                },
                 Ok(FsEvent::FileDeleted {
                     ino,
                     file_uuid: Some(file_uuid),
@@ -90,6 +106,21 @@ pub async fn start_rag_event_worker(
             RagWorkItem::Upsert(ino) => {
                 enqueue_rag_index_for_ino(metadata.as_ref(), &task_queue, ino).await;
             }
+            RagWorkItem::Renamed {
+                ino,
+                old_name,
+                new_name,
+            } => {
+                handle_rename(
+                    metadata.as_ref(),
+                    &task_queue,
+                    ino,
+                    &old_name,
+                    &new_name,
+                    ai_processing_enabled,
+                )
+                .await;
+            }
             RagWorkItem::Delete { ino, file_uuid } => {
                 enqueue_rag_delete(metadata.as_ref(), &task_queue, ino, &file_uuid).await;
             }
@@ -101,17 +132,151 @@ pub async fn start_rag_event_worker(
     }
 }
 
+/// Lowercased extension, the thing that decides which ingestion pipeline a
+/// file gets.
+fn extension_of(name: &str) -> String {
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+async fn handle_rename(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+    ino: u64,
+    old_name: &str,
+    new_name: &str,
+    ai_processing_enabled: bool,
+) {
+    let inode = match metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("RAG event worker: failed to resolve renamed ino {ino}: {e}");
+            return;
+        }
+    };
+
+    if inode.kind == FileKind::Directory {
+        // The directory itself is not indexed, but every file under it now
+        // reports a different path.
+        let (files, truncated) = collect_subtree_files(metadata, ino);
+        if truncated {
+            eprintln!(
+                "RAG event worker: subtree of renamed directory {ino} exceeded {} files; \
+                 the remainder keeps its old indexed path until it is next modified",
+                REPATH_SUBTREE_LIMIT
+            );
+        }
+        for child in files {
+            enqueue_rag_repath_for_ino(metadata, task_queue, child).await;
+        }
+        return;
+    }
+
+    // A new extension means a different pipeline, so this one really does
+    // have to be re-ingested rather than re-labelled.
+    if extension_of(old_name) != extension_of(new_name) {
+        if ai_processing_enabled {
+            enqueue_rag_index_for_ino(metadata, task_queue, ino).await;
+        }
+        return;
+    }
+    enqueue_rag_repath_for_ino(metadata, task_queue, ino).await;
+}
+
+/// Every file inode under `root`, breadth-first, capped at
+/// [`REPATH_SUBTREE_LIMIT`]. The bool says whether the cap was hit.
+fn collect_subtree_files(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    root: u64,
+) -> (Vec<u64>, bool) {
+    let mut files = Vec::new();
+    let mut queue = std::collections::VecDeque::from([root]);
+    let mut visited = std::collections::HashSet::new();
+    while let Some(dir) = queue.pop_front() {
+        if !visited.insert(dir) {
+            continue;
+        }
+        let entries = match metadata.readdir(dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                eprintln!("RAG event worker: readdir({dir}) failed during repath walk: {e}");
+                continue;
+            }
+        };
+        for entry in entries {
+            match metadata.get_inode(entry.ino) {
+                Ok(Some(inode)) if inode.kind == FileKind::Directory => queue.push_back(entry.ino),
+                Ok(Some(_)) => {
+                    files.push(entry.ino);
+                    if files.len() >= REPATH_SUBTREE_LIMIT {
+                        return (files, true);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (files, false)
+}
+
+/// Queue a name/path refresh for one file. Unlike indexing this runs even
+/// when AI processing is off: like `rag_delete`, it only keeps vectors that
+/// already exist consistent with the tree.
+async fn enqueue_rag_repath_for_ino(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+    ino: u64,
+) {
+    let inode = match metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("RAG event worker: failed to resolve ino {ino} for repath: {e}");
+            return;
+        }
+    };
+    if inode.kind != FileKind::File || inode.inline_pattern.is_some() {
+        return;
+    }
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return;
+    };
+    if inode.name.starts_with(".noscan_benchmark") {
+        return;
+    }
+    let full_path =
+        crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
+    let task = Task {
+        id: uuid::Uuid::new_v4().to_string(),
+        task_type: "rag_repath".to_string(),
+        payload: serde_json::json!({
+            "uuid": file_uuid,
+            "filename": inode.name,
+            "path": full_path
+        }),
+    };
+    if let Err(e) = task_queue.enqueue(&task).await {
+        eprintln!(
+            "RAG event worker: failed to enqueue rag_repath for {} ({}): {}",
+            inode.name, file_uuid, e
+        );
+    }
+}
+
 async fn enqueue_rag_delete(
     metadata: &(dyn MetadataStore + Send + Sync),
     task_queue: &TaskQueue,
     ino: u64,
     file_uuid: &str,
 ) {
-    // A uuid can be shared by several inodes (hard links; content-addressed
-    // dedup if it is ever enabled). The vectors belong to the content, so
-    // they stay as long as any inode still points at it. The surviving
-    // file keeps whatever `path` payload was indexed — the same trade-off
-    // as same-name moves (see the module doc).
+    // A uuid can be shared by several inodes (hard links). The vectors belong
+    // to the content, so they stay as long as any inode still points at it —
+    // but the name and path we indexed were the ones that just disappeared,
+    // so point them at a surviving link instead of leaving a dangling path.
     if crate::util::uuid_still_referenced(metadata, file_uuid) {
         crate::util::log_event(
             metadata,
@@ -123,6 +288,9 @@ async fn enqueue_rag_delete(
             None,
             "Content still referenced by another inode; RAG vectors kept",
         );
+        if let Ok(Some(surviving)) = metadata.get_inode_by_uuid(file_uuid) {
+            enqueue_rag_repath_for_ino(metadata, task_queue, surviving.id).await;
+        }
         return;
     }
     let task = Task {
@@ -205,5 +373,22 @@ async fn enqueue_rag_index_for_ino(
                 inode.name, file_uuid
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_decides_reindex_versus_repath() {
+        // Same extension (or none on either side): a repath is enough.
+        assert_eq!(extension_of("report.PDF"), extension_of("final report.pdf"));
+        assert_eq!(extension_of("README"), extension_of("NOTES"));
+        // A new extension selects a different ingestion pipeline.
+        assert_ne!(extension_of("clip.bin"), extension_of("clip.mp4"));
+        assert_ne!(extension_of("notes"), extension_of("notes.md"));
+        // Dotfiles have no extension, they are not "gitignore".
+        assert_eq!(extension_of(".gitignore"), "");
     }
 }

@@ -224,6 +224,19 @@ pub(super) async fn finalize_units(
         return true;
     }
 
+    // Exactly one unit carries the file's name, so a rename only has to
+    // re-embed that one (remaining.md 5). The modality branches that start
+    // from `build_path_only_unit` already have it; text and document files
+    // do not, so add it here — the single place all four branches converge.
+    let mut units = units;
+    if !units.iter().any(|unit| unit.unit_type == "metadata") {
+        let modality = units
+            .first()
+            .map(|unit| unit.modality.clone())
+            .unwrap_or_else(|| "file".to_string());
+        units.insert(0, build_path_only_unit(filename, Some(path), &modality));
+    }
+
     let mut unit_types = std::collections::BTreeMap::<String, usize>::new();
     for unit in &units {
         *unit_types.entry(unit.unit_type.clone()).or_default() += 1;
