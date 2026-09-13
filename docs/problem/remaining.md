@@ -145,18 +145,6 @@ boolean 候補増幅、variant 埋め込み重複、埋め込みサーバー失�
   [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L261) と
   既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
 
-## [ ] 6. CLIP / 顔検出に推論バッチがない
-
-[`analyze_image`](../../apps/backend-rs/src/workers/photo_index_worker.rs#L104) は 1 枚ずつ
-base64 で HTTP を叩き、[`main.py:262`](../../apps/ai-worker/main.py#L262) も
-`_INFERENCE_LOCK` で 1 件ずつ推論する。
-
-- 影響: CLIP は batch 16〜32 で GPU 効率が桁で変わるので、数万枚のインデックスで大きな差になる。
-- 方向: `/api/ai/photo/analyze` に `images[]` のバッチ入力を追加し、worker 側は 8〜16 枚単位で
-  送る。チャット優先の譲渡(`pause_photo_for_chat_priority`)はバッチ境界で行えば粒度は実用的。
-  バッチ内で失敗した要素だけ個別に再送する。
-- 検証: 1,000 枚のインデックス所要時間を前後で比較。
-
 ## [ ] 7. ACL が Qdrant の後段フィルタ(権限の狭いユーザーで再現率が落ちる)
 
 [`qdrant_query_points`](../../apps/backend-rs/src/ai_chat/rag_search.rs#L862) のクエリ本文に

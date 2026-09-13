@@ -23,6 +23,16 @@ const INTERNAL_API_TOKEN_ENV: &str = "FS_INTERNAL_API_TOKEN";
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
 const PHOTO_ANALYSIS_TIMEOUT_SECS: u64 = 300;
+/// 1 リクエストに載せる画像枚数。CLIP はバッチで GPU 効率が桁違いに変わる一方、
+/// チャット優先の譲渡 (`pause_photo_for_chat_priority`) とリース延長はバッチ境界
+/// でしか行えないので、この 2 つの折り合いで 12 枚。
+const PHOTO_ANALYZE_BATCH_SIZE: usize = 12;
+/// 1 リクエストの生画像バイト数の上限。RAW/TIFF のような巨大な原本が並ぶと
+/// base64 とリクエストボディの複製でメモリが数百 MB 単位に膨らむため、枚数より
+/// 先にこちらでバッチを切る。
+const PHOTO_ANALYZE_BATCH_MAX_BYTES: usize = 48 * 1024 * 1024;
+/// バッチ 1 回の上限秒数。タスクリース (1800s) より必ず短く保つ。
+const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
 
 const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
     "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "eps", "exr", "hdr", "heic", "heif",
@@ -51,13 +61,80 @@ struct PhotoAnalyzeRequest {
     include_perceptual_hash: bool,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+struct PhotoAnalyzeBatchItem {
+    image_b64: String,
+    frame_ms: Option<i64>,
+}
+
+/// `images[]` 形式のバッチ入力。単体形式 (`PhotoAnalyzeRequest`) も残っており、
+/// バッチを解さない旧 ai-worker にはそちらで送り直す。
+#[derive(Debug, Clone, Serialize)]
+struct PhotoAnalyzeBatchRequest {
+    images: Vec<PhotoAnalyzeBatchItem>,
+    include_embedding: bool,
+    include_faces: bool,
+    include_perceptual_hash: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 struct PhotoAnalyzeResponse {
     image_embedding_model: Option<String>,
     image_embedding: Option<Vec<f32>>,
     perceptual_hash: Option<String>,
     #[serde(default)]
     faces: Vec<PhotoIndexFaceInput>,
+    /// バッチ応答で、その 1 枚だけが失敗したときに入る。単体形式では常に None
+    /// (失敗は HTTP エラーになる)。
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct PhotoAnalyzeBatchResponse {
+    results: Vec<PhotoAnalyzeResponse>,
+}
+
+/// バッチ送信の失敗理由。`Unsupported` は「このエンドポイントは `images[]` を
+/// 解さない」= 以後 1 枚ずつ送る、`Failed` は「今回のバッチが失敗した」=
+/// 要素ごとに送り直す。
+enum PhotoBatchError {
+    Unsupported(String),
+    Failed(String),
+}
+
+/// 1 回の解析リクエストに載せる 1 枚分の入力。静止画なら 1 件、動画なら
+/// サンプリングしたフレームごとに 1 件。
+#[derive(Debug, Clone)]
+struct PhotoAnalyzeInput {
+    frame_ms: Option<i64>,
+    bytes: Vec<u8>,
+}
+
+/// バッチに詰めるために入力まで用意し終えたタスク。
+struct PreparedPhotoTask {
+    /// 元の `batch` 内の位置 (サービス断でまとめて返すときに使う)。
+    batch_index: usize,
+    task_id: String,
+    context: PhotoIndexTaskContext,
+    inputs: Vec<PhotoAnalyzeInput>,
+}
+
+/// 画像枚数に応じたリクエストタイムアウト。1 枚のときは従来どおり
+/// PHOTO_ANALYSIS_TIMEOUT_SECS。
+fn analysis_timeout(image_count: usize) -> Duration {
+    let extra = 60u64.saturating_mul(image_count.saturating_sub(1) as u64);
+    Duration::from_secs(
+        PHOTO_ANALYSIS_TIMEOUT_SECS
+            .saturating_add(extra)
+            .min(PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS),
+    )
+}
+
+/// これ以上このバッチに画像を足さないか。最初の 1 件は上限を超えていても必ず
+/// 入れる (単体で上限を超える巨大画像でも前に進めるように)。
+fn photo_batch_is_full(prepared_tasks: usize, image_count: usize, byte_count: usize) -> bool {
+    prepared_tasks > 0
+        && (image_count >= PHOTO_ANALYZE_BATCH_SIZE || byte_count >= PHOTO_ANALYZE_BATCH_MAX_BYTES)
 }
 
 #[derive(Debug, Clone)]
@@ -71,12 +148,6 @@ struct PhotoIndexTaskContext {
     ino: Option<u64>,
     size: Option<u64>,
     modified_at: Option<i64>,
-}
-
-#[derive(Debug, Clone)]
-struct VideoFrame {
-    frame_ms: Option<i64>,
-    bytes: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -101,6 +172,8 @@ impl PhotoIndexAiClient {
         })
     }
 
+    /// 1 枚だけを解析する (従来形式)。バッチ非対応のエンドポイント向けの
+    /// フォールバックと、要素ごとの再送に使う。
     async fn analyze_image(
         &self,
         image_bytes: &[u8],
@@ -125,7 +198,7 @@ impl PhotoIndexAiClient {
             .client
             .post(url)
             .json(&payload)
-            .timeout(Duration::from_secs(PHOTO_ANALYSIS_TIMEOUT_SECS));
+            .timeout(analysis_timeout(1));
         if let Some(token) = &self.internal_token {
             request = request.header("X-Internal-Token", token);
         }
@@ -146,6 +219,81 @@ impl PhotoIndexAiClient {
             .json::<PhotoAnalyzeResponse>()
             .await
             .map_err(|error| error.to_string())
+    }
+
+    /// 複数枚を 1 往復で解析する。CLIP はワーカー側で 1 回の forward にまとめ
+    /// られる。`images[]` を解さない旧 ai-worker は 400/404/422 を返すので、
+    /// それは `Unsupported` に畳んで呼び出し側の 1 枚ずつ送信へ落とす。
+    async fn analyze_images(
+        &self,
+        inputs: &[&PhotoAnalyzeInput],
+        include_embedding: bool,
+        include_faces: bool,
+        include_perceptual_hash: bool,
+    ) -> Result<Vec<PhotoAnalyzeResponse>, PhotoBatchError> {
+        let url = format!(
+            "{}/api/ai/photo/analyze",
+            self.base_url.trim_end_matches('/')
+        );
+        let payload = PhotoAnalyzeBatchRequest {
+            images: inputs
+                .iter()
+                .map(|input| PhotoAnalyzeBatchItem {
+                    image_b64: BASE64_STANDARD.encode(&input.bytes),
+                    frame_ms: input.frame_ms,
+                })
+                .collect(),
+            include_embedding,
+            include_faces,
+            include_perceptual_hash,
+        };
+
+        let mut request = self
+            .client
+            .post(url)
+            .json(&payload)
+            .timeout(analysis_timeout(inputs.len()));
+        if let Some(token) = &self.internal_token {
+            request = request.header("X-Internal-Token", token);
+        }
+
+        let response = request
+            .send()
+            .await
+            .map_err(|error| PhotoBatchError::Failed(error.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let detail = response.text().await.unwrap_or_default();
+            let detail = format!(
+                "HTTP {}{}{}",
+                status.as_u16(),
+                if detail.trim().is_empty() { "" } else { ": " },
+                detail.trim()
+            );
+            // 400 / 404 / 422 はリクエスト形式の不一致、つまりバッチ入力を
+            // 知らないエンドポイント (古い ai-worker) の可能性が高い。
+            return Err(if matches!(status.as_u16(), 400 | 404 | 422) {
+                PhotoBatchError::Unsupported(detail)
+            } else {
+                PhotoBatchError::Failed(detail)
+            });
+        }
+
+        let body = response
+            .json::<PhotoAnalyzeBatchResponse>()
+            .await
+            // 単体形式の応答が返ってきた場合もここに落ちる = バッチ非対応。
+            .map_err(|error| {
+                PhotoBatchError::Unsupported(format!("unexpected batch response: {error}"))
+            })?;
+        if body.results.len() != inputs.len() {
+            return Err(PhotoBatchError::Failed(format!(
+                "batch response has {} result(s) for {} image(s)",
+                body.results.len(),
+                inputs.len()
+            )));
+        }
+        Ok(body.results)
     }
 
     /// Warm this service's model ahead of a batch.
@@ -569,28 +717,24 @@ async fn extract_video_frame(
     Ok(output.stdout)
 }
 
-async fn extract_video_frames(path: &Path, max_frames: usize) -> Result<Vec<VideoFrame>, String> {
+async fn extract_video_frames(path: &Path, max_frames: usize) -> Result<Vec<PhotoAnalyzeInput>, String> {
     let duration = video_duration_seconds(path).await?;
     let timestamps = video_frame_timestamps(duration, max_frames);
     let mut frames = Vec::with_capacity(timestamps.len());
     for timestamp in timestamps {
         let bytes = extract_video_frame(path, timestamp).await?;
         let frame_ms = timestamp.map(|value| (value * 1000.0).round() as i64);
-        frames.push(VideoFrame { frame_ms, bytes });
+        frames.push(PhotoAnalyzeInput { frame_ms, bytes });
     }
     Ok(frames)
 }
 
-/// Run the face-detection child task: analyze the image (or every sampled
-/// video frame) with only face outputs enabled.
-async fn process_face_child(
-    ai_client: &PhotoIndexAiClient,
+/// 顔検出タスクの入力を用意する。動画はサンプリングした全フレームが対象。
+async fn prepare_face_inputs(
     storage: &Storage,
     context: &PhotoIndexTaskContext,
-) -> Result<serde_json::Value, String> {
-    let is_video = is_video_media(&context.media_type, &context.filename);
-    let mut faces: Vec<PhotoIndexFaceInput> = Vec::new();
-    if is_video {
+) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    if is_video_media(&context.media_type, &context.filename) {
         let read_path = storage
             .get_read_path(&context.file_uuid)
             .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
@@ -598,55 +742,118 @@ async fn process_face_child(
         if frames.is_empty() {
             return Err("no decodable frames".to_string());
         }
-        for frame in &frames {
-            let analysis = ai_client
-                .analyze_image(&frame.bytes, frame.frame_ms, false, true, false)
-                .await?;
-            faces.extend(analysis.faces);
-        }
+        Ok(frames)
     } else {
-        let image_bytes =
-            load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension).await?;
-        let analysis = ai_client
-            .analyze_image(&image_bytes, None, false, true, false)
-            .await?;
-        faces = analysis.faces;
+        Ok(vec![PhotoAnalyzeInput {
+            frame_ms: None,
+            bytes: load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension)
+                .await?,
+        }])
     }
-    Ok(serde_json::json!({"faces": faces}))
 }
 
-/// Run the CLIP child task: image embedding + perceptual hash from the
-/// image itself (or the first decodable video frame).
-async fn process_clip_child(
-    ai_client: &PhotoIndexAiClient,
+/// CLIP タスクの入力。画像そのもの (動画は最初の 1 フレームだけ)。
+async fn prepare_clip_inputs(
     storage: &Storage,
     context: &PhotoIndexTaskContext,
-) -> Result<serde_json::Value, String> {
-    let is_video = is_video_media(&context.media_type, &context.filename);
-    let (bytes, frame_ms) = if is_video {
+) -> Result<Vec<PhotoAnalyzeInput>, String> {
+    if is_video_media(&context.media_type, &context.filename) {
         let read_path = storage
             .get_read_path(&context.file_uuid)
             .ok_or_else(|| format!("photo file not found: {}", context.file_uuid))?;
-        let frames = extract_video_frames(&read_path, 1).await?;
-        let frame = frames
+        let frame = extract_video_frames(&read_path, 1)
+            .await?
             .into_iter()
             .next()
             .ok_or_else(|| "no decodable frames".to_string())?;
-        (frame.bytes, frame.frame_ms)
+        Ok(vec![frame])
     } else {
-        (
-            load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension).await?,
-            None,
-        )
-    };
-    let analysis = ai_client
-        .analyze_image(&bytes, frame_ms, true, false, true)
-        .await?;
+        Ok(vec![PhotoAnalyzeInput {
+            frame_ms: None,
+            bytes: load_image_bytes_for_analysis(storage, &context.file_uuid, &context.extension)
+                .await?,
+        }])
+    }
+}
+
+/// 顔検出の子タスク結果を組み立てる。動画の一部フレームだけが失敗しても
+/// 残りのフレームの顔は使う。全フレームが失敗したときだけタスクを失敗させる。
+fn face_child_result(
+    filename: &str,
+    results: Vec<PhotoAnalyzeResponse>,
+) -> Result<serde_json::Value, String> {
+    if results.is_empty() {
+        return Err("no analysis result".to_string());
+    }
+    let total = results.len();
+    let mut faces: Vec<PhotoIndexFaceInput> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for result in results {
+        match result.error {
+            Some(error) => errors.push(error),
+            None => faces.extend(result.faces),
+        }
+    }
+    if errors.len() == total {
+        return Err(errors.join("; "));
+    }
+    if !errors.is_empty() {
+        eprintln!(
+            "Photo face analysis skipped {}/{} frame(s) of {}: {}",
+            errors.len(),
+            total,
+            filename,
+            errors.join("; ")
+        );
+    }
+    Ok(serde_json::json!({ "faces": faces }))
+}
+
+/// CLIP の子タスク結果 (画像埋め込み + 知覚ハッシュ)。
+fn clip_child_result(results: Vec<PhotoAnalyzeResponse>) -> Result<serde_json::Value, String> {
+    let analysis = results
+        .into_iter()
+        .next()
+        .ok_or_else(|| "no analysis result".to_string())?;
+    if let Some(error) = analysis.error {
+        return Err(error);
+    }
     Ok(serde_json::json!({
         "image_embedding_model": analysis.image_embedding_model,
         "image_embedding": analysis.image_embedding,
         "perceptual_hash": analysis.perceptual_hash,
     }))
+}
+
+/// バッチが通らないときの 1 枚ずつ送信。失敗した要素だけが `error` を持つので
+/// 隣の画像を巻き添えにしない。
+async fn analyze_inputs_individually(
+    ai_client: &PhotoIndexAiClient,
+    inputs: &[&PhotoAnalyzeInput],
+    include_embedding: bool,
+    include_faces: bool,
+    include_perceptual_hash: bool,
+) -> Vec<PhotoAnalyzeResponse> {
+    let mut results = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let result = ai_client
+            .analyze_image(
+                &input.bytes,
+                input.frame_ms,
+                include_embedding,
+                include_faces,
+                include_perceptual_hash,
+            )
+            .await;
+        results.push(match result {
+            Ok(result) => result,
+            Err(error) => PhotoAnalyzeResponse {
+                error: Some(error),
+                ..Default::default()
+            },
+        });
+    }
+    results
 }
 
 enum PhotoCoordinationOutcome {
@@ -1140,62 +1347,179 @@ pub async fn start_photo_index_worker(
             .await;
             task_ai_client.load().await;
 
-            for (index, task) in batch.iter().enumerate() {
+            // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
+            // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
+            let (include_embedding, include_faces, include_perceptual_hash) = match model_queue {
+                "face" => (false, true, false),
+                _ => (true, false, true),
+            };
+            // このエンドポイントが images[] を解すか。古い ai-worker なら
+            // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
+            let mut batch_input_supported = true;
+            let mut next_task = 0usize;
+            'batches: while next_task < batch.len() {
                 if let Some(group) = slot_group.as_deref() {
                     pause_photo_for_chat_priority(&task_queue, group, &worker_id, &task_ai_client)
                         .await;
                     let _ =
                         task_queue.acquire_slot(group, &worker_id, u64::MAX, TASK_LEASE_SECONDS);
                 }
-                if index % 10 == 0 {
-                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-                    let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
-                }
-                let context = match resolve_task_context(task) {
-                    Ok(context) => context,
-                    Err(error) => {
-                        let _ = task_queue.fail(&task.id, &error, false);
-                        continue;
-                    }
-                };
-                let outcome = match model_queue {
-                    "face" => process_face_child(&task_ai_client, &storage, &context).await,
-                    _ => process_clip_child(&task_ai_client, &storage, &context).await,
-                };
-                match outcome {
-                    Ok(result) => {
-                        if let Err(error) = task_queue.complete_child(&task.id, &result.to_string())
-                        {
+                // 1 リクエストが最長 PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS かかる
+                // ので、リースはバッチごとに必ず延長する。
+                let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
+                let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+
+                // 入力 (画像バイト列 / 動画フレーム) を用意してバッチに詰める。
+                let mut prepared: Vec<PreparedPhotoTask> = Vec::new();
+                let mut image_count = 0usize;
+                let mut byte_count = 0usize;
+                while next_task < batch.len()
+                    && !photo_batch_is_full(prepared.len(), image_count, byte_count)
+                {
+                    let batch_index = next_task;
+                    let task = &batch[batch_index];
+                    next_task += 1;
+                    let context = match resolve_task_context(task) {
+                        Ok(context) => context,
+                        Err(error) => {
+                            let _ = task_queue.fail(&task.id, &error, false);
+                            continue;
+                        }
+                    };
+                    let inputs = match model_queue {
+                        "face" => prepare_face_inputs(&storage, &context).await,
+                        _ => prepare_clip_inputs(&storage, &context).await,
+                    };
+                    match inputs {
+                        Ok(inputs) => {
+                            image_count += inputs.len();
+                            byte_count += inputs
+                                .iter()
+                                .map(|input| input.bytes.len())
+                                .sum::<usize>();
+                            prepared.push(PreparedPhotoTask {
+                                batch_index,
+                                task_id: task.id.clone(),
+                                context,
+                                inputs,
+                            });
+                        }
+                        Err(error) => {
                             eprintln!(
-                                "Photo index worker failed to report {} result: {}",
-                                model_queue, error
+                                "Photo {} input preparation failed for {}: {}",
+                                model_queue, context.filename, error
                             );
+                            let _ = task_queue.fail(&task.id, &error, true);
                         }
                     }
-                    Err(error) => {
-                        // 接続断はリトライを消費せずキューへ返して復帰を待つ。
-                        if !photo_service_reachable(
-                            &task_ai_client.client,
-                            &task_ai_client.internal_token,
-                            &chosen.url,
-                        )
-                        .await
+                }
+                if prepared.is_empty() {
+                    continue;
+                }
+
+                let results = {
+                    let inputs: Vec<&PhotoAnalyzeInput> = prepared
+                        .iter()
+                        .flat_map(|prepared_task| prepared_task.inputs.iter())
+                        .collect();
+                    // 1 枚しかないならバッチ形式を使う理由がない。
+                    let batched = if batch_input_supported && inputs.len() > 1 {
+                        match task_ai_client
+                            .analyze_images(
+                                &inputs,
+                                include_embedding,
+                                include_faces,
+                                include_perceptual_hash,
+                            )
+                            .await
                         {
-                            release_photo_tasks(
-                                &task_queue,
-                                &batch[index..],
-                                &format!("{model_queue} service became unreachable"),
-                            );
-                            break;
+                            Ok(results) => Some(results),
+                            Err(PhotoBatchError::Unsupported(detail)) => {
+                                batch_input_supported = false;
+                                println!(
+                                    "Photo {} endpoint does not accept batched images ({}); \
+                                     falling back to one image per request",
+                                    model_queue, detail
+                                );
+                                None
+                            }
+                            Err(PhotoBatchError::Failed(detail)) => {
+                                eprintln!(
+                                    "Photo {} batch of {} image(s) failed ({}); retrying them individually",
+                                    model_queue,
+                                    inputs.len(),
+                                    detail
+                                );
+                                None
+                            }
                         }
-                        eprintln!(
-                            "Photo {} analysis failed for {}: {}",
-                            model_queue, context.filename, error
-                        );
-                        // Retries with backoff; the terminal failure becomes
-                        // an error result so the parent still finalizes.
-                        let _ = task_queue.fail(&task.id, &error, true);
+                    } else {
+                        None
+                    };
+                    match batched {
+                        Some(results) => results,
+                        None => {
+                            analyze_inputs_individually(
+                                &task_ai_client,
+                                &inputs,
+                                include_embedding,
+                                include_faces,
+                                include_perceptual_hash,
+                            )
+                            .await
+                        }
                     }
+                };
+
+                let mut results = results.into_iter();
+                let mut released = false;
+                for prepared_task in prepared {
+                    let task_results: Vec<PhotoAnalyzeResponse> =
+                        results.by_ref().take(prepared_task.inputs.len()).collect();
+                    let outcome = match model_queue {
+                        "face" => face_child_result(&prepared_task.context.filename, task_results),
+                        _ => clip_child_result(task_results),
+                    };
+                    match outcome {
+                        Ok(result) => {
+                            if let Err(error) =
+                                task_queue.complete_child(&prepared_task.task_id, &result.to_string())
+                            {
+                                eprintln!(
+                                    "Photo index worker failed to report {} result: {}",
+                                    model_queue, error
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            // 接続断はリトライを消費せずキューへ返して復帰を待つ。
+                            if !photo_service_reachable(
+                                &task_ai_client.client,
+                                &task_ai_client.internal_token,
+                                &chosen.url,
+                            )
+                            .await
+                            {
+                                release_photo_tasks(
+                                    &task_queue,
+                                    &batch[prepared_task.batch_index..],
+                                    &format!("{model_queue} service became unreachable"),
+                                );
+                                released = true;
+                                break;
+                            }
+                            eprintln!(
+                                "Photo {} analysis failed for {}: {}",
+                                model_queue, prepared_task.context.filename, error
+                            );
+                            // Retries with backoff; the terminal failure becomes
+                            // an error result so the parent still finalizes.
+                            let _ = task_queue.fail(&prepared_task.task_id, &error, true);
+                        }
+                    }
+                }
+                if released {
+                    break 'batches;
                 }
             }
 
@@ -1214,7 +1538,12 @@ pub async fn start_photo_index_worker(
 
 #[cfg(test)]
 mod tests {
-    use super::{thumbnail_required_extension, video_frame_timestamps};
+    use super::{
+        analysis_timeout, clip_child_result, face_child_result, photo_batch_is_full,
+        thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
+        PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
+        PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
+    };
 
     #[test]
     fn thumbnail_required_extension_matches_expected_formats() {
@@ -1246,5 +1575,69 @@ mod tests {
     #[test]
     fn video_frame_timestamps_use_midpoint_for_single_frame() {
         assert_eq!(video_frame_timestamps(Some(10.0), 1), vec![Some(5.0)]);
+    }
+
+    fn analyze_ok(perceptual_hash: &str) -> PhotoAnalyzeResponse {
+        PhotoAnalyzeResponse {
+            perceptual_hash: Some(perceptual_hash.to_string()),
+            ..Default::default()
+        }
+    }
+
+    fn analyze_err(error: &str) -> PhotoAnalyzeResponse {
+        PhotoAnalyzeResponse {
+            error: Some(error.to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn photo_batch_is_full_always_admits_the_first_task() {
+        assert!(!photo_batch_is_full(
+            0,
+            PHOTO_ANALYZE_BATCH_SIZE * 4,
+            PHOTO_ANALYZE_BATCH_MAX_BYTES * 4
+        ));
+        assert!(!photo_batch_is_full(1, PHOTO_ANALYZE_BATCH_SIZE - 1, 1024));
+        assert!(photo_batch_is_full(1, PHOTO_ANALYZE_BATCH_SIZE, 1024));
+        assert!(photo_batch_is_full(1, 1, PHOTO_ANALYZE_BATCH_MAX_BYTES));
+    }
+
+    #[test]
+    fn analysis_timeout_keeps_the_single_image_budget_and_caps_batches() {
+        assert_eq!(analysis_timeout(1).as_secs(), PHOTO_ANALYSIS_TIMEOUT_SECS);
+        assert!(analysis_timeout(PHOTO_ANALYZE_BATCH_SIZE).as_secs() > PHOTO_ANALYSIS_TIMEOUT_SECS);
+        assert_eq!(
+            analysis_timeout(10_000).as_secs(),
+            PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS
+        );
+    }
+
+    #[test]
+    fn face_child_result_keeps_frames_that_succeeded() {
+        let result = face_child_result("clip.mp4", vec![analyze_ok("a"), analyze_err("boom")])
+            .expect("partial frame failure must not fail the task");
+        assert!(result.get("faces").is_some());
+    }
+
+    #[test]
+    fn face_child_result_fails_when_every_frame_failed() {
+        let error = face_child_result("clip.mp4", vec![analyze_err("boom"), analyze_err("bang")])
+            .expect_err("all frames failed");
+        assert!(error.contains("boom") && error.contains("bang"));
+        assert!(face_child_result("clip.mp4", Vec::new()).is_err());
+    }
+
+    #[test]
+    fn clip_child_result_propagates_a_per_item_error() {
+        assert_eq!(
+            clip_child_result(vec![analyze_err("decode failed")]).unwrap_err(),
+            "decode failed"
+        );
+        let ok = clip_child_result(vec![analyze_ok("phash64:00")]).expect("first item is fine");
+        assert_eq!(
+            ok.get("perceptual_hash").and_then(|value| value.as_str()),
+            Some("phash64:00")
+        );
     }
 }
