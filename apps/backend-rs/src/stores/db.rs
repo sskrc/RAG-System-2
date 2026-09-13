@@ -22,10 +22,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Numbered migrations, applied in order. `user_version` records the last one
-/// applied. While the schema is being redesigned (2026-09) `0001_init.sql` is
-/// rewritten in place rather than appended to, because no deployed database
-/// needs to be carried forward.
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_init.sql"))];
+/// applied. `0001_init.sql` was rewritten in place during the 2026-09 redesign
+/// (no deployed database needed carrying forward); once databases existed that
+/// had already applied it, later changes had to become their own numbered
+/// files, because a rewrite of 0001 never runs again.
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("migrations/0001_init.sql")),
+    // From here on, migrations are appended rather than folded into 0001:
+    // databases created by the 2026-09 redesign already exist and hold data.
+    (2, include_str!("migrations/0002_rag_index_state.sql")),
+];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
 /// `journal_mode` is persistent and set once by the bootstrap connection.
@@ -294,10 +300,15 @@ impl Database {
 mod tests {
     use super::*;
 
+    /// Bumped by every new migration; the tests assert against it rather than
+    /// a literal so adding one does not silently leave them checking the old
+    /// version.
+    const LATEST_SCHEMA_VERSION: i32 = 2;
+
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {
         let db = Database::open_temp().unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), LATEST_SCHEMA_VERSION);
         let fk: i32 = db
             .writer()
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
@@ -310,6 +321,7 @@ mod tests {
             "media_metadata",
             "task_queue",
             "audit_logs",
+            "rag_index_state",
         ] {
             let n: i64 = db
                 .writer()
@@ -329,7 +341,7 @@ mod tests {
         let path = db.path().to_path_buf();
         drop(db);
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), LATEST_SCHEMA_VERSION);
         let extra = db.open_connection().unwrap();
         let fk: i32 = extra
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))

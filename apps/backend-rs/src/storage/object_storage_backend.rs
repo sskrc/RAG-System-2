@@ -58,6 +58,32 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.list_blob_ids(start_after, limit)
     }
+    fn record_rag_index_state(
+        &self,
+        blob_id: &str,
+        status: &str,
+        size: u64,
+        mtime_ns: i64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata
+            .record_rag_index_state(blob_id, status, size, mtime_ns)
+    }
+
+    fn clear_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.clear_rag_index_state(blob_id)
+    }
+
+    fn list_rag_stale_inos(
+        &self,
+        modified_before_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.list_rag_stale_inos(modified_before_ns, limit)
+    }
+
     fn get_system_param(
         &self,
         key: &str,

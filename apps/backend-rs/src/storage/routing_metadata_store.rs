@@ -752,6 +752,31 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[0].list_blob_ids(start_after, limit)
     }
 
+    fn record_rag_index_state(
+        &self,
+        blob_id: &str,
+        status: &str,
+        size: u64,
+        mtime_ns: i64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.backends[0].record_rag_index_state(blob_id, status, size, mtime_ns)
+    }
+
+    fn clear_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.backends[0].clear_rag_index_state(blob_id)
+    }
+
+    fn list_rag_stale_inos(
+        &self,
+        modified_before_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.backends[0].list_rag_stale_inos(modified_before_ns, limit)
+    }
+
     fn get_system_param(
         &self,
         key: &str,

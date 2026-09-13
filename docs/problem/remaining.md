@@ -10,7 +10,7 @@
 
 | 節 | 項目 | 由来 |
 | --- | --- | --- |
-| [VFS](#vfs) | 1〜4 (残 3・4) | `vfs-fsevent-audit.md` ほか (削除済み) |
+| [VFS](#vfs) | 1〜4 (残 4) | `vfs-fsevent-audit.md` ほか (削除済み) |
 | [AI / RAG](#ai--rag) | 5〜8 (残 5〜8) | `AI.md` (削除済み) |
 | [コード構造](#コード構造) | 9〜11 | `code-structure-audit.md` (削除済み) |
 | [セキュリティ](#セキュリティ) | 12〜22 (残 12・17) | `audit-remaining-2026-09-10.md` (削除済み) |
@@ -32,18 +32,6 @@
 ここには**実装後も残っている問題だけ**を書く。
 
 ---
-
-## [ ] 3. イベント取りこぼし後の再同期手段がない（RAG）
-
-[`main.rs:584`](../../apps/backend-rs/src/main.rs#L584) の broadcast 容量は 1024。
-各 worker は `Lagged` を警告して**続行する**ようになった（2026-09-12）が、落ちたイベントの
-対象ファイルは次に変更されるまで未処理のまま。写真は `photo_index` のスキャンで拾えるが、
-RAG には inode と Qdrant の状態を突き合わせる全量照合が無く、再走査 API も無い
-（`/internal/photos/assets/:id/reindex` は写真のみ）。
-
-- 方向: 起動時 + 定期の照合ジョブ（`inodes` の mtime / blob_id と RAG 側の indexed_at を比較して
-  差分だけ `rag_index` を積む）か、購読側ごとの耐久キュー化（FsEvent を受けた時点で
-  `task_queue` に直接 enqueue し、broadcast を通知専用にする）。
 
 ## [ ] 4. 共有 writer と async ハンドラの同期呼び出し
 

@@ -81,9 +81,64 @@ pub async fn complete_task(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
+    // Read the task before it is deleted: this is the only moment the ack
+    // knows which file it was about.
+    let rag_task = rag_task_target(&state, &request.id);
     match state.task_queue.complete(&request.id) {
-        Ok(()) => StatusCode::OK.into_response(),
+        Ok(()) => {
+            match rag_task {
+                Some((RagTaskKind::Index, uuid)) => record_rag_index_state(&state, &uuid, "ok"),
+                Some((RagTaskKind::Delete, uuid)) => {
+                    let _ = state.metadata.clear_rag_index_state(&uuid);
+                }
+                None => {}
+            }
+            StatusCode::OK.into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+enum RagTaskKind {
+    Index,
+    Delete,
+}
+
+/// The file a `rag_index` / `rag_delete` task is about, if this task is one.
+fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKind, String)> {
+    let (task_type, payload, _status) = state.task_queue.peek(task_id).ok().flatten()?;
+    let kind = match task_type.as_str() {
+        "rag_index" => RagTaskKind::Index,
+        "rag_delete" => RagTaskKind::Delete,
+        _ => return None,
+    };
+    let task: serde_json::Value = serde_json::from_str(&payload).ok()?;
+    let uuid = task
+        .get("payload")?
+        .get("uuid")?
+        .as_str()
+        .filter(|uuid| !uuid.is_empty())?
+        .to_string();
+    Some((kind, uuid))
+}
+
+/// Stamp the file's current size and mtime against `status`, so the reconcile
+/// worker can tell "indexed, and still current" from "indexed, then written
+/// again" (docs/problem/remaining.md 3).
+fn record_rag_index_state(state: &super::ApiState, uuid: &str, status: &str) {
+    let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(uuid) else {
+        return;
+    };
+    let mtime_ns = inode
+        .mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as i64;
+    if let Err(error) = state
+        .metadata
+        .record_rag_index_state(uuid, status, inode.size, mtime_ns)
+    {
+        eprintln!("Failed to record rag index state for {uuid}: {error}");
     }
 }
 
@@ -108,11 +163,30 @@ pub async fn fail_task(
     if let Err(response) = ensure_internal_request(&headers, &state) {
         return response;
     }
+    let rag_task = rag_task_target(&state, &request.id);
     match state
         .task_queue
         .fail(&request.id, &request.error, request.requeue)
     {
-        Ok(()) => StatusCode::OK.into_response(),
+        Ok(()) => {
+            // A task that has used up its retries stays in the queue as
+            // 'failed'. Record that against the content so the reconcile
+            // worker does not queue the same doomed file every cycle — it
+            // becomes eligible again only when the file is written.
+            if let Some((RagTaskKind::Index, uuid)) = rag_task {
+                let exhausted = state
+                    .task_queue
+                    .peek(&request.id)
+                    .ok()
+                    .flatten()
+                    .map(|(_, _, status)| status == "failed")
+                    .unwrap_or(false);
+                if exhausted {
+                    record_rag_index_state(&state, &uuid, "failed");
+                }
+            }
+            StatusCode::OK.into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }

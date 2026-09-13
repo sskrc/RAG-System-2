@@ -1,0 +1,261 @@
+//! Catches files the RAG index never heard about.
+//!
+//! `rag_event_worker` turns `FsEvent`s into durable tasks, but the bus it
+//! listens on is a lossy broadcast: a bulk import can outrun a subscriber, and
+//! the events dropped in between name files that then stay unindexed until
+//! someone writes them again. Photos recover through `photo_index` scanning;
+//! RAG had no equivalent (docs/problem/remaining.md 3).
+//!
+//! This worker is that equivalent. `rag_index_state` records the size and
+//! mtime each file had when its index task finished, so "never indexed" and
+//! "indexed, then written again" are both a SQL join away — no call to Qdrant
+//! and no walk of the tree. Anything the join returns is queued for indexing,
+//! a bounded number at a time.
+
+use crate::common::metadata::MetadataStore;
+use crate::workers::task_queue::{Task, TaskQueue};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Delay before the first pass, so the event-driven path gets first refusal on
+/// anything that changed while the process was down.
+const FIRST_PASS_DELAY: Duration = Duration::from_secs(120);
+/// Gap between passes.
+const PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
+/// Files queued per pass. A backlog drains over several passes rather than
+/// flooding the GPU queue in one go.
+const MAX_PER_PASS: usize = 200;
+/// Files written more recently than this are left alone: their index task is
+/// most likely still queued or running.
+const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
+
+pub async fn start_rag_reconcile_worker(
+    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    task_queue: Arc<TaskQueue>,
+    ai_processing_enabled: bool,
+) {
+    if !ai_processing_enabled {
+        println!("RAG reconcile worker disabled (AI processing is off).");
+        return;
+    }
+    println!(
+        "RAG reconcile worker started; first pass in {}s, then every {}s.",
+        FIRST_PASS_DELAY.as_secs(),
+        PASS_INTERVAL.as_secs()
+    );
+    tokio::time::sleep(FIRST_PASS_DELAY).await;
+    loop {
+        let queued = reconcile_pass(metadata.as_ref(), &task_queue).await;
+        if queued > 0 {
+            println!("RAG reconcile queued {queued} file(s) missed by the event bus");
+        }
+        tokio::time::sleep(PASS_INTERVAL).await;
+    }
+}
+
+/// One pass. Returns how many files were queued.
+async fn reconcile_pass(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+) -> usize {
+    let cutoff_ns = match SystemTime::now()
+        .checked_sub(SETTLE_PERIOD)
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+    {
+        Some(duration) => duration.as_nanos() as i64,
+        None => return 0,
+    };
+    let stale = match metadata.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
+        Ok(stale) => stale,
+        Err(error) => {
+            eprintln!("RAG reconcile could not list stale files: {error}");
+            return 0;
+        }
+    };
+
+    let mut queued = 0usize;
+    for ino in stale {
+        if enqueue_index(metadata, task_queue, ino).await {
+            queued += 1;
+        }
+    }
+    queued
+}
+
+/// Queue one file, applying the same exclusions as the event path.
+async fn enqueue_index(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    task_queue: &TaskQueue,
+    ino: u64,
+) -> bool {
+    let inode = match metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        _ => return false,
+    };
+    let Some(file_uuid) = inode.file_uuid.clone() else {
+        return false;
+    };
+    if inode.inline_pattern.is_some() || inode.name.starts_with(".noscan_benchmark") {
+        return false;
+    }
+    let full_path =
+        crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
+    let task = Task {
+        id: uuid::Uuid::new_v4().to_string(),
+        task_type: "rag_index".to_string(),
+        payload: serde_json::json!({
+            "uuid": file_uuid,
+            "filename": inode.name,
+            "path": full_path
+        }),
+    };
+    if let Err(error) = task_queue.enqueue(&task).await {
+        eprintln!(
+            "RAG reconcile failed to enqueue {} ({}): {}",
+            inode.name, file_uuid, error
+        );
+        return false;
+    }
+    crate::util::log_event(
+        metadata,
+        "AI_index",
+        "RECONCILE",
+        "INFO",
+        ino,
+        Some(&file_uuid),
+        Some(&inode.name),
+        "Queued by the RAG reconcile pass (no current index state)",
+    );
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::common::inode::{Acl, FileKind, Inode, StorageMode};
+    use crate::common::metadata::{MetadataStore, ROOT_INODE};
+    use crate::stores::db::Database;
+    use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    fn ns(at: SystemTime) -> i64 {
+        at.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as i64
+    }
+
+    fn store() -> SqliteMetadataStore {
+        SqliteMetadataStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
+    }
+
+    fn add_file(store: &SqliteMetadataStore, ino: u64, name: &str, size: u64, mtime: SystemTime) {
+        let inode = Inode {
+            id: ino,
+            parent_id: ROOT_INODE,
+            name: name.to_string(),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Acl::default(),
+            file_uuid: Some(format!("blob-{ino}")),
+            size,
+            atime: mtime,
+            mtime,
+            ctime: mtime,
+            crtime: mtime,
+            nlink: 1,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        };
+        store.save_inode(Arc::new(inode)).unwrap();
+        store.link_child(ROOT_INODE, name, ino).unwrap();
+    }
+
+    #[test]
+    fn stale_query_finds_unindexed_and_rewritten_files_only() {
+        let store = store();
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        add_file(&store, 10, "never-indexed.txt", 5, long_ago);
+        add_file(&store, 11, "current.txt", 5, long_ago);
+        add_file(&store, 12, "rewritten.txt", 5, long_ago);
+        add_file(&store, 13, "permanently-broken.txt", 5, long_ago);
+
+        store
+            .record_rag_index_state("blob-11", "ok", 5, ns(long_ago))
+            .unwrap();
+        // Indexed at an older size: the file has been written since.
+        store
+            .record_rag_index_state("blob-12", "ok", 4, ns(long_ago))
+            .unwrap();
+        // Failed for good against exactly this content.
+        store
+            .record_rag_index_state("blob-13", "failed", 5, ns(long_ago))
+            .unwrap();
+
+        let cutoff = ns(SystemTime::now());
+        let stale = store.list_rag_stale_inos(cutoff, 100).unwrap();
+        assert_eq!(
+            stale,
+            vec![10, 12],
+            "expected the unindexed and the rewritten file only"
+        );
+
+        // Once it is recorded as current, the rewritten file drops out.
+        store
+            .record_rag_index_state("blob-12", "ok", 5, ns(long_ago))
+            .unwrap();
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![10]);
+
+        // Deleting the state makes it eligible again (what rag_delete does).
+        store.clear_rag_index_state("blob-11").unwrap();
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![10, 11]);
+    }
+
+    #[test]
+    fn files_written_moments_ago_are_left_to_the_event_path() {
+        let store = store();
+        let now = SystemTime::now();
+        add_file(&store, 20, "just-written.txt", 3, now);
+        add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
+        let cutoff = ns(now - Duration::from_secs(600));
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![21]);
+    }
+
+    #[test]
+    fn directories_are_never_queued() {
+        let store = store();
+        let long_ago = SystemTime::now() - Duration::from_secs(3600);
+        add_file(&store, 30, "a-file.txt", 1, long_ago);
+        let dir = Inode {
+            id: 31,
+            parent_id: ROOT_INODE,
+            name: "a-dir".to_string(),
+            kind: FileKind::Directory,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o755,
+            acl: Acl::default(),
+            file_uuid: Some("blob-31".to_string()),
+            size: 0,
+            atime: long_ago,
+            mtime: long_ago,
+            ctime: long_ago,
+            crtime: long_ago,
+            nlink: 2,
+            rdev: 0,
+            xattrs: HashMap::new(),
+            flags: 0,
+            inline_pattern: None,
+            symlink_target: None,
+            storage_mode: Some(StorageMode::Object),
+        };
+        store.save_inode(Arc::new(dir)).unwrap();
+        store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
+        let cutoff = ns(SystemTime::now());
+        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![30]);
+    }
+}

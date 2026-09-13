@@ -922,6 +922,68 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    fn record_rag_index_state(
+        &self,
+        blob_id: &str,
+        status: &str,
+        size: u64,
+        mtime_ns: i64,
+    ) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_size, indexed_mtime_ns)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(blob_id) DO UPDATE SET
+                 status = excluded.status,
+                 indexed_at = excluded.indexed_at,
+                 indexed_size = excluded.indexed_size,
+                 indexed_mtime_ns = excluded.indexed_mtime_ns",
+            params![blob_id, status, now_secs(), size as i64, mtime_ns],
+        )?;
+        Ok(())
+    }
+
+    fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "DELETE FROM rag_index_state WHERE blob_id = ?1",
+            params![blob_id],
+        )?;
+        Ok(())
+    }
+
+    fn list_rag_stale_inos(
+        &self,
+        modified_before_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        // kind 0 = FileKind::File (see kind_to_int). A row whose recorded size
+        // and mtime still match is current, whether it succeeded or failed for
+        // good; anything else needs the index task run again.
+        let mut stmt = conn.prepare_cached(
+            "SELECT i.ino
+               FROM inodes i
+               LEFT JOIN rag_index_state r ON r.blob_id = i.blob_id
+              WHERE i.kind = 0
+                AND i.blob_id IS NOT NULL
+                AND i.mtime_ns < ?1
+                AND (r.blob_id IS NULL
+                     OR r.indexed_size <> i.size
+                     OR r.indexed_mtime_ns <> i.mtime_ns)
+              ORDER BY i.ino
+              LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![modified_before_ns, limit as i64], |row| {
+            row.get::<_, i64>(0)
+        })?;
+        Ok(rows
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|ino| ino as u64)
+            .collect())
+    }
+
     fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
         Ok(conn

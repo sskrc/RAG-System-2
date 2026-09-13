@@ -241,6 +241,52 @@ pub trait MetadataStore: Send + Sync {
         limit: usize,
     ) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>>;
 
+    // --- RAG index bookkeeping ------------------------------------------
+    //
+    // Written when a `rag_index` task finishes and read by the reconcile
+    // worker, which is the only thing that notices a file whose indexing
+    // event was dropped by the lossy event bus.
+    //
+    // Only the SQLite store keeps this: the table lives in the same database
+    // as `inodes` because the reconcile query is a join against it. The
+    // pass-through backends (local FS, Google Drive) inherit these no-ops, so
+    // a deployment on one of them simply has no reconcile coverage.
+
+    /// Record how `blob_id` was indexed. `status` is `"ok"` or `"failed"`;
+    /// `size` / `mtime_ns` are the inode's at the time, so a later write
+    /// makes the entry stale.
+    fn record_rag_index_state(
+        &self,
+        blob_id: &str,
+        status: &str,
+        size: u64,
+        mtime_ns: i64,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let _ = (blob_id, status, size, mtime_ns);
+        Ok(())
+    }
+
+    /// Forget `blob_id` (its vectors were deleted, or the blob is gone).
+    fn clear_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let _ = blob_id;
+        Ok(())
+    }
+
+    /// Files whose content has never been indexed, or was indexed before its
+    /// current bytes. `modified_before_ns` excludes files written moments ago,
+    /// whose indexing task is most likely still in flight.
+    fn list_rag_stale_inos(
+        &self,
+        modified_before_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let _ = (modified_before_ns, limit);
+        Ok(Vec::new())
+    }
+
     fn get_system_param(
         &self,
         key: &str,

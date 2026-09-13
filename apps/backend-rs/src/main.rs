@@ -641,6 +641,8 @@ fn main() {
     let api_rag_event_task_queue = task_queue.clone();
     let api_rag_event_rx = event_tx.subscribe();
     let api_rag_event_ai_enabled = config.ai_processing_enabled.unwrap_or(false);
+    let api_rag_reconcile_metadata = metadata_store.clone();
+    let api_rag_reconcile_task_queue = task_queue.clone();
     let api_mirror_metadata = metadata_store.clone();
     let api_mirror_storage = storage.clone();
     let api_mirror_rx = event_tx.subscribe();
@@ -695,6 +697,16 @@ fn main() {
                 api_rag_event_rx,
                 api_rag_event_ai_enabled,
             ));
+            // The event bus is lossy, so nothing guarantees every file was
+            // seen; this queues the ones that were missed
+            // (docs/problem/remaining.md 3).
+            tokio::spawn(
+                fs::workers::rag_reconcile_worker::start_rag_reconcile_worker(
+                    api_rag_reconcile_metadata,
+                    api_rag_reconcile_task_queue,
+                    api_rag_event_ai_enabled,
+                ),
+            );
             // FUSE / SMB writes reach one pool of a mirror group; this copies
             // them to the rest (docs/problem/remaining.md 1).
             fs::workers::rebuild_worker::start_rebuild_worker(

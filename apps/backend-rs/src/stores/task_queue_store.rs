@@ -158,6 +158,30 @@ impl TaskQueueStore {
         Ok(claimed)
     }
 
+    /// Type, serialized task and status of one queued task, without claiming
+    /// it. The ack handlers use this to keep `rag_index_state` in step with
+    /// the queue, which they can only do while the row still exists.
+    pub fn peek(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<(String, String, String)>, rusqlite::Error> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT task_type, payload, status FROM task_queue WHERE id = ?1",
+                params![task_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
     pub fn complete(&self, task_id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.writer();
         conn.execute("DELETE FROM task_queue WHERE id = ?1", params![task_id])?;

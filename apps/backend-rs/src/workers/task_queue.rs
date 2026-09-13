@@ -38,6 +38,14 @@ impl TaskQueue {
             .enqueue(&queue_name_for_type(&task.task_type), task)
     }
 
+    /// See [`TaskQueueStore::peek`].
+    pub fn peek(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<(String, String, String)>, rusqlite::Error> {
+        self.store.peek(task_id)
+    }
+
     pub fn claim(
         &self,
         queues: &[String],
