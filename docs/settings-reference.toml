@@ -467,17 +467,20 @@
 ## yt-dlp でプライベートURLを許可するか
 #AI_YTDLP_ALLOW_PRIVATE_URLS = "false"
 
-## AIチャットのトレースログを有効にするか
-#AI_CHAT_TRACE_ENABLED = "true"
+## AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
+#AI_CHAT_TRACE_ENABLED = "false"
 
-## トレースログのパス
-#AI_CHAT_TRACE_LOG_PATH = "ai_chat_trace.log"
+## トレースログのパス (絶対パス)
+#AI_CHAT_TRACE_LOG_PATH = "$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log"
 
 ## トレースに本文を含めるか
 #AI_CHAT_TRACE_INCLUDE_TEXT = "false"
 
 ## トレースのプレビュー文字数
 #AI_CHAT_TRACE_PREVIEW_CHARS = "240"
+
+## トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
+#AI_CHAT_TRACE_MAX_BYTES = "16777216"
 
 ## チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
 #AI_OLLAMA_NUM_CTX = "auto"

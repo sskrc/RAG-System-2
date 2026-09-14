@@ -122,6 +122,29 @@ pub(super) fn extract_xml_text(data: &[u8]) -> String {
     normalize_whitespace(&chunks.join(" "))
 }
 
+// Entry-name patterns for the OOXML containers. These are matched once per
+// archive entry, so they are compiled once per process rather than once per
+// entry (clippy's `regex_in_a_loop`).
+fn docx_part_pattern() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^word/(?:header|footer|footnotes|endnotes)\d*\.xml$")
+            .expect("valid docx part regex")
+    })
+}
+
+fn pptx_slide_pattern() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^ppt/slides/slide\d+\.xml$").expect("valid pptx slide regex"))
+}
+
+fn xlsx_sheet_pattern() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^xl/worksheets/sheet\d+\.xml$").expect("valid xlsx sheet regex")
+    })
+}
+
 pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult {
     use std::io::Cursor;
     let mut warnings = Vec::new();
@@ -141,12 +164,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
         for index in 0..archive.len() {
             if let Ok(file) = archive.by_index(index) {
                 let name = file.name().to_string();
-                if name == "word/document.xml"
-                    || Regex::new(r"^word/(?:header|footer|footnotes|endnotes)\d*\.xml$")
-                        .ok()
-                        .map(|pattern| pattern.is_match(&name))
-                        .unwrap_or(false)
-                {
+                if name == "word/document.xml" || docx_part_pattern().is_match(&name) {
                     names.push(name);
                 }
             }
@@ -155,11 +173,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
         for index in 0..archive.len() {
             if let Ok(file) = archive.by_index(index) {
                 let name = file.name().to_string();
-                if Regex::new(r"^ppt/slides/slide\d+\.xml$")
-                    .ok()
-                    .map(|pattern| pattern.is_match(&name))
-                    .unwrap_or(false)
-                {
+                if pptx_slide_pattern().is_match(&name) {
                     names.push(name);
                 }
             }
@@ -169,12 +183,7 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
         for index in 0..archive.len() {
             if let Ok(file) = archive.by_index(index) {
                 let name = file.name().to_string();
-                if name == "xl/sharedStrings.xml"
-                    || Regex::new(r"^xl/worksheets/sheet\d+\.xml$")
-                        .ok()
-                        .map(|pattern| pattern.is_match(&name))
-                        .unwrap_or(false)
-                {
+                if name == "xl/sharedStrings.xml" || xlsx_sheet_pattern().is_match(&name) {
                     names.push(name);
                 }
             }
@@ -206,17 +215,26 @@ pub(super) fn extract_zip_xml_text(data: &[u8], ext: &str) -> DocumentTextResult
     }
 }
 
+/// RTF control words, hex escapes and group braces, compiled once rather than
+/// on every RTF file.
+fn rtf_patterns() -> &'static [Regex; 3] {
+    static RE: OnceLock<[Regex; 3]> = OnceLock::new();
+    RE.get_or_init(|| {
+        [
+            Regex::new(r#"\\'[0-9a-fA-F]{2}"#).expect("valid rtf hex escape regex"),
+            Regex::new(r#"\\[a-zA-Z]+\d* ?"#).expect("valid rtf control word regex"),
+            Regex::new(r#"[{}]"#).expect("valid rtf group regex"),
+        ]
+    })
+}
+
 pub(super) fn extract_rtf_text(data: &[u8], mime: &str) -> DocumentTextResult {
     let decoded = decode_text_bytes(data, mime, None);
-    let text = Regex::new(r#"\\'[0-9a-fA-F]{2}"#)
-        .map(|re| re.replace_all(&decoded, " ").to_string())
-        .unwrap_or(decoded);
-    let text = Regex::new(r#"\\[a-zA-Z]+\d* ?"#)
-        .map(|re| re.replace_all(&text, " ").to_string())
-        .unwrap_or(text);
-    let text = Regex::new(r#"[{}]"#)
-        .map(|re| re.replace_all(&text, " ").to_string())
-        .unwrap_or(text);
+    let text = rtf_patterns()
+        .iter()
+        .fold(decoded, |text, pattern| {
+            pattern.replace_all(&text, " ").into_owned()
+        });
     DocumentTextResult {
         text: normalize_whitespace(&text),
         method: "rtf".to_string(),
@@ -502,4 +520,35 @@ pub(super) fn which(program: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The three OOXML entry-name patterns used to be compiled inside the
+    /// per-entry loop. Hoisting them must not change which entries match.
+    #[test]
+    fn ooxml_entry_patterns_select_the_same_parts() {
+        assert!(docx_part_pattern().is_match("word/header2.xml"));
+        assert!(docx_part_pattern().is_match("word/footnotes.xml"));
+        assert!(!docx_part_pattern().is_match("word/document.xml"));
+        assert!(!docx_part_pattern().is_match("word/theme/theme1.xml"));
+
+        assert!(pptx_slide_pattern().is_match("ppt/slides/slide12.xml"));
+        assert!(!pptx_slide_pattern().is_match("ppt/slides/_rels/slide1.xml.rels"));
+        assert!(!pptx_slide_pattern().is_match("ppt/slideLayouts/slideLayout1.xml"));
+
+        assert!(xlsx_sheet_pattern().is_match("xl/worksheets/sheet3.xml"));
+        assert!(!xlsx_sheet_pattern().is_match("xl/worksheets/_rels/sheet1.xml.rels"));
+        assert!(!xlsx_sheet_pattern().is_match("xl/sharedStrings.xml"));
+    }
+
+    #[test]
+    fn rtf_extraction_strips_control_words_hex_escapes_and_braces() {
+        let rtf = br"{\rtf1\ansi\deff0 {\b Hello} \'41 world\par }";
+        let result = extract_rtf_text(rtf, "application/rtf");
+        assert_eq!(result.method, "rtf");
+        assert_eq!(result.text, "Hello world");
+    }
 }

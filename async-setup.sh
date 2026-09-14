@@ -310,10 +310,11 @@ AI_EMBEDDING_DEVICE|cb|auto|埋め込みのデバイス (auto/cuda/cpu)
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。空=OLLAMA_BASE_URL 等から同居構成を生成)
 AI_VECTOR_SIZE|ca|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|ca|false|yt-dlp でプライベートURLを許可するか
-AI_CHAT_TRACE_ENABLED|cba|true|AIチャットのトレースログを有効にするか
-AI_CHAT_TRACE_LOG_PATH|cba|ai_chat_trace.log|トレースログのパス
+AI_CHAT_TRACE_ENABLED|cba|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
+AI_CHAT_TRACE_LOG_PATH|cba|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレースログのパス (絶対パス)
 AI_CHAT_TRACE_INCLUDE_TEXT|cba|false|トレースに本文を含めるか
 AI_CHAT_TRACE_PREVIEW_CHARS|cba|240|トレースのプレビュー文字数
+AI_CHAT_TRACE_MAX_BYTES|cba|16777216|トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
 AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
 AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
 AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限

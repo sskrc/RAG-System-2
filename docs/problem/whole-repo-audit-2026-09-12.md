@@ -11,7 +11,7 @@
 | `apps/frontend-web` | TS/TSX 94,567 行、ビルド後 341 チャンク |
 | `apps/ai-worker` | Python 2,728 行 |
 | `async-setup.sh` | 3,805 行 / 137 関数 / 設定 249 項目 |
-| テスト | Rust 250 関数 / フロント 23 ファイル・328 ケース / CI あり ([ci.yml](.github/workflows/ci.yml)) |
+| テスト | Rust 256 関数 / フロント 23 ファイル・328 ケース / CI あり ([ci.yml](.github/workflows/ci.yml)) |
 
 本書は**新規に見つかったもの**を中心に書く。既存ドキュメントと重なる項目は「既出」と明記し、
 末尾の 「既存ドキュメントとの突き合わせ結果」 に、統合元の文書との関係をまとめた。
@@ -19,7 +19,8 @@
 **運用** (2026-09-14): 解決した項目はこの文書から削除する。**番号は振り直さない** —
 コミットメッセージからの参照を壊さないため、[remaining.md](remaining.md) と同じ規約。
 削除済み: **10** 設定レジストリの乖離 (`9071f21`)、**13** CI がない (`40c07d1`)、
-**14** `rebuild_worker` が死んでいる (`77ace8b`)。
+**14** `rebuild_worker` が死んでいる (`77ace8b`)、
+**9** トレースログ / **11** FK 索引 (2026-09-14)。
 残った項目の数値・行番号は 2026-09-14 にコードと突き合わせて更新した。
 
 ---
@@ -36,8 +37,6 @@
 | 6 | GET ハンドラが書き込みロックを取る | API | 読み取りが FUSE 書き込みと競合 |
 | 7 | MIME 判定が 2 実装 → 経路で Content-Type が変わる | API | プレビュー可否が経路依存 |
 | 8 | AI チャットのプロンプトが日本語固定 | AI | 言語設定が効かない |
-| 9 | トレースログが既定 ON・相対パス・無回転 | AI | 無制限にファイルが育つ |
-| 11 | FK 子カラムの索引欠落 | DB | 削除でフルスキャン |
 | 12 | ディスク使用量 API が木全体を JSON 化 | API/UI | 大規模ツリーで常に失敗 |
 | その他 | 15〜21 | — | 中〜小 |
 
@@ -289,57 +288,6 @@ vs `mime_guess` を使う 9 箇所
   なお `t('key', '日本語デフォルト')` 形式の 181 箇所は**全キーが translation.json に存在する**ので無害
   (`translationKeys.test.ts` が守っている)。
 
-## 9. `ai_chat_trace.log` が既定 ON・相対パス・1 行ごとに open・無回転
-
-**場所** [src/ai_chat/trace.rs:45-59](apps/backend-rs/src/ai_chat/trace.rs#L45-L59) /
-[:134](apps/backend-rs/src/ai_chat/trace.rs#L134) / [:149-156](apps/backend-rs/src/ai_chat/trace.rs#L149-L156)
-
-```rust
-fn trace_enabled() -> bool { env_flag_enabled("AI_CHAT_TRACE_ENABLED", true) }   // 既定 true
-fn trace_log_path() -> PathBuf { ... .unwrap_or_else(|| PathBuf::from("ai_chat_trace.log")) }  // 相対
-```
-
-4 つ重なっている。
-
-1. **既定が ON。** `settings_table` の既定も `true`。
-2. **既定パスが相対**なので、プロセスの CWD にできる。実際 `apps/backend-rs/ai_chat_trace.log`
-   が 870KB で放置されている(`.gitignore` の `*.log` に救われているだけ)。
-3. **イベント 1 行ごとに `OpenOptions::new().create(true).append(true).open()`。**
-   ファイルハンドルを保持しないので、トレース 1 行 = open + write + close のシステムコール 3 回。
-4. **ローテーションもサイズ上限もない。** 無制限に育つ。
-
-- 方向: 既定を OFF にする。有効時は絶対パス必須にし、ハンドルを `OnceLock<Mutex<File>>` で保持、
-  サイズ上限 + 世代ローテーションを入れる。`tracing-subscriber` を既に依存に持っているので、
-  専用のレイヤーとして実装すれば 2〜4 が一度に解決する。
-
-## 11. FK の子カラムに索引がなく、削除時にフルスキャンする
-
-**場所** [src/stores/migrations/0001_init.sql](apps/backend-rs/src/stores/migrations/0001_init.sql)
-
-`PRAGMA foreign_keys = ON` なので、親行を消すたびに SQLite は子テーブルを
-「子カラム = 親キー」で検索する。索引がなければ**毎回フルスキャン**になる。
-索引が無い FK 子カラム:
-
-| テーブル.カラム | 親 | 動作 | 規模 |
-| --- | --- | --- | --- |
-| `photo_asset_faces.cluster_id` | `photo_face_clusters` | SET NULL | 顔は写真数 × 人数。最大級 |
-| `photo_asset_faces.manual_cluster_id` | 同上 | SET NULL | 同上 |
-| `photo_face_corrections.face_id` | `photo_asset_faces` | CASCADE | 顔削除のたび |
-| `photo_similarity_items.asset_id` | `photo_assets` | CASCADE | PK は `(group_id, asset_id)` なので単独検索不可 |
-| `photo_albums.cover_asset_id` | `photo_assets` | SET NULL | 小 |
-| `photo_people.primary_cluster_id` | `photo_face_clusters` | SET NULL | 小 |
-
-`photo_asset_faces` には `idx_photo_asset_faces_effective_cluster ON (COALESCE(manual_cluster_id, cluster_id))`
-という式索引はあるが、**FK の整合性チェックはこの式索引を使えない**(単独カラムの索引が要る)。
-クラスタのマージ/削除は人物管理の主要操作なので、顔が数十万行あると 1 クラスタ削除で 2 回フルスキャンする。
-
-対照的に `photo_album_items` には `idx_photo_album_items_asset` がちゃんとある。抜けは意図ではなく漏れに見える。
-
-- 方向: 上記 6 カラムに単純索引を追加。**ただし `0001_init.sql` の直接書き換えはもう使えない** —
-  [stores/db.rs:24-33](apps/backend-rs/src/stores/db.rs#L24-L33) のとおり、新スキーマを適用済みの
-  DB が既に存在するため 0001 の書き換えは二度と走らない。`0002_rag_index_state.sql` に続く
-  `0003_*.sql` を足して `MIGRATIONS` に 1 行追加する形になる (監査の初版は旧運用のまま書いていた)。
-
 ## 12. ディスク使用量 API が木全体を JSON にして返す
 
 **場所** [src/api/system.rs:601-672](apps/backend-rs/src/api/system.rs#L601-L672) /
@@ -433,15 +381,23 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 
 ## 19. リポジトリ・スクリプトの衛生
 
-| 場所 | 内容 |
-| --- | --- |
-| `node_modules/` (リポジトリ直下) | 15MB。**対応する `package.json` がない**。`remark` / `highlight.js` 系の残骸で、どのワークスペースからも参照されていない |
-| `apps/backend-rs/ai_chat_trace.log` | 870KB。9 の産物 |
-| `apps/backend-rs/system_config.db` | **root 所有**で作業ツリーに残っている (7月24日)。`.gitignore` の `*.db` 頼み |
-| `apps/backend-rs/branding.__root_backup/` | root 所有のファビコン一式のバックアップディレクトリ。`.gitignore` にも載っていない(`git status --ignored` で `!!` 扱いになるのは親の除外規則のため) |
+**2026-09-14 に 3 件削除済み**: リポジトリ直下の `node_modules/` (15MB、対応する
+`package.json` がなく、どのワークスペースからも参照されていなかった)、
+`apps/backend-rs/ai_chat_trace.log` (870KB、旧 9 の産物)、
+`apps/backend-rs/system_config.db` (root 所有だが `config` 表 0 行の空ファイル)。
 
-- 方向: 作業ツリーの生成物は `RAG_CONTAINER_DATA_DIR` 配下など、リポジトリ外に出す。
-  root 所有ファイルは開発時の `sudo` 実行の痕跡なので、生成元を特定して uid を揃える。
+| 残り | 内容 |
+| --- | --- |
+| `apps/backend-rs/branding.__root_backup/` | root 所有のファビコン一式のバックアップ (7月25日)。中身は git 追跡下の `apps/backend-rs/branding/` と同じ 9 ファイルなので捨ててよいが、**ディレクトリ自体が root 所有 755 のため削除に `sudo` が要る**: `sudo rm -rf apps/backend-rs/branding.__root_backup` |
+
+**再発の原因** (未修正、判断が要る): 環境変数が無いとき、システム設定 DB は
+[main.rs:161-164](apps/backend-rs/src/main.rs#L161-L164) で `current_dir().join("system_config.db")`
+に落ち、ブランディング資産は [config_store.rs:38-43](apps/backend-rs/src/stores/config_store.rs#L38-L43)
+でその隣の `branding/` に作られる。つまり `FS_SYSTEM_CONFIG_DB` / `RAG_DATA_DIR` を指定せずに
+`cargo run` すると、また作業ツリーに生成物ができる。
+
+- 方向: この CWD フォールバックをデータディレクトリ配下に寄せる。ただし**既存の dev 環境の
+  設定 DB の置き場が変わる**ので、移行をどうするか決めてから。
 
 ## 20. ai-worker が画像を base64 JSON で受け渡している
 
@@ -480,13 +436,9 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
   `String` を確保している。
 - **`unwrap()` 693 / `expect()` 84。** (`lock().unwrap()` は 2026-09-13 の parking_lot 移行で
   0 になったので、ロック取得起因のパニックはもう無い。残りは大半が `Mutex` 以外。)
-- **`compiling a regex in a loop` 3 件** — [documents.rs:145](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L145) /
-  [:158](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L158) /
-  [:173](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L173)。
-  ZIP エントリ 1 件ごとに `Regex::new` が走るのでそのまま実行時コスト。`OnceLock` で外に出すだけで直る。
-  (`cargo clippy --all-targets` は 2026-09-14 時点で **155 警告**。内訳上位は
-  `too_many_arguments` 39 / `taken reference of right operand` 12 / `collapsible_if` 6。
-  CI では既存警告を潰すまで non-fatal で回している。)
+- **`cargo clippy --all-targets` が 152 警告** (2026-09-14。`compiling a regex in a loop` 3 件は
+  同日 `OnceLock` に出して解消)。内訳上位は `too_many_arguments` 39 /
+  `taken reference of right operand` 12 / `collapsible_if` 6。CI では潰すまで non-fatal。
 - **RAG インデックスワーカーが 2 秒間隔で HTTP ポーリング** —
   [rag_index_worker/mod.rs:694](apps/backend-rs/src/workers/rag_index_worker/mod.rs#L694) の
   `IDLE_POLL_SECONDS = 2`(`tasks/claim` を叩く)。
@@ -529,7 +481,7 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
   根拠がコメントで明示されていて、判断が追える。読み取り接続の共有(3-3)は 2026-09-13 に
   `Database::reader()` の接続プールへ移して解消済み。
 - **スキーマ設計そのもの** — `dir_entries` 単一正・`inode_paths` / `inode_visibility` の
-  マテリアライズは筋がよい。11 は索引の漏れであって設計の問題ではない。
+  マテリアライズは筋がよい。旧 11 (FK 索引の欠落) は漏れであって設計の問題ではなかった。
 - **`public/emulatorjs` 296MB など** — git 管理外で GitHub Releases 配布
   (`scripts/web-assets-dist.sh`)。意図どおり。
 
@@ -539,16 +491,14 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 効果 / 労力比で並べると:
 
-1. **[11] FK 索引 6 本を追加** — 新しい `0003_*.sql` に 6 行 (0001 の書き換えはもう走らない)。
-   効果は人物管理の削除操作に直結。
-2. **[1] `inline_pattern` を open 時に解決** — `OpenFile` に 1 フィールド追加。read の DB 往復が消える。
-3. **[9] トレースログの既定 OFF + ハンドル保持 + ローテーション** — 局所的。
-4. **[6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
+1. **[1] `inline_pattern` を open 時に解決** — `OpenFile` に 1 フィールド追加。read の DB 往復が消える。
+2. **[6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
    全ディレクトリが対象なので、作成時の払い出し + 既存ぶんの補填マイグレーションをセットで。
-5. **[3] + [5] 写真系を SQL に寄せる** — `/photos/summary` の `COUNT(*)` 化だけでも効果が大きく、
+3. **[3] + [5] 写真系を SQL に寄せる** — `/photos/summary` の `COUNT(*)` 化だけでも効果が大きく、
    `GET /photos/assets` を隣の `search_photos` と同じ refill ループに揃えるのは同じ場所の作業。
-6. **[2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針(遅延 API / 集計テーブル)を先に決める。
-7. **[4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
+4. **[12] ディスク使用量 API** — 深さ上限 + single-flight。現状クライアントは必ずタイムアウトする。
+5. **[2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針(遅延 API / 集計テーブル)を先に決める。
+6. **[4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
 CI は既にあるので([ci.yml](.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。

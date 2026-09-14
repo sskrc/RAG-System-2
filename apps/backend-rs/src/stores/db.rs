@@ -31,6 +31,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     // From here on, migrations are appended rather than folded into 0001:
     // databases created by the 2026-09 redesign already exist and hold data.
     (2, include_str!("migrations/0002_rag_index_state.sql")),
+    (3, include_str!("migrations/0003_photo_fk_indexes.sql")),
 ];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
@@ -415,7 +416,7 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 2;
+    const LATEST_SCHEMA_VERSION: i32 = 3;
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {
@@ -445,6 +446,97 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 1, "table {table} missing");
         }
+    }
+
+    /// Every foreign key's child column must be the leftmost column of some
+    /// index.
+    ///
+    /// `PRAGMA foreign_keys = ON` makes SQLite search the child table on every
+    /// parent delete; without such an index that search is a full table scan.
+    /// Six of these were missing until migration 0003, so this asserts the
+    /// property instead of the six names — a new table with an unindexed FK
+    /// fails here rather than becoming a scan nobody notices.
+    #[test]
+    fn every_foreign_key_child_column_is_indexed() {
+        let db = Database::open_temp().unwrap();
+        let conn = db.writer();
+
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        let mut unindexed = Vec::new();
+        for table in &tables {
+            // Leftmost column of every index, plus a single-column INTEGER
+            // PRIMARY KEY (the rowid alias, which has no entry in index_list).
+            let mut searchable: Vec<String> = Vec::new();
+            let index_names: Vec<String> = conn
+                .prepare(&format!("PRAGMA index_list('{table}')"))
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(1))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for index in index_names {
+                // `name` is NULL for an expression column, which a foreign key
+                // check cannot use — leaving it out is the point.
+                let first: Option<String> = conn
+                    .prepare(&format!("PRAGMA index_info('{index}')"))
+                    .unwrap()
+                    .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(2)?)))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+                    .into_iter()
+                    .find(|(seq, _)| *seq == 0)
+                    .and_then(|(_, name)| name);
+                if let Some(column) = first {
+                    searchable.push(column);
+                }
+            }
+            let pk_columns: Vec<String> = conn
+                .prepare(&format!("PRAGMA table_info('{table}')"))
+                .unwrap()
+                .query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, i64>(5)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .into_iter()
+                .filter(|(_, pk)| *pk > 0)
+                .map(|(name, _)| name)
+                .collect();
+            if pk_columns.len() == 1 {
+                searchable.push(pk_columns[0].clone());
+            }
+
+            // One foreign key can span several columns; only the first one
+            // (seq 0) has to lead an index.
+            let keys: Vec<(i64, i64, String)> = conn
+                .prepare(&format!("PRAGMA foreign_key_list('{table}')"))
+                .unwrap()
+                .query_map([], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(3)?))
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for (_, seq, column) in keys.into_iter().filter(|(_, seq, _)| *seq == 0) {
+                let _ = seq;
+                if !searchable.contains(&column) {
+                    unindexed.push(format!("{table}.{column}"));
+                }
+            }
+        }
+
+        unindexed.sort();
+        assert!(
+            unindexed.is_empty(),
+            "foreign key child columns without a leading index: {unindexed:?}"
+        );
     }
 
     #[test]
