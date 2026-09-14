@@ -7,14 +7,20 @@
 
 | | |
 | --- | --- |
-| `apps/backend-rs` | Rust 138 ファイル / 77,911 行 |
-| `apps/frontend-web` | TS/TSX 93,643 行、ビルド後 341 チャンク |
-| `apps/ai-worker` | Python 2,446 行 |
-| `async-setup.sh` | 4,336 行 / 139 関数 / 設定 197 項目 |
-| テスト | Rust 217 関数 / フロント 22 ファイル・310 ケース / **CI なし** |
+| `apps/backend-rs` | Rust 141 ファイル / 81,045 行 |
+| `apps/frontend-web` | TS/TSX 94,567 行、ビルド後 341 チャンク |
+| `apps/ai-worker` | Python 2,728 行 |
+| `async-setup.sh` | 3,805 行 / 137 関数 / 設定 249 項目 |
+| テスト | Rust 250 関数 / フロント 23 ファイル・328 ケース / CI あり ([ci.yml](.github/workflows/ci.yml)) |
 
 本書は**新規に見つかったもの**を中心に書く。既存ドキュメントと重なる項目は「既出」と明記し、
-末尾の 「既存ドキュメントの陳腐化」 に、実態と合わなくなった記述をまとめた。
+末尾の 「既存ドキュメントとの突き合わせ結果」 に、統合元の文書との関係をまとめた。
+
+**運用** (2026-09-14): 解決した項目はこの文書から削除する。**番号は振り直さない** —
+コミットメッセージからの参照を壊さないため、[remaining.md](remaining.md) と同じ規約。
+削除済み: **10** 設定レジストリの乖離 (`9071f21`)、**13** CI がない (`40c07d1`)、
+**14** `rebuild_worker` が死んでいる (`77ace8b`)。
+残った項目の数値・行番号は 2026-09-14 にコードと突き合わせて更新した。
 
 ---
 
@@ -26,16 +32,14 @@
 | 2 | ディレクトリ一覧がサブディレクトリ数だけ再帰集計 | API | 一覧 1 回で部分木全走査 × N |
 | 3 | 写真系 8 箇所が全件ロード + N+1 + Rust 側集計 | API | `/photos/summary` が数十万クエリ |
 | 4 | gdrive バックエンドがブロッキング HTTP | Storage | tokio ワーカーを最大 120 秒占有 |
-| 5 | LIMIT 後に可視性フィルタ → ページング破綻 | API | 取りこぼし・件数不整合 |
+| 5 | `GET /photos/assets` だけ LIMIT 後に可視性フィルタ | API | 1 ページが 120 件未満になり終端を誤判定 |
 | 6 | GET ハンドラが書き込みロックを取る | API | 読み取りが FUSE 書き込みと競合 |
 | 7 | MIME 判定が 2 実装 → 経路で Content-Type が変わる | API | プレビュー可否が経路依存 |
 | 8 | AI チャットのプロンプトが日本語固定 | AI | 言語設定が効かない |
 | 9 | トレースログが既定 ON・相対パス・無回転 | AI | 無制限にファイルが育つ |
-| 10 | ~~設定レジストリと実装の乖離~~ **2026-09-13 解消・CI で検査** | 設定 | — |
 | 11 | FK 子カラムの索引欠落 | DB | 削除でフルスキャン |
 | 12 | ディスク使用量 API が木全体を JSON 化 | API/UI | 大規模ツリーで常に失敗 |
-| 13 | CI がない | 開発基盤 | 既存 527 テストが自動実行されていない |
-| その他 | 14〜21 | — | 中〜小 |
+| その他 | 15〜21 | — | 中〜小 |
 
 ---
 
@@ -57,8 +61,9 @@ if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
 さらに `HashMap` と `String` を十数個確保して `Inode` を組み立て、`Arc` に包む。
 
 FUSE の read は既定 128KB 単位なので、**1GB のシーケンシャル読み出し = 約 8,192 回 × 3 = 24,000 本の SQL**。
-しかもこれは `SqliteMetadataStore::read_conn` の `Mutex` 1 本の下で直列化され、その間ほかの
-API リクエストの読み取りも止まる。
+(監査時に併記していた「読み取り接続が `Mutex` 1 本で直列化され、その間ほかの API リクエストの
+読み取りも止まる」は 2026-09-13 に解消済み — [db.rs:327](apps/backend-rs/src/stores/db.rs#L327) の
+`Database::reader()` が接続プールになった。クエリ本数そのものは変わっていない。)
 
 `inline_pattern` が付くのは [file.rs:251](apps/backend-rs/src/vfs/file.rs#L251) の
 「作ったばかりで一度も書かれていない空ファイル」だけ。つまり **実データを持つファイルの読み出しは、
@@ -73,8 +78,8 @@ API リクエストの読み取りも止まる。
 
 ## 2. ディレクトリ一覧が、サブディレクトリごとに全部分木を再帰集計する
 
-**場所** [src/api/files.rs:85-95](apps/backend-rs/src/api/files.rs#L85-L95) →
-[src/stores/metadata_store_sqlite.rs:1086](apps/backend-rs/src/stores/metadata_store_sqlite.rs#L1086)
+**場所** [src/api/files.rs:82-92](apps/backend-rs/src/api/files.rs#L82-L92) →
+[src/stores/metadata_store_sqlite.rs:1142](apps/backend-rs/src/stores/metadata_store_sqlite.rs#L1142)
 
 `inode_for_response()` は返す inode がディレクトリなら毎回こうする。
 
@@ -105,8 +110,8 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
 [photos/places.rs:44](apps/backend-rs/src/api/photos/places.rs#L44) /
 [:121](apps/backend-rs/src/api/photos/places.rs#L121) /
 [photos/settings.rs:137](apps/backend-rs/src/api/photos/settings.rs#L137) /
-[shares.rs:2208](apps/backend-rs/src/api/shares.rs#L2208) / [:2392](apps/backend-rs/src/api/shares.rs#L2392) /
-[:2418](apps/backend-rs/src/api/shares.rs#L2418)
+[shares.rs:2253](apps/backend-rs/src/api/shares.rs#L2253) / [:2437](apps/backend-rs/src/api/shares.rs#L2437) /
+[:2463](apps/backend-rs/src/api/shares.rs#L2463)
 
 `list_assets_for_index_catalog` は **LIMIT なし**で `photo_asset_view` を全件 SELECT する
 ([photo_store/assets.rs:626](apps/backend-rs/src/stores/photo_store/assets.rs#L626))。
@@ -116,7 +121,7 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
 ([photos/visibility.rs:7](apps/backend-rs/src/api/photos/visibility.rs#L7)) を回し、
 これがさらに `get_inode()`(=3 クエリ) と `asset_index_visible_for_user()` を引く。
 
-最悪の例が **`GET /photos/summary`** ([assets.rs:504-520](apps/backend-rs/src/api/photos/assets.rs#L504-L520))。
+最悪の例が **`GET /photos/summary`** ([assets.rs:506-523](apps/backend-rs/src/api/photos/assets.rs#L506-L523))。
 返り値は `{"asset_count": N}` の整数 1 個だけなのに、
 
 - 全アセット行を 36 カラム分マテリアライズ (5 万枚なら `String` 数十万個)
@@ -124,7 +129,7 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
 - 可視性のために `get_inode` 5 万回 = SQL 15 万本
 
 を毎回やる。`PhotoExplorer` はマウントのたびにこれを呼ぶ
-([PhotoExplorer.tsx:258](apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L258))。
+([PhotoExplorer.tsx:252](apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L252))。
 
 カメラ一覧([places.rs:44-](apps/backend-rs/src/api/photos/places.rs#L44))・撮影地一覧・ディレクトリ
 ツリー([assets.rs:474-](apps/backend-rs/src/api/photos/assets.rs#L474))も同じ形で、
@@ -141,16 +146,16 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
 (`use reqwest::blocking::Client;`) / [:717-724](apps/backend-rs/src/storage/google_drive_backend.rs#L717-L724)
 
 `MetadataStore` トレイトは全同期。`GoogleDriveBackend` はそれを実装し、
-[main.rs:485](apps/backend-rs/src/main.rs#L485) で `RoutingMetadataStore` の backend list に入る
+[main.rs:478](apps/backend-rs/src/main.rs#L478) で `RoutingMetadataStore` の backend list に入る
 = **`state.metadata` の一部になる**。
 
-一方 API の 219 個の `async fn` ハンドラはストアを同期呼び出ししている
-(`state.metadata.` / `state.photo_store.` の呼び出しは 251 箇所、うち `spawn_blocking` は 13)。
+一方 API の 291 個の `async fn` ハンドラはストアを同期呼び出ししている
+(`state.metadata.` / `state.photo_store.` の呼び出しは 246 箇所、うち `spawn_blocking` は 13)。
 つまり gdrive 配下の inode に対する `lookup` / `readdir` / `get_inode` は、
 **tokio のワーカースレッド上で同期の Google Drive API 往復をそのまま待つ**。
 
 タイムアウトは `connect_timeout` 10 秒 / `timeout` **120 秒**。
-`tokio::runtime::Runtime::new()`([main.rs:646](apps/backend-rs/src/main.rs#L646)) は
+`tokio::runtime::Runtime::new()`([main.rs:642](apps/backend-rs/src/main.rs#L642)) は
 ワーカー数 = CPU コア数なので、4 コア機なら **Drive が詰まった 4 リクエストでランタイム全停止**する。
 
 - 方向: `reqwest` の `blocking` feature を落とし、gdrive クライアントを async にして
@@ -158,11 +163,10 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
   ハンドラを `spawn_blocking` に包み、`timeout` を 120 秒から現実的な値に下げる。
 - 参考: `blocking` feature を必要としているのはこの 1 ファイルだけ。
 
-## 5. LIMIT/OFFSET の後に Rust で可視性フィルタしているためページが壊れる
+## 5. `GET /photos/assets` だけ、LIMIT/OFFSET の後に Rust で可視性フィルタしている
 
-**場所** [src/api/photos/assets.rs:96-107](apps/backend-rs/src/api/photos/assets.rs#L96-L107)、
-同 [:519](apps/backend-rs/src/api/photos/assets.rs#L519)、
-[photos/albums.rs:316](apps/backend-rs/src/api/photos/albums.rs#L316)
+**場所** [src/api/photos/assets.rs:96-107](apps/backend-rs/src/api/photos/assets.rs#L96-L107)
+(`list_assets`)
 
 ```rust
 limit: query.limit.unwrap_or(120),
@@ -177,13 +181,23 @@ SQL で 120 件取ってから Rust で可視性を落とす。結果:
   クライアントが「これ以上ない」と誤判定しうる。
 - OFFSET は可視性フィルタ前の位置なので、**ページ境界で取りこぼし/重複**が起きる。
 - 全部見えないブロックに当たると空配列が返り、実際にはまだ先にデータがある。
+- レスポンス型 `PhotoAssetListResponse` に `has_more` / `next_offset` がそもそも無い。
 
-[remaining.md](remaining.md) の 13「可視性判定が 3 実装に分岐」は
-*どこで判定するか*の話だが、これは *いつ判定するか*の問題で、別件。
+**補足 (2026-09-14 の再確認)**: 監査の初版は「写真系の一般的な欠陥」と書いていたが、これは誤り。
+**隣の 2 ハンドラは既に対策済み**で、残っているのはこの 1 経路だけだった:
 
-- 方向: 可視性を SQL 述語に入れて LIMIT/OFFSET の前に効かせる。
-  それが難しい間は、`has_more` をフィルタ後件数ではなく **SQL 側が LIMIT いっぱい返したか**で
-  判定し、フィルタで減った分を追加取得するループにする。
+- `search_photos` ([assets.rs:232-277](apps/backend-rs/src/api/photos/assets.rs#L232-L277))
+- `get_album` ([albums.rs:88-136](apps/backend-rs/src/api/photos/albums.rs#L88-L136))
+
+どちらも `MAX_SCAN_ROWS = 10_000` を上限に DB ページを読み足し、`has_more` を
+「フィルタ後の件数」ではなく「DB が LIMIT いっぱい返したか」で決め、消費した DB オフセットを
+`next_offset` として返している。初版が挙げていた `albums.rs:316` はページングではなく
+`album_response` (カバー画像の可視性フィルタ) で、誤引用だった。
+
+- 方向: `list_assets` を上の 2 つと同じ refill ループに揃える。ロジックは既にあるので、
+  3 箇所の共通ヘルパに括り出すのが素直。
+  本筋は可視性を SQL 述語(`inode_visibility` の JOIN)に入れて LIMIT の前に効かせることだが、
+  それは 3 と同じ作業になる。
 
 ## 6. GET ハンドラがグローバル書き込みミューテックスを取る
 
@@ -200,32 +214,38 @@ fn ensure_directory_url_uuid(state, inode_arc) -> Arc<Inode> {
 `inode_for_response()` の冒頭にあるので、**`GET /metadata/:ino/children` などの読み取り API が
 `Database::writer()` を取り、`BEGIN IMMEDIATE` トランザクションを開く**。
 `writer()` は FUSE のメタデータ書き込みと同じ 1 本のミューテックス
-([stores/db.rs:175](apps/backend-rs/src/stores/db.rs#L175))。
+([stores/db.rs:139](apps/backend-rs/src/stores/db.rs#L139))。
 
 払い出しは「まだ `file_uuid` を持たないディレクトリ」に限られるので、同じディレクトリで
 何度も起きるわけではない。ただし
 
-- FUSE / SMB / WebDAV で作られたディレクトリは UUID を持たないため、**Web UI から初めて開いた
-  一覧表示で、サブディレクトリの数だけ書き込みトランザクションが連続する**
+- **ディレクトリに URL UUID を振る経路はここ以外に存在しない。** `Uuid::new_v4` の全参照を見ても、
+  FUSE の `mkdir` も [`api::create_directory`](apps/backend-rs/src/api/files.rs#L2026) も
+  WebDAV の `MKCOL` も `file_uuid` を設定しない。つまりこれは例外ケースではなく**既定動作**で、
+  **Web UI から初めて開いた一覧表示で、サブディレクトリの数だけ書き込みトランザクションが連続する**
 - その間、マウント全体のメタデータ書き込みが writer ミューテックス待ちになる
 - 「読み取り API が書き込む」ので、読み取り専用として扱えない(レプリカ・read-only 運用ができない)
 
-`docs/problem/remaining.md` の「4. 共有 writer と async ハンドラの同期呼び出し」は
+`docs/problem/remaining.md` の「4. 共有 writer の待ちを踏まえた書き込みハンドラの整理」は
 *書き込みハンドラ*を想定しているが、実際には**読み取りハンドラも writer を取っている**。
+2026-09-13 に入った `database.writer_wait` ヒストグラムには、この払い出しぶんも混ざる。
 
 - 方向: URL 用 UUID の払い出しはディレクトリ作成時(`mkdir` / FsEvent)に済ませ、
   読み取り経路からは外す。既存データの補填は 1 回のマイグレーションか起動時バッチで。
 
 ## 7. MIME 判定が 2 実装あり、経路で Content-Type が変わる
 
-**場所** [src/api/files.rs:660-741](apps/backend-rs/src/api/files.rs#L660-L741)(手書き `match` 約 100 腕)
+**場所** [src/api/files.rs:657-739](apps/backend-rs/src/api/files.rs#L657-L739)(手書き `match` 75 腕)
 vs `mime_guess` を使う 9 箇所
-([webdav.rs:1254](apps/backend-rs/src/api/webdav.rs#L1254),
-[shares.rs:758](apps/backend-rs/src/api/shares.rs#L758),
-[pages.rs:427](apps/backend-rs/src/api/pages.rs#L427),
-[wopi.rs](apps/backend-rs/src/api/wopi.rs),
+([webdav.rs:1161](apps/backend-rs/src/api/webdav.rs#L1161),
+[:1254](apps/backend-rs/src/api/webdav.rs#L1254),
+[shares.rs:750](apps/backend-rs/src/api/shares.rs#L750),
+[:3109](apps/backend-rs/src/api/shares.rs#L3109),
+[pages.rs:344](apps/backend-rs/src/api/pages.rs#L344),
+[:427](apps/backend-rs/src/api/pages.rs#L427),
+[files.rs:3014](apps/backend-rs/src/api/files.rs#L3014),
 [ai_chat/fs_helpers.rs:946](apps/backend-rs/src/ai_chat/fs_helpers.rs#L946),
-[media_metadata.rs:945](apps/backend-rs/src/stores/media_metadata.rs#L945) ほか)
+[media_metadata.rs:936](apps/backend-rs/src/stores/media_metadata.rs#L936))
 
 `mime_guess` は依存に入っているのに、**メインのファイル配信 `/api/fs/files/{uuid}` だけが
 手書きテーブルを使う**。したがって同じファイルでも
@@ -241,9 +261,9 @@ vs `mime_guess` を使う 9 箇所
 
 ## 8. AI チャットのプロンプトが日本語固定で、i18n を無視している
 
-**場所** [src/ai_chat/prompt.rs:249](apps/backend-rs/src/ai_chat/prompt.rs#L249) /
+**場所** [src/ai_chat/prompt.rs:227-249](apps/backend-rs/src/ai_chat/prompt.rs#L227-L249) /
 [:382](apps/backend-rs/src/ai_chat/prompt.rs#L382) /
-[:156](apps/backend-rs/src/ai_chat/prompt.rs#L156)、
+[:154-156](apps/backend-rs/src/ai_chat/prompt.rs#L154-L156)、
 フロント側 [AIChat.tsx:667-708](apps/frontend-web/src/components/AIChat/AIChat.tsx#L667-L708) /
 [:1035-1038](apps/frontend-web/src/components/AIChat/AIChat.tsx#L1035-L1038)
 
@@ -264,7 +284,7 @@ vs `mime_guess` を使う 9 箇所
 - 併せて: 真に未翻訳のリテラルは 9 ファイル 30 行。
   実害があるのは [PublishSection.tsx:244](apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L244) /
   [:324](apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L324) の `'公開'` ボタンと、
-  [FileDetailsSidebar.tsx:770](apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L770) の
+  [FileDetailsSidebar.tsx:780](apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L780) の
   `window.alert('削除に失敗しました: ...')`。
   なお `t('key', '日本語デフォルト')` 形式の 181 箇所は**全キーが translation.json に存在する**ので無害
   (`translationKeys.test.ts` が守っている)。
@@ -292,71 +312,6 @@ fn trace_log_path() -> PathBuf { ... .unwrap_or_else(|| PathBuf::from("ai_chat_t
   サイズ上限 + 世代ローテーションを入れる。`tracing-subscriber` を既に依存に持っているので、
   専用のレイヤーとして実装すれば 2〜4 が一度に解決する。
 
-## [x] 10. 設定レジストリと実装の乖離 — 未掲載 37 件 / 死んだ設定 5 件 (2026-09-13 解消)
-
-`async-setup.sh` の `settings_table()` が設定の単一の表、という設計になっているのに
-実装と両方向にずれていた、という指摘。**2026-09-13 に解消し、以後は CI で検査する。**
-
-### やったこと
-
-1. [`scripts/check-settings-registry.sh`](../../scripts/check-settings-registry.sh)
-   (+ 抽出器 [`scripts/settings-registry-scan.awk`](../../scripts/settings-registry-scan.awk))
-   を追加。bash / awk / grep だけで動く。検査は 3 方向:
-   - (a) コードが読む env 名 ⊆ `settings_table` ∪ 許可リスト
-   - (b) `settings_table` (書き込み先 `x` を除く) ⊆ どこかから参照される名前
-   - (c) 名前を静的に決められない呼び出し (`match` 式や局所変数経由) が
-     許可リストの `@dynamic` で説明済みか — 黙って捨てずに件数と位置を出す
-   読み出しヘルパの名前は決め打ちにせず、「`名前: &str` を引数に取り、その引数を
-   `env::var` / 既知ヘルパへ渡している関数・クロージャ」を実コードから不動点まで
-   辿って導出する (現在 15 個)。`const X: &str = "ENV_NAME"` 経由の指定や、
-   env 名が第 1 引数でない呼び出し (`get_oidc_param(state, db_key, env_key, msg)`)
-   も引数リスト全体を見て解決する。
-2. `.github/workflows/ci.yml` に `registry` ジョブを追加。
-   `bash -n` (ホスト側 + コンテナ側ヒアドキュメント)、上記チェッカー、
-   `docs/settings-reference.toml` が `settings_table` と一致しているかの diff を回す。
-   ずれは 0 にしたので **fatal**。
-
-### 突き合わせ結果 (検査導入時)
-
-監査時の「未掲載 37 件」は `env::var("...")` の直書きだけを数えたもの。
-ヘルパ経由・定数経由・Python 側まで数えると **70 件**あった。内訳:
-
-- **55 件を `settings_table` に追加** — 監査が名指ししていた
-  `FS_PHYSICAL_STORAGE_ACL_BYPASS` / `FS_CORS_ALLOWED_ORIGINS` /
-  `FS_COLLABORA_ACCEPT_INVALID_CERTS` / `RAG_AUDIT_LOG_RETENTION_DAYS` /
-  `AI_EDIT_BACKUP_*` / `PHOTO_PREVIEW_*` / `AI_OLLAMA_NUM_CTX*` /
-  `AI_AGENT_MAX_STEPS` / `AI_CHAT_GPU_PRIORITY*` / `FS_WEBDAV_AUTH_CACHE_SECONDS` /
-  `FS_UPLOAD_TEMP_DIR` / `RAG_FFMPEG_HWACCEL` をすべて含む。
-  既定値はコード側の `unwrap_or(...)` と同じ値にしてある (挙動は変えていない)。
-- **15 件を [`scripts/settings-registry-allow.txt`](../../scripts/settings-registry-allow.txt) に理由付きで登録** —
-  OS / ライブラリ標準 (`HOME` `PATH` `LD_LIBRARY_PATH` `XDG_CACHE_HOME` `HF_HOME`
-  `HUGGINGFACE_HUB_CACHE` `CUDA_VISIBLE_DEVICES`)、テスト専用 (`PE_ICON_*`)、
-  systemd ユニットがサービスごとに値を変えて渡すもの
-  (`AI_WORKER_MODE` `AI_WORKER_SERVICE_PORT` `WHISPER_SERVICE_PORT`)、
-  表にある設定の後方互換エイリアスで実際には読まれないもの
-  (`AI_MCP_SERVERS_JSON` = `AI_MCP_CONFIG_JSON`、
-  `AI_TRANSCRIPTION_MODEL_PATH` = `WHISPER_CPP_MODEL`、
-  `SSSD_LDAP_SEARCH_BASE` = `AUTHENTIK_LDAP_BASE_DN`)。
-
-「表にあるのに誰も読まない」は 5 件ではなく **6 件**あり (シェル側での参照まで見た上で)、
-6 件とも表から削除した:
-
-```
-AI_AGENT_NATIVE_TOOLS            AI_CHAT_IMAGE_INPUT_MODE
-AI_AGENT_STREAM_PROGRESS_TEXT    AI_INDEX_BACKEND_ACTIVITY_CHECK
-AI_AGENT_STREAM_TOKEN_CHARS      SEARXNG_HOST
-```
-
-`SEARXNG_HOST` は SearXNG のバインドが docker-compose 側で `0.0.0.0` 固定のため
-最初から効いていなかった。削除した 6 件は
-[`scripts/setup/load_toml_config.py`](../../scripts/setup/load_toml_config.py) の
-`REMOVED` に入れてあるので、古い TOML に残っていても「未知の設定」ではなく
-理由付きのエラーになる。
-
-静的に解決できない呼び出しは 3 箇所だけ (すべて `native_binaries.rs` の
-`match self { ... => *_ENV }` と、テストの `with_env()`)。名前自体は同ファイルの
-`const *_ENV` から拾えているので、ファイル単位で `@dynamic` に登録してある。
-
 ## 11. FK の子カラムに索引がなく、削除時にフルスキャンする
 
 **場所** [src/stores/migrations/0001_init.sql](apps/backend-rs/src/stores/migrations/0001_init.sql)
@@ -380,12 +335,14 @@ AI_AGENT_STREAM_TOKEN_CHARS      SEARXNG_HOST
 
 対照的に `photo_album_items` には `idx_photo_album_items_asset` がちゃんとある。抜けは意図ではなく漏れに見える。
 
-- 方向: 上記 6 カラムに単純索引を追加。`0001_init.sql` を直接書き換える運用
-  ([stores/db.rs:24-27](apps/backend-rs/src/stores/db.rs#L24-L27))なのでコストは低い。
+- 方向: 上記 6 カラムに単純索引を追加。**ただし `0001_init.sql` の直接書き換えはもう使えない** —
+  [stores/db.rs:24-33](apps/backend-rs/src/stores/db.rs#L24-L33) のとおり、新スキーマを適用済みの
+  DB が既に存在するため 0001 の書き換えは二度と走らない。`0002_rag_index_state.sql` に続く
+  `0003_*.sql` を足して `MIGRATIONS` に 1 行追加する形になる (監査の初版は旧運用のまま書いていた)。
 
 ## 12. ディスク使用量 API が木全体を JSON にして返す
 
-**場所** [src/api/system.rs:597-666](apps/backend-rs/src/api/system.rs#L597-L666) /
+**場所** [src/api/system.rs:601-672](apps/backend-rs/src/api/system.rs#L601-L672) /
 [Dashboard.tsx:553](apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L553)
 
 `calculate_usage_recursive` は VFS ルートから**全ファイルを 1 個ずつ `serde_json::Value` にして
@@ -408,42 +365,9 @@ AI_AGENT_STREAM_TOKEN_CHARS      SEARXNG_HOST
   `StorageTreemap` は既に `others` ノードを扱える)。TTL をポーリング間隔より十分長くし、
   同一 uid の計算中フラグで single-flight にする。クライアント側タイムアウトも実態に合わせる。
 
-## 13. CI がない
-
-`.github/` が存在しない。一方で:
-
-- Rust: `#[test]` / `#[tokio::test]` が **217 個**、34 ファイル
-- フロント: vitest のテストが **22 ファイル / 310 ケース**(テーマ不変条件・ショートカット・
-  i18n キー・KiCad/EAGLE パーサ・ページングなど、回帰を防ぐ意図が明確なもの)
-- clippy: 警告 **156 件** (`--all-targets`。`too_many_arguments` 36、`compiling a regex in a loop` 3 など)
-
-これらを自動で回す仕組みが**どこにもない**。`docs/problem/remaining.md` の「フロントエンド設計」節には
-「退行を止めている機構(消さないこと)」として `styleConventions.test.ts` などが挙げられているが、
-人が手で `pnpm test` を打たない限り実際には何も止めていない。
-
-- 方向: `cargo test` / `cargo clippy -- -D warnings` (まず既存警告を許容して段階導入) /
-  `pnpm test` / `pnpm lint` / `tsc -b` を回す最小のワークフロー 1 本。
-- 併せて: `compiling a regex in a loop` 3 件はそのまま実行時コスト
-  (`Regex::new` がループごとに走る)。`OnceLock` で外に出すだけで直る。
-
-## 14. 死んだコード: `rebuild_worker`
-
-**場所** [src/workers/rebuild_worker.rs:9](apps/backend-rs/src/workers/rebuild_worker.rs#L9)
-
-```rust
-/// NOTE: not started by `main.rs` today (no caller); kept compiling so the
-/// mirror rebuild can be wired up once FUSE writes fan out to every mirror.
-pub fn start_rebuild_worker(...)
-```
-
-コメントは正直だが、結果として **ミラー再同期は動いていない**。
-`docs/problem/remaining.md` の「1. ミラーリング: FUSE / SMB 経由の書き込みが 1 プールにしか行かない ★」
-とセットで、「ミラー構成は書き込みが片系にしか行かず、再同期ワーカーも止まっている」状態。
-機能としてストレージプールのミラーリングを UI に出している以上、これは実装の穴として扱うべき。
-
 ## 15. 認証なし公開経路が、所有者になりすまして内部ハンドラを呼ぶ
 
-**場所** [src/api/shares.rs:1217](apps/backend-rs/src/api/shares.rs#L1217) と、その 12 箇所の呼び出し
+**場所** [src/api/shares.rs:1257](apps/backend-rs/src/api/shares.rs#L1257) と、その 12 箇所の呼び出し
 
 ```rust
 fn make_fake_user_headers(headers, uid) -> HeaderMap {
@@ -456,12 +380,14 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 権限の境界は、呼ぶ前にスコープ検査をしたかどうか**だけ**で決まる。12 箇所のうち 1 箇所が
 検査を忘れれば、共有リンクの閲覧者が作成者の全ファイルにアクセスできる。
 
-[shares.rs:1179-1213](apps/backend-rs/src/api/shares.rs#L1179-L1213) に共通ヘルパを作る努力はされているが、
+[shares.rs:1216-1255](apps/backend-rs/src/api/shares.rs#L1216-L1255) に共通ヘルパを作る努力はされているが、
 すべての呼び出しがそれを通っているわけではない。
 
 - 方向: 「スコープ検査済み」を型で表す(検査を通過した時だけ生成できる `ScopedShare` のような
-  値を要求する)。[remaining.md](remaining.md) 13 の `VisibleInode` extractor 構想と同じ発想で、
-  共有経路にも適用する。
+  値を要求する)。同じ発想の `AuthUid` / `VisibleInode` extractor は 2026-09-13 に
+  [api/util.rs:58](apps/backend-rs/src/api/util.rs#L58) /
+  [:90](apps/backend-rs/src/api/util.rs#L90) へ**実装済み** (旧 remaining.md 13、現在 20 箇所で使用)
+  なので、構想ではなく「共有経路にも同じ型を通す」だけの作業になっている。
 
 ## 16. サービス死活監視が毎リクエスト実プローブする
 
@@ -479,8 +405,8 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 
 ## 17. `get_children` にページングがなく、ストリーム版と二重実装
 
-**場所** [src/api/files.rs:1065](apps/backend-rs/src/api/files.rs#L1065) と
-[:1094](apps/backend-rs/src/api/files.rs#L1094)
+**場所** [src/api/files.rs:1063](apps/backend-rs/src/api/files.rs#L1063) と
+[:1092](apps/backend-rs/src/api/files.rs#L1092)
 
 - `get_children` と `get_children_stream` が、可視性フィルタと `inode_for_response` を含めて
   **ほぼ同一のロジックを 2 回書いている**。片方だけ直すと挙動が割れる。
@@ -496,7 +422,7 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 **場所** [FileDetailsSidebar.tsx:14](apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L14)
 
 `swr` が依存に入っているが、`import useSWR` はこの 1 箇所だけ。
-残り 368 箇所の `useEffect` は手書きの fetch + `useState` で、
+残り 360 箇所の `useEffect` は手書きの fetch + `useState` で、
 重複排除・再検証・キャッシュの方針がコンポーネントごとにばらばら。
 
 `lib/api/client.ts` のリトライ/エラー正規化層は良くできているので、
@@ -509,7 +435,6 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 
 | 場所 | 内容 |
 | --- | --- |
-| [git-update.sh:1](git-update.sh#L1) | シェバンが `#bin/bash` (`!` 欠落)。`#!` でないのでただのコメント。3 行のうち `git add .` 無条件は既出(4-3)だが、シェバン欠落は別の話 |
 | `node_modules/` (リポジトリ直下) | 15MB。**対応する `package.json` がない**。`remark` / `highlight.js` 系の残骸で、どのワークスペースからも参照されていない |
 | `apps/backend-rs/ai_chat_trace.log` | 870KB。9 の産物 |
 | `apps/backend-rs/system_config.db` | **root 所有**で作業ツリーに残っている (7月24日)。`.gitignore` の `*.db` 頼み |
@@ -520,14 +445,16 @@ fn make_fake_user_headers(headers, uid) -> HeaderMap {
 
 ## 20. ai-worker が画像を base64 JSON で受け渡している
 
-**場所** [apps/ai-worker/main.py:35](apps/ai-worker/main.py#L35) (`image_b64: str`) /
-[:222](apps/ai-worker/main.py#L222) / [:262](apps/ai-worker/main.py#L262)
+**場所** [apps/ai-worker/main.py:37](apps/ai-worker/main.py#L37) (`image_b64: str`) /
+[:251](apps/ai-worker/main.py#L251) / [:291](apps/ai-worker/main.py#L291)
 
-OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。
+OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026-09-13 にバッチ入力
+(`images: [...]`) が入ったが、要素ごとに base64 なのは変わっていないので、
+1 リクエストあたりの往復サイズはむしろ増えた。
 
 - base64 で **33% のサイズ増**
 - FastAPI/pydantic が JSON 全体をパースするのでピークメモリは (元サイズ × 約 2.33)
-- デコード結果をまた一時ファイルに書いてから渡している([:97](apps/ai-worker/main.py#L97), [:249](apps/ai-worker/main.py#L249))
+- デコード結果をまた一時ファイルに書いてから渡している([:114](apps/ai-worker/main.py#L114), [:259](apps/ai-worker/main.py#L259))
 
 12MP の写真 1 枚 ≈ 5MB なら 1 リクエストで 17MB 前後を JSON として往復する。
 写真インデックスはバッチで回るので、ここは素直に効く。
@@ -541,23 +468,28 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。
 ## 21. 細かいもの
 
 - **`sortedFiles` が 2 回ソートしている** —
-  [FileExplorer.tsx:2096](apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L2096) で
-  ソートしたあと [:2117](apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L2117) で
+  [FileExplorer.tsx:1832](apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1832) で
+  ソートしたあと [:1853](apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1853) で
   もう一度ソート。JS の sort が安定なので結果は正しいが、意図(「ディレクトリ優先 → 指定キー」)が
   読み取りづらく、比較コストも 2 倍。さらに比較関数の中で `new Date(aVal).getTime()` を
   毎回生成しており、`mtime` ソートは O(n log n) 個の `Date` を確保する。
   → 比較キーを事前計算して 1 回のソートにする。
-- **`std::env::var` が 164 箇所**(既出 3-7)。ただし `physical_storage_acl_bypass_enabled()` のように
+- **`std::env::var` が 167 箇所**(既出 3-7)。ただし `physical_storage_acl_bypass_enabled()` のように
   `OnceLock` でキャッシュしている例もあり、方式が混在している。ホットパス
   (`trace_enabled()` はチャットのイベントごとに呼ばれる)では毎回 `environ` を線形探索して
   `String` を確保している。
-- **`unwrap()` 684 / `expect()` 81。** `lock().unwrap()` は 77 まで減っている
-  (09-10 時点の「196 箇所」は古い)。
-- **ロギングは `eprintln!` 147 + `println!` 70 = 217 に対し `tracing` マクロは 8。**
-  `tracing-subscriber` は依存にあり `rag_index_worker` の `main` で初期化までしているのに、
-  そのワーカー自身も `eprintln!` で書いている。
+- **`unwrap()` 693 / `expect()` 84。** (`lock().unwrap()` は 2026-09-13 の parking_lot 移行で
+  0 になったので、ロック取得起因のパニックはもう無い。残りは大半が `Mutex` 以外。)
+- **`compiling a regex in a loop` 3 件** — [documents.rs:145](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L145) /
+  [:158](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L158) /
+  [:173](apps/backend-rs/src/workers/rag_index_worker/documents.rs#L173)。
+  ZIP エントリ 1 件ごとに `Regex::new` が走るのでそのまま実行時コスト。`OnceLock` で外に出すだけで直る。
+  (`cargo clippy --all-targets` は 2026-09-14 時点で **155 警告**。内訳上位は
+  `too_many_arguments` 39 / `taken reference of right operand` 12 / `collapsible_if` 6。
+  CI では既存警告を潰すまで non-fatal で回している。)
 - **RAG インデックスワーカーが 2 秒間隔で HTTP ポーリング** —
-  [rag_index_worker/mod.rs:512](apps/backend-rs/src/workers/rag_index_worker/mod.rs#L512)。
+  [rag_index_worker/mod.rs:694](apps/backend-rs/src/workers/rag_index_worker/mod.rs#L694) の
+  `IDLE_POLL_SECONDS = 2`(`tasks/claim` を叩く)。
   アイドル時でも 1 日あたり約 43,000 リクエスト。キューは SQLite なので、
   long-poll(サーバー側で数十秒待つ)にすれば同じ応答性でリクエスト数を 2 桁減らせる。
 - **`vite.config.ts` の `define: { 'process.env': {} }`** — 全ソースの `process.env` を
@@ -574,9 +506,15 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。
 
 そのとき「もう解消していた」と判定して落とした項目は remaining.md 末尾の
 「統合時に落とした項目」に理由ごと残してある (B-9 / 7-2 / 3-9 / 3-12 / 3-6 / 4-1)。
-数値が古くなっていただけのもの(`lock().unwrap()` 196 → **77**、
-`eprintln!`/`println!` 392 → **217**、環境変数の直読み 150 → **164**、`any` 202 → **213**)は
+数値が古くなっていただけのもの(`lock().unwrap()` 196 → 77、
+`eprintln!`/`println!` 392 → 217、環境変数の直読み 150 → 164、`any` 202 → 213)は
 統合先で現在値に直した。
+
+**その後 09-13 の修正でさらに動いている** (2026-09-14 実測):
+`lock().unwrap()` **0** (parking_lot へ移行、`8df73bd`)、
+`eprintln!`/`println!` **14** に対し `tracing` マクロ **248** (`35f36b3` で tracing へ一本化。
+残る 14 件はテストの文字列・`pe_icon` のベンチ出力・`logging.rs` の説明コメント)、
+環境変数の直読み **167**。remaining.md 26 の「164 箇所」も同様に古い。
 
 ## 問題ではないと判断したもの
 
@@ -588,7 +526,8 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。
   最大の `capstone.min` 5.1MB も遅延ロードされており、初期チャンクは 848KB。適切。
 - **ai-worker のブロッキング処理** — `asyncio.to_thread` で正しくオフロードされている。
 - **`stores/db.rs` の writer 設計** — `BEGIN IMMEDIATE` 統一と `WRITER_BUSY_TIMEOUT` の
-  根拠がコメントで明示されていて、判断が追える。読み取り接続の共有(3-3)は既出。
+  根拠がコメントで明示されていて、判断が追える。読み取り接続の共有(3-3)は 2026-09-13 に
+  `Database::reader()` の接続プールへ移して解消済み。
 - **スキーマ設計そのもの** — `dir_entries` 単一正・`inode_paths` / `inode_visibility` の
   マテリアライズは筋がよい。11 は索引の漏れであって設計の問題ではない。
 - **`public/emulatorjs` 296MB など** — git 管理外で GitHub Releases 配布
@@ -600,11 +539,16 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。
 
 効果 / 労力比で並べると:
 
-1. **[11] FK 索引 6 本を追加** — `0001_init.sql` に 6 行。効果は人物管理の削除操作に直結。
+1. **[11] FK 索引 6 本を追加** — 新しい `0003_*.sql` に 6 行 (0001 の書き換えはもう走らない)。
+   効果は人物管理の削除操作に直結。
 2. **[1] `inline_pattern` を open 時に解決** — `OpenFile` に 1 フィールド追加。read の DB 往復が消える。
 3. **[9] トレースログの既定 OFF + ハンドル保持 + ローテーション** — 局所的。
 4. **[6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
-5. **[13] 最小 CI** — 以降の退行を止める土台。既存 527 テスト + clippy がそのまま資産になる。
-6. **[3] 写真系の集計を SQL に寄せる** — `/photos/summary` の `COUNT(*)` 化だけでも効果が大きい。
-7. **[2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針(遅延 API / 集計テーブル)を先に決める。
-8. **[4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
+   全ディレクトリが対象なので、作成時の払い出し + 既存ぶんの補填マイグレーションをセットで。
+5. **[3] + [5] 写真系を SQL に寄せる** — `/photos/summary` の `COUNT(*)` 化だけでも効果が大きく、
+   `GET /photos/assets` を隣の `search_photos` と同じ refill ループに揃えるのは同じ場所の作業。
+6. **[2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針(遅延 API / 集計テーブル)を先に決める。
+7. **[4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
+
+CI は既にあるので([ci.yml](.github/workflows/ci.yml))、上の作業はそのまま
+`cargo test` / `pnpm test` / registry 検査に載る。
