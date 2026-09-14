@@ -11,6 +11,21 @@ pub(crate) fn asset_visible(state: &crate::api::ApiState, asset: &PhotoAsset, ui
     }
 }
 
+/// The SQL twin of [`asset_visible`], for the catalog-wide aggregates that
+/// cannot afford one `get_inode()` per row. Resolves the two things the store
+/// layer does not know: whether `uid` is an admin, and whether the
+/// physical-storage ACL bypass is enabled.
+pub(crate) fn asset_visibility_filter(
+    state: &crate::api::ApiState,
+    uid: u32,
+) -> AssetVisibilityFilter {
+    AssetVisibilityFilter {
+        unrestricted: state.is_admin_uid(uid),
+        uid,
+        physical_storage_bypass: crate::api::util::physical_storage_acl_bypass_enabled(),
+    }
+}
+
 pub(crate) fn asset_visible_in_photo_index(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
     asset_visible(state, asset, uid)
         && state

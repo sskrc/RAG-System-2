@@ -111,6 +111,117 @@ pub fn extension_lower(name: &str) -> Option<String> {
         .map(|s| s.to_ascii_lowercase())
 }
 
+/// Types `mime_guess` does not know, or answers wrongly for this app's viewers.
+/// Everything else is left to `mime_guess`.
+///
+/// Kept as the authoritative layer, not a fallback: `mime_guess` maps `.obj` to
+/// `application/x-tgif`, `.stl` to `application/vnd.ms-pki.stl`, `.php` to
+/// `application/x-httpd-php` and `.bat` to `application/x-msdownload`, none of
+/// which is what the 3D and code viewers need.
+fn content_type_override(extension: &str) -> Option<&'static str> {
+    Some(match extension {
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "ogg" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        // Explicitly "do not guess": these are opaque binaries whose types
+        // `mime_guess` may start claiming in a future release.
+        "dsf" | "dsd" | "onnx" | "tflite" | "pdmodel" | "mlmodel" | "mlpackage" => {
+            "application/octet-stream"
+        }
+        "mid" | "midi" => "audio/midi",
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jfif" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "xbm" => "image/x-xbitmap",
+        "xpm" => "image/x-xpixmap",
+        "pdf" => "application/pdf",
+        "txt" | "log" | "php" => "text/plain",
+        "json" => "application/json",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "otf" => "font/otf",
+        "ttf" => "font/ttf",
+        // App-specific types no registry carries.
+        "pmx" | "pmd" => "application/x-mmd-model",
+        "vmd" => "application/x-mmd-vmd",
+        "vpd" => "application/x-mmd-vpd",
+        "sb" | "sb2" | "sb3" => "application/x-scratch",
+        "tlh" | "vbs" | "bat" | "vsh" | "cmd" | "ini" | "htaccess" | "ps1" | "config" | "ahk"
+        | "kt" | "user" | "list" | "cfg" => "text/plain",
+        "pbm" => "image/x-portable-bitmap",
+        "pgm" => "image/x-portable-graymap",
+        "ppm" => "image/x-portable-pixmap",
+        "pnm" => "image/x-portable-anymap",
+        // Unity text assets. Lower-cased here on purpose: the lookup key is
+        // already lower-cased, so the original `physicMaterial` /
+        // `renderTexture` arms could never match.
+        "unity" | "prefab" | "anim" | "controller" | "spriteatlas" | "physicmaterial"
+        | "rendertexture" | "mat" | "asset" | "meta" => "text/plain",
+        "mcmeta" => "application/json",
+        "ttc" | "fon" => "font/collection",
+        "cs" | "asm" => "text/plain",
+        "aac" => "audio/aac",
+        "wma" => "audio/x-ms-wma",
+        "mpg" => "video/mpeg",
+        "mts" | "m2ts" => "video/mp2t",
+        "wmv" => "video/x-ms-wmv",
+        "7z" => "application/x-7z-compressed",
+        "tga" => "image/x-tga",
+        "icns" => "image/x-icns",
+        "dds" => "image/vnd.ms-dds",
+        "hdr" => "image/vnd.radiance",
+        "ktx" | "ktx2" => "image/ktx2",
+        "3ds" => "application/x-3ds",
+        "dae" => "model/vnd.collada+xml",
+        "ply" => "model/ply",
+        "stl" => "model/stl",
+        "obj" => "model/obj",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        "3mf" => "model/3mf",
+        "usdz" => "model/vnd.usdz+zip",
+        "x3d" => "model/x3d+xml",
+        "x3dz" => "model/x3d+binary",
+        "x3dv" => "model/x3d+vrml",
+        "pb" => "application/x-protobuf",
+        "keras" | "h5" => "application/x-hdf5",
+        _ => return None,
+    })
+}
+
+/// The `Content-Type` this app serves `name` as, or `None` when no extension
+/// claims it (so a caller that stores the value can leave it unset).
+///
+/// One table for every route. `/api/fs/files/{uuid}` used to carry its own
+/// 71-arm `match` while WebDAV, share links and published pages went straight
+/// to `mime_guess`, so the same file was served as a previewable type through
+/// one route and `application/octet-stream` through another
+/// (remaining.md W-7).
+pub fn content_type_for_name_opt(name: &str) -> Option<String> {
+    let extension = extension_lower(name)?;
+    if let Some(mime) = content_type_override(&extension) {
+        return Some(mime.to_string());
+    }
+    mime_guess::from_ext(&extension)
+        .first_raw()
+        .map(str::to_string)
+}
+
+/// [`content_type_for_name_opt`] with the HTTP default for an unknown
+/// extension.
+pub fn content_type_for_name(name: &str) -> String {
+    content_type_for_name_opt(name).unwrap_or_else(|| "application/octet-stream".to_string())
+}
+
 fn contains_extension(values: &[&str], extension: &str) -> bool {
     let extension = extension.trim_start_matches('.').to_ascii_lowercase();
     values.contains(&extension.as_str())
@@ -278,5 +389,82 @@ pub fn media_capabilities() -> MediaCapabilities {
             image_extensions: BROWSER_IMAGE_EXTENSIONS.to_vec(),
             video_extensions: BROWSER_VIDEO_EXTENSIONS.to_vec(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app's own answer must win over `mime_guess` wherever the two
+    /// disagree; before the two tables were merged, which one applied depended
+    /// on the route the file was fetched through (remaining.md W-7).
+    #[test]
+    fn overrides_win_over_mime_guess() {
+        for (name, expected) in [
+            ("model.obj", "model/obj"),               // mime_guess: application/x-tgif
+            ("part.stl", "model/stl"),                // vnd.ms-pki.stl
+            ("index.php", "text/plain"),              // application/x-httpd-php
+            ("run.bat", "text/plain"),                // application/x-msdownload
+            ("app.config", "text/plain"),             // application/xml
+            ("scene.3ds", "application/x-3ds"),       // image/x-3ds
+            ("model.pmx", "application/x-mmd-model"), // unknown to mime_guess
+            ("game.sb3", "application/x-scratch"),
+            ("track.dsf", "application/octet-stream"),
+        ] {
+            assert_eq!(content_type_for_name(name), expected, "for {name}");
+        }
+    }
+
+    /// The point of the merge: extensions only `mime_guess` knows now resolve
+    /// on the main file route too, instead of falling to octet-stream.
+    #[test]
+    fn mime_guess_fills_the_gaps() {
+        assert_eq!(content_type_for_name("style.css"), "text/css");
+        assert_eq!(content_type_for_name("notes.md"), "text/markdown");
+        assert_eq!(content_type_for_name("page.html"), "text/html");
+    }
+
+    #[test]
+    fn unknown_and_extensionless_names_fall_back() {
+        assert_eq!(content_type_for_name("blob.zzzz"), "application/octet-stream");
+        assert_eq!(content_type_for_name("README"), "application/octet-stream");
+        assert_eq!(content_type_for_name_opt("blob.zzzz"), None);
+        assert_eq!(content_type_for_name_opt("README"), None);
+    }
+
+    /// Lower-cased lookup: the Unity arms used to be spelled in camelCase and
+    /// so could never match, and an upper-cased name must resolve like any
+    /// other.
+    #[test]
+    fn lookup_is_case_insensitive() {
+        assert_eq!(content_type_for_name("Rock.physicMaterial"), "text/plain");
+        assert_eq!(content_type_for_name("Sky.renderTexture"), "text/plain");
+        assert_eq!(content_type_for_name("PHOTO.JPG"), "image/jpeg");
+    }
+
+    /// `.dds` was spelled `image/vnd-ms.dds`, which is not a valid media type.
+    #[test]
+    fn every_override_is_a_well_formed_media_type() {
+        let extensions = [
+            "mp4", "webm", "ogg", "mp3", "wav", "flac", "dsf", "dsd", "onnx", "tflite", "pdmodel",
+            "mlmodel", "mlpackage", "mid", "midi", "png", "jpg", "jpeg", "jfif", "webp", "gif",
+            "bmp", "svg", "heic", "heif", "xbm", "xpm", "pdf", "txt", "log", "php", "json", "ico",
+            "woff", "woff2", "otf", "ttf", "pmx", "pmd", "vmd", "vpd", "sb", "sb2", "sb3", "tlh",
+            "vbs", "bat", "vsh", "cmd", "ini", "htaccess", "ps1", "config", "ahk", "kt", "user",
+            "list", "cfg", "pbm", "pgm", "ppm", "pnm", "unity", "prefab", "anim", "controller",
+            "spriteatlas", "physicmaterial", "rendertexture", "mat", "asset", "meta", "mcmeta",
+            "ttc", "fon", "cs", "asm", "aac", "wma", "mpg", "mts", "m2ts", "wmv", "7z", "tga",
+            "icns", "dds", "hdr", "ktx", "ktx2", "3ds", "dae", "ply", "stl", "obj", "glb", "gltf",
+            "3mf", "usdz", "x3d", "x3dz", "x3dv", "pb", "keras", "h5",
+        ];
+        for extension in extensions {
+            let mime = content_type_override(extension)
+                .unwrap_or_else(|| panic!("{extension} lost its override"));
+            assert!(
+                mime.parse::<mime_guess::Mime>().is_ok(),
+                "{extension} => {mime} is not a valid media type"
+            );
+        }
     }
 }

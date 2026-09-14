@@ -746,11 +746,9 @@ fn build_public_share_info(
     let mime_type = if inode.kind == crate::common::inode::FileKind::Directory {
         None
     } else {
-        Some(
-            mime_guess::from_path(&inode.name)
-                .first_or_octet_stream()
-                .to_string(),
-        )
+        Some(crate::common::media_types::content_type_for_name(
+            &inode.name,
+        ))
     };
 
     PublicShareInfo {
@@ -3105,11 +3103,9 @@ pub async fn get_public_share_content(
                 let mime_type = if is_dir {
                     None
                 } else {
-                    Some(
-                        mime_guess::from_path(&child.name)
-                            .first_or_octet_stream()
-                            .to_string(),
-                    )
+                    Some(crate::common::media_types::content_type_for_name(
+                        &child.name,
+                    ))
                 };
 
                 children.push(PublicShareInfo {

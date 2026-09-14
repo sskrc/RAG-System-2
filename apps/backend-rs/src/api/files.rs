@@ -654,89 +654,7 @@ pub async fn get_file_content_impl(
 
     let filename = inode.name.clone();
 
-    let mime_type = match filename
-        .split('.')
-        .last()
-        .unwrap_or("")
-        .to_lowercase()
-        .as_str()
-    {
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        "ogg" => "video/ogg",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "flac" => "audio/flac",
-        "dsf" | "dsd" => "application/octet-stream",
-        "mid" | "midi" => "audio/midi",
-        "png" => "image/png",
-        "jpg" | "jpeg" | "jfif" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "bmp" => "image/bmp",
-        "svg" => "image/svg+xml",
-        "heic" => "image/heic",
-        "heif" => "image/heif",
-        "xbm" => "image/x-xbitmap",
-        "xpm" => "image/x-xpixmap",
-        "pdf" => "application/pdf",
-        "txt" => "text/plain",
-        "log" => "text/plain",
-        "php" => "text/plain",
-        "json" => "application/json",
-        "ico" => "image/x-icon",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "otf" => "font/otf",
-        "ttf" => "font/ttf",
-        "pmx" | "pmd" => "application/x-mmd-model",
-        "vmd" => "application/x-mmd-vmd",
-        "vpd" => "application/x-mmd-vpd",
-        "sb" | "sb2" | "sb3" => "application/x-scratch",
-        "tlh" | "vbs" | "bat" | "vsh" | "cmd" | "ini" | "htaccess" | "ps1" | "config" | "ahk"
-        | "kt" | "user" | "list" | "cfg" => "text/plain",
-        "pbm" => "image/x-portable-bitmap",
-        "pgm" => "image/x-portable-graymap",
-        "ppm" => "image/x-portable-pixmap",
-        "pnm" => "image/x-portable-anymap",
-        "unity" | "prefab" | "anim" | "controller" | "spriteatlas" | "physicMaterial"
-        | "renderTexture" | "mat" | "asset" | "meta" => "text/plain",
-        "mcmeta" => "application/json",
-        "ttc" => "font/collection",
-        "fon" => "font/collection",
-        "cs" | "asm" => "text/plain",
-        "aac" => "audio/aac",
-        "wma" => "audio/x-ms-wma",
-        "mpg" => "video/mpeg",
-        "mts" | "m2ts" => "video/mp2t",
-        "wmv" => "video/x-ms-wmv",
-        "7z" => "application/x-7z-compressed",
-        "tga" => "image/x-tga",
-        "icns" => "image/x-icns",
-        "dds" => "image/vnd-ms.dds",
-        "hdr" => "image/vnd.radiance",
-        "ktx" | "ktx2" => "image/ktx2",
-        "3ds" => "application/x-3ds",
-        "dae" => "model/vnd.collada+xml",
-        "ply" => "model/ply",
-        "stl" => "model/stl",
-        "obj" => "model/obj",
-        "glb" => "model/gltf-binary",
-        "gltf" => "model/gltf+json",
-        "3mf" => "model/3mf",
-        "usdz" => "model/vnd.usdz+zip",
-        "x3d" => "model/x3d+xml",
-        "x3dz" => "model/x3d+binary",
-        "x3dv" => "model/x3d+vrml",
-        "onnx" => "application/octet-stream",
-        "tflite" => "application/octet-stream",
-        "pb" => "application/x-protobuf",
-        "pdmodel" => "application/octet-stream",
-        "keras" | "h5" => "application/x-hdf5",
-        "mlmodel" => "application/octet-stream",
-        "mlpackage" => "application/octet-stream",
-        _ => "application/octet-stream",
-    };
+    let mime_type = crate::common::media_types::content_type_for_name(&filename);
 
     let path = state.storage.get_read_path(&uuid).or_else(|| {
         state
@@ -788,7 +706,7 @@ pub async fn get_file_content_impl(
                         }
                         let limited = file.take(content_length);
                         let stream = ReaderStream::new(limited);
-                        let content_type = utf8_content_type(mime_type);
+                        let content_type = utf8_content_type(&mime_type);
                         let mut builder = axum::response::Response::builder()
                             .status(StatusCode::PARTIAL_CONTENT)
                             .header(
@@ -817,7 +735,7 @@ pub async fn get_file_content_impl(
         match File::open(&path).await {
             Ok(file) => {
                 let stream = ReaderStream::new(file);
-                let content_type = utf8_content_type(mime_type);
+                let content_type = utf8_content_type(&mime_type);
                 let mut builder = axum::response::Response::builder()
                     .status(StatusCode::OK)
                     .header("Content-Length", file_size.to_string())
@@ -3011,9 +2929,10 @@ pub async fn get_archive_file_content(
 
     match res {
         Ok(Ok(data)) => {
-            let mime = mime_guess::from_path(target_path_for_mime).first_or_octet_stream();
+            let mime =
+                crate::common::media_types::content_type_for_name(&target_path_for_mime);
             axum::response::Response::builder()
-                .header("Content-Type", mime.to_string())
+                .header("Content-Type", mime)
                 .body(Body::from(data))
                 .unwrap()
                 .into_response()

@@ -623,6 +623,53 @@ impl PhotoStore {
         Ok(assets)
     }
 
+    /// `list_assets_for_index_catalog(uid).filter(visible).count()`, without
+    /// materializing a single row: both the per-user index rules and the
+    /// visibility check run as SQL predicates.
+    ///
+    /// The visibility predicate needs an `inodes` row, so assets owned by
+    /// another `StorageBackend`'s database land in
+    /// [`AssetCatalogCount::foreign`] for the caller to resolve through the
+    /// routing `MetadataStore` (see [`AssetVisibilityFilter`]).
+    pub fn count_assets_for_index_catalog(
+        &self,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<AssetCatalogCount, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = "SELECT COUNT(*) FROM photo_asset_view WHERE 1 = 1".to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        let params_ref = params.iter().map(|p| &**p);
+        let visible: i64 = conn.query_row(&sql, params_from_iter(params_ref), |row| row.get(0))?;
+
+        if visibility.unrestricted {
+            // No visibility predicate was emitted, so the count already
+            // covers the assets whose inode lives in another backend.
+            return Ok(AssetCatalogCount {
+                visible,
+                foreign: Vec::new(),
+            });
+        }
+
+        let mut sql = asset_select_sql(
+            "WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
+        );
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let foreign = stmt
+            .query_map(params_from_iter(params_ref), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(AssetCatalogCount { visible, foreign })
+    }
+
     pub fn list_assets_for_index_catalog(
         &self,
         index_uid: Option<u32>,
@@ -641,6 +688,71 @@ impl PhotoStore {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(assets)
     }
+}
+
+/// The SQL form of `api::util::check_visible` for one user, so catalog-wide
+/// aggregates can filter in the database instead of calling `get_inode()`
+/// (3 queries) per row. The API layer builds it, because it owns admin
+/// resolution and the `FS_PHYSICAL_STORAGE_ACL_BYPASS` switch.
+#[derive(Debug, Clone, Copy)]
+pub struct AssetVisibilityFilter {
+    /// Every asset is visible (admin): no per-inode predicate is emitted.
+    pub unrestricted: bool,
+    pub uid: u32,
+    /// `FS_PHYSICAL_STORAGE_ACL_BYPASS`: inodes whose UUID is purely numeric
+    /// (physical storage) bypass ACLs.
+    pub physical_storage_bypass: bool,
+}
+
+/// Outcome of a catalog-wide count. `visible` is what SQL decided on its own;
+/// `foreign` holds the assets whose inode row is *not* in this database, which
+/// only the routing `MetadataStore` can resolve. `foreign` is always empty for
+/// an unrestricted filter, because then the count needs no inode at all.
+#[derive(Debug, Default)]
+pub struct AssetCatalogCount {
+    pub visible: i64,
+    pub foreign: Vec<PhotoAsset>,
+}
+
+/// SQL twin of `api::util::check_visible`, for photo assets only.
+///
+/// Photo assets are always files, so `check_visible`'s directory-only ghost
+/// traversal branch (`inode_visibility`) cannot apply and is not emitted.
+pub(super) fn append_asset_visibility_filter(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql>>,
+    visibility: AssetVisibilityFilter,
+) {
+    if visibility.unrestricted {
+        return;
+    }
+    // `api::util::is_physical_storage`: a non-empty, purely numeric UUID.
+    let bypass = if visibility.physical_storage_bypass {
+        " OR (i.blob_id IS NOT NULL AND i.blob_id <> '' AND NOT i.blob_id GLOB '*[^0-9]*')"
+    } else {
+        ""
+    };
+    sql.push_str(&format!(
+        r#"
+        AND EXISTS (
+            SELECT 1
+            FROM inodes i
+            WHERE i.ino = photo_asset_view.ino
+              AND (
+                (i.uid = ? AND (i.mode & 256) != 0)
+                OR EXISTS (
+                    SELECT 1 FROM acls ac
+                    WHERE ac.ino = i.ino
+                      AND ac.principal IN (?, '*')
+                      AND ac.permission = 'read'
+                )
+                {bypass}
+              )
+        )
+        "#
+    ));
+    params.push(Box::new(visibility.uid as i64));
+    params.push(Box::new(visibility.uid.to_string()));
 }
 
 pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [

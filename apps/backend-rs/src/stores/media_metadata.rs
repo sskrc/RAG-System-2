@@ -439,7 +439,7 @@ pub async fn ensure_media_metadata(
     let modified_at = system_time_to_unix(inode.mtime);
     let virtual_path =
         crate::util::get_full_path(metadata_store, inode.id).unwrap_or_else(|_| inode.name.clone());
-    let mime = derive_media_mime(&inode.name, &extension);
+    let mime = derive_media_mime(&inode.name);
 
     let existing = store.get_by_uuid(&file_uuid)?;
     if let Some(existing) = existing.as_ref() {
@@ -932,15 +932,8 @@ fn unix_now() -> i64 {
         .as_secs() as i64
 }
 
-fn derive_media_mime(filename: &str, extension: &str) -> Option<String> {
-    mime_guess::from_path(filename)
-        .first_raw()
-        .map(str::to_string)
-        .or_else(|| match extension {
-            "heic" => Some("image/heic".to_string()),
-            "heif" => Some("image/heif".to_string()),
-            _ => None,
-        })
+fn derive_media_mime(filename: &str) -> Option<String> {
+    crate::common::media_types::content_type_for_name_opt(filename)
 }
 
 fn project_media_metadata(

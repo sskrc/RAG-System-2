@@ -238,19 +238,64 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
     targets
 }
 
+/// Cached probe results, plus the lock that makes a refresh single-flight.
+/// The results do not depend on the caller, so one global entry serves every
+/// dashboard tab: without this, N tabs polling every 15 s sent N x
+/// (service count) real HTTP probes per interval (remaining.md W-16).
+///
+/// A background prober would let the endpoint return without ever waiting, but
+/// it would also probe while nobody is looking; this keeps probing demand-driven.
+#[derive(Default)]
+struct HealthCache {
+    ready: parking_lot::Mutex<Option<(Instant, Vec<ServiceHealth>)>>,
+    probing: tokio::sync::Mutex<()>,
+}
+
+fn health_cache() -> &'static HealthCache {
+    static CACHE: std::sync::OnceLock<HealthCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(HealthCache::default)
+}
+
+/// Below the dashboard's 15 s refresh, so a single tab still sees fresh data
+/// while extra tabs (and extra windows) collapse onto one probe round.
+const HEALTH_CACHE_TTL: Duration = Duration::from_secs(10);
+
 /// GET /api/v1/internal/system/services — health of every backend service.
 pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let targets = probe_targets(&state);
-    let probes = targets
-        .into_iter()
-        .map(|target| run_probe(&state, target));
+    if let Some(services) = cached_health() {
+        return Json(serde_json::json!({ "services": services }));
+    }
+
+    let _probing = health_cache().probing.lock().await;
+    // Another request may have refreshed while we waited for the lock.
+    if let Some(services) = cached_health() {
+        return Json(serde_json::json!({ "services": services }));
+    }
+
+    let services = probe_all(&state).await;
+    *health_cache().ready.lock() = Some((Instant::now(), services.clone()));
+    Json(serde_json::json!({ "services": services }))
+}
+
+fn cached_health() -> Option<Vec<ServiceHealth>> {
+    health_cache()
+        .ready
+        .lock()
+        .as_ref()
+        .filter(|(probed_at, _)| probed_at.elapsed() < HEALTH_CACHE_TTL)
+        .map(|(_, services)| services.clone())
+}
+
+async fn probe_all(state: &ApiState) -> Vec<ServiceHealth> {
+    let targets = probe_targets(state);
+    let probes = targets.into_iter().map(|target| run_probe(state, target));
     let mut services = vec![ServiceHealth {
         id: "core-api".to_string(),
         service: "core-api".to_string(),
         kind: "core",
         group: None,
         url: None,
-        // This handler answering *is* the liveness signal for the core API.
+        // Reaching this code at all *is* the core API's liveness signal.
         status: "operational".to_string(),
         available: true,
         latency_ms: None,
@@ -259,5 +304,5 @@ pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl Into
         busy: None,
     }];
     services.extend(futures::future::join_all(probes).await);
-    Json(serde_json::json!({ "services": services }))
+    services
 }

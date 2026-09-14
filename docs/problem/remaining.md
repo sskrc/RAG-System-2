@@ -33,7 +33,7 @@
 | 節 | 項目 |
 | --- | --- |
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#w-1-fuse-の-read-がチャンクごとに-sqlite-を-3-回引く-★) ★ ・ [W-6](#w-6-get-ハンドラがグローバル書き込みミューテックスを取る) ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
-| [API / データアクセス](#api--データアクセス) | [W-3](#w-3-写真系-8-箇所が全件ロード--rust-側-n1--rust-側集計-★) ★ ・ [W-5](#w-5-get-photosassets-だけlimitoffset-の後に-rust-で可視性フィルタしている) ・ [W-2](#w-2-ディレクトリ一覧がサブディレクトリごとに全部分木を再帰集計する) ・ [W-12](#w-12-ディスク使用量-api-が木全体を-json-にして返す) ・ [W-16](#w-16-サービス死活監視が毎リクエスト実プローブする) ・ [W-17](#w-17-get_children-にページングがなくストリーム版と二重実装) ・ [W-7](#w-7-mime-判定が-2-実装あり経路で-content-type-が変わる) |
+| [API / データアクセス](#api--データアクセス) | [W-3](#-w-3-写真系が全件ロード--rust-側-n1--rust-側集計-★) ★ ・ [W-2](#w-2-ディレクトリ一覧がサブディレクトリごとに全部分木を再帰集計する) ・ [W-17](#w-17-get_children-にページングがなくストリーム版と二重実装) |
 | [セキュリティ](#セキュリティ) | [12](#-12-内部トークン-ai-ノード用と-backend-ワーカー用でトークンが同じ-★-b-1) ★ ・ [W-15](#w-15-認証なし公開経路が所有者になりすまして内部ハンドラを呼ぶ) ・ [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [W-8](#w-8-ai-チャットのプロンプトが日本語固定でi18n-を無視している) ・ [W-20](#w-20-ai-worker-が画像を-base64-json-で受け渡している) ・ [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [26](#-26-環境変数の直接読み取りが-172-箇所-3-7) ・ [W-19](#w-19-リポジトリ・スクリプトの衛生) ・ [W-21](#w-21-細かいもの) |
@@ -176,80 +176,44 @@ acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す
 
 ## API / データアクセス
 
-## W-3. 写真系 8 箇所が「全件ロード + Rust 側 N+1 + Rust 側集計」 ★
-
-**場所** `list_assets_for_index_catalog` の呼び出し 8 箇所 (2026-09-14 再確認) —
-[photos/assets.rs:474](../../apps/backend-rs/src/api/photos/assets.rs#L474) /
-[:513](../../apps/backend-rs/src/api/photos/assets.rs#L513) /
-[photos/places.rs:44](../../apps/backend-rs/src/api/photos/places.rs#L44) /
-[:121](../../apps/backend-rs/src/api/photos/places.rs#L121) /
-[photos/settings.rs:137](../../apps/backend-rs/src/api/photos/settings.rs#L137) /
-[shares.rs:2253](../../apps/backend-rs/src/api/shares.rs#L2253) / [:2437](../../apps/backend-rs/src/api/shares.rs#L2437) /
-[:2463](../../apps/backend-rs/src/api/shares.rs#L2463)
+## [~] W-3. 写真系が「全件ロード + Rust 側 N+1 + Rust 側集計」 ★
 
 `list_assets_for_index_catalog` は **LIMIT なし**で `photo_asset_view` を全件 SELECT する
-([photo_store/assets.rs:626](../../apps/backend-rs/src/stores/photo_store/assets.rs#L626))。
+([photo_store/assets.rs](../../apps/backend-rs/src/stores/photo_store/assets.rs))。
 このビューは 1 行ごとに相関サブクエリを 2 本 (`inode_paths` / `dir_entries`) 持つ
 ([0001_init.sql](../../apps/backend-rs/src/stores/migrations/0001_init.sql))。
 そのうえ呼び出し側は 1 行ごとに `asset_visible()`
 ([photos/visibility.rs:7](../../apps/backend-rs/src/api/photos/visibility.rs#L7)) を回し、
 これが `get_inode()` (= 3 クエリ) と `check_visible()` を引く。`check_visible` は非 admin かつ
 ACL で拾えないディレクトリで `is_visible_via_descendants()` をさらに引く。
-(初版は `asset_index_visible_for_user()` も引くと書いていたが、それを呼ぶのは別関数の
-`asset_visible_in_photo_index()` のほう。)
 
-最悪の例が **`GET /photos/summary`** ([assets.rs:505-521](../../apps/backend-rs/src/api/photos/assets.rs#L505-L521))。
-返り値は `{"asset_count": N}` の整数 1 個だけなのに、
+**済み (2026-09-14)**: 最悪の例だった **`GET /photos/summary`** を SQL の `COUNT(*)` に寄せた。
+整数 1 個を返すために全アセット行を 36 カラム分マテリアライズし、`get_inode` を 1 行ずつ
+引いていた (5 万枚で SQL 約 15 万本) のが 1 クエリになった。
+`check_visible` の SQL 版を
+[`append_asset_visibility_filter`](../../apps/backend-rs/src/stores/photo_store/assets.rs#L721) として
+置き、admin 判定と物理ストレージ ACL バイパスだけを API 層の
+[`asset_visibility_filter`](../../apps/backend-rs/src/api/photos/visibility.rs#L18) から渡す。
+アセットは常にファイルなので `check_visible` のディレクトリ限定分岐 (ghost traversal) は出さない。
+inode 行が別バックエンドの DB にある (= SQL で判定できない) ぶんだけ
+`AssetCatalogCount::foreign` で返し、呼び出し側が従来どおり `MetadataStore` 経由で解決する。
+dev で新旧の一致を確認済み — 所有者 (uid 10004) / admin (0) / 無権限 3 uid の 5 通りで、
+`/photos/summary` と旧経路のまま残っている `/photos/directories` の `/` 件数が一致した。
 
-- 全アセット行を 36 カラム分マテリアライズ (5 万枚なら `String` 数十万個)
-- ビューの相関サブクエリ 10 万回
-- 可視性のために `get_inode` 5 万回 = SQL 15 万本
-
-を毎回やる。`PhotoExplorer` はマウントのたびにこれを呼ぶ
-([PhotoExplorer.tsx:252](../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx#L252))。
-
-カメラ一覧 ([places.rs:44-](../../apps/backend-rs/src/api/photos/places.rs#L44))・撮影地一覧・ディレクトリ
-ツリー ([assets.rs:474-](../../apps/backend-rs/src/api/photos/assets.rs#L474)) も同じ形で、
-**SQL の `GROUP BY` 1 本で済む集計を Rust の `BTreeMap` でやり直している**。
+**残り**: 同じ形の呼び出しが 7 箇所 (2026-09-14 の修正後に再測) —
+[photos/assets.rs:421](../../apps/backend-rs/src/api/photos/assets.rs#L421) (ディレクトリツリー) /
+[photos/places.rs:44](../../apps/backend-rs/src/api/photos/places.rs#L44) (カメラ一覧) /
+[:121](../../apps/backend-rs/src/api/photos/places.rs#L121) (撮影地一覧) /
+[photos/settings.rs:137](../../apps/backend-rs/src/api/photos/settings.rs#L137) /
+[shares.rs:2251](../../apps/backend-rs/src/api/shares.rs#L2251) / [:2435](../../apps/backend-rs/src/api/shares.rs#L2435) /
+[:2461](../../apps/backend-rs/src/api/shares.rs#L2461)。
+いずれも **SQL の `GROUP BY` 1 本で済む集計を Rust の `BTreeMap` でやり直している**。
 `idx_media_metadata_camera` という索引まで用意されているのに使われていない。
 
-- 方向: 件数は `SELECT COUNT(*)`、カメラ/撮影地は `GROUP BY` に寄せる。
-  可視性は Rust の後段フィルタではなく、`inode_visibility` を JOIN した SQL 述語にする
-  (既に `is_visible_via_descendants` が同テーブルを引いており、JOIN 可能な形になっている)。
-
-## W-5. `GET /photos/assets` だけ、LIMIT/OFFSET の後に Rust で可視性フィルタしている
-
-**場所** [api/photos/assets.rs:95-107](../../apps/backend-rs/src/api/photos/assets.rs#L95-L107) (`list_assets`)
-
-```rust
-limit: query.limit.unwrap_or(120),
-offset: query.offset.unwrap_or(0),
-...
-let visible = assets.into_iter().filter(|a| asset_visible(&state, a, uid))...
-```
-
-SQL で 120 件取ってから Rust で可視性を落とす。結果:
-
-- 見えない写真が混ざるユーザーには **1 ページの件数が 120 未満**になり、
-  クライアントが「これ以上ない」と誤判定しうる。
-- OFFSET は可視性フィルタ前の位置なので、**ページ境界で取りこぼし/重複**が起きる。
-- 全部見えないブロックに当たると空配列が返り、実際にはまだ先にデータがある。
-- レスポンス型 `PhotoAssetListResponse` ([photos/mod.rs:90](../../apps/backend-rs/src/api/photos/mod.rs#L90)) に
-  `has_more` / `next_offset` がそもそも無い。
-
-**残っているのはこの 1 経路だけ** — 隣の 2 ハンドラは既に対策済み:
-
-- `search_photos` ([assets.rs:228-278](../../apps/backend-rs/src/api/photos/assets.rs#L228-L278))
-- `get_album` ([albums.rs:88-136](../../apps/backend-rs/src/api/photos/albums.rs#L88-L136))
-
-どちらも `MAX_SCAN_ROWS = 10_000` を上限に DB ページを読み足し、`has_more` を
-「フィルタ後の件数」ではなく「DB が LIMIT いっぱい返したか」で決め、消費した DB オフセットを
-`next_offset` として返している。
-
-- 方向: `list_assets` を上の 2 つと同じ refill ループに揃える。ロジックは既にあるので、
-  3 箇所の共通ヘルパに括り出すのが素直。
-  本筋は可視性を SQL 述語 (`inode_visibility` の JOIN) に入れて LIMIT の前に効かせることだが、
-  それは W-3 と同じ作業になる。
+- 方向: カメラ/撮影地は `GROUP BY` に寄せる。可視性述語は
+  `append_asset_visibility_filter` がもう存在するので、集計クエリに足すだけで済む。
+  ディレクトリツリーは `virtual_path` の集計なので、`inode_paths` を JOIN した
+  `GROUP BY` に落とせる。
 
 ## W-2. ディレクトリ一覧が、サブディレクトリごとに全部分木を再帰集計する
 
@@ -277,47 +241,6 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
   (c) 最低でも ino ごとの TTL 付きキャッシュを置く、のいずれか。
   `inode_visibility` / `inode_paths` で既にマテリアライズ方式を採っているので、(b) が既存設計と整合する。
 
-## W-12. ディスク使用量 API が木全体を JSON にして返す
-
-**場所** [api/system.rs:603-670](../../apps/backend-rs/src/api/system.rs#L603-L670) /
-[Dashboard.tsx:553](../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L553)
-
-`calculate_usage_recursive` は VFS ルートから**全ファイルを 1 個ずつ `serde_json::Value` にして
-木構造ごと返す**。深さ制限も件数制限もない。100 万ファイルなら 100 万ノードの JSON。
-
-さらに時定数が噛み合っていない (3 つとも 2026-09-14 に実測)。
-
-| | 値 |
-| --- | --- |
-| サーバー側キャッシュ TTL (`DISK_USAGE_CACHE_TTL`) | 60 秒 |
-| Dashboard の再取得間隔 (`fetchHeavyStats`) | 60 秒 |
-| クライアント側タイムアウト | **5 秒** |
-
-- ポーリング間隔 = TTL なので、**毎回キャッシュが切れた直後に取りに行く**設計になっている。
-- 大きなツリーでは walk が 5 秒で終わらず、クライアントは必ずタイムアウトする。
-  `spawn_blocking` はキャンセルされないのでサーバーは walk を続け、CPU だけ食う。
-- single-flight がないので、ダッシュボードを複数タブ開くとその数だけ並行して全走査する。
-
-- 方向: 深さ上限 (例: 3) と「上位 N + others」への集約をサーバー側でやる (フロントの
-  `StorageTreemap` は既に `others` ノードを扱える)。TTL をポーリング間隔より十分長くし、
-  同一 uid の計算中フラグで single-flight にする。クライアント側タイムアウトも実態に合わせる。
-
-## W-16. サービス死活監視が毎リクエスト実プローブする
-
-**場所** [api/service_health.rs:241](../../apps/backend-rs/src/api/service_health.rs#L241)
-
-`GET /system/services` は**キャッシュなしで**全登録サービスに実 HTTP プローブを投げる
-(`PROBE_TIMEOUT` = 2 秒、[service_health.rs:16](../../apps/backend-rs/src/api/service_health.rs#L16))。
-Dashboard は `fetchVolatileStats` を **15 秒間隔**でポーリングする
-([Dashboard.tsx:564](../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L564))。
-
-ダッシュボードを N タブ開くと 15 秒ごとに N × サービス数のプローブが飛ぶ。
-1 リクエスト内のプローブは `join_all` で並列なのでリクエスト自体は最長 2 秒だが、
-サービスが落ちていればタブの数だけそれが並ぶ。
-
-- 方向: 5〜10 秒の TTL キャッシュ + single-flight。バックグラウンドで定期プローブし、
-  エンドポイントは最新結果を返すだけにするのが素直。
-
 ## W-17. `get_children` にページングがなく、ストリーム版と二重実装
 
 **場所** [api/files.rs:1063](../../apps/backend-rs/src/api/files.rs#L1063) と
@@ -330,32 +253,6 @@ Dashboard は `fetchVolatileStats` を **15 秒間隔**でポーリングする
   サーバーは全件分の JSON をシリアライズし、W-2 の再帰集計も全ディレクトリ分走る。
 
 - 方向: 共通部分を 1 つのイテレータに括り、SSE 版はそれを流すだけにする。ページング (cursor) を足す。
-
-## W-7. MIME 判定が 2 実装あり、経路で Content-Type が変わる
-
-**場所** [api/files.rs:664-745](../../apps/backend-rs/src/api/files.rs#L664-L745) (手書き `match` **71 腕**)
-vs `mime_guess` を使う 9 箇所
-([webdav.rs:1161](../../apps/backend-rs/src/api/webdav.rs#L1161),
-[:1254](../../apps/backend-rs/src/api/webdav.rs#L1254),
-[shares.rs:750](../../apps/backend-rs/src/api/shares.rs#L750),
-[:3109](../../apps/backend-rs/src/api/shares.rs#L3109),
-[pages.rs:344](../../apps/backend-rs/src/api/pages.rs#L344),
-[:427](../../apps/backend-rs/src/api/pages.rs#L427),
-[files.rs:3014](../../apps/backend-rs/src/api/files.rs#L3014),
-[ai_chat/fs_helpers.rs:946](../../apps/backend-rs/src/ai_chat/fs_helpers.rs#L946),
-[stores/media_metadata.rs:936](../../apps/backend-rs/src/stores/media_metadata.rs#L936))
-
-`mime_guess` は依存に入っているのに、**メインのファイル配信 `/api/fs/files/{uuid}` だけが
-手書きテーブルを使う**。したがって同じファイルでも
-
-- Web UI 経由 → 手書きテーブルの判定
-- WebDAV / 共有リンク / 公開ページ経由 → `mime_guess` の判定
-
-で `Content-Type` が変わる。手書き側にない拡張子は `application/octet-stream` になるため、
-「Web UI ではプレビューできないが共有リンクでは開ける (逆も)」という再現しにくい差が出る。
-
-- 方向: `mime_guess` に一本化し、手書きテーブルは `mime_guess` が外す既知の例外
-  (`.pmx` → `application/x-mmd-model` のような独自型) だけを上書きする薄い層に縮める。
 
 ---
 
@@ -984,16 +881,22 @@ cd / && rm -rf /mnt/rag/_t
 
 ## 着手順の提案
 
-効果 / 労力比で並べると:
+2026-09-14 に効果 / 労力比の上位 (旧 3 の `/photos/summary`・旧 4 の W-12・W-16・W-5・W-7) を
+片付けたので、残りを並べ直したもの。
 
 1. **[W-1] `inline_pattern` を open 時に解決** — `OpenFile` に 1 フィールド追加。read の DB 往復が消える。
 2. **[W-6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
    FUSE `mkdir` だけが振っていないので、`mkdir` 側の払い出し + 既存ぶんの補填マイグレーションをセットで。
    これを先にやると 4 の計測 (`database.writer_wait`) がきれいになる。
-3. **[W-3] + [W-5] 写真系を SQL に寄せる** — `/photos/summary` の `COUNT(*)` 化だけでも効果が大きく、
-   `GET /photos/assets` を隣の `search_photos` と同じ refill ループに揃えるのは同じ場所の作業。
-4. **[W-12] ディスク使用量 API** — 深さ上限 + single-flight。現状クライアントは必ずタイムアウトする。
+3. **[W-15] 共有経路に `ScopedShare` 相当を通す** — `make_fake_user_headers` の 11 箇所のうち
+   共通ヘルパを通るのは 1 箇所だけで、1 箇所の検査忘れが全ファイル露出になる。
+   `AuthUid` / `VisibleInode` は実装済みだが `AuthUid` は使用 0 箇所なので、まず普及させる作業。
+4. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
+   可視性述語 (`append_asset_visibility_filter`) は `/photos/summary` の対応で用意できたので、
+   残りは集計クエリを書く作業。
 5. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
+   W-12 の対応でディスク使用量 API は深さ上限 + single-flight になったが、
+   **キャッシュが切れたときの全走査そのものは残っている**ので、集計テーブルを選ぶならここも一緒に直る。
 6. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
 CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
@@ -1038,6 +941,12 @@ CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作�
 | 5 / 8 ほか | 各所の行番号リンク | `persist_media_transcription` 853→847、`get_transcription_by_uuid` 261→252、`unit_embedding_text` 27→36、`rag_search.rs` 0.18 が 1082→1103 など更新 |
 
 ### 変わっていなかったことを確認したもの
+
+> この節は 2026-09-14 の**統合時点**の実測値である。同日の修正でこのうち
+> `list_assets_for_index_catalog` の呼び出し (8 → 7)・ディスク使用量の時定数
+> (TTL 300s / ポーリング 120s / タイムアウト 120s)・`/system/services` のキャッシュ
+> (TTL 10s + single-flight) は変わった。W-3 / W-12 / W-16 の記述を参照のこと
+> (W-12・W-16 は解決したので本文からは消えている)。
 
 `clippy --all-targets` **152 警告** (内訳 `too_many_arguments` 39 / `taken reference` 12 /
 `collapsible_if` 6、`regex in a loop` 0) ・ `lock().unwrap()` **0** ・ `tracing` マクロ **248** ・

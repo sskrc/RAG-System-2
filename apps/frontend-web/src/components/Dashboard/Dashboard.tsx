@@ -550,7 +550,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchHeavyStats = async () => {
             try {
-                const diskResp = await apiClient.get(api.fs('system/disk-usage'), { timeout: 5000 });
+                // The server walks every inode the user can see. A cold cache
+                // takes far longer than the 5 s this used to allow, and the
+                // walk is not cancelled when we give up, so a short timeout
+                // just burned CPU and never produced a tree. The server's
+                // cache outlives this poll interval, so one slow first call
+                // makes every later one instant.
+                const diskResp = await apiClient.get(api.fs('system/disk-usage'), { timeout: 120000 });
                 setDiskUsage(diskResp.data);
             } catch (e) {
                 console.error('Disk usage fetch failed:', e);
@@ -562,7 +568,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         fetchHeavyStats();
 
         const volatileInterval = setInterval(fetchVolatileStats, 15000); // 15s for service status/RAM
-        const heavyInterval = setInterval(fetchHeavyStats, 60000);     // 60s for disk tree
+        // Below the server's disk-usage cache TTL (300s), so a poll is served
+        // from cache rather than triggering a fresh walk every time.
+        const heavyInterval = setInterval(fetchHeavyStats, 120000);
 
         return () => {
             clearInterval(volatileInterval);

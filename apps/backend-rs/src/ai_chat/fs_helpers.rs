@@ -943,10 +943,11 @@ pub(super) async fn analyze_original_file(
     let ext = file_ext_lower(&inode.name);
     if image_exts().contains(ext.as_str()) {
         let bytes = fs::read(&path).await.map_err(|e| e.to_string())?;
-        let mime = mime_guess::from_path(&inode.name)
-            .first_raw()
-            .unwrap_or("image/*")
-            .to_string();
+        // Vision models reject application/octet-stream, so an extension
+        // the table does not claim still goes out as a generic image.
+        let mime = crate::common::media_types::content_type_for_name_opt(&inode.name)
+            .filter(|mime| mime.starts_with("image/"))
+            .unwrap_or_else(|| "image/*".to_string());
         if direct_image_input_enabled()
             && bytes.len() <= direct_image_max_bytes()
             && ollama_chat_model_supports_images(state).await

@@ -341,9 +341,8 @@ pub async fn serve_page(
                 if let Ok(Some(child)) = state.metadata.get_inode(child_ino) {
                     if let Some(uuid) = &child.file_uuid {
                         if let Some(path) = state.storage.get_read_path(uuid) {
-                            let mime = mime_guess::from_path(&child.name)
-                                .first_or_octet_stream()
-                                .to_string();
+                            let mime =
+                                crate::common::media_types::content_type_for_name(&child.name);
                             match tokio::fs::read(path).await {
                                 Ok(bytes) => {
                                     return axum::response::Response::builder()
@@ -424,9 +423,8 @@ pub async fn serve_page(
 
     if let Some(uuid) = &current_inode.file_uuid {
         if let Some(path) = state.storage.get_read_path(uuid) {
-            let mime = mime_guess::from_path(&current_inode.name)
-                .first_or_octet_stream()
-                .to_string();
+            let mime =
+                crate::common::media_types::content_type_for_name(&current_inode.name);
             match tokio::fs::read(path).await {
                 Ok(bytes) => {
                     let mut builder = axum::response::Response::builder()

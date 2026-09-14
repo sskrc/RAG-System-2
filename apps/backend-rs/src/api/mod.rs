@@ -388,9 +388,13 @@ pub async fn start_api_server(
             "/api/v1/internal/media-metadata/search",
             post(media_meta::search_media_metadata),
         )
+        // POST only: the GET variant filtered visibility *after* LIMIT/OFFSET,
+        // so pages came back short and page boundaries dropped rows. No client
+        // ever used it — every caller posts the search payload, which pages
+        // correctly (remaining.md W-5).
         .route(
             "/api/v1/internal/photos/assets",
-            get(photos::list_assets).post(photos::search_assets),
+            post(photos::search_assets),
         )
         .route("/api/v1/internal/photos/summary", get(photos::get_summary))
         .route(

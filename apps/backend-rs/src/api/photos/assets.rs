@@ -59,59 +59,6 @@ pub async fn apply_asset_index_result(
     }
 }
 
-pub async fn list_assets(
-    headers: axum::http::HeaderMap,
-    State(state): State<Arc<crate::api::ApiState>>,
-    Query(query): Query<ListAssetsQuery>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let uid = extract_uid(&headers);
-    let assets = match state.photo_store.list_assets(PhotoAssetQuery {
-        media_type: query.media_type,
-        q: query.q,
-        file_uuids: Vec::new(),
-        camera: query.camera,
-        cameras: Vec::new(),
-        camera_match_all: false,
-        place: query.place,
-        places: Vec::new(),
-        place_match_all: false,
-        gps_bounds: None,
-        date_from: query.date_from,
-        date_to: query.date_to,
-        dir_prefixes: query
-            .dir_prefix
-            .map(|value| vec![value])
-            .unwrap_or_default(),
-        person_ids: parse_i64_list(query.person_id),
-        person_match_all: is_match_all(query.person_match.as_deref()),
-        person_id_groups: Vec::new(),
-        cluster_ids: parse_i64_list(query.cluster_id),
-        cluster_keys: parse_string_list(query.cluster_key),
-        album_id: None,
-        album_owner_uid: None,
-        index_uid: Some(uid),
-        limit: query.limit.unwrap_or(120),
-        offset: query.offset.unwrap_or(0),
-    }) {
-        Ok(assets) => assets,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-
-    let visible = assets
-        .into_iter()
-        .filter(|asset| asset_visible(&state, asset, uid))
-        .map(asset_response)
-        .collect::<Vec<_>>();
-    (
-        StatusCode::OK,
-        Json(PhotoAssetListResponse { assets: visible }),
-    )
-        .into_response()
-}
-
 pub async fn get_asset(
     headers: axum::http::HeaderMap,
     Path(asset_id): Path<i64>,
@@ -510,14 +457,25 @@ pub async fn get_summary(
         return response;
     }
     let uid = extract_uid(&headers);
-    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
-        Ok(assets) => assets,
+    // This handler returns one integer, so it counts in SQL. Loading the whole
+    // catalog to `.filter(asset_visible).count()` it in Rust cost 36 columns
+    // per asset plus one `get_inode()` (3 queries) each, on every mount of the
+    // photo explorer (remaining.md W-3).
+    let counted = match state
+        .photo_store
+        .count_assets_for_index_catalog(Some(uid), asset_visibility_filter(&state, uid))
+    {
+        Ok(counted) => counted,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let asset_count = assets
-        .iter()
-        .filter(|asset| asset_visible(&state, asset, uid))
-        .count();
+    // Assets whose inode belongs to another backend cannot be resolved in SQL;
+    // normally there are none.
+    let asset_count = counted.visible.max(0) as usize
+        + counted
+            .foreign
+            .iter()
+            .filter(|asset| asset_visible(&state, asset, uid))
+            .count();
     (StatusCode::OK, Json(PhotoSummaryResponse { asset_count })).into_response()
 }
 
@@ -649,23 +607,6 @@ pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &st
     } else {
         resolved
     }
-}
-
-pub(crate) fn parse_i64_list(value: Option<String>) -> Vec<i64> {
-    value
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|part| part.trim().parse::<i64>().ok())
-        .collect()
-}
-
-pub(crate) fn parse_string_list(value: Option<String>) -> Vec<String> {
-    value
-        .unwrap_or_default()
-        .split(',')
-        .map(|part| part.trim().to_string())
-        .filter(|part| !part.is_empty())
-        .collect()
 }
 
 pub(crate) fn is_match_all(value: Option<&str>) -> bool {

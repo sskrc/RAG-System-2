@@ -1157,11 +1157,9 @@ fn live_properties_for_inode(inode: &Inode) -> Vec<(DavQName, PropertyValue)> {
         ));
         props.push((
             DavQName::dav("getcontenttype"),
-            PropertyValue::Text(
-                mime_guess::from_path(&inode.name)
-                    .first_or_octet_stream()
-                    .to_string(),
-            ),
+            PropertyValue::Text(crate::common::media_types::content_type_for_name(
+                &inode.name,
+            )),
         ));
         props.push((
             DavQName::dav("getlastmodified"),
@@ -1251,9 +1249,7 @@ async fn handle_get(
         Ok(meta) => meta.len(),
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    let content_type = mime_guess::from_path(&inode.name)
-        .first_or_octet_stream()
-        .to_string();
+    let content_type = crate::common::media_types::content_type_for_name(&inode.name);
 
     match parse_range(headers, file_size) {
         Ok(Some((start, end))) => {

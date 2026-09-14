@@ -28,6 +28,7 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
+pub use assets::{AssetCatalogCount, AssetVisibilityFilter};
 pub use places::geocode_cache_key;
 
 
@@ -367,7 +368,7 @@ impl PhotoStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::inode::{Acl, FileKind, Inode};
+    use crate::common::inode::{Acl, FileKind, Inode, Permission};
     use crate::common::metadata::{MetadataStore, ROOT_INODE};
     use crate::stores::media_metadata::{MediaMetadata, MediaMetadataStore};
     use crate::stores::metadata_store_sqlite::SqliteMetadataStore;
@@ -1350,5 +1351,82 @@ mod tests {
             Some(3000),
             Some(4000)
         ));
+    }
+
+    /// `count_assets_for_index_catalog` replaced a Rust-side
+    /// `.filter(check_visible)`, so its SQL predicate has to agree with the
+    /// ACL rules `api::util::check_visible` applies (remaining.md W-3).
+    #[test]
+    fn catalog_count_applies_the_same_acl_rules_as_check_visible() {
+        let fx = fixture();
+        // (ino, owner, mode, acl principal) as the four branches of
+        // `check_visible` plus one that must fail: owner without the read bit.
+        let cases: [(u64, &str, u32, u32, Option<&str>); 5] = [
+            (11, "own.jpg", 1000, 0o644, None),
+            (12, "other.jpg", 2000, 0o600, None),
+            (13, "acl.jpg", 2000, 0o600, Some("1000")),
+            (14, "world.jpg", 2000, 0o600, Some("*")),
+            (15, "write-only.jpg", 1000, 0o200, None),
+        ];
+        for (ino, filename, owner, mode, principal) in cases {
+            fx.seed(test_asset_upsert(&format!("uuid-{ino}"), ino, filename))
+                .unwrap();
+            let mut inode = (*fx.inodes.get_inode(ino).unwrap().unwrap()).clone();
+            inode.owner_uid = owner;
+            inode.mode = mode;
+            if let Some(principal) = principal {
+                inode
+                    .acl
+                    .entries
+                    .insert(principal.to_string(), vec![Permission::Read]);
+            }
+            fx.inodes.save_inode(Arc::new(inode)).unwrap();
+        }
+
+        let restricted = AssetVisibilityFilter {
+            unrestricted: false,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+        let counted = fx
+            .store
+            .count_assets_for_index_catalog(Some(1000), restricted)
+            .unwrap();
+        // own.jpg (owner + read bit), acl.jpg (uid entry), world.jpg ("*").
+        assert_eq!(counted.visible, 3);
+        assert!(counted.foreign.is_empty());
+
+        // Admin: no predicate at all, so every row counts.
+        let counted = fx
+            .store
+            .count_assets_for_index_catalog(
+                Some(1000),
+                AssetVisibilityFilter {
+                    unrestricted: true,
+                    ..restricted
+                },
+            )
+            .unwrap();
+        assert_eq!(counted.visible, 5);
+        assert!(counted.foreign.is_empty());
+
+        // An asset whose inode belongs to another backend has no `inodes` row,
+        // so SQL cannot decide it: it must come back for the caller to resolve.
+        fx.store
+            .upsert_asset(test_asset_upsert("uuid-foreign", 21, "foreign.jpg"))
+            .unwrap();
+        let counted = fx
+            .store
+            .count_assets_for_index_catalog(Some(1000), restricted)
+            .unwrap();
+        assert_eq!(counted.visible, 3);
+        assert_eq!(
+            counted
+                .foreign
+                .iter()
+                .map(|asset| asset.file_uuid.as_str())
+                .collect::<Vec<_>>(),
+            vec!["uuid-foreign"]
+        );
     }
 }

@@ -586,38 +586,85 @@ fn should_skip_response_header(name: &header::HeaderName) -> bool {
         || name == &header::X_FRAME_OPTIONS
 }
 
-/// Per-uid cache of the disk-usage tree. The walk touches every inode the user
-/// can see, so it is both slow and pure CPU; recomputing it on every dashboard
-/// refresh would stall the runtime for large trees.
-fn disk_usage_cache(
-) -> &'static std::sync::Mutex<std::collections::HashMap<u32, (std::time::Instant, serde_json::Value)>>
-{
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<u32, (std::time::Instant, serde_json::Value)>>,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+/// Serialized disk-usage tree per uid, plus the per-uid lock that makes the
+/// walk single-flight. The walk touches every inode the user can see, so it is
+/// slow and pure CPU: without the lock, N dashboard tabs started N identical
+/// full-tree walks, and `spawn_blocking` does not cancel when the client gives
+/// up (remaining.md W-12).
+#[derive(Default)]
+struct DiskUsageCache {
+    ready: parking_lot::Mutex<std::collections::HashMap<u32, (std::time::Instant, Bytes)>>,
+    walks: parking_lot::Mutex<std::collections::HashMap<u32, Arc<tokio::sync::Mutex<()>>>>,
 }
 
-const DISK_USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+impl DiskUsageCache {
+    fn fresh(&self, uid: u32) -> Option<Bytes> {
+        let ready = self.ready.lock();
+        ready
+            .get(&uid)
+            .filter(|(computed_at, _)| computed_at.elapsed() < DISK_USAGE_CACHE_TTL)
+            .map(|(_, body)| body.clone())
+    }
+
+    /// The lock a walk for `uid` must hold. Shared, so a second request waits
+    /// for the first walk instead of starting its own.
+    fn walk_lock(&self, uid: u32) -> Arc<tokio::sync::Mutex<()>> {
+        self.walks.lock().entry(uid).or_default().clone()
+    }
+
+    fn store(&self, uid: u32, body: Bytes) {
+        let mut ready = self.ready.lock();
+        ready.retain(|_, (computed_at, _)| computed_at.elapsed() < DISK_USAGE_CACHE_TTL);
+        ready.insert(uid, (std::time::Instant::now(), body));
+        drop(ready);
+        // Drop the locks nobody is waiting on, so the map does not grow with
+        // every uid that ever loaded the dashboard.
+        self.walks
+            .lock()
+            .retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+}
+
+fn disk_usage_cache() -> &'static DiskUsageCache {
+    static CACHE: std::sync::OnceLock<DiskUsageCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(DiskUsageCache::default)
+}
+
+/// Longer than the dashboard's own 60 s refresh, so a poll lands on a warm
+/// cache instead of arriving exactly as the previous entry expires.
+const DISK_USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// How deep the returned tree goes. The treemap nests 5 levels from the node in
+/// view and drills into what it was given; deeper directories still contribute
+/// their full size, they just stop being listed.
+const DISK_USAGE_MAX_DEPTH: usize = 4;
+
+/// Children listed per directory before the rest fold into one `others` node.
+/// The treemap already hides anything under 2 % of its parent, so the long tail
+/// was never rendered — only its total size matters.
+const DISK_USAGE_MAX_CHILDREN: usize = 16;
 
 pub async fn get_disk_usage(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
     let uid = crate::api::util::extract_uid(&headers);
-    if let Ok(cache) = disk_usage_cache().lock() {
-        if let Some((computed_at, value)) = cache.get(&uid) {
-            if computed_at.elapsed() < DISK_USAGE_CACHE_TTL {
-                return Json(value.clone()).into_response();
-            }
-        }
+    if let Some(body) = disk_usage_cache().fresh(uid) {
+        return disk_usage_response(body);
+    }
+
+    let walk_lock = disk_usage_cache().walk_lock(uid);
+    let _walking = walk_lock.lock().await;
+    // Another request may have finished the walk while we waited for the lock.
+    if let Some(body) = disk_usage_cache().fresh(uid) {
+        return disk_usage_response(body);
     }
 
     // The recursive walk is synchronous metadata access; keep it off the
     // async workers.
     let walk_state = state.clone();
     let root_node = match tokio::task::spawn_blocking(move || {
-        calculate_usage_recursive(&walk_state, 1, uid)
+        calculate_usage_recursive(&walk_state, crate::common::metadata::ROOT_INODE, uid, 0)
     })
     .await
     {
@@ -625,50 +672,106 @@ pub async fn get_disk_usage(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
-    if let Ok(mut cache) = disk_usage_cache().lock() {
-        cache.retain(|_, (computed_at, _)| computed_at.elapsed() < DISK_USAGE_CACHE_TTL);
-        cache.insert(uid, (std::time::Instant::now(), root_node.clone()));
-    }
-    Json(root_node).into_response()
+    let body = match serde_json::to_vec(&root_node) {
+        Ok(bytes) => Bytes::from(bytes),
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    disk_usage_cache().store(uid, body.clone());
+    disk_usage_response(body)
 }
 
-fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32) -> serde_json::Value {
-    if let Ok(Some(inode)) = state.metadata.get_inode(ino) {
-        if !crate::api::util::check_visible(state, &inode, uid) {
-            return serde_json::json!({ "name": inode.name, "size": 0, "kind": "denied" });
-        }
+/// The tree is cached pre-serialized, so it is handed out as bytes rather than
+/// re-encoded per request.
+fn disk_usage_response(body: Bytes) -> axum::response::Response {
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body,
+    )
+        .into_response()
+}
 
-        match inode.kind {
-            crate::common::inode::FileKind::Directory => {
-                let mut children = Vec::new();
-                let mut total_size = 0;
-                for entry in state.metadata.readdir(ino).unwrap_or_default() {
-                    let (name, child_ino) = (entry.name, entry.ino);
-                    if name == "." || name == ".." || child_ino == ino {
-                        continue;
-                    }
-                    let child_node = calculate_usage_recursive(state, child_ino, uid);
-                    total_size += child_node["size"].as_u64().unwrap_or(0);
-                    children.push(child_node);
-                }
-                serde_json::json!({
-                    "name": if inode.id == 1 { "/" } else { &inode.name },
-                    "kind": "directory",
-                    "size": total_size,
-                    "children": children
-                })
-            }
-            _ => {
-                serde_json::json!({
-                    "name": inode.name,
-                    "kind": "file",
-                    "size": inode.size
-                })
-            }
+/// One node of the disk-usage tree. A struct rather than a `serde_json::Value`
+/// so the walk does not build a map per inode, and so the depth and child caps
+/// can be applied while walking.
+#[derive(serde::Serialize)]
+struct UsageNode {
+    name: String,
+    kind: &'static str,
+    size: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    children: Vec<UsageNode>,
+}
+
+impl UsageNode {
+    fn leaf(name: String, kind: &'static str, size: u64) -> Self {
+        Self {
+            name,
+            kind,
+            size,
+            children: Vec::new(),
         }
-    } else {
-        serde_json::json!({ "name": "unknown", "size": 0, "kind": "error" })
     }
+}
+
+fn calculate_usage_recursive(state: &ApiState, ino: u64, uid: u32, depth: usize) -> UsageNode {
+    let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
+        return UsageNode::leaf("unknown".to_string(), "error", 0);
+    };
+    if !crate::api::util::check_visible(state, &inode, uid) {
+        return UsageNode::leaf(inode.name.clone(), "denied", 0);
+    }
+    if inode.kind != crate::common::inode::FileKind::Directory {
+        return UsageNode::leaf(inode.name.clone(), "file", inode.size);
+    }
+
+    // At the cap the directory is still walked (its size has to be exact) but
+    // its children are dropped instead of collected.
+    let list_children = depth < DISK_USAGE_MAX_DEPTH;
+    let mut total_size = 0u64;
+    let mut children = Vec::new();
+    for entry in state.metadata.readdir(ino).unwrap_or_default() {
+        let (name, child_ino) = (entry.name, entry.ino);
+        if name == "." || name == ".." || child_ino == ino {
+            continue;
+        }
+        let child_node = calculate_usage_recursive(state, child_ino, uid, depth + 1);
+        total_size += child_node.size;
+        if list_children {
+            children.push(child_node);
+        }
+    }
+    collapse_extra_children(&mut children);
+    UsageNode {
+        name: if inode.id == crate::common::metadata::ROOT_INODE {
+            "/".to_string()
+        } else {
+            inode.name.clone()
+        },
+        kind: "directory",
+        size: total_size,
+        children,
+    }
+}
+
+/// Keep the biggest [`DISK_USAGE_MAX_CHILDREN`] entries and fold the rest into
+/// one `others` node, reusing the `__grouped:<n>` name the treemap already
+/// renders (and translates) for its own client-side grouping.
+fn collapse_extra_children(children: &mut Vec<UsageNode>) {
+    if children.len() <= DISK_USAGE_MAX_CHILDREN {
+        return;
+    }
+    children.sort_unstable_by(|a, b| b.size.cmp(&a.size));
+    let folded = children.split_off(DISK_USAGE_MAX_CHILDREN);
+    let size = folded.iter().map(|node| node.size).sum();
+    children.push(UsageNode::leaf(
+        format!("__grouped:{}", folded.len()),
+        "others",
+        size,
+    ));
 }
 
 fn get_os_info() -> String {
@@ -811,5 +914,35 @@ mod tests {
         assert!(!is_valid_ws_origin("https://example.com"));
         assert!(!is_valid_ws_origin("ws://"));
         assert!(!is_valid_ws_origin("wss://evil.com/\"><script>"));
+    }
+
+    /// The dev tree has no directory wide enough to fold, so the cap is pinned
+    /// here: sizes must survive the collapse, or the treemap's areas lie.
+    #[test]
+    fn extra_children_fold_into_one_others_node_without_losing_size() {
+        let mut children: Vec<UsageNode> = (0..DISK_USAGE_MAX_CHILDREN as u64 + 5)
+            .map(|i| UsageNode::leaf(format!("f{i}"), "file", i + 1))
+            .collect();
+        let total: u64 = children.iter().map(|node| node.size).sum();
+
+        collapse_extra_children(&mut children);
+
+        assert_eq!(children.len(), DISK_USAGE_MAX_CHILDREN + 1);
+        assert_eq!(children.iter().map(|node| node.size).sum::<u64>(), total);
+        let folded = children.last().unwrap();
+        assert_eq!(folded.kind, "others");
+        assert_eq!(folded.name, "__grouped:5");
+        // The five smallest were the ones folded away.
+        assert_eq!(folded.size, 1 + 2 + 3 + 4 + 5);
+    }
+
+    #[test]
+    fn children_at_or_below_the_cap_are_left_alone() {
+        let mut children: Vec<UsageNode> = (0..DISK_USAGE_MAX_CHILDREN as u64)
+            .map(|i| UsageNode::leaf(format!("f{i}"), "file", i + 1))
+            .collect();
+        collapse_extra_children(&mut children);
+        assert_eq!(children.len(), DISK_USAGE_MAX_CHILDREN);
+        assert!(children.iter().all(|node| node.kind == "file"));
     }
 }
