@@ -48,10 +48,24 @@ pub struct OpenedFile {
     pub last_meta_flush: Instant,
     /// `read` / `write` are audited once per handle, not once per chunk.
     pub audited: bool,
+    /// The inode's `inline_pattern` as of this `open`, so `read` / `write` do
+    /// not spend a `get_inode()` (3 SQL queries) per 128 KiB chunk on a check
+    /// that misses for every file with real content (remaining.md W-1).
+    ///
+    /// Fixed for the life of the handle: only `create` ever sets a pattern
+    /// (before any handle exists), and the backend clears it by materializing
+    /// the file when it is opened for write — which is why this is resolved
+    /// *after* `MetadataStore::open`, not from the inode read before it.
+    pub inline_pattern: Option<u8>,
 }
 
 impl OpenedFile {
-    pub fn new(ino: u64, file: Box<dyn crate::storage::backend::BackendFile>, writable: bool) -> Self {
+    pub fn new(
+        ino: u64,
+        file: Box<dyn crate::storage::backend::BackendFile>,
+        writable: bool,
+        inline_pattern: Option<u8>,
+    ) -> Self {
         Self {
             ino,
             file,
@@ -59,6 +73,7 @@ impl OpenedFile {
             pending_size: None,
             last_meta_flush: Instant::now(),
             audited: false,
+            inline_pattern,
         }
     }
 }
@@ -486,6 +501,7 @@ mod tests {
     use super::*;
     use crate::common::audit::AuditLevel;
     use crate::common::inode::{Acl, Permission};
+    use crate::common::metadata::ROOT_INODE;
     use crate::storage::Storage;
     use std::collections::HashMap;
     use std::fs;
@@ -824,5 +840,120 @@ mod tests {
         assert!(!vfs.is_visible(&a_ref, 1002, 1002));
         // ...but cannot write to it.
         assert!(!vfs.check_acl(&a_ref, 1001, Permission::Write));
+    }
+
+    /// `read` / `write` used to spend a `get_inode()` (3 SQL queries) per
+    /// 128 KiB chunk on an `inline_pattern` check that misses for every file
+    /// with real content. The answer now lives on the handle, resolved once
+    /// (remaining.md W-1) — these pin the two halves of that resolution.
+    #[test]
+    fn a_handle_answers_the_inline_pattern_without_touching_the_inode() {
+        let vfs = create_test_vfs();
+        let inline = VirtualFS::new_inode(
+            10,
+            "empty.bin".to_string(),
+            None,
+            FileKind::File,
+            ROOT_INODE,
+            0,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
+            crate::common::inode::StorageMode::Object,
+        );
+        let mut inline = inline;
+        inline.inline_pattern = Some(0);
+        vfs.metadata.save_inode(Arc::new(inline)).unwrap();
+
+        let solid = VirtualFS::new_inode(
+            11,
+            "real.bin".to_string(),
+            Some("uuid-real".to_string()),
+            FileKind::File,
+            ROOT_INODE,
+            4096,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
+            crate::common::inode::StorageMode::Object,
+        );
+        vfs.metadata.save_inode(Arc::new(solid)).unwrap();
+
+        // Handles as `open` would record them: the inline file read-only keeps
+        // its pattern, the same inode opened for write is materialized by the
+        // backend and so carries none.
+        vfs.open_files.lock().insert(
+            1,
+            OpenedFile::new(
+                10,
+                Box::new(crate::storage::backend::NullFile),
+                false,
+                Some(0),
+            ),
+        );
+        vfs.open_files.lock().insert(
+            2,
+            OpenedFile::new(10, Box::new(crate::storage::backend::NullFile), true, None),
+        );
+        vfs.open_files.lock().insert(
+            3,
+            OpenedFile::new(11, Box::new(crate::storage::backend::NullFile), false, None),
+        );
+
+        assert_eq!(vfs.handle_inline_pattern(1, 10), Some(0));
+        assert_eq!(vfs.handle_inline_pattern(2, 10), None);
+        assert_eq!(vfs.handle_inline_pattern(3, 11), None);
+
+        // An unknown handle still answers from the inode, the way this behaved
+        // before the pattern became handle-local.
+        assert_eq!(vfs.handle_inline_pattern(99, 10), Some(0));
+        assert_eq!(vfs.handle_inline_pattern(99, 11), None);
+        // ... including for an inode that does not exist at all.
+        assert_eq!(vfs.handle_inline_pattern(99, 4242), None);
+    }
+
+    #[test]
+    fn open_resolves_the_pattern_after_the_backend_may_have_materialized() {
+        let vfs = create_test_vfs();
+        let mut inline = VirtualFS::new_inode(
+            12,
+            "empty.bin".to_string(),
+            None,
+            FileKind::File,
+            ROOT_INODE,
+            0,
+            0,
+            1000,
+            1000,
+            0o644,
+            0,
+            None,
+            crate::common::inode::StorageMode::Object,
+        );
+        inline.inline_pattern = Some(0);
+        vfs.metadata.save_inode(Arc::new(inline.clone())).unwrap();
+
+        // Still inline in the store: the handle keeps the pattern.
+        assert_eq!(vfs.resolve_open_inline_pattern(12, &inline), Some(0));
+
+        // The backend materialized it during `open` (this is what a write open
+        // does). The pre-open inode still says inline, but the handle must not.
+        let mut materialized = inline.clone();
+        materialized.inline_pattern = None;
+        materialized.file_uuid = Some("uuid-materialized".to_string());
+        vfs.metadata.save_inode(Arc::new(materialized)).unwrap();
+        assert_eq!(vfs.resolve_open_inline_pattern(12, &inline), None);
+
+        // A file that was never inline is answered without reading the store,
+        // which is the whole point: no query on the common path.
+        let mut solid = inline.clone();
+        solid.inline_pattern = None;
+        assert_eq!(vfs.resolve_open_inline_pattern(9999, &solid), None);
     }
 }

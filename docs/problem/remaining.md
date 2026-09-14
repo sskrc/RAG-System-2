@@ -32,7 +32,7 @@
 
 | 節 | 項目 |
 | --- | --- |
-| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#w-1-fuse-の-read-がチャンクごとに-sqlite-を-3-回引く-★) ★ ・ [W-6](#w-6-get-ハンドラがグローバル書き込みミューテックスを取る) ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
+| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [W-6](#w-6-get-ハンドラがグローバル書き込みミューテックスを取る) ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [API / データアクセス](#api--データアクセス) | [W-3](#-w-3-写真系が全件ロード--rust-側-n1--rust-側集計-★) ★ ・ [W-2](#w-2-ディレクトリ一覧がサブディレクトリごとに全部分木を再帰集計する) ・ [W-17](#w-17-get_children-にページングがなくストリーム版と二重実装) |
 | [セキュリティ](#セキュリティ) | [12](#-12-内部トークン-ai-ノード用と-backend-ワーカー用でトークンが同じ-★-b-1) ★ ・ [W-15](#w-15-認証なし公開経路が所有者になりすまして内部ハンドラを呼ぶ) ・ [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [W-8](#w-8-ai-チャットのプロンプトが日本語固定でi18n-を無視している) ・ [W-20](#w-20-ai-worker-が画像を-base64-json-で受け渡している) ・ [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
@@ -57,38 +57,69 @@
 
 ## VFS / ストレージ
 
-## W-1. FUSE の `read()` が、チャンクごとに SQLite を 3 回引く ★
+## [~] W-1. FUSE のメタデータ問い合わせ ★
 
-**場所** [vfs/file.rs:377](../../apps/backend-rs/src/vfs/file.rs#L377) /
-[stores/metadata_store_sqlite.rs:204-305](../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L204-L305)
+**済み (2026-09-14) — `read()` / `write()` のチャンクごとの `get_inode()` を消した**
 
-`VirtualFS::read()` は本体に入る前に必ずこれを実行する。
+`VirtualFS::read()` は本体に入る前に必ず `get_inode(ino)` (= `inodes` + 相関サブクエリ 3 本、
+`acls`、`xattrs` の **3 本の SQL** + `HashMap` と `String` 十数個の確保) を実行し、
+`inline_pattern` を見ていた。FUSE の read は既定 128KB 単位なので 1GB の読み出しで約 8,192 回、
+しかも `inline_pattern` が付くのは「作ったばかりで一度も書かれていない空ファイル」だけなので、
+**実データを持つファイルの読み出しは 100% 空振りする判定のために全チャンクで DB を引いていた**。
+`write()` も同じ形。
 
-```rust
-// Check inline pattern first (Global optimization)
-if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-    if let Some(pattern) = inode.inline_pattern { ... }
-}
-```
+`inline_pattern` を [`OpenedFile`](../../apps/backend-rs/src/vfs/def.rs#L39) に載せ、
+`open` / `create` で 1 回だけ解決するようにした。確定できる根拠:
 
-`get_inode()` は 1 回で **3 本の SQL** を投げる (`inodes` + 相関サブクエリ 3 本、`acls`、`xattrs`)。
-さらに `HashMap` と `String` を十数個確保して `Inode` を組み立て、`Arc` に包む。
+| | |
+| --- | --- |
+| **設定する**のは | `create()` だけ (ハンドルが存在する前) |
+| **消す**のは | `ObjectStorageBackend::materialize()` / `write_file()` だけ |
+| backend の `open()` | 書き込みアクセスなら materialize する = **書き込みハンドルは常に非 inline**。読み取り専用なら `NullFile` を返す |
 
-FUSE の read は既定 128KB 単位なので、**1GB のシーケンシャル読み出し = 約 8,192 回 × 3 = 24,000 本の SQL**。
-(併記していた「読み取り接続が `Mutex` 1 本で直列化される」は 2026-09-13 に解消済み —
-[db.rs:328](../../apps/backend-rs/src/stores/db.rs#L328) の `Database::reader()` が接続プールになった。
-クエリ本数そのものは変わっていない。)
+解決は `MetadataStore::open` の**後**で行う ([`resolve_open_inline_pattern`](../../apps/backend-rs/src/vfs/file.rs#L385))
+— open の前に読んだ inode はまだ materialize 前の値を持つため。
+非 inline だった inode は inline に戻らないので、common path は追加クエリ 0 本。
 
-`inline_pattern` が付くのは [file.rs:251](../../apps/backend-rs/src/vfs/file.rs#L251) の
-「作ったばかりで一度も書かれていない空ファイル」だけ。つまり **実データを持つファイルの読み出しは、
-100% 空振りする判定のために全チャンクで DB を引いている**。
+サイズは**ハンドルに載せていない**。ゼロだけを書く write は materialize せずに
+`inode.size` だけ伸ばすので、inline ファイルの読み出しはサイズのために従来どおり inode を引く
+(inline は空ファイルだけなので頻度が無視できる)。dev で `truncate -s 1M` した inline ファイルが
+1MB のゼロとして読めることを確認済み — サイズをキャッシュしていたらここで 0 バイトになる。
 
-- 方向: `open()` の時点で `inline_pattern` を解決し、`OpenFile` (既に `ino` / `audited` /
-  `pending_size` / `writable` を持つ) に載せる。read 側は `open_files` の参照だけで済む。
-- 併せて: FUSE の属性 TTL が [util.rs:5](../../apps/backend-rs/src/util.rs#L5) で **1 秒**固定。
-  カーネルキャッシュがほぼ効かないので `getattr` / `lookup` も同じ 3 クエリを繰り返す。
-  外部書き込みがない構成では 5〜30 秒に上げるだけでメタデータ問い合わせが桁で減る。
-- inode キャッシュ (LRU) は**どこにも存在しない** (`grep -rn 'lru\|moka\|inode_cache'` が 0 件。2026-09-14 再確認)。
+dev のマウント越しに確認したケース: 3MB の実データの書き戻しと `cp` の一致 / 空ファイル /
+ゼロのみ 64KB (inline のまま) / `truncate` で伸ばした穴 / 追記と再オープン /
+inline から実データへの遷移 / 文書化されている git clone + unlink 300 回の回帰 (`eio=0`、p50 0.6ms)。
+
+**性能は dev では実証できなかった**: 210MB のシーケンシャル読み出しを A/B で 3 巡 (各 9 回) 測って
+best 99/98/110ms → 84/97/97ms、median は重なった。6 並行読み出しでも差はノイズ以下。
+このマシンは inode 数が少なく SQLite が完全に warm で、`prepare_cached` 済みの 3 クエリが
+数 µs しかかからず、読み出し元もページキャッシュに乗っているため。
+**クエリ本数が 0 になること自体はコード上確定している**ので、効くのは inode 数が多くて
+ページが冷える環境・reader プールが API やワーカーと競合している環境である。
+
+**済み (2026-09-14) — 属性 TTL を設定可能にした**
+
+`util.rs` の TTL が **1 秒固定**だったのを `FS_ATTR_TTL_SECONDS` (既定 1、上限 3600) にした
+([`util::ttl()`](../../apps/backend-rs/src/util.rs#L5))。**既定は 1 秒のまま**である:
+FUSE はこのメタデータストアの唯一の書き手ではなく、Web API・WebDAV・SMB・ワーカーが
+直接 inode を書き、そのときカーネルのキャッシュは無効化されない。TTL がマウントとそれらの
+食い違う最大時間を決めているので、「ブラウザで上げたファイルがマウントに出る」は 1 秒の約束である。
+マウントが唯一の書き手である構成でだけ上げられるようにした。
+dev で既定 (ログなし) と `FS_ATTR_TTL_SECONDS=20` (初回 `getattr` で override ログ) を確認済み。
+
+**残り**
+
+- **TTL を既定で上げるには、カーネルキャッシュの能動的な無効化が要る**。
+  `fuser` 0.14 には [`Notifier`](../../apps/backend-rs/src/main.rs#L746) があり
+  (`inval_inode` / `inval_entry` / `delete`)、`mount2` のかわりに `Session::new` +
+  `session.notifier()` で取れる。FsEvent を購読するスレッドから無効化すれば、
+  TTL を 30 秒にしても外部書き込みが即座に見えるようになる。
+  **ただし `inval_entry` はカーネルが該当 dentry のロックを持っている間に呼ぶとデッドロックする**
+  ので、実マウントでの検証とセットでないと入れられない。
+- **inode の LRU キャッシュは依然として不在** (`grep -rn 'lru\|moka\|inode_cache'` が 0 件)。
+  `getattr` / `lookup` は 1 回ごとに 3 クエリのままである。書き込みが
+  `MetadataStore::save_inode` に集約されているので write-through キャッシュは置けるが、
+  `link_child` / `remove_inode` / `rename_entry` / ACL 更新の全経路が無効化を漏らさないことが前提。
 
 ## W-6. GET ハンドラがグローバル書き込みミューテックスを取る
 
@@ -881,23 +912,26 @@ cd / && rm -rf /mnt/rag/_t
 
 ## 着手順の提案
 
-2026-09-14 に効果 / 労力比の上位 (旧 3 の `/photos/summary`・旧 4 の W-12・W-16・W-5・W-7) を
-片付けたので、残りを並べ直したもの。
-
-1. **[W-1] `inline_pattern` を open 時に解決** — `OpenFile` に 1 フィールド追加。read の DB 往復が消える。
-2. **[W-6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
+1. **[W-6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
    FUSE `mkdir` だけが振っていないので、`mkdir` 側の払い出し + 既存ぶんの補填マイグレーションをセットで。
    これを先にやると 4 の計測 (`database.writer_wait`) がきれいになる。
-3. **[W-15] 共有経路に `ScopedShare` 相当を通す** — `make_fake_user_headers` の 11 箇所のうち
+2. **[W-15] 共有経路に `ScopedShare` 相当を通す** — `make_fake_user_headers` の 11 箇所のうち
    共通ヘルパを通るのは 1 箇所だけで、1 箇所の検査忘れが全ファイル露出になる。
    `AuthUid` / `VisibleInode` は実装済みだが `AuthUid` は使用 0 箇所なので、まず普及させる作業。
-4. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
+3. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
    可視性述語 (`append_asset_visibility_filter`) は `/photos/summary` の対応で用意できたので、
    残りは集計クエリを書く作業。
-5. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
+4. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
    W-12 の対応でディスク使用量 API は深さ上限 + single-flight になったが、
    **キャッシュが切れたときの全走査そのものは残っている**ので、集計テーブルを選ぶならここも一緒に直る。
+5. **[W-1 の残り] inode の LRU キャッシュか、カーネルキャッシュの能動的無効化** —
+   前者は全書き込み経路の無効化漏れ、後者は `inval_entry` のデッドロックが論点で、
+   どちらも実マウントでの検証が前提。
 6. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
+
+**2026-09-14 に片付けたもの** (番号は再利用しない): `/photos/summary` の `COUNT(*)` 化 (W-3 の一部)・
+W-12 ディスク使用量 API・W-16 死活監視のキャッシュ・W-5 `GET /photos/assets` の削除・
+W-7 MIME 判定の一本化・W-1 の `read`/`write` のチャンクごとの `get_inode()` と属性 TTL の設定化。
 
 CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。
@@ -945,8 +979,9 @@ CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作�
 > この節は 2026-09-14 の**統合時点**の実測値である。同日の修正でこのうち
 > `list_assets_for_index_catalog` の呼び出し (8 → 7)・ディスク使用量の時定数
 > (TTL 300s / ポーリング 120s / タイムアウト 120s)・`/system/services` のキャッシュ
-> (TTL 10s + single-flight) は変わった。W-3 / W-12 / W-16 の記述を参照のこと
-> (W-12・W-16 は解決したので本文からは消えている)。
+> (TTL 10s + single-flight)・FUSE TTL (1 秒固定 → `FS_ATTR_TTL_SECONDS`、既定 1 秒) は
+> 変わった。W-1 / W-3 / W-12 / W-16 の記述を参照のこと
+> (W-12・W-16 は解決したので本文からは消えている)。inode の LRU キャッシュは依然不在。
 
 `clippy --all-targets` **152 警告** (内訳 `too_many_arguments` 39 / `taken reference` 12 /
 `collapsible_if` 6、`regex in a loop` 0) ・ `lock().unwrap()` **0** ・ `tracing` マクロ **248** ・

@@ -2,7 +2,40 @@ use crate::common::inode::FileKind;
 use fuser::FileType;
 use std::time::Duration;
 
-pub const TTL: Duration = Duration::from_secs(1);
+/// How long the kernel may cache a dentry or an inode's attributes.
+///
+/// The default of 1 second is deliberately short: FUSE is not the only writer
+/// of this metadata store. The Web API, WebDAV, SMB and the workers all edit
+/// inodes directly, and nothing invalidates the kernel's caches when they do,
+/// so the TTL is the only thing that bounds how long the mount can disagree
+/// with them — "a file I just uploaded in the browser shows up in the mount"
+/// is a one-second promise.
+///
+/// Raise it (via `FS_ATTR_TTL_SECONDS`) only where the mount is the sole
+/// writer: `getattr` and `lookup` each cost a `get_inode()` — 3 SQL queries —
+/// so a longer TTL cuts metadata traffic by an order of magnitude for
+/// read-heavy trees (remaining.md W-1).
+pub fn ttl() -> Duration {
+    static TTL: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *TTL.get_or_init(|| {
+        let secs = parse_ttl_seconds(std::env::var("FS_ATTR_TTL_SECONDS").ok().as_deref());
+        if secs != DEFAULT_ATTR_TTL_SECONDS {
+            tracing::info!(seconds = secs, "FUSE attribute/entry TTL overridden");
+        }
+        Duration::from_secs(secs)
+    })
+}
+
+const DEFAULT_ATTR_TTL_SECONDS: u64 = 1;
+
+/// Anything unparseable falls back to the default rather than to "no caching"
+/// or "cache forever": a typo in the env file should not change consistency.
+fn parse_ttl_seconds(raw: Option<&str>) -> u64 {
+    raw.and_then(|raw| raw.trim().parse::<u64>().ok())
+        .unwrap_or(DEFAULT_ATTR_TTL_SECONDS)
+        // A day of stale dentries is never what anyone means.
+        .min(3600)
+}
 
 pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
     match kind {
@@ -107,4 +140,29 @@ pub fn log_structured_error(
     message: &str,
 ) {
     log_event(metadata, "FS", "ERROR", "ERROR", ino, uuid, path, message);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `ttl()` itself caches in a `OnceLock` and reads a process-global env
+    /// var, so the parsing is tested through the pure half.
+    #[test]
+    fn the_attr_ttl_falls_back_to_the_default_unless_it_parses() {
+        assert_eq!(parse_ttl_seconds(None), 1);
+        assert_eq!(parse_ttl_seconds(Some("")), 1);
+        assert_eq!(parse_ttl_seconds(Some("   ")), 1);
+        assert_eq!(parse_ttl_seconds(Some("abc")), 1);
+        assert_eq!(parse_ttl_seconds(Some("-5")), 1);
+        assert_eq!(parse_ttl_seconds(Some("1.5")), 1);
+
+        assert_eq!(parse_ttl_seconds(Some("0")), 0);
+        assert_eq!(parse_ttl_seconds(Some("30")), 30);
+        assert_eq!(parse_ttl_seconds(Some(" 5 ")), 5);
+
+        // Clamped, so a stray big number cannot pin stale dentries for a day.
+        assert_eq!(parse_ttl_seconds(Some("3600")), 3600);
+        assert_eq!(parse_ttl_seconds(Some("86400")), 3600);
+    }
 }

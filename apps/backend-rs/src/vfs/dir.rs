@@ -2,7 +2,7 @@ use crate::common::metadata::MetadataStore;
 use crate::vfs::def::DirEntrySnapshot;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
-use crate::util::TTL;
+use crate::util::ttl;
 use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, Request};
 use libc::{EEXIST, ENOENT, ENOTDIR, ENOTEMPTY};
 use std::ffi::OsStr;
@@ -227,7 +227,7 @@ impl VirtualFS {
                     });
 
                 let attr = Self::file_attr(ino, &inode);
-                reply.entry(&TTL, &attr, 0);
+                reply.entry(&ttl(), &attr, 0);
             } else {
                 reply.error(ENOENT);
             }
