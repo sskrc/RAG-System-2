@@ -60,7 +60,7 @@ static TRACE_SINK: OnceLock<tokio::sync::Mutex<Option<TraceSink>>> = OnceLock::n
 /// Rotation keeps a single previous generation (`<path>.1`), so the trace
 /// occupies at most twice the limit however long the process runs. The audit
 /// found an 870 KB `ai_chat_trace.log` left in the working tree by a default
-/// that was on, relative, and unbounded (whole-repo-audit-2026-09-12.md 9).
+/// that was on, relative, and unbounded (docs/problem/remaining.md W-9).
 async fn append_trace_line(line: &str) {
     let path = trace_log_path();
     let max_bytes = trace_max_bytes();
