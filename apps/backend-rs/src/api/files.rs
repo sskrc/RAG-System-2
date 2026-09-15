@@ -54,33 +54,17 @@ pub struct InodeMetadataResponse {
     pub virtual_path: String,
 }
 
-fn ensure_directory_url_uuid(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Arc<Inode> {
-    if !matches!(&inode_arc.as_ref().kind, FileKind::Directory)
-        || inode_arc.id == crate::common::metadata::ROOT_INODE
-        || inode_arc
-            .file_uuid
-            .as_deref()
-            .map(|uuid| !uuid.trim().is_empty())
-            .unwrap_or(false)
-    {
-        return inode_arc.clone();
-    }
-
-    let mut inode = inode_arc.as_ref().clone();
-    inode.file_uuid = Some(uuid::Uuid::new_v4().to_string());
-    let updated = Arc::new(inode);
-
-    match state.metadata.save_inode(updated.clone()) {
-        Ok(()) => updated,
-        Err(e) => {
-            tracing::error!(ino = inode_arc.id, error = %e, "failed to persist the URL UUID for a directory inode");
-            inode_arc.clone()
-        }
-    }
-}
-
+/// Shape an inode for an API response.
+///
+/// This used to mint a directory's URL UUID here when it had none, which made
+/// every read-only handler take `Database::writer()` — the same single mutex
+/// FUSE writes through — and open a `BEGIN IMMEDIATE` transaction per listed
+/// subdirectory (remaining.md W-6). Directories are given their UUID where
+/// they are created instead: FUSE `mkdir` was the only path that skipped it,
+/// and migration 4 backfilled the ones created before that. The synthetic
+/// mount-point directories of a multi-backend routing store still have none,
+/// exactly as before — they are not persisted anywhere to mint one into.
 pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Inode {
-    let inode_arc = ensure_directory_url_uuid(state, inode_arc);
     let mut inode = inode_arc.as_ref().clone();
     if inode.kind == FileKind::Directory
         && state.metadata.get_storage_mode_ino(inode.id)
@@ -561,6 +545,34 @@ mod acl_update_tests {
         assert!(store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 2));
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
+    }
+
+    /// `inode_for_response` sits on every read handler that returns an inode.
+    /// It used to mint a directory's URL UUID here, so `GET` took
+    /// `Database::writer()` — the same single mutex FUSE writes through — once
+    /// per listed subdirectory (remaining.md W-6). Directories are given their
+    /// UUID where they are created instead, and nothing on this path may write.
+    #[test]
+    fn shaping_an_inode_for_a_response_does_not_write() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/files.rs"),
+        )
+        .unwrap();
+        let start = source
+            .find("pub(crate) fn inode_for_response")
+            .expect("inode_for_response moved");
+        let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
+        assert!(
+            body.contains("inode_arc"),
+            "the function body was not sliced out correctly: {body}"
+        );
+        // Built at runtime so this test's own source does not match.
+        for writer in [format!("save_{}(", "inode"), format!("{}()", "writer")] {
+            assert!(
+                !body.contains(&writer),
+                "inode_for_response must not call {writer}: read handlers would take the write mutex"
+            );
+        }
     }
 }
 

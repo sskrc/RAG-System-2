@@ -32,7 +32,7 @@
 
 | 節 | 項目 |
 | --- | --- |
-| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [W-6](#w-6-get-ハンドラがグローバル書き込みミューテックスを取る) ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
+| [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [API / データアクセス](#api--データアクセス) | [W-3](#-w-3-写真系が全件ロード--rust-側-n1--rust-側集計-★) ★ ・ [W-2](#w-2-ディレクトリ一覧がサブディレクトリごとに全部分木を再帰集計する) ・ [W-17](#w-17-get_children-にページングがなくストリーム版と二重実装) |
 | [セキュリティ](#セキュリティ) | [12](#-12-内部トークン-ai-ノード用と-backend-ワーカー用でトークンが同じ-★-b-1) ★ ・ [W-15](#w-15-認証なし公開経路が所有者になりすまして内部ハンドラを呼ぶ) ・ [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [W-8](#w-8-ai-チャットのプロンプトが日本語固定でi18n-を無視している) ・ [W-20](#w-20-ai-worker-が画像を-base64-json-で受け渡している) ・ [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
@@ -121,45 +121,6 @@ dev で既定 (ログなし) と `FS_ATTR_TTL_SECONDS=20` (初回 `getattr` で 
   `MetadataStore::save_inode` に集約されているので write-through キャッシュは置けるが、
   `link_child` / `remove_inode` / `rename_entry` / ACL 更新の全経路が無効化を漏らさないことが前提。
 
-## W-6. GET ハンドラがグローバル書き込みミューテックスを取る
-
-**場所** [api/files.rs:57-80](../../apps/backend-rs/src/api/files.rs#L57-L80)
-
-```rust
-fn ensure_directory_url_uuid(state, inode_arc) -> Arc<Inode> {
-    ...
-    inode.file_uuid = Some(uuid::Uuid::new_v4().to_string());
-    match state.metadata.save_inode(updated.clone()) { ... }   // ← 書き込み
-}
-```
-
-`inode_for_response()` の冒頭にあるので、**`GET /metadata/:ino/children` などの読み取り API が
-`Database::writer()` を取り、`BEGIN IMMEDIATE` トランザクションを開く**。
-`writer()` は FUSE のメタデータ書き込みと同じ 1 本のミューテックス
-([stores/db.rs:140](../../apps/backend-rs/src/stores/db.rs#L140))。
-
-**2026-09-14 の再確認で範囲を訂正**: 初版は「ディレクトリに URL UUID を振る経路はここ以外に存在しない」と
-書いていたが、これは誤り。`file_uuid` を振らないのは **FUSE の `mkdir` だけ**である。
-
-| ディレクトリ作成経路 | `file_uuid` |
-| --- | --- |
-| FUSE `mkdir` ([vfs/dir.rs:118](../../apps/backend-rs/src/vfs/dir.rs#L118) → `new_inode(.., None, ..)`) | **振らない** |
-| API `POST` ([api/files.rs:2026](../../apps/backend-rs/src/api/files.rs#L2026)) / WebDAV `MKCOL` ([webdav.rs:1496](../../apps/backend-rs/src/api/webdav.rs#L1496)) | 振る (`RoutingMetadataStore::create_directory` → [`ObjectStorageBackend::create_directory`](../../apps/backend-rs/src/storage/object_storage_backend.rs#L523)) |
-| `local_fs` バックエンド | 振る (ino から決定的に導出、[local_fs_backend.rs:200](../../apps/backend-rs/src/storage/local_fs_backend.rs#L200)) |
-
-したがってこの遅延書き込みが効くのは **マウント越しに作られたディレクトリと、スキャンで取り込んだ
-既存データ**である。本プロジェクトはマウント経由の作成が主経路なので、実害は残る:
-
-- **Web UI から初めて開いた一覧表示で、対象サブディレクトリの数だけ書き込みトランザクションが連続する**
-- その間、マウント全体のメタデータ書き込みが writer ミューテックス待ちになる
-- 「読み取り API が書き込む」ので、読み取り専用として扱えない (レプリカ・read-only 運用ができない)
-
-下の [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) は*書き込みハンドラ*を想定しているが、
-実際には読み取りハンドラも writer を取っている。`database.writer_wait` ヒストグラムにはこの払い出しぶんも混ざる。
-
-- 方向: URL 用 UUID の払い出しを FUSE `mkdir` 側 (または `DirectoryCreated` の FsEvent worker) に寄せ、
-  読み取り経路からは外す。既存データの補填は 1 回のマイグレーションか起動時バッチで。
-
 ## [~] 4. 共有 writer の待ちを踏まえた書き込みハンドラの整理
 
 SQLite の書き込み接続を `Database::writer()` の 1 本にしたことで
@@ -178,7 +139,9 @@ acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す
 問題になっていないが、**写真の大量スキャンと同時には測っていない**。
 
 - 検証: 数千枚の写真スキャン中に FUSE の `unlink` p99 と `database.writer_wait` を並べて見る。
-- 先に W-6 を直すと、読み取り由来の writer 取得が消えて計測がきれいになる。
+- **前提だった W-6 (読み取りハンドラが writer を取る) は 2026-09-15 に解消済み**なので、
+  `database.writer_wait` はもう読み取り由来の取得を含まない。dev 実測: ディレクトリ一覧
+  3 回と root の一覧・メタデータ取得で acquisitions の増分は 0。
 
 ## W-4. Google Drive バックエンドがブロッキング HTTP を async ハンドラから叩く
 
@@ -912,26 +875,26 @@ cd / && rm -rf /mnt/rag/_t
 
 ## 着手順の提案
 
-1. **[W-6] URL UUID の払い出しを読み取り経路から外す** — 読み書き競合が 1 つ減る。
-   FUSE `mkdir` だけが振っていないので、`mkdir` 側の払い出し + 既存ぶんの補填マイグレーションをセットで。
-   これを先にやると 4 の計測 (`database.writer_wait`) がきれいになる。
-2. **[W-15] 共有経路に `ScopedShare` 相当を通す** — `make_fake_user_headers` の 11 箇所のうち
+1. **[W-15] 共有経路に `ScopedShare` 相当を通す** — `make_fake_user_headers` の 11 箇所のうち
    共通ヘルパを通るのは 1 箇所だけで、1 箇所の検査忘れが全ファイル露出になる。
    `AuthUid` / `VisibleInode` は実装済みだが `AuthUid` は使用 0 箇所なので、まず普及させる作業。
-3. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
+2. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
    可視性述語 (`append_asset_visibility_filter`) は `/photos/summary` の対応で用意できたので、
    残りは集計クエリを書く作業。
-4. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
+3. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
    W-12 の対応でディスク使用量 API は深さ上限 + single-flight になったが、
    **キャッシュが切れたときの全走査そのものは残っている**ので、集計テーブルを選ぶならここも一緒に直る。
+4. **[4] writer 待ちの実測** — W-6 が片付いて `database.writer_wait` から読み取り由来の
+   取得が消えたので、写真の大量スキャンと FUSE 書き込みを重ねた計測ができる状態になった。
 5. **[W-1 の残り] inode の LRU キャッシュか、カーネルキャッシュの能動的無効化** —
    前者は全書き込み経路の無効化漏れ、後者は `inval_entry` のデッドロックが論点で、
    どちらも実マウントでの検証が前提。
 6. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
-**2026-09-14 に片付けたもの** (番号は再利用しない): `/photos/summary` の `COUNT(*)` 化 (W-3 の一部)・
-W-12 ディスク使用量 API・W-16 死活監視のキャッシュ・W-5 `GET /photos/assets` の削除・
-W-7 MIME 判定の一本化・W-1 の `read`/`write` のチャンクごとの `get_inode()` と属性 TTL の設定化。
+**2026-09-14〜15 に片付けたもの** (番号は再利用しない): `/photos/summary` の `COUNT(*)` 化
+(W-3 の一部)・W-12 ディスク使用量 API・W-16 死活監視のキャッシュ・W-5 `GET /photos/assets` の削除・
+W-7 MIME 判定の一本化・W-1 の `read`/`write` のチャンクごとの `get_inode()` と属性 TTL の設定化・
+W-6 読み取りハンドラの writer 取得。
 
 CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。

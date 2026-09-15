@@ -32,6 +32,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     // databases created by the 2026-09 redesign already exist and hold data.
     (2, include_str!("migrations/0002_rag_index_state.sql")),
     (3, include_str!("migrations/0003_photo_fk_indexes.sql")),
+    (4, include_str!("migrations/0004_directory_url_uuids.sql")),
 ];
 
 /// PRAGMAs applied to every connection (writer and readers alike).
@@ -416,7 +417,7 @@ mod tests {
     /// Bumped by every new migration; the tests assert against it rather than
     /// a literal so adding one does not silently leave them checking the old
     /// version.
-    const LATEST_SCHEMA_VERSION: i32 = 3;
+    const LATEST_SCHEMA_VERSION: i32 = 4;
 
     #[test]
     fn fresh_database_is_migrated_to_latest_version() {
@@ -696,5 +697,84 @@ mod tests {
             Err(DatabaseError::LegacySchema(p)) => assert_eq!(p, path),
             other => panic!("expected LegacySchema, got {other:?}"),
         }
+    }
+
+    /// Migration 4 backfills the URL UUID that `inode_for_response` used to
+    /// mint lazily from a read handler (remaining.md W-6). `file_uuid` lives in
+    /// `inodes.blob_id`, which is UNIQUE and references `blobs`, so the
+    /// backfill has to write both sides with the same value.
+    #[test]
+    fn migration_4_gives_every_directory_but_the_root_a_url_uuid() {
+        let db = Database::open_temp().unwrap();
+        let conn = db.writer();
+        let now = 1_700_000_000i64;
+        let insert = |ino: i64, kind: i64, blob: Option<&str>| {
+            if let Some(blob) = blob {
+                conn.execute(
+                    "INSERT INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
+                    rusqlite::params![blob, now],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO inodes
+                    (ino, kind, mode, uid, gid, size,
+                     atime_ns, mtime_ns, ctime_ns, crtime_ns, blob_id)
+                 VALUES (?1, ?2, 493, 1000, 1000, 0, 0, 0, 0, 0, ?3)",
+                rusqlite::params![ino, kind, blob],
+            )
+            .unwrap();
+        };
+        // The root (created by SqliteMetadataStore, not by a migration, so a
+        // bare database has no row for it), two directories from FUSE `mkdir`
+        // with no UUID, one that already has one, and a file.
+        insert(1, 1, None);
+        insert(10, 1, None);
+        insert(11, 1, None);
+        insert(12, 1, Some("already-assigned"));
+        insert(13, 0, Some("a-file-blob"));
+
+        // Re-run the migration over the simulated pre-4 state.
+        let sql = MIGRATIONS
+            .iter()
+            .find(|(version, _)| *version == 4)
+            .map(|(_, sql)| *sql)
+            .expect("migration 4 is registered");
+        conn.execute_batch(sql).unwrap();
+
+        let blob_of = |ino: i64| -> Option<String> {
+            conn.query_row(
+                "SELECT blob_id FROM inodes WHERE ino = ?1",
+                rusqlite::params![ino],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let a = blob_of(10).expect("directory 10 was backfilled");
+        let b = blob_of(11).expect("directory 11 was backfilled");
+        assert_ne!(a, b, "each directory needs its own UUID (blob_id is UNIQUE)");
+        assert_eq!(a.len(), 36, "UUID v4 text form: {a}");
+        assert_eq!(a.matches('-').count(), 4, "UUID v4 text form: {a}");
+
+        // Untouched: an existing UUID, a file, and the root.
+        assert_eq!(blob_of(12).as_deref(), Some("already-assigned"));
+        assert_eq!(blob_of(13).as_deref(), Some("a-file-blob"));
+        assert_eq!(blob_of(1), None, "the root keeps having no URL UUID");
+
+        // The `blobs` rows exist, or the foreign key would have refused these.
+        for blob in [&a, &b] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM blobs WHERE blob_id = ?1",
+                    rusqlite::params![blob],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "backfilled UUID {blob} has no blobs row");
+        }
+
+        // Idempotent: nothing is left without one, so a re-run assigns nothing.
+        conn.execute_batch(sql).unwrap();
+        assert_eq!(blob_of(10).as_deref(), Some(a.as_str()));
     }
 }

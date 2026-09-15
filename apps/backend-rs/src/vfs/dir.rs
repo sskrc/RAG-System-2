@@ -177,10 +177,16 @@ impl VirtualFS {
             // Create new inode with ACL inheritance
             let parent_acl = Some(parent_inode.acl.clone());
 
+            // The URL UUID is issued here, in the same INSERT as the rest of
+            // the inode. It used to be minted lazily by `inode_for_response`,
+            // which made read-only API calls take the global write mutex
+            // (remaining.md W-6). Every other directory-creating path — the
+            // API, WebDAV MKCOL, the local_fs backend — already assigned one;
+            // `mkdir` was the only one that did not.
             let new_inode = Self::new_inode(
                 ino,
                 name_str.clone(),
-                None,
+                Some(uuid::Uuid::new_v4().to_string()),
                 FileKind::Directory,
                 parent,
                 0,
