@@ -141,7 +141,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
                     <Captions size={18} />
                     <span style={{ fontWeight: 600 }}>{t('preview.subtitle.title', '字幕 / 歌詞')}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
                         {t('preview.subtitle.stats', '{{count}} キュー / {{duration}}', {
                             count: cues.length,
                             duration: formatMediaTime(totalDuration),
@@ -161,7 +161,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
                                 {cue.start != null ? formatMediaTime(cue.start) : '--'}
                                 {cue.end != null && <span style={{ color: 'var(--text-muted)' }}> → {formatMediaTime(cue.end)}</span>}
                             </div>
-                            <div style={{ whiteSpace: 'pre-wrap', fontSize: '14px', lineHeight: 1.6 }}>
+                            <div style={{ whiteSpace: 'pre-wrap', fontSize: '14px', lineHeight: 1.5 }}>
                                 {cue.speaker && <span style={{ color: '#f59e0b', fontWeight: 600, marginRight: '8px' }}>{cue.speaker}:</span>}
                                 {cue.text}
                             </div>

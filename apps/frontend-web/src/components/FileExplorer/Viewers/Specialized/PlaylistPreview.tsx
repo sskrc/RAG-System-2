@@ -141,7 +141,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
 
     if (error) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '13px', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '14px', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{error}</span>
             </div>
@@ -440,7 +440,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
                         <ListMusic size={18} />
                         <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px', flexShrink: 0 }}>
                             {t('preview.playlist.hlsStream', 'HLS ストリーム')}
                         </span>
                     </div>
@@ -466,7 +466,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>
                             {playlist.cueTitle || filename}
                         </span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px', flexShrink: 0 }}>
                             {t('preview.playlist.stats', '{{count}} トラック ({{playable}} 再生可能)', { count: playlist.entries.length, playable: playableCount })}
                         </span>
                     </div>
@@ -480,7 +480,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                     onClick={() => playable && togglePlayback(index)}
                                     className={`ui-dark-row${playable ? '' : ' is-inert'}`}
                                     style={{
-                                        display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 16px',
+                                        display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
                                         borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',
                                         cursor: playable ? 'pointer' : 'default',
                                         '--row-base': isActive ? 'rgba(255,255,255,0.06)' : 'transparent',

@@ -60,7 +60,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             backdropFilter: 'blur(20px)',
                             border: '1px solid var(--border-strong)',
                             borderRadius: '24px',
-                            padding: '10px 16px',
+                            padding: '8px 16px',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '16px',

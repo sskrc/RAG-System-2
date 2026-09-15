@@ -95,7 +95,7 @@ const TgaPreview: React.FC<TgaPreviewProps> = ({ fileUuid, filename, storageMode
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: 'var(--text-muted)',
-                    fontSize: 13
+                    fontSize: 14
                 }}>
                     {t('preview.image.tgaLoading')}
                 </div>

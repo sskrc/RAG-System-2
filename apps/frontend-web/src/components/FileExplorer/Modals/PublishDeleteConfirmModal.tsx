@@ -50,7 +50,7 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                             </div>
 
                             <div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
                                     {t('sidebar.deletePublish') || 'Delete Published Page'}
                                 </h3>
                                 <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -64,7 +64,7 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                                 <button
                                     onClick={onClose}
                                     className="ui-secondary-action"
-                                    style={{ flex: 1, padding: '10px' }}
+                                    style={{ flex: 1, padding: '8px' }}
                                 >
                                     {t('common.cancel')}
                                 </button>
@@ -73,7 +73,7 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                                     className="ui-danger-solid"
                                     style={{
                                         flex: 1,
-                                        padding: '10px',
+                                        padding: '8px',
                                         borderRadius: '8px',
                                         fontSize: '14px',
                                         fontWeight: 500,

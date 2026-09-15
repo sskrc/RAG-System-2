@@ -261,7 +261,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 transform: 'translateX(-50%)',
                 background: 'rgba(0,0,0,0.6)',
                 backdropFilter: 'blur(10px)',
-                borderRadius: '10px',
+                borderRadius: '8px',
                 padding: '4px',
                 display: 'flex',
                 gap: '4px',

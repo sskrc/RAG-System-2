@@ -165,9 +165,9 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                                 {node.type === 'properties' && <Settings size={14} color="#d4d4d4" />}
                                 {node.type === 'subshader' && <Layers size={14} color="#4ec9b0" />}
                                 {node.type === 'pass' && <Code size={14} color="#ce9178" />}
-                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#aaa', textTransform: 'uppercase' }}>{node.type}</span>
+                                <span style={{ fontSize: '12px', fontWeight: 600, color: '#aaa', textTransform: 'uppercase' }}>{node.type}</span>
                             </div>
-                            <div style={{ fontSize: '13px', color: '#fff', wordBreak: 'break-all' }}>{node.label}</div>
+                            <div style={{ fontSize: '14px', color: '#fff', wordBreak: 'break-all' }}>{node.label}</div>
                         </div>
                     ))}
                 </div>

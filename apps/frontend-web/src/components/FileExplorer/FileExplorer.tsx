@@ -2314,7 +2314,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         <div style={{
                             background: 'var(--surface-color)',
                             padding: '24px 40px',
-                            borderRadius: '20px',
+                            borderRadius: '16px',
                             boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -2325,7 +2325,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             <div style={{
                                 width: '64px',
                                 height: '64px',
-                                borderRadius: '32px',
+                                borderRadius: '24px',
                                 background: 'var(--info-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2334,7 +2334,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             }}>
                                 <UploadCloud size={32} />
                             </div>
-                            <span style={{ fontSize: '18px', fontWeight: 600 }}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
+                            <span style={{ fontSize: '20px', fontWeight: 600 }}>{t('explorer.dropToUploadTo', { name: pathStack[pathStack.length - 1].name })}</span>
                         </div>
                     </motion.div>
                 )}
@@ -2386,8 +2386,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                     className="w-full bg-surface"
                                     style={{
                                         border: '1px solid var(--border-color)',
-                                        borderRadius: '10px',
-                                        padding: '10px 12px 10px 38px',
+                                        borderRadius: '8px',
+                                        padding: '8px 12px 8px 40px',
                                         color: 'var(--text-primary)',
                                         fontSize: '14px',
                                     }}
@@ -2553,11 +2553,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 alignItems: 'center',
                                 gap: '6px',
                                 padding: '8px 12px',
-                                borderRadius: '10px',
+                                borderRadius: '8px',
                                 background: 'rgba(30, 30, 46, 0.92)',
                                 border: '1px solid var(--accent-primary)',
                                 color: 'var(--on-solid)',
-                                fontSize: '13px',
+                                fontSize: '14px',
                                 fontWeight: 600,
                                 maxWidth: '200px',
                                 whiteSpace: 'nowrap'

@@ -1383,22 +1383,22 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         zIndex: 4,
                         minWidth: 'min(560px, calc(100% - 24px))',
                         maxWidth: 'calc(100% - 24px)',
-                        borderRadius: '18px',
+                        borderRadius: '16px',
                         border: '1px solid var(--border-color)',
                         background: 'rgba(7, 12, 24, 0.94)',
                         boxShadow: '0 18px 44px rgba(0,0,0,0.42)',
                         color: '#fff',
-                        padding: '12px 14px',
+                        padding: '12px',
                         backdropFilter: 'blur(14px)',
                         pointerEvents: 'auto',
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', justifyContent: 'space-between', marginBottom: '8px' }}>
                         <div style={{
                             minWidth: 0,
                             flex: 1,
                             fontSize: '14px',
-                            lineHeight: 1.45,
+                            lineHeight: 1.5,
                             fontWeight: 600,
                             color: selectedRegion?.kind === 'figure' || selectedRegionText ? '#fff' : 'var(--text-secondary)',
                             whiteSpace: 'pre-wrap',
@@ -1433,13 +1433,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 }}
                                 className="no-preview-zoom"
                                 style={{
-                                    padding: '10px 14px',
+                                    padding: '8px 12px',
                                     borderRadius: '999px',
                                     border: '1px solid var(--border-color)',
                                     background: canCopySelectedRegion ? 'var(--surface-active)' : 'var(--surface-color)',
                                     color: canCopySelectedRegion ? 'white' : 'var(--text-muted)',
                                     cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
-                                    fontSize: '13px',
+                                    fontSize: '14px',
                                     fontWeight: 600,
                                 }}
                             >

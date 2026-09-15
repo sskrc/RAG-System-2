@@ -237,7 +237,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 }}>
                                     <Thumbnail file={selectedFile} size={64} fallbackIconSize={48} />
                                 </div>
-                                <h4 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '4px', wordBreak: 'break-all', userSelect: 'none' }}>{selectedFile.name}</h4>
+                                <h4 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '4px', wordBreak: 'break-all', userSelect: 'none' }}>{selectedFile.name}</h4>
                                 <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>{selectedFile.kind} • {formatSize(selectedFile.size)}</p>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', justifyContent: 'center' }}>
                                     <button
@@ -366,7 +366,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                 </button>
                                                             )}
                                                             {(linkStatus?.inherited_shared || linkStatus?.inherited_published) && (
-                                                                <div style={{ width: '100%', padding: '8px 12px', color: 'var(--text-muted)', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                <div style={{ width: '100%', padding: '8px 12px', color: 'var(--text-muted)', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                                     <Link2 size={14} />
                                                                     {t('sidebar.inheritedSharePublish')}
                                                                 </div>
@@ -381,7 +381,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                <h5 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                <h5 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     {t('sidebar.metadataTitle') || 'Information'}
                                 </h5>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
@@ -511,8 +511,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
                                 if (metadataLoading) {
                                     return (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '12px', padding: '10px' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px', padding: '8px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '12px', padding: '8px' }}>
                                                 <RotateCcw size={14} className="animate-spin" />
                                                 <span>{t('sidebar.loadingMetadata')}</span>
                                             </div>
@@ -523,7 +523,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 if (!hasAny) return null;
 
                                 return (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px', padding: '8px 10px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px', padding: '8px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                                         {title && <MetadataItem icon={<Music size={14} />} label={t('sidebar.richMetadata.title')} value={title} compact variant="row" />}
                                         {artist && <MetadataItem icon={<User size={14} />} label={t('sidebar.richMetadata.artist')} value={artist} compact variant="row" />}
                                         {album && <MetadataItem icon={<Box size={14} />} label={t('sidebar.richMetadata.album')} value={album} compact variant="row" />}
@@ -562,7 +562,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                                         {!isPhysicalStorage && (
                                             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                                <h5 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                                <h5 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                     {t('sidebar.restrictionsTitle') || 'Restrictions'}
                                                 </h5>
                                                 <AclSection file={selectedFile} onEdit={onEditAcl} />
@@ -574,10 +574,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     {/* Web公開リストは表示のみ（作成はモーダルで実施） */}
                                     {allowPublishing && isWebPublishable(selectedFile) && publishedPages && publishedPages.length > 0 && (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                            <h5 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                            <h5 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                 {t('sidebar.webPublished')}
                                             </h5>
-                                            <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '8px', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
+                                            <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
                                                 {publishedPages.map((p: any, idx: number) => {
                                                     const slugShort = (p.slug || '').toString().substring(0, 10).toUpperCase();
                                                     return (
@@ -594,20 +594,20 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                         >
                                                             <div style={{ minWidth: 0 }}>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                                                                    <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
+                                                                    <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
                                                                         {slugShort}
                                                                     </span>
                                                                     {(p.has_password || p.expires_at) && (
                                                                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                                                                             {p.has_password && (
-                                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                                                     <LockIcon size={10} />
                                                                                 </span>
                                                                             )}
                                                                             {p.expires_at && (
                                                                                 <span
                                                                                     title={new Date(p.expires_at * 1000).toLocaleString()}
-                                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
+                                                                                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
                                                                                 >
                                                                                     <Calendar size={10} />
                                                                                     <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
@@ -701,7 +701,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     </div>
                                 </div>
                             </div>
-                            <h4 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '4px' }}>{t('sidebar.itemsSelected', { count: selectedFiles.length })}</h4>
+                            <h4 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '4px' }}>{t('sidebar.itemsSelected', { count: selectedFiles.length })}</h4>
                             <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px' }}>
                                 {t('sidebar.totalSize', { size: formatSize(selectedFiles.reduce((acc, f) => acc + f.size, 0)) })}
                             </p>
@@ -735,7 +735,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '12px' }}>{t('sidebar.selectedItems')}</p>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
                                 {selectedFiles.slice(0, 5).map(f => (
-                                    <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px' }}>
+                                    <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
                                         {/* Needs an explicit height: .thumbnail-image
                                             is height:100%, so against an auto-height
                                             parent the image collapsed to nothing. And

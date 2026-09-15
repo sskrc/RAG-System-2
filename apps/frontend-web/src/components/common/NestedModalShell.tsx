@@ -156,7 +156,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                                 )}
                                 <div style={{ minWidth: 0 }}>
                                     <h3 style={{
-                                        fontSize: '18px',
+                                        fontSize: '20px',
                                         fontWeight: emphasis === 'large' ? 700 : 600,
                                         color: 'var(--text-primary)',
                                         margin: 0,

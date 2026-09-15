@@ -1398,7 +1398,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     <FileIcon file={previewFile} size={24} />
                                 </div>
                                 <div className="full-preview-file-info" style={{ minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
-                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: '18px', fontWeight: 600 }}>{actualFilename}</h3>
+                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: '20px', fontWeight: 600 }}>{actualFilename}</h3>
                                     <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
                                 </div>
                             </div>
@@ -1411,7 +1411,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         style={{
                                             '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
                                             color: saveLoading ? 'var(--text-muted)' : 'var(--on-solid)',
-                                            padding: '8px 16px', fontSize: '13px', fontWeight: 500,
+                                            padding: '8px 16px', fontSize: '14px', fontWeight: 500,
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
                                             boxShadow: isDirty ? '0 0 15px var(--accent-border)' : 'none',
                                             opacity: saveLoading || isDirty ? 1 : 0.78,
@@ -1437,14 +1437,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             ? t('preview.mediaInfo.backToImage', 'Back to image')
                                             : t('preview.mediaInfo.title', 'Info')}
                                         className="ui-secondary-action"
-                                        style={{ padding: '8px 10px', flexShrink: 0 }}
+                                        style={{ padding: '8px', flexShrink: 0 }}
                                     >
                                         {previewSection === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
                                     </button>
                                 )}
                                 {canDownloadContent && (
                                     isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: '8px 20px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
+                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: '8px 20px', fontSize: '14px', fontWeight: 600, borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
                                             <Download size={18} />
                                             {downloadLabel}
                                         </a>
@@ -1459,7 +1459,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 width: '36px',
                                                 height: '36px',
                                                 padding: '0',
-                                                borderRadius: '10px',
+                                                borderRadius: '8px',
                                                 textDecoration: 'none',
                                                 boxShadow: 'none',
                                                 flexShrink: 0,
@@ -1619,7 +1619,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: '10px',
+                                                            borderRadius: '8px',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',
@@ -1647,7 +1647,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: '10px',
+                                                            borderRadius: '8px',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',

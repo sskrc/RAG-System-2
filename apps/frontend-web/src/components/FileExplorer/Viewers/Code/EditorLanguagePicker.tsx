@@ -123,12 +123,12 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                         }}
                         placeholder={t('editorShortcuts.languagePickerPlaceholder', '言語モードを選択（入力で絞り込み）')}
                         style={{
-                            padding: '12px 14px',
+                            padding: '12px',
                             background: 'transparent',
                             border: 'none',
                             borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
                             color: '#f3f4f6',
-                            fontSize: '13px',
+                            fontSize: '14px',
                             // no-outline: autoFocus filter inside an open menu; the menu itself is the focus context
                             outline: 'none',
                         }}
@@ -142,10 +142,10 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     onClick={() => onSelect(language.id)}
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
-                                        padding: '7px 10px', borderRadius: '7px', cursor: 'pointer', textAlign: 'left',
+                                        padding: '6px 8px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left',
                                         border: 'none',
                                         background: index === activeIndex ? 'rgba(59, 130, 246, 0.22)' : 'transparent',
-                                        color: '#e5e7eb', fontSize: '13px',
+                                        color: '#e5e7eb', fontSize: '14px',
                                     }}
                                 >
                                     <span style={{ width: '14px', flex: '0 0 auto' }}>
@@ -154,14 +154,14 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
                                         {language.label}
                                     </span>
-                                    <span style={{ color: '#6b7280', fontFamily: 'var(--font-mono)', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                                    <span style={{ color: '#6b7280', fontFamily: 'var(--font-mono)', fontSize: '12px', whiteSpace: 'nowrap' }}>
                                         {language.extensions}
                                     </span>
                                 </button>
                             </li>
                         ))}
                         {matches.length === 0 && (
-                            <li style={{ padding: '12px', color: '#9ca3af', fontSize: '12.5px' }}>
+                            <li style={{ padding: '12px', color: '#9ca3af', fontSize: '12px' }}>
                                 {t('editorShortcuts.languagePickerEmpty', '一致する言語モードがありません')}
                             </li>
                         )}

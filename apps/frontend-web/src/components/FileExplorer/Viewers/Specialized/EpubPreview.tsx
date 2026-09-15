@@ -637,15 +637,15 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
         <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0b0b10', color: '#fff', overflow: 'hidden' }}>
             {!compact && tocOpen && (
                 <aside style={{ width: '280px', flexShrink: 0, borderRight: '1px solid rgba(255,255,255,0.1)', background: '#111827', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                    <div style={{ padding: '18px 18px 14px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: '10px' }}>
+                    <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: '8px' }}>
                             <BookOpen size={18} />
-                            <span style={{ fontSize: '13px', fontWeight: 700 }}>{t('preview.epub.book', 'EPUB')}</span>
+                            <span style={{ fontSize: '14px', fontWeight: 700 }}>{t('preview.epub.book', 'EPUB')}</span>
                         </div>
-                        <h3 style={{ margin: 0, fontSize: '15px', lineHeight: 1.35, wordBreak: 'break-word' }}>{book.title || filename}</h3>
+                        <h3 style={{ margin: 0, fontSize: '16px', lineHeight: 1.2, wordBreak: 'break-word' }}>{book.title || filename}</h3>
                         {book.creator && <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', fontSize: '12px' }}>{book.creator}</p>}
                     </div>
-                    <div style={{ overflowY: 'auto', padding: '10px', flex: 1 }}>
+                    <div style={{ overflowY: 'auto', padding: '8px', flex: 1 }}>
                         {(book.toc.length ? book.toc : book.chapters.map((chapter, index) => ({
                             label: chapter.label,
                             href: chapter.href,
@@ -666,14 +666,14 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                                         width: '100%',
                                         textAlign: 'left',
                                         border: 'none',
-                                        borderRadius: '6px',
+                                        borderRadius: '4px',
                                         padding: `9px 10px 9px ${10 + item.depth * 16}px`,
                                         marginBottom: '2px',
                                         background: active ? 'rgba(99,102,241,0.22)' : 'transparent',
                                         color: active ? '#fff' : '#cbd5e1',
                                         cursor: 'pointer',
-                                        fontSize: '13px',
-                                        lineHeight: 1.35
+                                        fontSize: '14px',
+                                        lineHeight: 1.2
                                     }}
                                 >
                                     {item.label}
@@ -686,12 +686,12 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
 
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                 <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: compact ? '0 10px' : '0 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#0f172a' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         {!compact && (
                             <button
                                 onClick={() => setTocOpen((open) => !open)}
                                 title={t('preview.epub.toggleToc', '目次を表示/非表示')}
-                                style={{ width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', background: 'rgba(255,255,255,0.05)', color: '#fff', cursor: 'pointer' }}
+                                style={{ width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', color: '#fff', cursor: 'pointer' }}
                             >
                                 <List size={16} />
                             </button>
@@ -701,7 +701,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                                 {activeChapter?.label || book.title || filename}
                             </div>
                             {!compact && (
-                                <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                                <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                                     {t('preview.epub.chapterPosition', '{{current}} / {{total}}', { current: chapterIndex + 1, total: book.chapters.length })}
                                 </div>
                             )}
@@ -711,7 +711,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => goToChapter(chapterIndex - 1)}
                             disabled={!canGoPrev}
-                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', background: canGoPrev ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoPrev ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoPrev ? 'pointer' : 'not-allowed' }}
+                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '4px', background: canGoPrev ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoPrev ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoPrev ? 'pointer' : 'not-allowed' }}
                             title={t('preview.epub.previous', '前の章')}
                         >
                             <ChevronLeft size={18} />
@@ -719,7 +719,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         <button
                             onClick={() => goToChapter(chapterIndex + 1)}
                             disabled={!canGoNext}
-                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', background: canGoNext ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoNext ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoNext ? 'pointer' : 'not-allowed' }}
+                            style={{ width: compact ? 30 : 36, height: compact ? 30 : 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '4px', background: canGoNext ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)', color: canGoNext ? '#fff' : 'rgba(255,255,255,0.32)', cursor: canGoNext ? 'pointer' : 'not-allowed' }}
                             title={t('preview.epub.next', '次の章')}
                         >
                             <ChevronRight size={18} />
@@ -729,7 +729,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
 
                 <div style={{ position: 'relative', flex: 1, minHeight: 0, background: '#e5e7eb' }}>
                     {chapterLoading && (
-                        <div style={{ position: 'absolute', inset: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.48)', color: '#fff', gap: '10px' }}>
+                        <div style={{ position: 'absolute', inset: 0, zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.48)', color: '#fff', gap: '8px' }}>
                             <Loader2 className="animate-spin" size={22} />
                             {!compact && <span>{t('preview.loadingPreview')}</span>}
                         </div>

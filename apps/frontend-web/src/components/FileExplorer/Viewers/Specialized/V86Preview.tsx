@@ -149,14 +149,14 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         v86 • {imageType.toUpperCase()}
                     </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                     {!isFloppy && (
                         <button
                             type="button"
                             onClick={openDedicatedTab}
                             className="ui-primary-action"
                             style={{
-                                padding: '6px 14px',
+                                padding: '6px 12px',
                                 fontSize: '12px',
                                 fontWeight: 600,
                                 borderRadius: '8px',
@@ -168,7 +168,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         </button>
                     )}
                     {inline && !isFloppy && (
-                        <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)' }}>
+                        <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)' }}>
                             {t('preview.v86.guestRamHint', { mb: inlineMemMb })}
                         </span>
                     )}
@@ -191,7 +191,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         margin: '0 auto',
                     }}
                 >
-                    <p style={{ fontSize: '14px', lineHeight: 1.6, margin: 0 }}>
+                    <p style={{ fontSize: '14px', lineHeight: 1.5, margin: 0 }}>
                         {t('preview.v86.dedicatedHint')}
                     </p>
                     <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
@@ -205,10 +205,10 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         onClick={openDedicatedTab}
                         className="ui-primary-action"
                         style={{
-                            padding: '12px 28px',
+                            padding: '12px 24px',
                             fontSize: '14px',
                             fontWeight: 600,
-                            borderRadius: '10px',
+                            borderRadius: '8px',
                             border: 'none',
                             cursor: 'pointer',
                         }}

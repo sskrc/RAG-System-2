@@ -796,13 +796,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     {isPlaying ? <Pause size={20} /> : <Play size={20} fill="white" />}
                 </button>
                 {isBuffering && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fbbf24', fontSize: '11px', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fbbf24', fontSize: '12px', fontWeight: 700 }}>
                         <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
                         {t('preview.audio.synthesizing')}
                     </div>
                 )}
                 <div style={{ flexGrow: 1 }} />
-                <div style={{ fontSize: '12px', fontFamily: 'monospace', minWidth: 100, color: '#6366f1', fontWeight: 800 }}>
+                <div style={{ fontSize: '12px', fontFamily: 'monospace', minWidth: 100, color: '#6366f1', fontWeight: 700 }}>
                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </div>
             </div>
@@ -812,7 +812,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                 {/* Tracks Pane Header */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px' }}>
                     <Music size={14} color="#6366f1" />
-                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
                 </div>
                 <div style={{
                     height: '180px', overflowY: 'auto', borderBottom: '2px solid #000',
@@ -864,8 +864,8 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             </button>
 
                             <div style={{ display: 'flex', flexDirection: 'column', width: 120 }}>
-                                <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700 }}>{track.name}</span>
-                                <span style={{ fontSize: '9px', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
+                                <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700 }}>{track.name}</span>
+                                <span style={{ fontSize: '10px', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
                             </div>
 
                             {/* Clip Preview */}
@@ -908,7 +908,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 background: k.black ? '#0a0a0f' : '#cbd5e1',
                                 borderBottom: '1px solid rgba(0,0,0,0.08)',
                                 display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                                paddingRight: 4, fontSize: '8px', fontWeight: 900,
+                                paddingRight: 4, fontSize: '10px', fontWeight: 700,
                                 color: k.black ? '#475569' : '#1e293b',
                             }}>
                                 {!k.black && k.label.startsWith('C') ? k.label : ''}

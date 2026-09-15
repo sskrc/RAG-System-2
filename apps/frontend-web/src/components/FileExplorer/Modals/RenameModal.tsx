@@ -64,7 +64,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
             busy={isSubmitting}
         >
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <input
                     className="glass-input"
                     autoFocus
@@ -109,7 +109,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             style={{
                                 display: 'flex',
                                 gap: '12px',
-                                padding: '12px 14px',
+                                padding: '12px',
                                 borderRadius: '12px',
                                 border: '1px solid var(--danger-border)',
                                 background: 'rgba(127, 29, 29, 0.18)',
@@ -130,12 +130,12 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                 <AlertTriangle size={16} />
                             </div>
                             <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                     {errorState.kind === 'conflict'
                                         ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
                                         : t('common.error')}
                                 </div>
-                                <div style={{ fontSize: '13px', lineHeight: 1.55 }}>
+                                <div style={{ fontSize: '14px', lineHeight: 1.5 }}>
                                     {errorState.message}
                                 </div>
                                 {errorState.kind === 'conflict' && (
@@ -157,7 +157,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     onClick={onClose}
                     disabled={isSubmitting}
                     className="ui-secondary-action"
-                    style={{ flex: 1, padding: '10px' }}
+                    style={{ flex: 1, padding: '8px' }}
                 >
                     {t('common.cancel')}
                 </button>
@@ -165,7 +165,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     type="submit"
                     disabled={!canSubmit}
                     className="ui-primary-action"
-                    style={{ flex: 1, padding: '10px' }}
+                    style={{ flex: 1, padding: '8px' }}
                 >
                     {isSubmitting ? (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>

@@ -61,7 +61,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
         return (
             <div className="status-pane status-pane--stacked">
                 <Loader2 className="animate-spin" size={32} style={{ color: '#60a5fa' }} />
-                <span style={{ fontSize: '13px', fontWeight: 500, letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
+                <span style={{ fontSize: '14px', fontWeight: 500, letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
             </div>
         );
     }
@@ -73,12 +73,12 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                     <AlertCircle size={32} />
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '18px', color: '#fca5a5' }}>{t('preview.database.error')}</span>
-                    <span style={{ fontSize: '13px', opacity: 0.8, maxWidth: '400px', lineHeight: 1.5 }}>{error}</span>
+                    <span style={{ fontWeight: 600, fontSize: '20px', color: '#fca5a5' }}>{t('preview.database.error')}</span>
+                    <span style={{ fontSize: '14px', opacity: 0.8, maxWidth: '400px', lineHeight: 1.5 }}>{error}</span>
                 </div>
                 <button
                     onClick={fetchTables}
-                    style={{ marginTop: '10px', padding: '10px 24px', borderRadius: '8px', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, transition: 'all 0.2s', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
+                    style={{ marginTop: '8px', padding: '8px 24px', borderRadius: '8px', background: '#3b82f6', color: '#fff', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, transition: 'all 0.2s', boxShadow: '0 4px 12px rgba(59, 130, 246, 0.3)' }}
                     onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
                     onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
                 >
@@ -103,15 +103,15 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             }}>
                 <div style={{
                     padding: '20px 24px',
-                    fontSize: '11px',
-                    fontWeight: 800,
+                    fontSize: '12px',
+                    fontWeight: 700,
                     color: '#555',
                     textTransform: 'uppercase',
                     letterSpacing: '0.12em',
                     borderBottom: '1px solid rgba(255, 255, 255, 0.03)',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '10px'
+                    gap: '8px'
                 }}>
                     <Database size={14} />
                     {t('preview.database.tables', { count: tables.length })}
@@ -126,14 +126,14 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: '12px',
-                                padding: '12px 14px',
+                                padding: '12px',
                                 border: 'none',
-                                borderRadius: '10px',
+                                borderRadius: '8px',
                                 background: selectedTable === table ? 'rgba(59, 130, 246, 0.12)' : 'transparent',
                                 color: selectedTable === table ? '#60a5fa' : '#888',
                                 cursor: 'pointer',
                                 textAlign: 'left',
-                                fontSize: '13px',
+                                fontSize: '14px',
                                 transition: 'all 0.15s ease-out',
                                 marginBottom: '4px',
                                 fontWeight: selectedTable === table ? 600 : 400,
@@ -160,7 +160,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                         </button>
                     ))}
                     {tables.length === 0 && (
-                        <div style={{ padding: '80px 20px', textAlign: 'center', color: '#444', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+                        <div style={{ padding: '64px 20px', textAlign: 'center', color: '#444', fontSize: '14px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
                             <AlertCircle size={32} opacity={0.1} />
                             <span>{t('preview.database.noTables')}</span>
                         </div>
@@ -188,7 +188,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
                 {data && (
                     <div className="db-preview-scrollable" style={{ flex: 1, overflow: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '13px', color: '#ccc' }}>
+                        <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: '14px', color: '#ccc' }}>
                             <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
                                 <tr style={{ background: '#111' }}>
                                     {data.columns.map(col => (
@@ -199,7 +199,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                             fontWeight: 700,
                                             color: '#60a5fa',
                                             whiteSpace: 'nowrap',
-                                            fontSize: '11px',
+                                            fontSize: '12px',
                                             textTransform: 'uppercase',
                                             letterSpacing: '0.1em'
                                         }}>
@@ -221,19 +221,19 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                     >
                                         {row.map((cell, j) => (
                                             <td key={j} className="ui-text-ellipsis" style={{
-                                                padding: '14px 20px',
+                                                padding: '12px 20px',
                                                 maxWidth: '450px',
                                                 borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
                                                 color: cell === null ? '#555' : '#aaa',
 }}>
-                                                {cell === null ? <span style={{ color: '#f87171', fontStyle: 'italic', fontSize: '11px', fontWeight: 500 }}>NULL</span> : String(cell)}
+                                                {cell === null ? <span style={{ color: '#f87171', fontStyle: 'italic', fontSize: '12px', fontWeight: 500 }}>NULL</span> : String(cell)}
                                             </td>
                                         ))}
                                     </tr>
                                 ))}
                                 {data.rows.length === 0 && (
                                     <tr>
-                                        <td colSpan={data.columns.length} style={{ padding: '160px 40px', textAlign: 'center', color: '#333' }}>
+                                        <td colSpan={data.columns.length} style={{ padding: '64px 40px', textAlign: 'center', color: '#333' }}>
                                             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px' }}>
                                                 <div style={{
                                                     width: '80px',
@@ -272,7 +272,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                 {!selectedTable && !dataLoading && !error && (
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#222', gap: '20px' }}>
                         <Database size={64} opacity={0.05} />
-                        <span style={{ fontSize: '15px', fontWeight: 600, letterSpacing: '0.05em' }}>{t('preview.database.selectTable')}</span>
+                        <span style={{ fontSize: '16px', fontWeight: 600, letterSpacing: '0.05em' }}>{t('preview.database.selectTable')}</span>
                     </div>
                 )}
             </div>

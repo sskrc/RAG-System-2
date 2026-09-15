@@ -116,7 +116,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     <a
                         href={modelUrl}
                         download={resolvedIdentifier}
-                        style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontSize: '13px' }}
+                        style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontSize: '14px' }}
                     >
                         {t('preview.specialized.downloadModel')}
                     </a>

@@ -85,12 +85,12 @@ const SetupWizard: React.FC = () => {
   if (success) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100%', padding: '24px', background: 'var(--bg-color)' }}>
-        <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--success-border)', boxShadow: 'var(--shadow-lg)' }}>
+        <div className="glass" style={{ padding: '64px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--success-border)', boxShadow: 'var(--shadow-lg)' }}>
           <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--success-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
             <Save size={40} style={{ color: 'var(--success)' }} />
           </div>
-          <h2 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '16px', color: 'var(--success)' }}>{t('setup.completeTitle')}</h2>
-          <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.6, marginBottom: '8px' }}>{t('setup.completeMessage')}</p>
+          <h2 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '16px', color: 'var(--success)' }}>{t('setup.completeTitle')}</h2>
+          <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.5, marginBottom: '8px' }}>{t('setup.completeMessage')}</p>
           <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('setup.redirectMessage')}</p>
         </div>
       </div>
@@ -99,10 +99,10 @@ const SetupWizard: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 'var(--app-viewport-height)', width: '100%', overflowY: 'auto', background: 'var(--bg-color)' }}>
-      <div style={{ margin: 'auto', padding: '60px 24px', width: '100%', maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <div style={{ margin: 'auto', padding: '64px 24px', width: '100%', maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
         <div className="glass" style={{ padding: '40px', borderRadius: '16px', width: '100%', border: '1px solid var(--border-color)' }}>
           <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-            <h1 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px' }}>{t('setup.title')}</h1>
+            <h1 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '8px' }}>{t('setup.title')}</h1>
             <p style={{ color: 'var(--text-muted)' }}>{t('setup.subtitle')}</p>
           </div>
 

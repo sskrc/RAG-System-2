@@ -236,8 +236,8 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                             color: '#fff',
                             cursor: 'pointer',
                             padding: '8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
+                            borderRadius: '4px',
+                            fontSize: '12px',
                             fontWeight: 600
                         }}
                         title={whiteBg ? 'Use checker background' : 'Use white background'}

@@ -147,7 +147,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             style={{
                                 background: 'var(--success-soft)',
                                 border: '1px solid var(--success-border)',
-                                borderRadius: '10px',
+                                borderRadius: '8px',
                                 padding: '16px',
                                 display: 'flex',
                                 flexDirection: 'column',
@@ -162,7 +162,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
                                     {t('publish.created')}
                                 </p>
-                                <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                                     {t('publish.readyToShare')}
                                 </p>
                             </div>
@@ -172,7 +172,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 alignItems: 'center',
                                 background: 'rgba(0,0,0,0.2)',
                                 border: '1px solid var(--border-color)',
-                                borderRadius: '6px',
+                                borderRadius: '4px',
                                 overflow: 'hidden'
                             }}>
                                 <span className="ui-text-ellipsis" style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)' }}>
@@ -184,7 +184,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         background: copying === lastCreatedSlug ? 'var(--success-solid)' : 'var(--surface-hover)',
                                         border: 'none',
                                         color: copying === lastCreatedSlug ? 'var(--on-solid)' : 'var(--text-primary)',
-                                        padding: '8px 14px',
+                                        padding: '8px 12px',
                                         cursor: 'pointer',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -193,7 +193,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     }}
                                 >
                                     {copying === lastCreatedSlug ? <Check size={14} /> : <Copy size={14} />}
-                                    <span style={{ fontSize: '11px', fontWeight: 600 }}>
+                                    <span style={{ fontSize: '12px', fontWeight: 600 }}>
                                         {copying === lastCreatedSlug ? (t('common.copied') || 'Copied!') : (t('common.copy') || 'Copy')}
                                     </span>
                                 </button>
@@ -205,7 +205,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         background: 'var(--surface-hover)',
                                         borderLeft: '1px solid var(--border-color)',
                                         color: 'var(--text-primary)',
-                                        padding: '8px 10px',
+                                        padding: '8px',
                                         cursor: 'pointer',
                                         display: 'inline-flex',
                                         alignItems: 'center',
@@ -233,19 +233,19 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     onChange={(e) => setSlug(e.target.value)}
                                     placeholder="slug"
                                     className="glass-input"
-                                    style={{ flex: 1, padding: '8px 10px', fontSize: '12px' }}
+                                    style={{ flex: 1, padding: '8px', fontSize: '12px' }}
                                 />
                                 <button
                                     onClick={handlePublish}
                                     disabled={creating}
                                     className="ui-primary-action"
-                                    style={{ padding: '8px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                    style={{ padding: '8px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
                                 <LockIcon size={14} style={{ color: 'var(--accent-primary)' }} />
                                 <span style={{ fontSize: '12px', fontWeight: 700 }}>{String(t('sidebar.passwordProtection') || 'Password Protection')}</span>
                                 <label className="switch" style={{ marginLeft: 'auto', transform: 'scale(0.85)', transformOrigin: 'right center' }}>
@@ -264,11 +264,11 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     className="glass-input"
-                                    style={{ width: '100%', fontSize: '13px', padding: '8px 12px', borderRadius: '8px' }}
+                                    style={{ width: '100%', fontSize: '14px', padding: '8px 12px', borderRadius: '8px' }}
                                 />
                             )}
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', width: '100%' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%' }}>
                                 <Calendar size={14} style={{ color: 'var(--accent-primary)' }} />
                                 <span style={{ fontSize: '12px', fontWeight: 700 }}>{String(t('sidebar.expiresIn') || 'Expires In')}</span>
                             </div>
@@ -306,27 +306,27 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                         exit={{ opacity: 0, height: 0 }}
                         style={{ overflow: 'hidden' }}
                     >
-                        <div className="glass" style={{ padding: '12px', borderRadius: '10px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div className="glass" style={{ padding: '12px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <input
                                     value={slug}
                                     onChange={(e) => setSlug(e.target.value)}
                                     placeholder="slug"
                                     className="glass-input"
-                                    style={{ flex: 1, padding: '8px 10px', fontSize: '12px' }}
+                                    style={{ flex: 1, padding: '8px', fontSize: '12px' }}
                                 />
                                 <button
                                     onClick={handlePublish}
                                     disabled={creating}
                                     className="ui-primary-action"
-                                    style={{ padding: '8px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                    style={{ padding: '8px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
                                     {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
                             {!isModal && (
                                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                    <button onClick={() => setShowCreateForm(false)} className="ui-secondary-action" style={{ padding: '6px 10px', fontSize: '12px' }}>
+                                    <button onClick={() => setShowCreateForm(false)} className="ui-secondary-action" style={{ padding: '6px 8px', fontSize: '12px' }}>
                                         {t('common.cancel') || 'Cancel'}
                                     </button>
                                 </div>
@@ -337,7 +337,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             </AnimatePresence>
 
             {!isModal && entries.length > 0 && (
-                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '10px', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
+                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
                     {entries.map((p, idx) => {
                         const slugUpper = (p.slug || '').toString().substring(0, 10).toUpperCase();
                         return (
@@ -354,20 +354,20 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             >
                                 <div style={{ minWidth: 0 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                                        <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
+                                        <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
                                             {slugUpper}
                                         </span>
                                         {(p.has_password || p.expires_at) && (
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
                                                 {p.has_password && (
-                                                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
                                                         <LockIcon size={10} />
                                                     </span>
                                                 )}
                                                 {p.expires_at && (
                                                     <span
                                                         title={formatExpiry(p.expires_at)}
-                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 5px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
+                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700, gap: '4px' }}
                                                     >
                                                         <Calendar size={10} />
                                                         <span>{new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>

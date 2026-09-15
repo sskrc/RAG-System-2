@@ -37,14 +37,14 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                 {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div style={{ width: 14 }} />}
                 <span style={{ fontWeight: 600 }}>{node.name}</span>
                 {Object.entries(node.attributes).map(([k, v]) => (
-                    <span key={k} style={{ fontSize: '11px', opacity: 0.7, marginLeft: '8px' }}>
+                    <span key={k} style={{ fontSize: '12px', opacity: 0.7, marginLeft: '8px' }}>
                         <span style={{ color: '#9cdcfe' }}>{k}</span>=
                         <span style={{ color: '#ce9178' }}>"{v}"</span>
                     </span>
                 ))}
             </div>
             {expanded && hasChildren && (
-                <div style={{ borderLeft: '1px solid #333', marginLeft: '7px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #333', marginLeft: '6px', paddingLeft: '8px' }}>
                     {node.children.map((child, i) => (
                         <TreeNodeView key={i} node={child} depth={0} />
                     ))}
@@ -125,14 +125,14 @@ export const UITreePreview: React.FC<UITreePreviewProps> = ({ value, filename })
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#1e1e1e', color: '#ccc', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px', background: '#252526' }}>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', background: '#252526' }}>
                 <Layout size={16} /> {t('preview.specialized.uiTreeTitleForType', { type: ext?.toUpperCase() })}
             </div>
-            <div style={{ flex: 1, padding: '20px', overflowY: 'auto', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
+            <div style={{ flex: 1, padding: '20px', overflowY: 'auto', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
                 {treeData ? treeData.map((node, i) => (
                     <TreeNodeView key={i} node={node} depth={0} />
                 )) : (
-                    <div style={{ opacity: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '100px', gap: '16px' }}>
+                    <div style={{ opacity: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '64px', gap: '16px' }}>
                         <Code size={48} />
                         {t('preview.specialized.parseErrorEmpty')}
                     </div>

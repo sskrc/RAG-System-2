@@ -210,12 +210,12 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: '11px' }}>
+                <span style={{ color: '#888', fontSize: '12px' }}>
                     {isArray ? `Array(${(data as PlistValue[]).length})` : 'Dict'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '7px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px' }}>
                     {Object.entries(data as Record<string, PlistValue>).map(([key, value]) => (
                         <PlistNode key={key} label={key} data={value} />
                     ))}
@@ -276,7 +276,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#252526' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
                 <ListTree size={16} />
                 <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>
@@ -285,7 +285,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
                         : t('preview.plist.xmlFormat', 'XML 形式')}
                 </span>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '13px', color: '#ccc' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '14px', color: '#ccc' }}>
                 <PlistNode data={data} label="root" isRoot />
             </div>
         </div>

@@ -199,7 +199,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                 )}
                 <span className="ui-text-ellipsis" style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{file.name}</span>
             </div>
-            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: '11px' }}>{file.kind}</div>
+            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{file.kind}</div>
             <div className="file-list-cell-size" style={{ color: 'var(--text-secondary)' }}>
                 {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
             </div>
@@ -496,7 +496,7 @@ const FileListInner: React.FC<FileListProps> = ({
                                                 borderRadius: '4px',
                                                 color: 'var(--text-primary)',
                                                 padding: '2px 8px',
-                                                fontSize: '13px',
+                                                fontSize: '14px',
                                                 // no-outline: the accent border below is this field's focus mark, and it only exists while naming
                                                 outline: 'none'
                                             }}
@@ -536,7 +536,7 @@ const FileListInner: React.FC<FileListProps> = ({
                         />
                     ))}
                     {files.length === 0 && !loading && (
-                        <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        <div style={{ padding: '64px', textAlign: 'center', color: 'var(--text-muted)' }}>
                             <div style={{ marginBottom: '12px', opacity: 0.3 }}><HardDrive size={48} style={{ margin: '0 auto' }} /></div>
                             {t('explorer.noFiles')}
                         </div>

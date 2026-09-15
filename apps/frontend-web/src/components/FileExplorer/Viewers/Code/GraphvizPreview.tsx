@@ -58,7 +58,7 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
             {error ? (
                 <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                     <AlertCircle size={28} />
-                    <span style={{ fontSize: '13px', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)' }}>
+                    <span style={{ fontSize: '14px', whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)' }}>
                         {t('preview.graphviz.renderError', 'DOT のレンダリングに失敗しました')}: {error}
                     </span>
                 </div>

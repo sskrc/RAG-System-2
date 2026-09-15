@@ -300,7 +300,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '2px', overflow: 'hidden' }}>
+            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}

@@ -142,7 +142,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             </div>
 
                             <div style={{ padding: '24px' }}>
-                                <div style={{ marginBottom: '20px', color: 'var(--text-secondary)', fontSize: '13px' }}>
+                                <div style={{ marginBottom: '20px', color: 'var(--text-secondary)', fontSize: '14px' }}>
                                     {t('conversion.convertingCount', { count: files.length })}
                                     <div style={{ marginTop: '8px', maxHeight: '100px', overflowY: 'auto', background: 'rgba(0,0,0,0.2)', padding: '8px', borderRadius: '8px' }}>
                                         {files.map(f => (
@@ -154,7 +154,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                 </div>
 
                                 {error ? (
-                                    <div style={{ padding: '12px', background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: '8px', display: 'flex', gap: '8px', fontSize: '13px' }}>
+                                    <div style={{ padding: '12px', background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: '8px', display: 'flex', gap: '8px', fontSize: '14px' }}>
                                         <AlertTriangle size={16} /> {error}
                                     </div>
                                 ) : (
@@ -173,7 +173,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                             background: targetFormat === fmt ? 'var(--accent-soft)' : 'var(--surface-hover)',
                                                             color: 'var(--text-primary)',
                                                             cursor: 'pointer',
-                                                            fontSize: '13px'
+                                                            fontSize: '14px'
                                                         }}
                                                     >
                                                         {fmt.toUpperCase()}
@@ -189,7 +189,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                 onChange={(e) => setQuality(e.target.value)}
                                                 style={{
                                                     width: '100%',
-                                                    padding: '10px',
+                                                    padding: '8px',
                                                     borderRadius: '8px',
                                                     background: '#0f0f16',
                                                     border: '1px solid var(--border-color)',
@@ -207,12 +207,12 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             </div>
 
                             <div style={{ padding: '20px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-                                <button onClick={onClose} className="ui-secondary-action" style={{ padding: '8px 16px', borderRadius: '6px' }}>{t('conversion.buttons.cancel')}</button>
+                                <button onClick={onClose} className="ui-secondary-action" style={{ padding: '8px 16px', borderRadius: '4px' }}>{t('conversion.buttons.cancel')}</button>
                                 <button
                                     onClick={() => handleStart(false)}
                                     disabled={!!error}
                                     className="ui-secondary-action"
-                                    style={{ padding: '8px 16px', borderRadius: '6px' }}
+                                    style={{ padding: '8px 16px', borderRadius: '4px' }}
                                 >
                                     {t('conversion.buttons.download')}
                                 </button>
@@ -220,7 +220,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                     onClick={() => handleStart(true)}
                                     disabled={!!error}
                                     className="ui-primary-action"
-                                    style={{ padding: '8px 24px', borderRadius: '6px' }}
+                                    style={{ padding: '8px 24px', borderRadius: '4px' }}
                                 >
                                     {t('conversion.buttons.save')} <Play size={14} />
                                 </button>

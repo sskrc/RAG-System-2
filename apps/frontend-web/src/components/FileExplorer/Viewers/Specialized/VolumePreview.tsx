@@ -48,8 +48,8 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
                 </div>
 
                 <div style={{ background: '#252526', padding: '12px', borderRadius: '8px', border: '1px solid #333' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 600, marginBottom: '8px', color: '#888' }}>{t('preview.specialized.gridInfo')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: '#888' }}>{t('preview.specialized.gridInfo')}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
                         <div>{t('preview.specialized.grid')}: {nx} × {ny} × {nz}</div>
                         <div>{t('preview.specialized.atoms')}: {header.natoms}</div>
                         <div>{t('preview.specialized.file')}: {filename}</div>
@@ -71,7 +71,7 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
                     />
                 </div>
 
-                <div style={{ marginTop: 'auto', fontSize: '11px', opacity: 0.4, display: 'flex', gap: '6px' }}>
+                <div style={{ marginTop: 'auto', fontSize: '12px', opacity: 0.4, display: 'flex', gap: '6px' }}>
                     <MousePointer2 size={12} />
                     {t('preview.specialized.volumeHint')}
                 </div>

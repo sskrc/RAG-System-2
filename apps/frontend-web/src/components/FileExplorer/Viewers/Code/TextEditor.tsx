@@ -615,7 +615,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             padding: 'clamp(16px, 4vw, 32px)',
             background: '#fff',
             color: '#333',
-            lineHeight: 1.6
+            lineHeight: 1.5
         }}>
             <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview content={value} variant="light" />
@@ -694,7 +694,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             shareSubPath={shareSubPath}
         />
     ) : structuredData !== null && structuredData !== undefined ? (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#252526', color: '#ccc', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '13px' }}>
+        <div style={{ height: '100%', overflowY: 'auto', background: '#252526', color: '#ccc', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
             <JsonNode data={structuredData} label="root" isRoot={true} />
         </div>
     ) : (
@@ -830,12 +830,12 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: '11px' }}>
+                <span style={{ color: '#888', fontSize: '12px' }}>
                     {isArray ? `Array(${data.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '7px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px' }}>
                     {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

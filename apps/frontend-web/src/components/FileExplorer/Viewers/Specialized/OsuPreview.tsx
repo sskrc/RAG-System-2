@@ -81,7 +81,7 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
                 {modeInfo.icon}
                 <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '20px', fontWeight: 700 }}>{metadata.Title || t('preview.osu.unknownBeatmap')}</div>
-                    <div style={{ fontSize: '13px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                    <div style={{ fontSize: '14px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                         <User size={14} /> {metadata.Artist} | {t('preview.osu.creator')}: {metadata.Creator}
                     </div>
                 </div>
@@ -94,21 +94,21 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Stats Sidebar */}
                 <div style={{ width: '240px', borderRight: '1px solid #222', padding: '24px', background: '#0d0d0d' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.difficultyStats')}</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.difficultyStats')}</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                         {[
                             { label: t('preview.osu.circleSize'), val: metadata.CircleSize },
                             { label: t('preview.osu.overallDifficulty'), val: metadata.OverallDifficulty },
                             { label: t('preview.osu.approachRate'), val: metadata.ApproachRate },
                         ].map((stat, i) => (
-                            <div key={i} style={{ background: '#1a1a1a', padding: '10px 14px', borderRadius: '8px', borderLeft: '3px solid #ec4899' }}>
+                            <div key={i} style={{ background: '#1a1a1a', padding: '8px 12px', borderRadius: '8px', borderLeft: '3px solid #ec4899' }}>
                                 <div style={{ fontSize: '10px', opacity: 0.4, marginBottom: '2px' }}>{stat.label}</div>
                                 <div style={{ fontWeight: 600, fontSize: '14px' }}>{stat.val || '0'}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', fontSize: '11px', color: '#888', display: 'flex', gap: '10px' }}>
+                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', fontSize: '12px', color: '#888', display: 'flex', gap: '8px' }}>
                         <Info size={16} style={{ color: '#ec4899', flexShrink: 0 }} />
                         {t('preview.osu.description', { mode: metadata.Mode })}
                     </div>
@@ -116,7 +116,7 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
 
                 {/* Objects View */}
                 <div style={{ flex: 1, padding: '24px', overflowY: 'auto', background: '#050505' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         {hitObjects.slice(0, 500).map((obj, i) => (
                             <div key={i} style={{
@@ -135,7 +135,7 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
                             </div>
                         ))}
                         {hitObjects.length > 500 && (
-                            <div style={{ textAlign: 'center', padding: '10px', opacity: 0.3, fontSize: '11px' }}>
+                            <div style={{ textAlign: 'center', padding: '8px', opacity: 0.3, fontSize: '12px' }}>
                                 {t('preview.osu.moreObjects', { count: hitObjects.length - 500 })}
                             </div>
                         )}

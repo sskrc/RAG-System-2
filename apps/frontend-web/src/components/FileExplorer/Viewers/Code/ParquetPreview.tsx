@@ -114,7 +114,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '10px', padding: '0 14px', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: '13px' }}>
+                <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 12px', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: '14px' }}>
                     <Table2 size={16} />
                     <span className="ui-text-ellipsis" >{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
@@ -127,7 +127,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                             <button
                                 onClick={() => setPage(p => Math.max(0, p - 1))}
                                 disabled={page === 0}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page === 0 ? 'default' : 'pointer', padding: '2px 10px', opacity: page === 0 ? 0.4 : 1 }}
+                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page === 0 ? 'default' : 'pointer', padding: '2px 8px', opacity: page === 0 ? 0.4 : 1 }}
                             >
                                 ←
                             </button>
@@ -135,7 +135,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                             <button
                                 onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
                                 disabled={page >= totalPages - 1}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page >= totalPages - 1 ? 'default' : 'pointer', padding: '2px 10px', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
+                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page >= totalPages - 1 ? 'default' : 'pointer', padding: '2px 8px', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
                             >
                                 →
                             </button>
@@ -149,7 +149,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                         <Loader2 size={24} className="animate-spin" />
                     </div>
                 )}
-                <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '13px', color: '#ddd' }}>
+                <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px', color: '#ddd' }}>
                     <thead>
                         <tr style={{ position: 'sticky', top: 0, background: '#2d2d3a', zIndex: 1 }}>
                             <th style={{ padding: '8px 12px', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 500, borderBottom: '1px solid #444' }}>#</th>

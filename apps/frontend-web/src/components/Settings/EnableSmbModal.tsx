@@ -54,7 +54,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             width="420px"
             showClose={false}
         >
-            <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0, lineHeight: 1.6 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
                 {t('settings.smb.modal_description', 'ログインパスワードを確認するとSMB共有に同じユーザー名とパスワードでアクセスできるようになります。')}
             </p>
 
@@ -93,7 +93,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                 />
 
                 {error && (
-                    <div style={{ fontSize: '13px', color: 'var(--danger)' }}>{error}</div>
+                    <div style={{ fontSize: '14px', color: 'var(--danger)' }}>{error}</div>
                 )}
 
                 <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
@@ -101,7 +101,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         type="button"
                         onClick={onClose}
                         className="ui-secondary-action"
-                        style={{ flex: 1, padding: '10px' }}
+                        style={{ flex: 1, padding: '8px' }}
                     >
                         {t('common.cancel')}
                     </button>
@@ -109,7 +109,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         type="submit"
                         className="ui-primary-action"
                         disabled={!password || submitting}
-                        style={{ flex: 1, padding: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', opacity: !password || submitting ? 0.6 : 1 }}
+                        style={{ flex: 1, padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
                         {t('settings.smb.enable_confirm', '有効化')}

@@ -362,17 +362,17 @@ const FileGridInner: React.FC<FileGridProps> = ({
                             className="glass-input"
                             style={{
                                 width: '100%',
-                                borderRadius: '6px',
+                                borderRadius: '4px',
                                 padding: '6px 8px',
                                 fontSize: '12px',
                                 textAlign: 'center'
                             }}
                         />
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '6px' }}>
-                            <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 5, borderRadius: 5, cursor: 'pointer', color: 'var(--success)' }}>
+                            <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--success)' }}>
                                 <Check size={14} />
                             </button>
-                            <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 5, borderRadius: 5, cursor: 'pointer', color: 'var(--danger)' }}>
+                            <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--danger)' }}>
                                 <X size={14} />
                             </button>
                         </div>

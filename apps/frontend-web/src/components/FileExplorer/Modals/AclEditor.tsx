@@ -122,7 +122,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: '14px' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                                     <label htmlFor="inherit-owner" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.inheritOwner')}</label>
-                                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('acl.inheritOwnerHelp')}</span>
+                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{t('acl.inheritOwnerHelp')}</span>
                                 </div>
                                 <label className="switch">
                                     <input
@@ -137,7 +137,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: '14px' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                                     <label htmlFor="recursive-acl" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.recursive')}</label>
-                                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{t('acl.recursiveHelp')}</span>
+                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{t('acl.recursiveHelp')}</span>
                                 </div>
                                 <label className="switch">
                                     <input
@@ -155,23 +155,23 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     {isAdmin && (
                         <div style={{ display: 'flex', gap: '12px', padding: '12px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerUid')}</label>
+                                <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerUid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerUid}
                                     onChange={e => setNewOwnerUid(e.target.value)}
                                     className="glass-input"
-                                    style={{ padding: '6px 10px', fontSize: '13px' }}
+                                    style={{ padding: '6px 8px', fontSize: '14px' }}
                                 />
                             </div>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerGid')}</label>
+                                <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerGid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerGid}
                                     onChange={e => setNewOwnerGid(e.target.value)}
                                     className="glass-input"
-                                    style={{ padding: '6px 10px', fontSize: '13px' }}
+                                    style={{ padding: '6px 8px', fontSize: '14px' }}
                                 />
                             </div>
                         </div>
@@ -219,7 +219,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         </div>
                     ))}
                     {entries.length === 0 && (
-                        <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '13px' }}>
+                        <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}>
                             {t('acl.noEntries')}
                         </div>
                     )}
@@ -233,7 +233,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                             value={newUid}
                             onChange={e => setNewUid(e.target.value)}
                             className="glass-input"
-                            style={{ fontSize: '13px' }}
+                            style={{ fontSize: '14px' }}
                         />
                         <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{t('acl.helpText')}</span>
                     </div>
@@ -250,7 +250,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     <button
                         onClick={onClose}
                         style={{
-                            padding: '10px 24px', borderRadius: '8px',
+                            padding: '8px 24px', borderRadius: '8px',
                             background: 'transparent', border: '1px solid var(--border-color)',
                             color: 'var(--text-secondary)', cursor: 'pointer'
                         }}
@@ -261,7 +261,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         onClick={handleSave}
                         disabled={loading}
                         style={{
-                            padding: '10px 24px', borderRadius: '8px',
+                            padding: '8px 24px', borderRadius: '8px',
                             background: 'var(--accent-primary)', border: 'none',
                             color: 'var(--text-on-accent)', cursor: loading ? 'not-allowed' : 'pointer',
                             display: 'flex', alignItems: 'center', gap: '8px'

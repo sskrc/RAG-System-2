@@ -584,7 +584,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                 </div>
 
                                 <div style={sectionTitleStyle}>{t('preview.ic.layerStack')} <span style={{ textTransform: 'none' }}>[µm]</span></div>
-                                <div style={{ display: 'flex', gap: '7px', padding: '0 6px 2px', color: TEXT_DIM, fontSize: '10px' }}>
+                                <div style={{ display: 'flex', gap: '6px', padding: '0 6px 2px', color: TEXT_DIM, fontSize: '10px' }}>
                                     <span style={{ flex: 1 }}>layer / dt</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.bottomZ')}</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.thickness')}</span>
@@ -604,7 +604,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                     <button style={smallButtonStyle} onClick={resetStack}><RotateCcw size={12} /> {t('preview.ic.resetDefaults')}</button>
                                     <button style={smallButtonStyle} onClick={() => fit3d()}><Maximize2 size={12} /> {t('preview.fitToScreen')}</button>
                                 </div>
-                                <div style={{ ...hintTextStyle, marginTop: '10px' }}>{t('preview.ic.stackNote')}</div>
+                                <div style={{ ...hintTextStyle, marginTop: '8px' }}>{t('preview.ic.stackNote')}</div>
                             </>
                         )}
                     </aside>

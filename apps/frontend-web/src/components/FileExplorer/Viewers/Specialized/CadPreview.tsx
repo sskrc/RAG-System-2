@@ -97,7 +97,7 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
             <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
             <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', gap: '8px', zIndex: 5 }}>
-                <div style={{ background: '#252526', border: '1px solid #333', padding: '6px 12px', borderRadius: '4px', fontSize: '11px', color: '#ccc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <div style={{ background: '#252526', border: '1px solid #333', padding: '6px 12px', borderRadius: '4px', fontSize: '12px', color: '#ccc', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Compass size={14} /> {t('preview.specialized.cadView')}: {filename}
                 </div>
             </div>

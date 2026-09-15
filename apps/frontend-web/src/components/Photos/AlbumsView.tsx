@@ -172,7 +172,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '18px',
+        padding: '16px',
         background: 'rgba(0,0,0,0.72)',
       }}
       onMouseDown={(event) => {
@@ -182,8 +182,8 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
       <section className="glass" style={{ width: 'min(520px, 100%)', maxHeight: 'min(720px, 90vh)', display: 'flex', flexDirection: 'column', borderRadius: '12px', overflow: 'hidden' }}>
         <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '16px', borderBottom: '1px solid var(--border-color)' }}>
           <div>
-            <strong style={{ fontSize: '17px' }}>{t('photos.albums.addToAlbum', 'Add to album')}</strong>
-            <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '3px' }}>
+            <strong style={{ fontSize: '16px' }}>{t('photos.albums.addToAlbum', 'Add to album')}</strong>
+            <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '2px' }}>
               {t('photos.albums.selectedCount', { count: assetIds.length, defaultValue: '{{count}} selected' })}
             </div>
           </div>
@@ -192,7 +192,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
           </button>
         </header>
 
-        <div style={{ padding: '14px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)' }}>
+        <div style={{ padding: '12px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)' }}>
           <input
             className="glass-input"
             value={newTitle}
@@ -215,7 +215,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
           </button>
         </div>
 
-        {error && <div style={{ margin: '12px 14px 0', color: 'var(--danger)', fontSize: '13px' }}>{error}</div>}
+        {error && <div style={{ margin: '12px 12px 0', color: 'var(--danger)', fontSize: '14px' }}>{error}</div>}
         <div style={{ overflowY: 'auto', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {loading && <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}><Loader2 size={20} className="animate-spin" /></div>}
           {!loading && albums.map((album) => (
@@ -238,11 +238,11 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
                 textAlign: 'left',
               }}
             >
-              <div style={{ width: 58, height: 58, borderRadius: '6px', overflow: 'hidden' }}>
+              <div style={{ width: 58, height: 58, borderRadius: '4px', overflow: 'hidden' }}>
                 <AlbumCover album={album} />
               </div>
               <span style={{ minWidth: 0 }}>
-              <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.35 }}>{album.title}</strong>
+              <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.2 }}>{album.title}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                   {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}
                 </span>
@@ -472,8 +472,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
 
   if (activeAlbumId != null) {
     return (
-      <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
-        {error && <div style={{ color: 'var(--danger)', padding: '10px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
+      <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: isMobile ? '0 12px 16px' : undefined }}>
+        {error && <div style={{ color: 'var(--danger)', padding: '8px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
         {loading && !detail && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
         {detail && (
@@ -488,7 +488,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 alignItems: 'stretch',
                 gap: isMobile ? '8px' : '16px',
                 padding: isMobile ? '12px 10px' : '14px',
-                borderRadius: '10px',
+                borderRadius: '8px',
                 minWidth: 0,
               }}
             >
@@ -497,7 +497,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               </div>
 
               {editing ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', minWidth: 0, minHeight: isMobile ? 76 : 150 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, minHeight: isMobile ? 76 : 150 }}>
                   <input className="glass-input" maxLength={100} value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} />
                   <textarea className="glass-input" maxLength={1000} rows={isMobile ? 2 : 3} value={descriptionDraft} onChange={(event) => setDescriptionDraft(event.target.value)} />
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', flexWrap: 'wrap' }}>
@@ -512,8 +512,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
               ) : (
                 <div style={{ minWidth: 0, minHeight: isMobile ? 76 : 150, display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ margin: 0, fontSize: isMobile ? '19px' : '24px', lineHeight: 1.25, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
-                  <div style={{ marginTop: '4px', color: 'var(--text-muted)', fontSize: '13px' }}>
+                  <h3 style={{ margin: 0, fontSize: isMobile ? '19px' : '24px', lineHeight: 1.2, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
+                  <div style={{ marginTop: '4px', color: 'var(--text-muted)', fontSize: '14px' }}>
                     {t('photos.albums.itemCount', { count: detail.album.item_count, defaultValue: '{{count}} items' })}
                   </div>
                   {detail.album.description && (
@@ -521,7 +521,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                       {detail.album.description}
                     </p>
                   )}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', paddingTop: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
                     <button type="button" className="ui-secondary-action" onClick={() => setShareOpen(true)}>
                       <Share2 size={16} /> {t('photos.albums.share', 'Share')}
                     </button>
@@ -586,8 +586,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               })}
             </div>
             {assets.length === 0 && !loading && (
-              <div style={{ padding: '50px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                <Images size={42} style={{ marginBottom: '10px' }} />
+              <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <Images size={42} style={{ marginBottom: '8px' }} />
                 <div>{t('photos.albums.noPhotos', 'This album has no photos')}</div>
               </div>
             )}
@@ -629,7 +629,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
   }
 
   return (
-    <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: isMobile ? '0 12px 16px' : undefined }}>
+    <div ref={selectionContainerRef} style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: isMobile ? '0 12px 16px' : undefined }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
         <div>
           <h3 style={{ margin: 0 }}>{t('photos.albums.title', 'Albums')}</h3>
@@ -643,7 +643,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
       </div>
 
       {createOpen && (
-        <section className="glass" style={{ padding: '14px', borderRadius: '9px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+        <section className="glass" style={{ padding: '12px', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <input
             autoFocus
             className="glass-input"
@@ -672,7 +672,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
         </section>
       )}
 
-      {error && <div style={{ color: 'var(--danger)', padding: '10px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
+      {error && <div style={{ color: 'var(--danger)', padding: '8px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
       {loading && albums.length === 0 && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(190px, 1fr))', gap: isMobile ? '10px' : '14px' }}>
@@ -684,7 +684,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
             style={{
               padding: 0,
               overflow: 'hidden',
-              borderRadius: '9px',
+              borderRadius: '8px',
               border: '1px solid var(--border-color)',
               background: 'var(--surface-color)',
               color: 'var(--text-primary)',
@@ -696,8 +696,8 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
               <AlbumCover album={album} />
             </div>
             <span style={{ display: 'block', padding: isMobile ? '10px' : '12px', minWidth: 0 }}>
-                <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.35 }}>{album.title}</strong>
-              <span style={{ color: 'var(--text-muted)', fontSize: '12px', display: 'block', marginTop: '3px' }}>
+                <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.2 }}>{album.title}</strong>
+              <span style={{ color: 'var(--text-muted)', fontSize: '12px', display: 'block', marginTop: '2px' }}>
                 {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}
               </span>
             </span>
@@ -706,7 +706,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
       </div>
 
       {!loading && albums.length === 0 && (
-        <div style={{ padding: '54px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
           <Images size={46} style={{ marginBottom: '12px' }} />
           <div>{t('photos.albums.empty', 'No albums yet')}</div>
         </div>

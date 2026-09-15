@@ -71,14 +71,14 @@ const JobMonitoringWidget: React.FC = () => {
             style={{ width: expanded ? '320px' : '240px' }}
         >
             <div className="job-monitor-header" onClick={() => setExpanded(!expanded)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     {activeCount > 0 ? (
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : (
                         <Check size={16} color="var(--success)" />
                     )}
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount, defaultValue: `Processing ${activeCount} tasks...` })
                                 : t('jobs.allComplete', { defaultValue: 'All Tasks Complete' })}
@@ -140,8 +140,8 @@ const JobMonitoringWidget: React.FC = () => {
                                                 <div className="ui-text-ellipsis" style={{
                                                     paddingLeft: '20px',
                                                     color: 'var(--text-secondary)',
-                                                    fontSize: '11px',
-                                                    lineHeight: 1.35,
+                                                    fontSize: '12px',
+                                                    lineHeight: 1.2,
 }}>
                                                     {upscaleDetail}
                                                 </div>

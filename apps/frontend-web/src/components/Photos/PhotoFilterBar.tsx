@@ -143,15 +143,15 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   };
 
   return (
-    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: isMobile ? '12px' : '14px', borderRadius: '8px', marginBottom: '14px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '10px', alignItems: 'center' }}>
+    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: isMobile ? '12px' : '14px', borderRadius: '8px', marginBottom: '12px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '8px', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
           <input
             value={query}
             onChange={(e) => onChange({ query: e.target.value })}
             className="glass-input"
-            style={{ paddingLeft: '36px', paddingRight: isSharedGallery ? undefined : '62px' }}
+            style={{ paddingLeft: '32px', paddingRight: isSharedGallery ? undefined : '62px' }}
             placeholder={aiSearch
               ? t('photos.searchPlaceholderAi', 'AI search')
               : t('photos.searchPlaceholder', 'Search photos')}
@@ -170,13 +170,13 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               top: '50%',
               transform: 'translateY(-50%)',
               minHeight: '30px',
-              padding: '0 9px',
-              borderRadius: '6px',
+              padding: '0 8px',
+              borderRadius: '4px',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '4px',
-              fontSize: '11px',
-              fontWeight: 800,
+              fontSize: '12px',
+              fontWeight: 700,
               cursor: 'pointer',
               border: aiSearch ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
               background: aiSearch ? 'var(--accent-soft)' : 'var(--surface-hover)',
@@ -196,7 +196,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             aria-expanded={personPickerOpen}
             style={{
               minHeight: '43px',
-              padding: '7px 34px 7px 10px',
+              padding: '6px 32px 6px 8px',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
@@ -260,7 +260,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               }}
             >
               {selectedPersonIds.length > 1 && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', padding: '2px 2px 7px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', padding: '2px 2px 6px' }}>
                   {(['any', 'all'] as const).map((mode) => (
                     <button
                       key={mode}
@@ -270,12 +270,12 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       style={{
                         minHeight: '34px',
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                        borderRadius: '6px',
+                        borderRadius: '4px',
                         background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
-                        fontSize: '11px',
-                        fontWeight: 800,
+                        fontSize: '12px',
+                        fontWeight: 700,
                       }}
                     >
                       {mode === 'any'
@@ -302,10 +302,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       minHeight: '40px',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '9px',
-                      padding: '7px 9px',
+                      gap: '8px',
+                      padding: '6px 8px',
                       border: 'none',
-                      borderRadius: '6px',
+                      borderRadius: '4px',
                       background: selected ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
@@ -336,7 +336,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         {option.label}
                       </span>
                       {option.count !== null && (
-                        <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '11px' }}>
+                        <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '12px' }}>
                           {t('photos.personView.photosCount', { count: option.count, defaultValue: '{{count}} photos' })}
                         </span>
                       )}
@@ -422,8 +422,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         minHeight: '44px',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '10px',
-                        padding: '8px 10px',
+                        gap: '8px',
+                        padding: '8px',
                         border: 'none',
                         borderRadius: '8px',
                         background: 'transparent',
@@ -432,7 +432,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         textAlign: 'left',
                       }}
                     >
-                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: '13px', fontWeight: 700 }}>
+                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: '14px', fontWeight: 700 }}>
                         {option.label}
                       </span>
                     </button>

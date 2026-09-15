@@ -35,17 +35,17 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
         <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: 'var(--accent-primary)' }}>
                 <Database size={16} />
-                <h5 style={{ fontSize: '13px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{titleLabel}</h5>
+                <h5 style={{ fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{titleLabel}</h5>
             </div>
 
             <div
                 className="glass"
                 style={{
-                    padding: '14px',
+                    padding: '12px',
                     background: 'linear-gradient(180deg, var(--info-soft), var(--success-soft))',
                     border: '1px solid var(--accent-border)',
-                    fontSize: '13px',
-                    lineHeight: '1.6',
+                    fontSize: '14px',
+                    lineHeight: '1.5',
                     color: 'var(--text-secondary)',
                     userSelect: 'text',
                     display: 'flex',
@@ -74,16 +74,16 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                     title={canOpenFullIndex ? (t('sidebar.aiIndexOpenFull') || 'Open full index') : ''}
                 >
                     <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
                             {status === 'completed' ? 'INDEX STATUS' : 'STATUS'}
                         </div>
-                        <div style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 600 }}>
+                        <div style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: 600 }}>
                             {loading ? t('sidebar.analyzing') : statusLabel}
                         </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
                         {(status === 'queued' || status === 'indexing' || loading) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--accent-primary)', fontWeight: 600 }}>
                                 <Loader2 size={10} className="animate-spin" />
                                 {status === 'queued' ? t('sidebar.queued') : t('sidebar.generating')}
                             </div>

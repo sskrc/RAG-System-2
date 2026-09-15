@@ -969,7 +969,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     gap: '12px',
                 }}>
                     <Loader2 size={32} color="#6366f1" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '13px' }}>{t('preview.specialized.loadingModel')}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '14px' }}>{t('preview.specialized.loadingModel')}</span>
                 </div>
             )}
 
@@ -986,7 +986,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     gap: '8px',
                 }}>
                     <Box size={32} color="#ef4444" />
-                    <span style={{ color: '#fca5a5', fontSize: '13px', textAlign: 'center', padding: '0 16px' }}>{error}</span>
+                    <span style={{ color: '#fca5a5', fontSize: '14px', textAlign: 'center', padding: '0 16px' }}>{error}</span>
                 </div>
             )}
 
@@ -1000,7 +1000,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: '10px',
+                            gap: '8px',
                             background: 'rgba(10, 10, 20, 0.7)',
                             backdropFilter: 'blur(4px)',
                         }}>
@@ -1040,7 +1040,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             display: 'flex',
                             alignItems: 'center',
                             gap: '4px',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             transition: 'all 0.2s',
                         }}
                     >
@@ -1059,7 +1059,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             padding: '6px 12px',
                             display: 'flex',
                             gap: '16px',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             color: 'rgba(255,255,255,0.5)',
                         }}>
                             <span>▲ {info.vertices.toLocaleString()} vertices</span>
@@ -1074,7 +1074,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         bottom: '12px',
                         right: '12px',
                         background: 'rgba(0,0,0,0.4)',
-                        borderRadius: '6px',
+                        borderRadius: '4px',
                         padding: '4px 8px',
                         fontSize: '10px',
                         color: 'rgba(255,255,255,0.3)',

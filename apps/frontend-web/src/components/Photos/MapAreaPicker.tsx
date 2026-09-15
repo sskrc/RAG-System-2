@@ -232,7 +232,7 @@ const MapAreaPicker: React.FC<{
             }}
           >
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <MapPin size={16} />
                 {t('photos.mapFilter.title', 'Select map area')}
               </h3>
@@ -271,7 +271,7 @@ const MapAreaPicker: React.FC<{
                   top: 10,
                   right: 10,
                   zIndex: 1000,
-                  padding: '6px 11px',
+                  padding: '6px 12px',
                   borderRadius: '999px',
                   // A dark pill floating over the map tiles, not over a themed
                   // surface, so its colors stay fixed in both themes.
@@ -279,11 +279,11 @@ const MapAreaPicker: React.FC<{
                   border: '1px solid rgba(255,255,255,0.16)',
                   color: '#fff',
                   fontSize: '12px',
-                  fontWeight: 800,
+                  fontWeight: 700,
                   pointerEvents: 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '4px',
                 }}
               >
                 <MapPin size={12} />
@@ -299,7 +299,7 @@ const MapAreaPicker: React.FC<{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '10px',
+              gap: '8px',
               flexWrap: 'wrap',
             }}
           >

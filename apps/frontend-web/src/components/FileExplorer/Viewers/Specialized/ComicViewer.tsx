@@ -175,7 +175,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#111' }}>
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 12px', gap: '8px', color: '#ccc', fontSize: '13px' }}>
+                <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 12px', gap: '8px', color: '#ccc', fontSize: '14px' }}>
                     <BookOpen size={16} />
                     <span className="ui-text-ellipsis" style={{ maxWidth: '30%' }}>{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
@@ -254,7 +254,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                             ))}
                         </div>
                         {!compact && pages.length > 1 && (
-                            <div style={{ position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(0,0,0,0.6)', borderRadius: '20px', padding: '4px 12px', zIndex: 3 }}>
+                            <div style={{ position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(0,0,0,0.6)', borderRadius: '16px', padding: '4px 12px', zIndex: 3 }}>
                                 <button onClick={rightToLeft ? goForward : goBack} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}>
                                     <ChevronLeft size={18} />
                                 </button>
@@ -307,7 +307,7 @@ const ThumbnailCell: React.FC<{
             ref={ref}
             onClick={onClick}
             style={{
-                cursor: 'pointer', borderRadius: '6px', overflow: 'hidden', aspectRatio: '3/4',
+                cursor: 'pointer', borderRadius: '4px', overflow: 'hidden', aspectRatio: '3/4',
                 border: active ? '2px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.1)',
                 background: '#1a1a1a', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             }}
@@ -317,7 +317,7 @@ const ThumbnailCell: React.FC<{
             ) : (
                 <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-muted)' }} />
             )}
-            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: '11px', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', padding: '0 4px' }}>
+            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: '12px', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', padding: '0 4px' }}>
                 {index + 1}
             </span>
         </div>

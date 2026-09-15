@@ -143,7 +143,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     {entries.length === 0 ? (
                         <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyArchive')}</div>
                     ) : (
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
                             <thead>
                                 <tr style={{ background: 'rgba(0,0,0,0.2)', color: 'var(--text-muted)' }}>
                                     <th style={{ padding: '12px 16px', fontWeight: 500 }}>{t('preview.archive.name')}</th>

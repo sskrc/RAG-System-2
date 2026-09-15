@@ -32,17 +32,17 @@ const ROLE_COLORS: Record<VarRole, string> = { stock: C.stock, flow: '#bcc6d4', 
 const MONO = 'var(--font-mono), ui-monospace, Consolas, monospace';
 
 const badgeStyle = (color: string): React.CSSProperties => ({
-    display: 'inline-block', padding: '0 6px', border: `1px solid ${color}`, borderRadius: '5px', color, fontSize: '10px', lineHeight: '15px', marginLeft: '6px', verticalAlign: 'middle', whiteSpace: 'nowrap',
+    display: 'inline-block', padding: '0 6px', border: `1px solid ${color}`, borderRadius: '4px', color, fontSize: '10px', lineHeight: '1.7', marginLeft: '6px', verticalAlign: 'middle', whiteSpace: 'nowrap',
 });
 const msgStyle = (kind: 'err' | 'warn' | 'ok'): React.CSSProperties => ({
-    margin: '6px 4px', padding: '6px 9px', borderRadius: '6px', fontSize: '11.5px', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+    margin: '6px 4px', padding: '6px 8px', borderRadius: '4px', fontSize: '12px', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
     background: kind === 'err' ? 'rgba(230,103,103,.12)' : kind === 'warn' ? 'rgba(255,183,77,.1)' : 'rgba(63,160,63,.1)',
     border: `1px solid ${kind === 'err' ? 'rgba(230,103,103,.4)' : kind === 'warn' ? 'rgba(255,183,77,.4)' : 'rgba(63,160,63,.35)'}`,
     color: kind === 'err' ? '#ffb3b3' : kind === 'warn' ? '#ffd9a3' : '#b9e8b9',
 });
 const chipStyle = (on: boolean, color?: string): React.CSSProperties => ({
-    padding: '2px 9px', borderRadius: '12px', border: `1px solid ${on ? (color || 'var(--accent-primary)') : 'rgba(255,255,255,0.15)'}`,
-    color: on ? '#fff' : TEXT_DIM, cursor: 'pointer', fontSize: '11.5px', userSelect: 'none', background: on ? 'rgba(129,140,248,0.12)' : 'transparent', whiteSpace: 'nowrap',
+    padding: '2px 8px', borderRadius: '12px', border: `1px solid ${on ? (color || 'var(--accent-primary)') : 'rgba(255,255,255,0.15)'}`,
+    color: on ? '#fff' : TEXT_DIM, cursor: 'pointer', fontSize: '12px', userSelect: 'none', background: on ? 'rgba(129,140,248,0.12)' : 'transparent', whiteSpace: 'nowrap',
 });
 
 const FUNCS = new Set(['integ', 'if then else', 'min', 'max', 'abs', 'exp', 'ln', 'log', 'sqrt', 'sin', 'cos', 'tan', 'integer', 'modulo', 'step', 'pulse', 'pulse train', 'ramp', 'zidz', 'xidz', 'smooth', 'smoothi', 'smooth3', 'smooth3i', 'delay1', 'delay1i', 'delay3', 'delay3i', 'delay fixed', 'initial', 'active initial', 'with lookup', 'random uniform', 'random normal', 'sample if true', 'power', 'lookup extrapolate', 'a function of']);
@@ -130,8 +130,8 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
     };
 
     return (
-        <div style={{ background: 'rgba(255,255,255,0.03)', border: PANEL_BORDER, borderRadius: '10px', padding: '12px 14px 10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
+        <div style={{ background: 'rgba(255,255,255,0.03)', border: PANEL_BORDER, borderRadius: '8px', padding: '12px 12px 8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                 <h2 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{title}</h2>
                 {subtitle && <small style={{ color: TEXT_DIM }}>{subtitle}</small>}
                 <div style={{ flex: 1 }} />
@@ -149,13 +149,13 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
                 {hover !== null && tip && times && (
                     <div style={{
                         position: 'absolute', left: Math.min(tip.x + 14, Math.max(0, wrapWidth - 190)), top: Math.max(4, tip.y - 20),
-                        pointerEvents: 'none', background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: '7px', padding: '6px 9px',
-                        fontSize: '11.5px', lineHeight: 1.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', zIndex: 3,
+                        pointerEvents: 'none', background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: '8px', padding: '6px 8px',
+                        fontSize: '12px', lineHeight: 1.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', zIndex: 3,
                     }}>
                         <div style={{ color: TEXT_DIM, marginBottom: '2px' }}>Time = <b style={{ color: TEXT_MAIN }}>{fmt(times[hover])}</b></div>
                         {panels.flatMap(p => p.series.filter(s => !s.off)).map(s => (
                             <div key={s.key} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: s.color, flex: '0 0 auto' }} />
+                                <span style={{ width: '8px', height: '8px', borderRadius: '4px', background: s.color, flex: '0 0 auto' }} />
                                 <span style={{ flex: 1, color: TEXT_DIM, marginRight: '8px' }}>{s.name}</span>
                                 <b>{fmt(s.data[hover])}</b>
                             </div>
@@ -432,7 +432,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         return (
             <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.canvas, color: '#e7ecf2' }}>
                 <div style={{ ...headerBarStyle, color: '#ffb74d' }}><AlertCircle size={15} /> {t('preview.vensim.notMdl')}</div>
-                <pre style={{ flex: 1, margin: 0, padding: '14px 16px', overflow: 'auto', fontFamily: MONO, fontSize: '12px', lineHeight: 1.6, color: TEXT_DIM }}>{notMdl}</pre>
+                <pre style={{ flex: 1, margin: 0, padding: '12px 16px', overflow: 'auto', fontFamily: MONO, fontSize: '12px', lineHeight: 1.5, color: TEXT_DIM }}>{notMdl}</pre>
             </div>
         );
     }
@@ -460,13 +460,13 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 const left = hover.sp[0] + 16 > w - 300 ? Math.max(4, hover.sp[0] - 300) : hover.sp[0] + 16;
                 const top = hover.sp[1] + 16 > h - 140 ? Math.max(4, hover.sp[1] - 140) : hover.sp[1] + 16;
                 return (
-                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: '8px', padding: '7px 10px', fontSize: '12px', lineHeight: 1.5, boxShadow: '0 8px 24px rgba(0,0,0,.5)' }}>
+                    <div style={{ position: 'absolute', left, top, maxWidth: '340px', pointerEvents: 'none', zIndex: 5, background: 'rgba(12,15,20,0.96)', border: PANEL_BORDER, borderRadius: '8px', padding: '6px 8px', fontSize: '12px', lineHeight: 1.5, boxShadow: '0 8px 24px rgba(0,0,0,.5)' }}>
                         <b>{hover.o.name}</b>
                         {v ? (
                             <>
                                 <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
                                 {v.units && <span style={{ color: TEXT_DIM }}> {v.units}</span>}
-                                <div style={{ fontFamily: MONO, fontSize: '11.5px', color: '#c3e88d', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: '3px' }}>{v.kind === 'stock' ? `INTEG(${exprText(v.eqText)})` : v.eqText}</div>
+                                <div style={{ fontFamily: MONO, fontSize: '12px', color: '#c3e88d', whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: '2px' }}>{v.kind === 'stock' ? `INTEG(${exprText(v.eqText)})` : v.eqText}</div>
                                 {v.err && <div style={{ color: C.neg }}>{v.err}</div>}
                                 {sc && sc.has(v.key) && <div>t = {fmt(sc.times[cursor])}: <span style={{ color: C.sel, fontVariantNumeric: 'tabular-nums' }}>{fmt(sc.valueAt(v.key, cursor))}</span></div>}
                                 {v.comment && <div style={{ color: TEXT_DIM }}>{v.comment}</div>}
@@ -476,7 +476,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 );
             })()}
             {sc && !compact && (
-                <div style={{ position: 'absolute', left: '50%', bottom: '12px', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', border: PANEL_BORDER, borderRadius: '10px', padding: '6px 12px', width: 'min(560px, calc(100% - 24px))' }}>
+                <div style={{ position: 'absolute', left: '50%', bottom: '12px', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', border: PANEL_BORDER, borderRadius: '8px', padding: '6px 12px', width: 'min(560px, calc(100% - 24px))' }}>
                     <button onClick={togglePlay} title={t(playing ? 'preview.vensim.pause' : 'preview.vensim.play')} style={{ ...smallButtonStyle, width: '30px', height: '26px', justifyContent: 'center', padding: 0 }}>
                         {playing ? <Pause size={13} /> : <Play size={13} />}
                     </button>
@@ -517,8 +517,8 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
             : [];
         const candidates = allVars.filter(v => !v.err && v.kind !== 'lookup' && !v.isControl && v.role !== 'const');
         return (
-            <div style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '14px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '1200px' }}>
+            <div style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '12px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxWidth: '1200px' }}>
                     <ChartCard
                         title={t('preview.vensim.custom')} subtitle={t('preview.vensim.customHint')}
                         panels={customPanels} times={times} cursor={cursor} onCursor={setCursorManual} emptyText={empty} xlabel={xlabel}
@@ -529,7 +529,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             </label>
                         )}
                     >
-                        <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', margin: '4px 0 8px' }}>
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', margin: '4px 0 8px' }}>
                             {candidates.map(v => (
                                 <span key={v.key} style={chipStyle(custom.includes(v.key), custom.includes(v.key) ? colorFor(v.key) : undefined)} onClick={() => toggleCustom(v.key)}>{v.name}</span>
                             ))}
@@ -547,7 +547,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                     return (
                                         <span key={id} onClick={() => setGraphOff(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
                                             style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', opacity: off ? 0.4 : 1, fontSize: '12px', userSelect: 'none' }}>
-                                            <span style={{ width: '14px', height: '3px', borderRadius: '2px', background: col }} />
+                                            <span style={{ width: '14px', height: '3px', borderRadius: '4px', background: col }} />
                                             {model.vars.get(gv.key)?.name ?? gv.name}
                                         </span>
                                     );
@@ -573,8 +573,8 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         for (let i = 0; i < r.nsave; i += tableStride) rows.push(i);
         return (
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px 6px' }}>
-                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', flex: 1 }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', padding: '12px 12px 6px' }}>
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
                         {allVars.filter(v => !v.err && v.kind !== 'lookup' && !v.isControl && v.role !== 'const').map(v => (
                             <span key={v.key} style={chipStyle(effectiveTableVars.includes(v.key))} onClick={() => {
                                 const cur = effectiveTableVars;
@@ -588,19 +588,19 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     <button style={smallButtonStyle} onClick={() => { navigator.clipboard.writeText(tableCSV()).then(() => setFlash(t('preview.vensim.copied')), () => setFlash(t('preview.vensim.copyFailed'))); }}>{t('preview.vensim.copyCsv')}</button>
                     <button style={smallButtonStyle} onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tableCSV()], { type: 'text/csv' })); a.download = filename.replace(/\.mdl$/i, '') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>{t('preview.vensim.downloadCsv')}</button>
                 </div>
-                <div style={{ flex: 1, overflow: 'auto', padding: '0 14px 14px' }}>
+                <div style={{ flex: 1, overflow: 'auto', padding: '0 12px 12px' }}>
                     <table style={{ borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums', fontSize: '12px', whiteSpace: 'nowrap' }}>
                         <thead>
                             <tr>
-                                <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 2, background: '#161b23', color: TEXT_DIM, padding: '3px 10px', textAlign: 'left', borderBottom: PANEL_BORDER }}>Time{timeUnits ? ` (${timeUnits})` : ''}</th>
-                                {effectiveTableVars.map(k => <th key={k} style={{ position: 'sticky', top: 0, zIndex: 1, background: '#161b23', color: TEXT_DIM, padding: '3px 10px', textAlign: 'right', borderBottom: PANEL_BORDER, fontWeight: 600 }}>{model.vars.get(k)!.name}</th>)}
+                                <th style={{ position: 'sticky', top: 0, left: 0, zIndex: 2, background: '#161b23', color: TEXT_DIM, padding: '2px 8px', textAlign: 'left', borderBottom: PANEL_BORDER }}>Time{timeUnits ? ` (${timeUnits})` : ''}</th>
+                                {effectiveTableVars.map(k => <th key={k} style={{ position: 'sticky', top: 0, zIndex: 1, background: '#161b23', color: TEXT_DIM, padding: '2px 8px', textAlign: 'right', borderBottom: PANEL_BORDER, fontWeight: 600 }}>{model.vars.get(k)!.name}</th>)}
                             </tr>
                         </thead>
                         <tbody>
                             {rows.map(i => (
                                 <tr key={i} onClick={() => setCursorManual(i)} style={{ background: i === cursor ? 'rgba(255,183,77,.12)' : undefined, cursor: 'pointer' }}>
-                                    <td style={{ position: 'sticky', left: 0, background: i === cursor ? '#2a2620' : C.canvas, color: TEXT_DIM, padding: '3px 10px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(r.times[i])}</td>
-                                    {effectiveTableVars.map(k => <td key={k} style={{ padding: '3px 10px', textAlign: 'right', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(sc.valueAt(k, i))}</td>)}
+                                    <td style={{ position: 'sticky', left: 0, background: i === cursor ? '#2a2620' : C.canvas, color: TEXT_DIM, padding: '2px 8px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(r.times[i])}</td>
+                                    {effectiveTableVars.map(k => <td key={k} style={{ padding: '2px 8px', textAlign: 'right', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(sc.valueAt(k, i))}</td>)}
                                 </tr>
                             ))}
                         </tbody>
@@ -617,14 +617,14 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
             ['const', t('preview.vensim.secConst')], ['lookup', t('preview.vensim.secLookup')], ['control', t('preview.vensim.secControl')],
         ];
         return (
-            <div style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '14px' }}>
+            <div style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '12px' }}>
                 <div style={{ maxWidth: '1000px' }}>
                     {secs.map(([role, title]) => {
                         const list = allVars.filter(v => (role === 'control' ? v.isControl : (!v.isControl && (v.err ? role === 'aux' : v.role === role))));
                         if (!list.length) return null;
                         return (
                             <div key={role}>
-                                <h2 style={{ ...sectionTitleStyle, fontSize: '11.5px', margin: '18px 0 8px' }}>{title} ({list.length})</h2>
+                                <h2 style={{ ...sectionTitleStyle, fontSize: '12px', margin: '16px 0 8px' }}>{title} ({list.length})</h2>
                                 {list.map(v => (
                                     <div key={v.key} id={`vensim-eq-${v.key}`} style={{ padding: '8px 12px', border: `1px solid ${v.key === sel ? C.sel : 'rgba(255,255,255,0.1)'}`, borderRadius: '8px', marginBottom: '6px', background: 'rgba(255,255,255,0.03)' }}>
                                         <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
@@ -632,15 +632,15 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                                             <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>
                                             {v.range && <span style={badgeStyle('rgba(255,255,255,0.3)')}>[{v.range.min ?? ''}, {v.range.max ?? ''}{v.range.step != null ? `, ${v.range.step}` : ''}]</span>}
                                             {sc && sc.has(v.key) && <span style={badgeStyle(C.sel)}>t={fmt(sc.times[cursor])}: {fmt(sc.valueAt(v.key, cursor))}</span>}
-                                            <span style={{ color: TEXT_DIM, fontSize: '11.5px', marginLeft: 'auto' }}>{v.units}</span>
+                                            <span style={{ color: TEXT_DIM, fontSize: '12px', marginLeft: 'auto' }}>{v.units}</span>
                                         </div>
-                                        <div style={{ fontFamily: MONO, fontSize: '12px', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: '3px' }}>
+                                        <div style={{ fontFamily: MONO, fontSize: '12px', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginTop: '2px' }}>
                                             = {v.kind === 'stock' ? <>INTEG( {highlightExpr(model, exprText(v.eqText))} )</> : highlightExpr(model, v.eqText)}
                                         </div>
                                         {v.err && <div style={{ ...msgStyle('err'), margin: '4px 0 0' }}>{v.err}</div>}
-                                        {v.comment && <div style={{ color: TEXT_DIM, fontSize: '11.5px', marginTop: '3px', whiteSpace: 'pre-wrap' }}>{v.comment}</div>}
+                                        {v.comment && <div style={{ color: TEXT_DIM, fontSize: '12px', marginTop: '2px', whiteSpace: 'pre-wrap' }}>{v.comment}</div>}
                                         {(v.deps.size > 0 || v.usedBy.size > 0) && (
-                                            <div style={{ color: TEXT_DIM, fontSize: '11px', marginTop: '4px' }}>
+                                            <div style={{ color: TEXT_DIM, fontSize: '12px', marginTop: '4px' }}>
                                                 {v.deps.size > 0 && <>{t('preview.vensim.uses')}: {[...v.deps].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span style={{ cursor: 'pointer' }} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
                                                 {v.deps.size > 0 && v.usedBy.size > 0 && '  ·  '}
                                                 {v.usedBy.size > 0 && <>→ {t('preview.vensim.affects')}: {[...v.usedBy].map((k, i) => <React.Fragment key={k}>{i > 0 && ', '}<span style={{ cursor: 'pointer' }} onClick={() => { selectVar(k); document.getElementById(`vensim-eq-${k}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}>{model.vars.get(k)?.name ?? k}</span></React.Fragment>)}</>}
@@ -662,7 +662,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
         const eq = si >= 0 ? model.src.slice(0, si) : model.src;
         const sk = si >= 0 ? model.src.slice(si) : '';
         return (
-            <pre style={{ position: 'absolute', inset: 0, margin: 0, padding: '16px 18px', overflow: 'auto', fontFamily: MONO, fontSize: '12.5px', lineHeight: 1.65, whiteSpace: 'pre', color: '#e7ecf2' }}>
+            <pre style={{ position: 'absolute', inset: 0, margin: 0, padding: '16px', overflow: 'auto', fontFamily: MONO, fontSize: '12px', lineHeight: 1.7, whiteSpace: 'pre', color: '#e7ecf2' }}>
                 {eq.split('\n').map((line, i) => {
                     const tl = line.trim();
                     let color: string | undefined;
@@ -686,13 +686,13 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 8px', alignItems: 'center', padding: '0 4px' }}>
                     {([['INITIAL TIME', 'initial time', 0], ['FINAL TIME', 'final time', 100], ['TIME STEP', 'time step', 1], ['SAVEPER', 'saveper', 1]] as [string, string, number][]).map(([label, key, dflt]) => (
                         <React.Fragment key={key}>
-                            <label style={{ color: TEXT_DIM, fontSize: '11px' }}>{label}{model.vars.get(key)?.units ? ` (${model.vars.get(key)!.units})` : ''}</label>
+                            <label style={{ color: TEXT_DIM, fontSize: '12px' }}>{label}{model.vars.get(key)?.units ? ` (${model.vars.get(key)!.units})` : ''}</label>
                             <input type="number" step="any" defaultValue={ctlValue(key, dflt)} key={`${key}-${ctlValue(key, dflt)}`} style={{ ...numberInputStyle, width: '96px' }}
                                 onBlur={e => { const x = parseFloat(e.target.value); if (Number.isFinite(x) && x !== ctlValue(key, dflt)) { setCursorAuto(true); setOverride(key, x); } }}
                                 onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
                         </React.Fragment>
                     ))}
-                    <label style={{ color: TEXT_DIM, fontSize: '11px' }}>{t('preview.vensim.integration')}</label>
+                    <label style={{ color: TEXT_DIM, fontSize: '12px' }}>{t('preview.vensim.integration')}</label>
                     <select value={method} onChange={e => setMethod(e.target.value as IntegrationMethod)} style={{ ...numberInputStyle, width: '96px', textAlign: 'left' }}>
                         <option value="euler">Euler</option>
                         <option value="rk4">RK4</option>
@@ -711,7 +711,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     <>
                         <div style={sectionTitleStyle}>
                             {t('preview.vensim.parameters')}<span style={{ flex: 1 }} />
-                            <button style={{ ...smallButtonStyle, padding: '1px 7px', fontSize: '10.5px' }} onClick={() => { setOverrides(prev => { const n = new Map(prev); for (const v of params) n.delete(v.key); return n; }); setCursorAuto(true); }}>
+                            <button style={{ ...smallButtonStyle, padding: '2px 6px', fontSize: '10px' }} onClick={() => { setOverrides(prev => { const n = new Map(prev); for (const v of params) n.delete(v.key); return n; }); setCursorAuto(true); }}>
                                 <RotateCcw size={10} /> {t('preview.reset')}
                             </button>
                         </div>
@@ -724,12 +724,12 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             if (val < lo) lo = val; if (val > hi) hi = val;
                             const changed = overrides.has(v.key) && overrides.get(v.key) !== base;
                             return (
-                                <div key={v.key} style={{ padding: '5px 5px 7px', borderRadius: '6px' }}>
+                                <div key={v.key} style={{ padding: '4px 4px 6px', borderRadius: '4px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                         <span title={v.comment || ''} style={{ ...rowNameStyle, cursor: 'pointer', color: changed ? C.const : undefined }} onClick={() => { selectVar(v.key); focusVar(v.key); }}>{v.name}</span>
                                         <input type="number" step="any" value={+val.toPrecision(8)} style={{ ...numberInputStyle, width: '84px' }} onChange={e => { setCursorAuto(true); setOverride(v.key, parseFloat(e.target.value)); }} />
                                     </div>
-                                    <input type="range" min={lo} max={hi} step={st} value={val} onChange={e => { setCursorAuto(true); setOverride(v.key, +e.target.value); }} style={{ width: '100%', margin: '5px 0 0', accentColor: C.const, height: '16px' }} />
+                                    <input type="range" min={lo} max={hi} step={st} value={val} onChange={e => { setCursorAuto(true); setOverride(v.key, +e.target.value); }} style={{ width: '100%', margin: '4px 0 0', accentColor: C.const, height: '16px' }} />
                                     <div style={{ display: 'flex', justifyContent: 'space-between', color: TEXT_DIM, fontSize: '10px', fontVariantNumeric: 'tabular-nums', marginTop: '-2px' }}>
                                         <span>{fmt(lo)}</span><span>{v.units}</span><span>{fmt(hi)}</span>
                                     </div>

@@ -63,7 +63,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
         <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
                 <Eye size={16} />
-                <h5 style={{ fontSize: '13px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('sidebar.preview')}</h5>
+                <h5 style={{ fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('sidebar.preview')}</h5>
             </div>
             <div className="glass" style={{
                 padding: '12px',
@@ -246,7 +246,7 @@ const SidebarPreview: React.FC<SidebarPreviewProps> = ({
                     ) : isTextFile(file.name) ? (
                         <div style={{
                             width: '100%',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             fontFamily: 'monospace',
                             lineHeight: '1.5',
                             color: '#d1d5db',

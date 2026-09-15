@@ -106,15 +106,15 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 alignItems: 'center',
                 minWidth: '24px',
                 justifyContent: 'center',
-                padding: '3px 7px',
-                borderRadius: '6px',
+                padding: '2px 6px',
+                borderRadius: '4px',
                 border: '1px solid var(--border-color)',
                 background: 'var(--surface-hover)',
                 boxShadow: 'inset 0 -1px 0 rgba(0, 0, 0, 0.25)',
                 fontSize: '12px',
                 fontFamily: 'inherit',
                 fontWeight: 600,
-                lineHeight: 1.4,
+                lineHeight: 1.5,
                 whiteSpace: 'nowrap',
                 color: 'var(--text-primary)',
             }}
@@ -124,7 +124,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
     );
 
     const separator = (label: string, key: string) => (
-        <span key={key} style={{ fontSize: '11px', color: 'var(--text-muted)', padding: '0 1px' }}>{label}</span>
+        <span key={key} style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '0 2px' }}>{label}</span>
     );
 
     return (
@@ -153,13 +153,13 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: '12px',
-                        padding: '0 14px',
+                        padding: '0 12px',
                         borderBottom: '1px solid var(--border-color)',
                         background: 'var(--surface-hover)',
                         flexShrink: 0,
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, fontWeight: 700 }}>
                         <Keyboard size={18} />
                         <span className="ui-text-ellipsis" >
                             {t('settings.shortcuts.title', 'Keyboard shortcuts')}
@@ -176,8 +176,8 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     </button>
                 </div>
 
-                <div style={{ padding: isMobile ? '14px' : '20px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '22px' }}>
-                    <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                <div style={{ padding: isMobile ? '14px' : '20px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                         {t(
                             'settings.shortcuts.description',
                             'The player keys follow YouTube and are active while the player has focus. Click the player, or just open a video or audio file, to arm them.',
@@ -206,7 +206,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                         alignItems: 'baseline',
                                         justifyContent: 'space-between',
                                         gap: '16px',
-                                        padding: '7px 0',
+                                        padding: '6px 0',
                                         borderTop: index === 0 ? 'none' : '1px solid var(--border-color)',
                                         flexDirection: isMobile ? 'column' : 'row',
                                     }}
@@ -224,7 +224,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                             </React.Fragment>
                                         ))}
                                     </div>
-                                    <div style={{ fontSize: '13px', color: 'var(--text-muted)', textAlign: isMobile ? 'left' : 'right', minWidth: 0 }}>
+                                    <div style={{ fontSize: '14px', color: 'var(--text-muted)', textAlign: isMobile ? 'left' : 'right', minWidth: 0 }}>
                                         {shortcut.action}
                                     </div>
                                 </div>

@@ -208,30 +208,30 @@ const BenchmarkCard: React.FC<{
                 </h3>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span style={{
-                        fontSize: '11px',
+                        fontSize: '12px',
                         background: 'var(--surface-hover)',
                         color: 'var(--text-secondary)',
                         padding: '2px 8px',
-                        borderRadius: '10px',
+                        borderRadius: '8px',
                         border: '1px solid var(--border-color)',
                     }}>
                         {overallLabel}
                     </span>
                     <span style={{
-                        fontSize: '11px',
+                        fontSize: '12px',
                         background: 'var(--accent-primary)',
                         color: 'var(--text-on-accent)',
                         padding: '2px 8px',
-                        borderRadius: '10px'
+                        borderRadius: '8px'
                     }}>
                         {completedCount}/{items.length || 0}
                     </span>
                 </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: '13px', lineHeight: 1.5 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '14px', lineHeight: 1.5 }}>
                 {t('dashboard.benchmarks.subtitle')}
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {items.length > 0 ? items.map((item, idx) => {
                     const palette = getServicePalette(getBenchmarkState(item));
                     const shouldShowDevice = item.key !== 'image_upscale' && !!item.backend;
@@ -255,7 +255,7 @@ const BenchmarkCard: React.FC<{
                         >
                             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                    <span style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.3, wordBreak: 'break-word' }}>
+                                    <span style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.2, wordBreak: 'break-word' }}>
                                         {describeBenchmarkLabel(item.key)}
                                     </span>
                                 </div>
@@ -263,12 +263,12 @@ const BenchmarkCard: React.FC<{
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '6px',
-                                    padding: '5px 10px',
+                                    padding: '4px 8px',
                                     borderRadius: '999px',
                                     background: palette.background,
                                     border: `1px solid ${palette.border}`,
                                     color: palette.accent,
-                                    fontSize: '11px',
+                                    fontSize: '12px',
                                     fontWeight: 700,
                                     whiteSpace: 'nowrap',
                                     flexShrink: 0,
@@ -293,12 +293,12 @@ const BenchmarkCard: React.FC<{
                                             alignItems: 'center',
                                             gap: '6px',
                                             maxWidth: isMobile ? '100%' : '180px',
-                                            padding: '5px 10px',
+                                            padding: '4px 8px',
                                             borderRadius: '999px',
                                             background: devicePalette?.background,
                                             border: `1px solid ${devicePalette?.border}`,
                                             color: devicePalette?.accent,
-                                            fontSize: '11px',
+                                            fontSize: '12px',
                                             fontWeight: 700,
                                             letterSpacing: '0.04em',
                                         }}
@@ -312,7 +312,7 @@ const BenchmarkCard: React.FC<{
                             )}
                             {item.detail && (
                                 <div style={{
-                                    fontSize: '11px',
+                                    fontSize: '12px',
                                     color: 'var(--text-muted)',
                                     lineHeight: 1.5,
                                     wordBreak: 'break-word',
@@ -322,7 +322,7 @@ const BenchmarkCard: React.FC<{
                             )}
                             {item.error && (
                                 <div style={{
-                                    fontSize: '11px',
+                                    fontSize: '12px',
                                     color: 'var(--danger)',
                                     lineHeight: 1.5,
                                     wordBreak: 'break-word',
@@ -433,7 +433,7 @@ const BenchmarkCard: React.FC<{
                         </motion.div>
                     );
                 }) : (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>{t('dashboard.benchmarks.empty')}</p>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.benchmarks.empty')}</p>
                 )}
             </div>
         </div>

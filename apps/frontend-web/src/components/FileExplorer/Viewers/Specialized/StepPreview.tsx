@@ -366,7 +366,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     backdropFilter: 'blur(8px)',
                 }}>
                     <Loader2 size={32} color="#60a5fa" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ fontSize: '13px' }}>{status}</span>
+                    <span style={{ fontSize: '14px' }}>{status}</span>
                 </div>
             )}
 
@@ -378,14 +378,14 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '10px',
+                    gap: '8px',
                     padding: '24px',
                     color: '#fca5a5',
                     background: 'rgba(11, 16, 32, 0.92)',
                     textAlign: 'center',
                 }}>
                     <Box size={36} color="#ef4444" />
-                    <div style={{ fontSize: '13px', maxWidth: '520px' }}>{error}</div>
+                    <div style={{ fontSize: '14px', maxWidth: '520px' }}>{error}</div>
                 </div>
             )}
 
@@ -407,7 +407,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                             display: 'flex',
                             alignItems: 'center',
                             gap: '6px',
-                            fontSize: '11px',
+                            fontSize: '12px',
                         }}
                     >
                         <RotateCcw size={14} /> {t('preview.reset')}
@@ -421,11 +421,11 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                             background: 'rgba(0,0,0,0.5)',
                             border: '1px solid rgba(255,255,255,0.1)',
                             borderRadius: '8px',
-                            padding: '7px 12px',
+                            padding: '6px 12px',
                             display: 'flex',
-                            gap: '14px',
+                            gap: '12px',
                             flexWrap: 'wrap',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             color: 'rgba(255,255,255,0.62)',
                         }}>
                             <span>{stats.meshes.toLocaleString()} meshes</span>
@@ -440,7 +440,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                         bottom: '12px',
                         right: '12px',
                         background: 'rgba(0,0,0,0.42)',
-                        borderRadius: '6px',
+                        borderRadius: '4px',
                         padding: '4px 8px',
                         fontSize: '10px',
                         color: 'rgba(255,255,255,0.4)',

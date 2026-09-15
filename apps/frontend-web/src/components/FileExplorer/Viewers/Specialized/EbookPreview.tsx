@@ -104,7 +104,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
-        padding: '6px 10px',
+        padding: '6px 8px',
     };
 
     return (

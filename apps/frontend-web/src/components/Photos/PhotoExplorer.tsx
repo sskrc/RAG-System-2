@@ -727,7 +727,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             top: 8,
             width: 28,
             height: 28,
-            borderRadius: '6px',
+            borderRadius: '4px',
             background: 'rgba(0,0,0,0.58)',
             border: '1px solid var(--border-strong)',
             display: 'inline-flex',
@@ -752,7 +752,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           top: 8,
           width: 28,
           height: 28,
-          borderRadius: '6px',
+          borderRadius: '4px',
           background: 'rgba(127,29,29,0.82)',
           border: '1px solid rgba(252,165,165,0.55)',
           display: 'inline-flex',
@@ -1305,15 +1305,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
 
   const photoNavigationHeader = (
     <div style={{ padding: isMobile ? '12px' : '20px', paddingBottom: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
           {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '10px', border: 'none', color: 'var(--text-primary)', borderRadius: '8px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '8px', border: 'none', color: 'var(--text-primary)', borderRadius: '8px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
               <Menu size={20} />
             </button>
           )}
           <div>
-            <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <ImageIcon size={24} /> {t('sidebar.menu.photos', 'Photos')}
             </h2>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -1339,7 +1339,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             display: 'grid',
             gridTemplateColumns: `repeat(${isSharedGallery ? 4 : 6}, minmax(100px, 1fr))`,
             gap: '8px',
-            marginBottom: '14px',
+            marginBottom: '12px',
           }}
       >
         {tabButton('timeline', <CalendarDays size={16} />, t('photos.tabs.timeline', 'Timeline'))}
@@ -1351,7 +1351,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       </div>
 
       {error && (
-        <div style={{ marginBottom: '14px', padding: '12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
+        <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
           {error}
         </div>
       )}
@@ -1456,7 +1456,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         style={{
           minWidth: 0,
           minHeight: '72px',
-          padding: '10px',
+          padding: '8px',
           border: '1px solid var(--border-color)',
           borderRadius: '8px',
           background: 'var(--surface-hover)',
@@ -1464,13 +1464,13 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
-          gap: '10px',
+          gap: '8px',
           textAlign: 'left',
         }}
       >
         <FaceThumbnailAvatar faceId={faceId} label={accessibleName} size={52} apiBasePath={apiBasePath} />
         <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span className="ui-text-ellipsis" style={{ fontSize: '13px', fontWeight: 800 }}>
+          <span className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 700 }}>
             {personName || '\u00a0'}
           </span>
           <span className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
@@ -1491,7 +1491,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {photoNavigationHeader}
 
-        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 12px 12px' : '0 20px 20px' }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '12px', padding: isMobile ? '0 12px 12px' : '0 20px 20px' }}>
           <main
             ref={galleryScrollRef}
             style={{
@@ -1502,9 +1502,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               touchAction: 'pan-y',
             }}
           >
-            <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '16px', marginBottom: '14px' }}>
-              <div style={{ display: 'flex', gap: '14px', alignItems: 'center', minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+            <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '16px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <FaceThumbnailAvatar
                     faceId={getPersonAvatarFaceId(activePerson)}
                     label={activePersonAccessibleName}
@@ -1558,14 +1558,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         className="glass"
                         title={activePersonAccessibleName}
                         style={{
-                          padding: '12px 14px',
+                          padding: '12px',
                           borderRadius: '12px',
                           border: '1px solid var(--border-color)',
                           background: 'var(--surface-hover)',
                           color: 'var(--text-primary)',
                           fontSize: '14px',
                           fontWeight: 700,
-                          lineHeight: 1.35,
+                          lineHeight: 1.2,
                           wordBreak: 'break-word',
                         }}
                       >
@@ -1583,24 +1583,24 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 gap: '6px 8px',
                 marginTop: '12px',
               }}>
-                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                <div className="glass" style={{ borderRadius: '8px', padding: '6px 8px', display: 'inline-flex', alignItems: 'baseline', gap: '4px' }}>
                   <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>{t('photos.personView.photos', 'Photos')}</span>
-                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activePerson.asset_count}</strong>
+                  <strong style={{ fontSize: '14px', fontWeight: 700 }}>{activePerson.asset_count}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                <div className="glass" style={{ borderRadius: '8px', padding: '6px 8px', display: 'inline-flex', alignItems: 'baseline', gap: '4px' }}>
                   <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>{t('photos.personView.clusters', 'Clusters')}</span>
-                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activePerson.cluster_ids.length}</strong>
+                  <strong style={{ fontSize: '14px', fontWeight: 700 }}>{activePerson.cluster_ids.length}</strong>
                 </div>
-                <div className="glass" style={{ borderRadius: '7px', padding: '6px 9px', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                <div className="glass" style={{ borderRadius: '8px', padding: '6px 8px', display: 'inline-flex', alignItems: 'baseline', gap: '4px' }}>
                   <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>ID</span>
-                  <strong style={{ fontSize: '13px', fontWeight: 800 }}>{activeSubjectId ?? '—'}</strong>
+                  <strong style={{ fontSize: '14px', fontWeight: 700 }}>{activeSubjectId ?? '—'}</strong>
                 </div>
               </div>
             </section>
 
             <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '13px' }}>{t('photos.personView.photosTitle', 'Photos')}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '14px' }}>{t('photos.personView.photosTitle', 'Photos')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                   {t('photos.personView.photosCount', { count: personAssets.length, defaultValue: '{{count}} photos' })}
                 </span>
@@ -1658,7 +1658,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
     <div style={{ height: '100%', overflow: 'hidden', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
       {photoNavigationHeader}
 
-      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '14px', padding: isMobile ? '0 0 12px' : '0 20px 20px' }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '1fr', gap: '12px', padding: isMobile ? '0 0 12px' : '0 20px 20px' }}>
         <main
           ref={galleryScrollRef}
           style={{
@@ -1723,8 +1723,8 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         WebkitBackdropFilter: 'blur(10px)',
                       }}
                     >
-                      <span style={{ fontSize: '13.5px', fontWeight: 800 }}>{label}</span>
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '14px', fontWeight: 700 }}>{label}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         {t('photos.counts.items', { count: items.length, defaultValue: '{{count}} items' })}
                       </span>
                     </div>
@@ -1745,11 +1745,11 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           )}
 
           {tab === 'search' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {searchPeopleCandidates.length > 0 && (
                 <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '14px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '13px' }}>{t('photos.search.peopleCandidates', 'People matches')}</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '14px' }}>{t('photos.search.peopleCandidates', 'People matches')}</strong>
                     <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                       {t('photos.counts.items', { count: searchPeopleCandidates.length, defaultValue: '{{count}} items' })}
                     </span>
@@ -1813,7 +1813,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                 const groupAssets = group.items.map((item) => item.asset);
                 return (
                   <section key={group.id} className="glass" style={{ borderRadius: '8px', padding: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
                       <div>
                         <strong>{translateSimilarityReason(group.reason)}</strong>
                         <span style={{ color: 'var(--text-muted)', fontSize: '12px', marginLeft: '8px' }}>

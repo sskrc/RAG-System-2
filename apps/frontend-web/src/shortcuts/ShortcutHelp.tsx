@@ -12,14 +12,14 @@ import ShortcutModalScope from './ShortcutModalScope';
 
 const keyChipStyle: React.CSSProperties = {
     display: 'inline-block',
-    padding: '2px 7px',
-    borderRadius: '6px',
+    padding: '2px 6px',
+    borderRadius: '4px',
     background: 'var(--surface-hover)',
     border: '1px solid var(--border-strong)',
     borderBottomWidth: '2px',
     color: 'var(--text-primary)',
     fontFamily: 'var(--font-mono)',
-    fontSize: '11.5px',
+    fontSize: '12px',
     whiteSpace: 'nowrap',
 };
 
@@ -66,12 +66,12 @@ const ShortcutHelp: React.FC = () => {
                     overflow: 'hidden',
                 }}>
                     <div style={{
-                        display: 'flex', alignItems: 'center', gap: '10px',
+                        display: 'flex', alignItems: 'center', gap: '8px',
                         padding: '16px 20px', borderBottom: '1px solid var(--border-color)',
                     }}>
                         <Keyboard size={18} color="var(--info)" />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600 }}>
+                            <div style={{ color: 'var(--text-primary)', fontSize: '16px', fontWeight: 600 }}>
                                 {t('shortcuts.title', 'キーボードショートカット')}
                             </div>
                             <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '2px' }}>
@@ -89,7 +89,7 @@ const ShortcutHelp: React.FC = () => {
                     </div>
 
                     <div style={{ overflowY: 'auto', padding: '16px 20px 20px' }}>
-                        <div style={{ columnWidth: '380px', columnGap: '28px' }}>
+                        <div style={{ columnWidth: '380px', columnGap: '24px' }}>
                             {groups.map((group) => (
                                 <section key={group.id} style={{ breakInside: 'avoid', marginBottom: '20px' }}>
                                     <h3 style={{
@@ -104,13 +104,13 @@ const ShortcutHelp: React.FC = () => {
                                                 key={row.id}
                                                 style={{
                                                     display: 'flex', alignItems: 'baseline', gap: '12px',
-                                                    padding: '5px 0', borderBottom: '1px solid var(--border-color)',
+                                                    padding: '4px 0', borderBottom: '1px solid var(--border-color)',
                                                 }}
                                             >
                                                 <dt style={{ flex: '0 0 auto' }}>
                                                     <kbd style={keyChipStyle}>{formatStrokes(row.helpKeys ?? row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: '12.5px', lineHeight: 1.5 }}>
+                                                <dd style={{ margin: 0, flex: 1, color: 'var(--text-secondary)', fontSize: '12px', lineHeight: 1.5 }}>
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
                                             </div>
@@ -119,7 +119,7 @@ const ShortcutHelp: React.FC = () => {
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '11.5px', lineHeight: 1.6 }}>
+                        <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '12px', lineHeight: 1.5 }}>
                             {t('shortcuts.editorNote', 'テキストエディタを開いているときは VS Code 準拠のキーが有効です（Ctrl+K Ctrl+S で一覧）。')}
                         </p>
                     </div>

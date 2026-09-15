@@ -86,7 +86,7 @@ const DuplicateDeleteModal: React.FC<{
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
                     {t('photos.duplicates.title', '重複削除')}
                   </h3>
                   <div style={{ marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
@@ -138,7 +138,7 @@ const DuplicateDeleteModal: React.FC<{
                         aria-pressed={selected}
                         title={asset.filename}
                       >
-                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: '6px', overflow: 'hidden', background: 'rgba(0,0,0,0.28)' }}>
+                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: '4px', overflow: 'hidden', background: 'rgba(0,0,0,0.28)' }}>
                           <SmartThumbnailImage
                             src={galleryThumbnailUrl(asset)}
                             alt=""
@@ -157,7 +157,7 @@ const DuplicateDeleteModal: React.FC<{
                               left: 8,
                               width: 22,
                               height: 22,
-                              borderRadius: '6px',
+                              borderRadius: '4px',
                               border: selected ? '1px solid rgba(147,197,253,0.95)' : '1px solid var(--border-strong)',
                               background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.52)',
                               display: 'flex',
@@ -169,10 +169,10 @@ const DuplicateDeleteModal: React.FC<{
                           </span>
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 800 }}>
+                          <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700 }}>
                             {asset.filename}
                           </div>
-                          <div style={{ marginTop: '3px', color: 'var(--text-secondary)', fontSize: '11px' }}>
+                          <div style={{ marginTop: '2px', color: 'var(--text-secondary)', fontSize: '12px' }}>
                             {selected ? t('photos.duplicates.keep', '保持') : t('photos.duplicates.delete', '削除')}
                           </div>
                         </div>
@@ -189,7 +189,7 @@ const DuplicateDeleteModal: React.FC<{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: '10px',
+                  gap: '8px',
                   flexWrap: 'wrap',
                 }}
               >

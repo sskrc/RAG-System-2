@@ -12,14 +12,14 @@ interface EditorShortcutHelpProps {
 
 const keyChipStyle: React.CSSProperties = {
     display: 'inline-block',
-    padding: '2px 7px',
-    borderRadius: '6px',
+    padding: '2px 6px',
+    borderRadius: '4px',
     background: 'rgba(255, 255, 255, 0.08)',
     border: '1px solid rgba(255, 255, 255, 0.16)',
     borderBottomWidth: '2px',
     color: '#e5e7eb',
     fontFamily: 'var(--font-mono)',
-    fontSize: '11.5px',
+    fontSize: '12px',
     whiteSpace: 'nowrap',
 };
 
@@ -60,12 +60,12 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                     overflow: 'hidden',
                 }}>
                     <div style={{
-                        display: 'flex', alignItems: 'center', gap: '10px',
+                        display: 'flex', alignItems: 'center', gap: '8px',
                         padding: '16px 20px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
                     }}>
                         <Keyboard size={18} color="#93c5fd" />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ color: '#f3f4f6', fontSize: '15px', fontWeight: 600 }}>
+                            <div style={{ color: '#f3f4f6', fontSize: '16px', fontWeight: 600 }}>
                                 {t('editorShortcuts.title', 'キーボードショートカット')}
                             </div>
                             <div style={{ color: '#9ca3af', fontSize: '12px', marginTop: '2px' }}>
@@ -87,7 +87,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                     </div>
 
                     <div style={{ overflowY: 'auto', padding: '16px 20px 20px' }}>
-                        <div style={{ columnWidth: '380px', columnGap: '28px' }}>
+                        <div style={{ columnWidth: '380px', columnGap: '24px' }}>
                             {EDITOR_SHORTCUT_GROUPS.map((group) => (
                                 <section key={group.titleKey} style={{ breakInside: 'avoid', marginBottom: '20px' }}>
                                     <h3 style={{
@@ -102,13 +102,13 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                                 key={row.keys + row.labelKey}
                                                 style={{
                                                     display: 'flex', alignItems: 'baseline', gap: '12px',
-                                                    padding: '5px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                                                    padding: '4px 0', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
                                                 }}
                                             >
                                                 <dt style={{ flex: '0 0 auto' }}>
                                                     <kbd style={keyChipStyle}>{formatShortcutKeys(row.keys)}</kbd>
                                                 </dt>
-                                                <dd style={{ margin: 0, flex: 1, color: '#d1d5db', fontSize: '12.5px', lineHeight: 1.5 }}>
+                                                <dd style={{ margin: 0, flex: 1, color: '#d1d5db', fontSize: '12px', lineHeight: 1.5 }}>
                                                     {row.custom && <span style={{ color: '#fbbf24', marginRight: '4px' }}>★</span>}
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
@@ -118,7 +118,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                 </section>
                             ))}
                         </div>
-                        <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '11.5px', lineHeight: 1.6 }}>
+                        <p style={{ margin: '4px 0 0', color: '#6b7280', fontSize: '12px', lineHeight: 1.5 }}>
                             {t('editorShortcuts.browserNote', 'Ctrl+W / Ctrl+N / Ctrl+T / Ctrl+Tab などはブラウザが予約しているため割り当てできません。ファイルの移動は Shift+N / Shift+P（エディタの外）を使ってください。')}
                         </p>
                     </div>

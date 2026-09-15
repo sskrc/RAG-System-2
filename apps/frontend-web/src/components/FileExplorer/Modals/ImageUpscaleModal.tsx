@@ -154,11 +154,11 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             gap: '16px',
                             background: 'linear-gradient(90deg, var(--accent-soft), rgba(14, 165, 233, 0.08))',
                         }}>
-                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
                                 <div style={{
                                     width: isCompact ? '38px' : '42px',
                                     height: isCompact ? '38px' : '42px',
-                                    borderRadius: '14px',
+                                    borderRadius: '12px',
                                     background: 'var(--surface-active)',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -171,7 +171,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: isCompact ? '17px' : '18px', fontWeight: 700 }}>
                                         {t('upscale.title')}
                                     </h3>
-                                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.6 }}>
+                                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.5 }}>
                                         {t('upscale.subtitle')}
                                     </p>
                                 </div>
@@ -197,7 +197,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             padding: isCompact ? '16px' : '24px',
                             overflow: 'auto',
                         }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                                 <div style={{
                                     padding: isCompact ? '14px' : '18px',
                                     borderRadius: isCompact ? '16px' : '18px',
@@ -207,7 +207,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <div style={{
                                         display: 'flex',
                                         alignItems: isCompact ? 'flex-start' : 'center',
-                                        gap: '14px',
+                                        gap: '12px',
                                     }}>
                                         <div style={{
                                             width: '72px',
@@ -221,7 +221,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             {file ? <Thumbnail file={file} size={72} /> : null}
                                         </div>
                                         <div style={{ minWidth: 0 }}>
-                                            <div style={{ color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600, wordBreak: 'break-all' }}>
+                                            <div style={{ color: 'var(--text-primary)', fontSize: '16px', fontWeight: 600, wordBreak: 'break-all' }}>
                                                 {file?.name || '-'}
                                             </div>
                                             <div style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: '4px' }}>
@@ -238,12 +238,12 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                         alignItems: isCompact ? 'flex-start' : 'center',
                                         flexDirection: isCompact ? 'column' : 'row',
                                         flexWrap: 'wrap',
-                                        padding: '12px 14px',
+                                        padding: '12px',
                                         borderRadius: '12px',
                                         background: 'rgba(0,0,0,0.18)',
                                         color: 'var(--text-secondary)',
-                                        fontSize: '13px',
-                                        lineHeight: 1.6,
+                                        fontSize: '14px',
+                                        lineHeight: 1.5,
                                     }}>
                                         <span>{t('upscale.outputFormat', { format: outputFormat })}</span>
                                         <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{t('upscale.outputFormatShort', { format: outputFormat })}</span>
@@ -252,16 +252,16 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
 
                                 {combinedError && (
                                     <div style={{
-                                        padding: '14px 16px',
-                                        borderRadius: '14px',
+                                        padding: '12px 16px',
+                                        borderRadius: '12px',
                                         background: 'var(--danger-soft)',
                                         border: '1px solid var(--danger-border)',
                                         color: 'var(--danger)',
                                         display: 'flex',
-                                        gap: '10px',
+                                        gap: '8px',
                                         alignItems: 'flex-start',
-                                        fontSize: '13px',
-                                        lineHeight: 1.6,
+                                        fontSize: '14px',
+                                        lineHeight: 1.5,
                                     }}>
                                         <AlertTriangle size={16} style={{ marginTop: '2px', flexShrink: 0 }} />
                                         <div>{combinedError}</div>
@@ -278,7 +278,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     flexDirection: isCompact ? 'column' : 'row',
                                 }}>
                                     <div>
-                                        <h4 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '15px', fontWeight: 600 }}>
+                                        <h4 style={{ margin: 0, color: 'var(--text-primary)', fontSize: '16px', fontWeight: 600 }}>
                                             {t('upscale.modelsTitle')}
                                         </h4>
                                     </div>
@@ -287,14 +287,14 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 {loadingCapabilities ? (
                                     <div style={{
                                         minHeight: isCompact ? '220px' : '320px',
-                                        borderRadius: '18px',
+                                        borderRadius: '16px',
                                         border: '1px solid var(--border-color)',
                                         background: 'var(--surface-color)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
                                         color: 'var(--text-secondary)',
-                                        gap: '10px',
+                                        gap: '8px',
                                     }}>
                                         <Loader2 size={18} className="animate-spin" />
                                         <span>{t('upscale.loading')}</span>
@@ -302,7 +302,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                 ) : (
                                     <div style={{
                                         display: 'grid',
-                                        gap: '10px',
+                                        gap: '8px',
                                     }}>
                                         {models.map((model: ImageUpscaleModelSpec) => {
                                             const selected = model.id === selectedModelId;
@@ -329,23 +329,23 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                     aria-pressed={selected}
                                                 >
                                                     <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                        <span style={{ fontSize: isCompact ? '14px' : '15px', fontWeight: 700, lineHeight: 1.3 }}>
+                                                        <span style={{ fontSize: isCompact ? '14px' : '15px', fontWeight: 700, lineHeight: 1.2 }}>
                                                             {model.label}
                                                         </span>
                                                         {model.id === capabilities?.default_model_id && (
                                                             <span style={{
-                                                                padding: '3px 8px',
+                                                                padding: '2px 8px',
                                                                 borderRadius: '999px',
                                                                 background: 'var(--surface-active)',
                                                                 color: 'var(--text-primary)',
-                                                                fontSize: '11px',
+                                                                fontSize: '12px',
                                                                 lineHeight: 1.2,
                                                             }}>
                                                                 {t('upscale.defaultModel')}
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                                                         <div style={{
                                                             width: '40px',
                                                             height: '40px',
@@ -376,12 +376,12 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
 
                                 {!loadingCapabilities && models.length === 0 && !combinedError && (
                                     <div style={{
-                                        padding: '18px',
+                                        padding: '16px',
                                         borderRadius: '16px',
                                         border: '1px solid var(--border-color)',
                                         background: 'var(--surface-color)',
                                         color: 'var(--text-secondary)',
-                                        fontSize: '13px',
+                                        fontSize: '14px',
                                     }}>
                                         {t('upscale.errors.fetchFailed')}
                                     </div>
@@ -401,7 +401,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                         }}>
                             <div style={{
                                 display: 'flex',
-                                gap: '10px',
+                                gap: '8px',
                                 flexDirection: isCompact ? 'column' : 'row',
                                 width: isCompact ? '100%' : 'auto',
                             }}>
@@ -409,8 +409,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     onClick={onClose}
                                     className="ui-secondary-action"
                                     style={{
-                                        padding: '10px 16px',
-                                        borderRadius: '10px',
+                                        padding: '8px 16px',
+                                        borderRadius: '8px',
                                         minWidth: isCompact ? '0' : '104px',
                                         width: isCompact ? '100%' : 'auto',
                                     }}
@@ -422,8 +422,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     disabled={!canStart}
                                     className="ui-secondary-action"
                                     style={{
-                                        padding: '10px 16px',
-                                        borderRadius: '10px',
+                                        padding: '8px 16px',
+                                        borderRadius: '8px',
                                         minWidth: isCompact ? '0' : '144px',
                                         width: isCompact ? '100%' : 'auto',
                                         display: 'inline-flex',
@@ -441,8 +441,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     disabled={!canStart}
                                     className="ui-primary-action"
                                     style={{
-                                        padding: '10px 18px',
-                                        borderRadius: '10px',
+                                        padding: '8px 16px',
+                                        borderRadius: '8px',
                                         minWidth: isCompact ? '0' : '132px',
                                         width: isCompact ? '100%' : 'auto',
                                         display: 'inline-flex',

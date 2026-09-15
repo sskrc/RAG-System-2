@@ -162,7 +162,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                         <span style={{ fontSize: '12px' }}>{t('preview.rawContent') || 'ファイルの内容'}</span>
                     </div>
                     <pre style={{
-                        fontSize: '11px',
+                        fontSize: '12px',
                         background: 'rgba(0,0,0,0.2)',
                         padding: '12px',
                         borderRadius: '8px',

@@ -525,7 +525,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 ) : error ? (
                     <StatusPane tone="error" stacked={false} padded={false} icon={<AlertCircle size={24} />}>{error}</StatusPane>
                 ) : viewMode === 'hex' ? (
-                    <div style={{ fontSize: '13px', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
+                    <div style={{ fontSize: '14px', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
                         <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
                             {hexDumpRows.map((row) => (
                                 <div
@@ -559,7 +559,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                         )}
                     </div>
                 ) : (
-                    <div style={{ fontSize: '13px', lineHeight: 1.5, color: '#e5e7eb', textAlign: 'left' }}>
+                    <div style={{ fontSize: '14px', lineHeight: 1.5, color: '#e5e7eb', textAlign: 'left' }}>
                         <div style={{ whiteSpace: 'pre-wrap', textAlign: 'left' }}>
                             {disasmText}
                         </div>

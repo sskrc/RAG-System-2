@@ -362,7 +362,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     borderRadius: compact ? '8px' : '12px', gap: '12px',
                 }}>
                     <Loader2 size={32} color="#06b6d4" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '13px' }}>{t('preview.specialized.gcodeParsing')}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '14px' }}>{t('preview.specialized.gcodeParsing')}</span>
                 </div>
             )}
 
@@ -374,7 +374,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     background: 'rgba(26, 26, 46, 0.95)', borderRadius: compact ? '8px' : '12px', gap: '8px',
                 }}>
                     <Printer size={32} color="#ef4444" />
-                    <span style={{ color: '#fca5a5', fontSize: '13px', textAlign: 'center', padding: '0 16px' }}>{error}</span>
+                    <span style={{ color: '#fca5a5', fontSize: '14px', textAlign: 'center', padding: '0 16px' }}>{error}</span>
                 </div>
             )}
 
@@ -388,11 +388,11 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         background: 'rgba(0,0,0,0.6)',
                         backdropFilter: 'blur(8px)',
                         border: '1px solid rgba(255,255,255,0.1)',
-                        borderRadius: '10px',
-                        padding: '12px 14px',
+                        borderRadius: '8px',
+                        padding: '12px',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '10px',
+                        gap: '8px',
                         minWidth: compact ? '140px' : '180px',
                     }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'rgba(255,255,255,0.7)' }}>
@@ -416,7 +416,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         {/* Travel toggle */}
                         <label style={{
                             display: 'flex', alignItems: 'center', gap: '6px',
-                            fontSize: '11px', color: 'rgba(255,255,255,0.5)', cursor: 'pointer',
+                            fontSize: '12px', color: 'rgba(255,255,255,0.5)', cursor: 'pointer',
                         }}>
                             <input
                                 type="checkbox"
@@ -434,7 +434,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                             position: 'absolute', bottom: '12px', left: '12px',
                             background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)',
                             border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px',
-                            padding: '6px 12px', fontSize: '11px', color: 'rgba(255,255,255,0.5)',
+                            padding: '6px 12px', fontSize: '12px', color: 'rgba(255,255,255,0.5)',
                             display: 'flex', gap: '16px',
                         }}>
                             <span>🖨️ {t('preview.specialized.layerCount', { count: totalLayers })}</span>
@@ -444,7 +444,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     {/* Hint */}
                     <div style={{
                         position: 'absolute', bottom: '12px', right: '12px',
-                        background: 'rgba(0,0,0,0.4)', borderRadius: '6px',
+                        background: 'rgba(0,0,0,0.4)', borderRadius: '4px',
                         padding: '4px 8px', fontSize: '10px', color: 'rgba(255,255,255,0.3)',
                     }}>
                         {t('preview.specialized.dragRotateScrollZoomDot')}

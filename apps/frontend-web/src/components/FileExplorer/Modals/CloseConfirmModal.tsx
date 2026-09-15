@@ -53,12 +53,12 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                 <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '12px' }}>
                                     {t('preview.unsavedChangesTitle') || 'Unsaved Changes'}
                                 </h3>
-                                <p style={{ fontSize: '15px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                                <p style={{ fontSize: '16px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                                     {t('preview.unsavedChangesMessage') || 'You have unsaved changes. Would you like to save them before closing?'}
                                 </p>
                             </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', marginTop: '8px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginTop: '8px' }}>
                                 <button
                                     className="ui-brighten-hover"
                                     onClick={onSaveAndClose}
@@ -70,7 +70,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                         background: 'var(--accent-primary)',
                                         color: 'var(--on-solid)',
                                         cursor: 'pointer',
-                                        fontSize: '15px',
+                                        fontSize: '16px',
                                         fontWeight: 600,
                                         display: 'flex',
                                         alignItems: 'center',
@@ -84,7 +84,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     {t('preview.saveAndClose') || 'Save and Close'}
                                 </button>
 
-                                <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
+                                <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
                                     <button
                                         className="ui-danger-soft"
                                         onClick={onDiscard}

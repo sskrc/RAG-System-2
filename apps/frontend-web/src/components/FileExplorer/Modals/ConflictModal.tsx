@@ -77,19 +77,19 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             </h3>
                         </div>
 
-                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6, fontSize: '15px' }}>
+                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5, fontSize: '16px' }}>
                             {t('common.conflict.message', { name: itemName })}
                         </p>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                             <button
                                 className="ui-warning-solid"
                                 onClick={() => onResolve('overwrite')}
                                 style={{
                                     width: '100%',
                                     padding: '12px',
-                                    borderRadius: '10px',
-                                    fontSize: '15px',
+                                    borderRadius: '8px',
+                                    fontSize: '16px',
                                     fontWeight: 600,
                                     boxShadow: '0 4px 12px rgba(249, 115, 22, 0.2)'
                                 }}
@@ -103,8 +103,8 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     width: '100%',
                                     padding: '12px',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '10px',
-                                    fontSize: '15px',
+                                    borderRadius: '8px',
+                                    fontSize: '16px',
                                     fontWeight: 600,
                                 }}
                             >
@@ -121,7 +121,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     padding: '12px',
                                     background: 'none',
                                     border: 'none',
-                                    borderRadius: '10px',
+                                    borderRadius: '8px',
                                     fontSize: '14px',
                                     fontWeight: 500,
                                 }}

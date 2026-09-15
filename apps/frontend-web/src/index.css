@@ -478,16 +478,16 @@ textarea:focus-visible,
   min-height: 38px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 500;
   text-align: left;
 }
 
@@ -507,8 +507,8 @@ textarea:focus-visible,
 }
 
 .file-context-menu-item-separated {
-  margin-top: 5px;
-  padding-top: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid var(--border-color);
   border-radius: 0 0 8px 8px;
 }
@@ -594,7 +594,7 @@ textarea:focus-visible,
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-bottom: 1px solid #333;
   background: #252526;
   overflow-x: auto;
@@ -696,7 +696,7 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 14px;
+  padding: 0 12px;
   border-bottom: 1px solid #333;
   background: #252526;
   color: #d4d4d4;
@@ -720,7 +720,7 @@ textarea:focus-visible,
     flex-basis: 80px;
     flex-direction: column;
     justify-content: center;
-    padding: 8px 10px;
+    padding: 8px;
   }
 
   .text-editor-content[data-mode="split"] {
@@ -798,16 +798,16 @@ textarea:focus-visible,
 
 .ui-btn-sm {
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .ui-btn-icon {
-  padding: 10px;
+  padding: 8px;
   border-radius: 12px;
 }
 
 .ui-primary-action {
-  padding: 10px 24px;
+  padding: 8px 24px;
   border: none;
   border-radius: 8px;
   background: var(--accent-primary);
@@ -843,7 +843,7 @@ textarea:focus-visible,
    `--action-bg` rather than an inline `background`, which would outrank the
    :hover below and leave the button unresponsive. */
 .ui-secondary-action {
-  padding: 10px 20px;
+  padding: 8px 20px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
   background: var(--action-bg, var(--surface-hover));
@@ -879,8 +879,8 @@ textarea:focus-visible,
   flex: 1;
   min-width: 45px;
   padding: 6px 4px;
-  border-radius: 6px;
-  font-size: 11px;
+  border-radius: 4px;
+  font-size: 12px;
 }
 
 .ui-list-panel {
@@ -904,7 +904,7 @@ textarea:focus-visible,
 }
 
 .ui-list-row {
-  font-size: 13px;
+  font-size: 14px;
   align-items: center;
   border-bottom: 1px solid var(--border-hairline);
   border-radius: 8px;
@@ -984,7 +984,7 @@ textarea:focus-visible,
    token. The resting row is transparent: at list density a fill per row turns
    the list into a stack of chips. */
 .file-list-row {
-  padding: 10px 24px;
+  padding: 8px 24px;
   position: relative;
   overflow: hidden;
   cursor: pointer;
@@ -1057,6 +1057,7 @@ textarea:focus-visible,
    + 24px icon slot + the name cell's 12px flex gap = 40px past the padding.
    Header: 1px of .glass border, so 40 - 1. */
 .file-list-header-column-name {
+  /* off-scale: derived from the row metrics above, not a spacing step. */
   padding-left: 39px;
 }
 
@@ -1157,10 +1158,10 @@ textarea:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 4px 8px;
   font-size: 12px;
   border: none;
-  border-radius: 3px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -1316,7 +1317,7 @@ textarea:focus-visible,
   bottom: 8px;
   right: 8px;
   background: rgba(0, 0, 0, 0.6);
-  border-radius: 6px;
+  border-radius: 4px;
   padding: 4px;
   display: flex;
   align-items: center;
@@ -1331,7 +1332,7 @@ textarea:focus-visible,
 }
 
 .file-grid-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
@@ -1340,13 +1341,13 @@ textarea:focus-visible,
 }
 
 .file-grid-size {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   margin-top: 2px;
 }
 
 .file-grid-empty {
-  padding: 60px;
+  padding: 64px;
   text-align: center;
   color: var(--text-muted);
   grid-column: 1 / -1;
@@ -1394,7 +1395,7 @@ textarea:focus-visible,
 
 ::-webkit-scrollbar-thumb {
   background: var(--border-color);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -1457,7 +1458,7 @@ textarea:focus-visible,
 
   .file-list-cell-size {
     display: block !important;
-    font-size: 11px !important;
+    font-size: 12px !important;
     color: var(--text-muted) !important;
     text-align: right;
   }
@@ -1553,7 +1554,7 @@ textarea:focus-visible,
   }
 
   .full-preview-header {
-    padding: 14px 16px !important;
+    padding: 12px 16px !important;
     gap: 12px;
   }
 
@@ -1565,7 +1566,7 @@ textarea:focus-visible,
      width; only the narrow-screen cap belongs here. */
   .full-preview-title {
     max-width: calc(100vw - 124px);
-    font-size: 15px !important;
+    font-size: 16px !important;
   }
 
   .full-preview-meta {
@@ -1635,7 +1636,7 @@ textarea:focus-visible,
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--panel-strong);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-lg);
@@ -1677,7 +1678,7 @@ textarea:focus-visible,
   flex-direction: column;
   max-height: min(72vh, 720px);
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 24px;
   background: var(--bg-elevated);
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-lg);
@@ -1768,7 +1769,7 @@ textarea:focus-visible,
 
   .media-info-sheet__panel {
     max-height: min(80vh, calc(100vh - 8px));
-    border-radius: 28px 28px 0 0;
+    border-radius: 24px 24px 0 0;
   }
 
   .media-info-inline__content {
@@ -1866,7 +1867,7 @@ textarea:focus-visible,
   --md-inline-code-text: #c7d2fe;
   --md-radius: 12px;
   color: var(--md-text);
-  line-height: 1.75;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
@@ -1927,7 +1928,7 @@ textarea:focus-visible,
   margin: 1.6em 0 0.7em;
   color: var(--md-text);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.2;
   letter-spacing: -0.015em;
 }
 
@@ -1994,7 +1995,7 @@ textarea:focus-visible,
   background: var(--md-inline-code-bg);
   color: var(--md-inline-code-text);
   padding: 0.15em 0.45em;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .growi-markdown pre code {
@@ -2152,13 +2153,13 @@ textarea:focus-visible,
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--md-border);
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 0.95em;
 }
 
 .growi-markdown th,
 .growi-markdown td {
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--md-border);
   text-align: left;
 }
@@ -2213,11 +2214,11 @@ textarea:focus-visible,
 .growi-markdown pre {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  line-height: 1.65;
+  line-height: 1.7;
   background: var(--md-code-bg);
   border: 1px solid var(--md-border);
   border-radius: var(--md-radius);
-  padding: 13px 16px;
+  padding: 12px 16px;
   overflow-x: auto;
 }
 
@@ -2240,15 +2241,15 @@ textarea:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px 5px 14px;
+  padding: 4px 8px 4px 12px;
   border-bottom: 1px solid var(--md-border);
   background: var(--md-surface);
 }
 
 .growi-md-code-language {
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.5;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--md-muted);
@@ -2259,8 +2260,8 @@ textarea:focus-visible,
 
 .growi-md-code-filename {
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.6;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--md-text-soft);
   overflow: hidden;
   white-space: nowrap;
@@ -2275,7 +2276,7 @@ textarea:focus-visible,
   width: 26px;
   height: 26px;
   padding: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--md-muted);
@@ -2299,7 +2300,7 @@ textarea:focus-visible,
 }
 
 .growi-md-code-block--single-line pre {
-  padding: 10px 44px 10px 14px;
+  padding: 8px 40px 8px 12px;
 }
 
 .growi-md-code-block--single-line .growi-md-code-copy {
@@ -2447,7 +2448,7 @@ textarea:focus-visible,
 .growi-md-plantuml {
   margin-left: 0;
   margin-right: 0;
-  padding: 18px;
+  padding: 16px;
   border: 1px solid var(--md-border);
   border-radius: var(--md-radius);
   background: var(--md-surface);
@@ -2474,7 +2475,7 @@ textarea:focus-visible,
 .growi-md-mermaid-loading,
 .growi-md-mermaid-error,
 .growi-md-plantuml-error {
-  padding: 16px 18px;
+  padding: 16px;
   border: 1px solid var(--md-border);
   border-radius: var(--md-radius);
   background: var(--md-surface);
@@ -2679,7 +2680,7 @@ textarea:focus-visible,
 
 .growi-markdown .lead {
   font-size: 1.25rem;
-  font-weight: 300;
+  font-weight: 400;
 }
 
 .growi-markdown .alert {
@@ -2970,7 +2971,7 @@ textarea::-webkit-scrollbar-track {
 
 textarea::-webkit-scrollbar-thumb {
   background: var(--surface-active);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 textarea::-webkit-scrollbar-thumb:hover {
@@ -3078,7 +3079,7 @@ input:checked+.slider:before {
 }
 
 .slider.round {
-  border-radius: 34px;
+  border-radius: 24px;
 }
 
 .slider.round:before {
@@ -3089,7 +3090,7 @@ input:checked+.slider:before {
   width: 100%;
   min-width: 0;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border-color);
   background: var(--surface-hover);
   color: var(--text-primary);
@@ -3152,7 +3153,7 @@ input:checked+.slider:before {
 }
 
 .preview-layer-tree-name {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .preview-layer-tree-badge {
@@ -3183,7 +3184,7 @@ input:checked+.slider:before {
 .external-service-unavailable.is-compact {
     min-height: 96px;
     gap: 8px;
-    padding: 14px;
+    padding: 12px;
 }
 
 .external-service-unavailable svg {
@@ -3197,8 +3198,8 @@ input:checked+.slider:before {
 
 .external-service-unavailable-body {
     max-width: 440px;
-    font-size: 13px;
-    line-height: 1.6;
+    font-size: 14px;
+    line-height: 1.5;
 }
 
 .external-service-unavailable.is-compact .external-service-unavailable-body {
@@ -3208,7 +3209,7 @@ input:checked+.slider:before {
 .external-service-unavailable-detail {
     max-width: 440px;
     font-size: 12px;
-    line-height: 1.6;
+    line-height: 1.5;
     color: var(--text-muted);
 }
 
@@ -3290,7 +3291,7 @@ input:checked+.slider:before {
    among other icons (the sidebar's "other options" menu trigger). */
 .ui-icon-button--bordered {
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 6px 4px;
 }
 
@@ -3405,7 +3406,7 @@ input:checked+.slider:before {
     padding: 8px 12px;
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--text-secondary);
     font-size: 12px;
     text-align: left;
@@ -3441,7 +3442,7 @@ input:checked+.slider:before {
     background: var(--surface-hover);
     backdrop-filter: var(--glass-blur);
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     display: inline-flex;
@@ -3469,7 +3470,7 @@ input:checked+.slider:before {
     background: var(--accent-soft);
     backdrop-filter: var(--glass-blur);
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     cursor: pointer;
     display: inline-flex;
@@ -3537,7 +3538,7 @@ input:checked+.slider:before {
     width: 22px;
     height: 18px;
     flex-shrink: 0;
-    padding: 1px 4px;
+    padding: 2px 4px;
     border: 1px solid var(--border-color);
     border-radius: 4px;
     background: var(--accent-soft);
@@ -3677,13 +3678,13 @@ input:checked+.slider:before {
     width: 100%;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
+    gap: 8px;
+    padding: 8px 12px;
     border: none;
     border-radius: 8px;
     background: transparent;
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     text-align: left;
     cursor: pointer;

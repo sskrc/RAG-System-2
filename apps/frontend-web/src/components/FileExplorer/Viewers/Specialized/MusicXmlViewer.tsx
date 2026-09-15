@@ -146,7 +146,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ gap: 12, padding: 24 }}>
                 <AlertCircle size={36} />
                 <strong>{t('preview.musicXmlLoadFailed', 'MusicXMLを読み込めませんでした')}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>{error}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>{error}</span>
             </div>
         );
     }

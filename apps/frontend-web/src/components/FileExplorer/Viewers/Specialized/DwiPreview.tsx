@@ -151,29 +151,29 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                 <Music size={28} style={{ color: '#ec4899' }} />
                 <div style={{ flex: 1 }}>
                     <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em' }}>{metadata.title || 'Unknown Title'}</div>
-                    <div style={{ fontSize: '13px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                    <div style={{ fontSize: '14px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                         <User size={14} /> {metadata.artist || 'Unknown Artist'}
                     </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#facc15' }}>BPM: {metadata.bpm || '???'}</div>
-                    <div style={{ fontSize: '11px', opacity: 0.4 }}>GAP: {metadata.gap || '0'}ms</div>
+                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#facc15' }}>BPM: {metadata.bpm || '???'}</div>
+                    <div style={{ fontSize: '12px', opacity: 0.4 }}>GAP: {metadata.gap || '0'}ms</div>
                 </div>
             </div>
 
             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 <div style={{ width: '240px', borderRight: '1px solid #222', padding: '24px', background: '#0d0d0d', display: 'flex', flexDirection: 'column' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{t('preview.dwi.difficulties')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{t('preview.dwi.difficulties')}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {charts.map((c, i) => (
-                            <div key={i} style={{ padding: '12px 16px', background: '#1a1a1a', borderRadius: '8px', fontSize: '13px', borderLeft: '4px solid #ec4899' }}>
+                            <div key={i} style={{ padding: '12px 16px', background: '#1a1a1a', borderRadius: '8px', fontSize: '14px', borderLeft: '4px solid #ec4899' }}>
                                 <div style={{ fontSize: '10px', opacity: 0.4, fontWeight: 600, marginBottom: '2px' }}>{c.type}</div>
                                 <div style={{ fontWeight: 600 }}>{c.difficulty}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', border: '1px solid #ffffff0a', fontSize: '11px', lineHeight: '1.5', color: '#888' }}>
+                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', border: '1px solid #ffffff0a', fontSize: '12px', lineHeight: '1.5', color: '#888' }}>
                         <Info size={16} style={{ marginBottom: '8px', color: '#ec4899' }} />
                         {t('preview.dwi.description')}
                     </div>
@@ -184,10 +184,10 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
                         const parsedNotes = parseNotes(chart.notes);
                         return (
                             <div key={i} style={{ minWidth: '200px', height: '100%', border: '1px solid #222', borderRadius: '12px', background: '#0a0a0a', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                                <div style={{ padding: '10px', textAlign: 'center', background: '#151515', fontSize: '12px', fontWeight: 700, borderBottom: '1px solid #222', color: '#ec4899' }}>
+                                <div style={{ padding: '8px', textAlign: 'center', background: '#151515', fontSize: '12px', fontWeight: 700, borderBottom: '1px solid #222', color: '#ec4899' }}>
                                     {chart.difficulty}
                                 </div>
-                                <div style={{ flex: 1, padding: '20px 10px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'center' }}>
+                                <div style={{ flex: 1, padding: '20px 8px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'center' }}>
                                     {parsedNotes.length > 0 ? parsedNotes.slice(0, 500).map((u, ni) => (
                                         <div key={ni} style={{
                                             width: '100%',

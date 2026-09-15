@@ -157,7 +157,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '13px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '14px', padding: '16px' }}>
                 <Loader2 size={16} className="animate-spin" />
                 <span>{t('preview.mediaInfoPanel.analyzing', 'メディア情報を解析中…')}</span>
             </div>
@@ -171,17 +171,17 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
     return (
         <div style={{ width: '100%', textAlign: 'left' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
                 <Info size={14} />
                 {t('preview.mediaInfoPanel.title2', 'メディア情報')}
                 {typeof fileSizeBytes === 'number' && fileSizeBytes > 0 && (
                     <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({formatSize(fileSizeBytes)})</span>
                 )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {tracks.map((track, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '10px 14px' }}>
-                        <div style={{ color: 'var(--accent-primary)', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' }}>
+                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '8px 12px' }}>
+                        <div style={{ color: 'var(--accent-primary)', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' }}>
                             {track.type}
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '2px 12px', fontSize: '12px' }}>

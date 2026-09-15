@@ -188,39 +188,39 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
                         <Calendar size={18} />
                         <span style={{ fontWeight: 600 }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
                             {t('preview.calendar.eventCount', '{{count}} 件の予定', { count: events?.length || 0 })}
                         </span>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {(events || []).map((event, index) => (
-                            <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '10px', padding: '14px 16px', borderLeft: '3px solid var(--accent-primary)' }}>
+                            <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '12px 16px', borderLeft: '3px solid var(--accent-primary)' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: 600 }}>
                                     {event.summary}
                                     {event.recurring && (
-                                        <span style={{ fontSize: '11px', fontWeight: 400, color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: '10px', padding: '0 8px' }}>
+                                        <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: '8px', padding: '0 8px' }}>
                                             {t('preview.calendar.recurring', '繰り返し')}
                                         </span>
                                     )}
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '13px', marginTop: '6px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '6px' }}>
                                     <Clock size={13} />
                                     {eventDateLabel(event)}
                                 </div>
                                 {event.location && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '13px', marginTop: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
                                         <MapPin size={13} />
                                         {event.location}
                                     </div>
                                 )}
                                 {event.organizer && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '13px', marginTop: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
                                         <User size={13} />
                                         {event.organizer}
                                     </div>
                                 )}
                                 {event.description && (
-                                    <div style={{ color: '#bbb', fontSize: '13px', marginTop: '8px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+                                    <div style={{ color: '#bbb', fontSize: '14px', marginTop: '8px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
                                         {event.description}
                                     </div>
                                 )}
@@ -241,7 +241,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
         <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px', display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: '12px' }}>
                 {(contacts || []).map((contact, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '12px', padding: '18px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255,255,255,0.08)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
                             <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                 <User size={20} color="#fff" />
@@ -255,7 +255,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                                 )}
                             </div>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '14px' }}>
                             {contact.phones.map((phone, i) => (
                                 <div key={`tel-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                     <Phone size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
@@ -270,7 +270,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                             ))}
                             {contact.addresses.map((address, i) => (
                                 <div key={`adr-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                                    <MapPin size={13} style={{ color: 'var(--text-muted)', flexShrink: 0, marginTop: '3px' }} />
+                                    <MapPin size={13} style={{ color: 'var(--text-muted)', flexShrink: 0, marginTop: '2px' }} />
                                     <span>{address}</span>
                                 </div>
                             ))}

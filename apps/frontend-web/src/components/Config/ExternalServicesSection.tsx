@@ -117,7 +117,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
             className="glass"
             style={{
                 padding,
-                borderRadius: '20px',
+                borderRadius: '16px',
                 border: '1px solid var(--border-color)',
                 background: 'var(--surface-color)',
             }}
@@ -126,7 +126,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                 <Globe size={18} />
                 {t('settings.externalServices.title', 'External services')}
             </h3>
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: '16px' }}>
+            <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: '16px' }}>
                 {t(
                     'settings.externalServices.description',
                     'A few viewers reach hosts outside this system. Turn this off on a closed network: the viewers then say so instead of waiting on a host they cannot reach.'
@@ -158,9 +158,9 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
             <section
                 aria-labelledby="external-services-data-sent"
                 style={{
-                    marginTop: '18px',
-                    padding: '14px 16px',
-                    borderRadius: '14px',
+                    marginTop: '16px',
+                    padding: '12px 16px',
+                    borderRadius: '12px',
                     border: '1px solid var(--warning-border)',
                     background: 'var(--warning-soft)',
                 }}
@@ -172,7 +172,7 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                     <ShieldAlert size={16} />
                     {t('settings.externalServices.dataSent.title', 'Features that send data to external services')}
                 </h4>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.6, margin: '6px 0 4px' }}>
+                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, margin: '6px 0 4px' }}>
                     {t(
                         'settings.externalServices.dataSent.description',
                         'Each feature below sends part of your files to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.'
@@ -187,10 +187,10 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                     return (
                         <div
                             key={id}
-                            style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '10px 0', borderTop: '1px solid var(--border-color)' }}
+                            style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '8px 0', borderTop: '1px solid var(--border-color)' }}
                         >
-                            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                <div style={{ fontWeight: 600, fontSize: '13px' }}>{name}</div>
+                            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                <div style={{ fontWeight: 600, fontSize: '14px' }}>{name}</div>
                                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                     {t('settings.externalServices.dataSent.destination', 'Destination')}:{' '}
                                     {host ? (
@@ -224,10 +224,10 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
 
             <div
                 style={{
-                    marginTop: '18px',
+                    marginTop: '16px',
                     display: 'grid',
                     gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(320px, 1fr))',
-                    gap: '14px',
+                    gap: '12px',
                     ...(parsed.enabled ? {} : { opacity: 0.45, pointerEvents: 'none' as const }),
                 }}
             >
@@ -243,14 +243,14 @@ const ExternalServicesSection: React.FC<Props> = ({ value, onChange, padding, is
                             placeholder={DEFAULT_EXTERNAL_SERVICES[field.key]}
                             onChange={(event) => update({ [field.key]: event.target.value })}
                         />
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                             {t(field.descriptionKey, field.fallbackDescription)}
                         </div>
                     </div>
                 ))}
             </div>
 
-            <div style={{ marginTop: '14px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            <div style={{ marginTop: '12px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {t(
                     'settings.externalServices.blankNote',
                     'Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.'

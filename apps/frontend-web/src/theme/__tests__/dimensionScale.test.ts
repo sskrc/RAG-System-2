@@ -1,0 +1,177 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Type sizes, radii and spacing come from a fixed set of steps.
+ *
+ * Before this, the app used **31 font sizes, 30 radii, 40 gaps and 34 single
+ * paddings** (2026-09-15). Not a scale with exceptions -- three of the four
+ * most common font sizes were 11px, 12px and 13px, at 178 / 297 / 219 sites.
+ * Steps one pixel apart do not read as a hierarchy, they read as whatever
+ * looked right in that file, and that is what makes a UI look assembled rather
+ * than designed (docs/problem/frontend-style-plan-2026-09-15.md).
+ *
+ * The scales below are the whole spec: there is no `--font-size-*` token set,
+ * because 96% of these values are written inline where a token would only add
+ * indirection (remaining.md's "寸法トークンは足さない"). This test is what
+ * keeps them honest instead.
+ *
+ * Steps are at least 2px apart at the small end, so no two can be confused.
+ * Snapping ties go UP for type (never shrink text) and DOWN for boxes (a looser
+ * box is what overflows a toolbar) -- recorded here because the next sweep
+ * should use the same rule.
+ *
+ * A value that is *derived* from something else -- an alignment computed from
+ * row metrics, a pitch a virtualiser measures -- is not a step. Those carry
+ * `off-scale: <why>` in a comment on the line above, the way
+ * `iframeSandbox.test.ts` handles `no-sandbox:`.
+ */
+
+export const FONT_SIZES = [10, 12, 14, 16, 20, 24, 32];
+export const RADII = [0, 4, 8, 12, 16, 24];
+export const SPACES = [0, 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64];
+export const FONT_WEIGHTS = [400, 500, 600, 700];
+export const LINE_HEIGHTS = [1, 1.2, 1.5, 1.7];
+
+/** A radius at or above this is the pill idiom, not a measurement. */
+const PILL = 100;
+
+const SCALES: Record<string, number[]> = {
+    fontSize: FONT_SIZES,
+    borderRadius: RADII,
+    fontWeight: FONT_WEIGHTS,
+    lineHeight: LINE_HEIGHTS,
+    gap: SPACES,
+    rowGap: SPACES,
+    columnGap: SPACES,
+    padding: SPACES,
+    paddingTop: SPACES,
+    paddingBottom: SPACES,
+    paddingLeft: SPACES,
+    paddingRight: SPACES,
+    margin: SPACES,
+    marginTop: SPACES,
+    marginBottom: SPACES,
+    marginLeft: SPACES,
+    marginRight: SPACES,
+};
+
+const kebab = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const CSS_SCALES = new Map(Object.entries(SCALES).map(([k, v]) => [kebab(k), v]));
+
+/**
+ * Whether one space-separated value sits on `steps`.
+ *
+ * Anything that is not a plain number of pixels is someone else's unit --
+ * `auto`, a percentage, `calc()`, `env()`, a negative offset -- and is left
+ * alone rather than forced onto a pixel grid.
+ */
+const onScale = (value: string, steps: number[], property: string): boolean =>
+    value
+        .trim()
+        .split(/\s+/)
+        .every((part) => {
+            const match = /^(-?\d*\.?\d+)(px)?$/.exec(part);
+            if (!match) return true;
+            const n = Number(match[1]);
+            if (n < 0) return true;
+            if (property === 'borderRadius' && n >= PILL) return true;
+            return steps.some((step) => Math.round(step * 100) === Math.round(n * 100));
+        });
+
+const srcDir = fileURLToPath(new URL('../..', import.meta.url));
+
+const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === '__tests__' ? [] : walk(path);
+        return /\.(tsx?|css)$/.test(entry.name) ? [path] : [];
+    });
+
+type Offender = { where: string; property: string; value: string };
+
+const inline: Offender[] = [];
+const stylesheet: Offender[] = [];
+let inlineChecked = 0;
+let cssChecked = 0;
+
+for (const path of walk(srcDir)) {
+    const text = readFileSync(path, 'utf8');
+    const where = path.slice(srcDir.length);
+
+    if (path.endsWith('.css')) {
+        for (const match of text.matchAll(/(^|[;{])\s*([a-z-]+)\s*:\s*([^;{}]+)(?=;|\})/g)) {
+            const [, , property, value] = match;
+            const steps = CSS_SCALES.get(property);
+            if (!steps) continue;
+            if (/var\(|calc\(|env\(|%|auto|inherit/.test(value)) continue;
+            cssChecked += 1;
+            const before = text.slice(Math.max(0, match.index - 200), match.index);
+            if (/off-scale:[^\n]*\n[^\n]*$/.test(before)) continue;
+            const camel = property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+            if (!onScale(value, steps, camel)) {
+                const line = text.slice(0, match.index).split('\n').length;
+                stylesheet.push({ where: `${where}:${line}`, property, value: value.trim() });
+            }
+        }
+        continue;
+    }
+
+    const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const lines = text.split('\n');
+    const visit = (node: ts.Node): void => {
+        if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+            const steps = SCALES[node.name.text];
+            const value = node.initializer;
+            const literal = ts.isStringLiteralLike(value)
+                ? value.text
+                : ts.isNumericLiteral(value)
+                  ? value.text
+                  : null;
+            if (steps && literal !== null) {
+                inlineChecked += 1;
+                const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+                const justified = line > 0 && /off-scale:/.test(lines[line - 1]);
+                if (!justified && !onScale(literal, steps, node.name.text)) {
+                    inline.push({ where: `${where}:${line + 1}`, property: node.name.text, value: literal });
+                }
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(source);
+}
+
+const format = (offenders: Offender[]): string[] =>
+    offenders.map((o) => `${o.where} ${o.property}: ${o.value}`).sort();
+
+describe('dimension scale', () => {
+    it('reads the values it claims to check (parser health)', () => {
+        // A checker that matches nothing reports a clean result.
+        expect(inlineChecked).toBeGreaterThan(2000);
+        expect(cssChecked).toBeGreaterThan(200);
+    });
+
+    it('keeps every step at least 2px apart at the small end', () => {
+        // Two steps 1px apart are not a hierarchy; that is the condition this
+        // whole scale exists to remove, so it is asserted rather than assumed.
+        for (const [name, steps] of [['font', FONT_SIZES], ['radius', RADII], ['space', SPACES]] as const) {
+            const tooClose = steps
+                .slice(1)
+                .map((step, index) => [steps[index], step] as const)
+                .filter(([a, b]) => b - a < 2);
+            expect(tooClose, `${name} steps closer than 2px`).toEqual([]);
+        }
+    });
+
+    it('puts every inline size, radius and spacing on a step', () => {
+        expect(format(inline)).toEqual([]);
+    });
+
+    it('puts every stylesheet size, radius and spacing on a step', () => {
+        expect(format(stylesheet)).toEqual([]);
+    });
+});

@@ -245,7 +245,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     <span style={{
                                         padding: '2px 8px',
                                         borderRadius: '4px',
-                                        fontSize: '11px',
+                                        fontSize: '12px',
                                         fontWeight: 600,
                                         background: actionBg,
                                         color: actionColor
@@ -258,7 +258,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 </div>
                                 <div style={{ textAlign: 'right' }}>
                                     <span style={{
-                                        fontSize: '11px',
+                                        fontSize: '12px',
                                         color: log.status === 0 ? 'var(--success)' : 'var(--danger)'
                                     }}>
                                         ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}

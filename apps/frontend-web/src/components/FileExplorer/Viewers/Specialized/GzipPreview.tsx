@@ -130,7 +130,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
         <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
             <FileArchive size={40} />
             <div style={{ color: '#fff', fontWeight: 600 }}>{innerName}</div>
-            <div style={{ fontSize: '13px' }}>
+            <div style={{ fontSize: '14px' }}>
                 {t('preview.gzip.binaryInner', '解凍後のファイルはバイナリです ({{size}})', { size: formatSize(inner.size) })}
             </div>
             <a

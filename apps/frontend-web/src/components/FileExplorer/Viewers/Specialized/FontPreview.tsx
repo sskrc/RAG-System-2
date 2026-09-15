@@ -39,7 +39,7 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
                 <div style={{ display: 'grid', gap: '32px' }}>
                     <section>
                         <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.lowercaseUppercase')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.4, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleText.toLowerCase()}</p>
                             <p>{sampleText.toUpperCase()}</p>
                         </div>
@@ -47,14 +47,14 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
 
                     <section>
                         <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.numbersSymbols')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.4, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleNumbers}</p>
                         </div>
                     </section>
 
                     <section>
                         <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.japaneseHiragana')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.4, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleJapanese}</p>
                             <p>{sampleJapaneseFull}</p>
                         </div>
@@ -66,8 +66,8 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
                             <p style={{ fontSize: '12px' }}>12px: {sampleText}</p>
                             <p style={{ fontSize: '16px' }}>16px: {sampleText}</p>
                             <p style={{ fontSize: '24px' }}>24px: {sampleText}</p>
-                            <p style={{ fontSize: '36px' }}>36px: {sampleText}</p>
-                            <p style={{ fontSize: '48px' }}>48px: {sampleText}</p>
+                            <p style={{ fontSize: '32px' }}>36px: {sampleText}</p>
+                            <p style={{ fontSize: '32px' }}>48px: {sampleText}</p>
                         </div>
                     </section>
                 </div>

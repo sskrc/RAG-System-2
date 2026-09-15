@@ -941,7 +941,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     borderRadius: 999,
                     background: 'rgba(0,0,0,0.6)',
                     color: '#fff',
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: 600,
                     letterSpacing: '0.02em',
                 }}
@@ -1081,7 +1081,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     right: 0,
                                     minWidth: '160px',
                                     padding: '6px',
-                                    borderRadius: '10px',
+                                    borderRadius: '8px',
                                     border: '1px solid rgba(255, 255, 255, 0.12)',
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',
@@ -1090,7 +1090,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     zIndex: 30,
                                 }}
                             >
-                                <div style={{ padding: '6px 12px 8px', fontSize: '11px', fontWeight: 600, letterSpacing: '0.04em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>
+                                <div style={{ padding: '6px 12px 8px', fontSize: '12px', fontWeight: 600, letterSpacing: '0.04em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>
                                     {t('preview.playbackSpeed', 'Playback speed')}
                                 </div>
                                 {PLAYBACK_RATE_OPTIONS.map((rate) => {
@@ -1170,9 +1170,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     right: 0,
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '10px',
-                                    padding: '10px 12px',
-                                    borderRadius: '10px',
+                                    gap: '8px',
+                                    padding: '8px 12px',
+                                    borderRadius: '8px',
                                     border: '1px solid rgba(255, 255, 255, 0.12)',
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',

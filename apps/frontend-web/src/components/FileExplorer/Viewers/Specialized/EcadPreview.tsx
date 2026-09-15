@@ -555,8 +555,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 </div>
                 {!fallback.binary && (
                     <pre style={{
-                        flex: 1, margin: 0, padding: '14px 16px', overflow: 'auto',
-                        fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.6, color: TEXT_DIM, whiteSpace: 'pre',
+                        flex: 1, margin: 0, padding: '12px 16px', overflow: 'auto',
+                        fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.5, color: TEXT_DIM, whiteSpace: 'pre',
                     }}>{fallback.text}</pre>
                 )}
             </div>
@@ -675,8 +675,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     <div style={sectionTitleStyle}>
                                         {t('preview.kicad.layers')}
                                         <span style={{ flex: 1 }} />
-                                        <button onClick={() => setAllLayers(true)} style={{ ...smallButtonStyle, padding: '1px 6px', fontSize: '10.5px' }}>{t('preview.ic.showAll')}</button>
-                                        <button onClick={() => setAllLayers(false)} style={{ ...smallButtonStyle, padding: '1px 6px', fontSize: '10.5px' }}>{t('preview.ic.hideAll')}</button>
+                                        <button onClick={() => setAllLayers(true)} style={{ ...smallButtonStyle, padding: '2px 6px', fontSize: '10px' }}>{t('preview.ic.showAll')}</button>
+                                        <button onClick={() => setAllLayers(false)} style={{ ...smallButtonStyle, padding: '2px 6px', fontSize: '10px' }}>{t('preview.ic.hideAll')}</button>
                                     </div>
                                     {layers.map(l => {
                                         const on = visRef.current.get(l.name) !== false;
@@ -951,7 +951,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 /* -------------------------------------------------------------- panel fragments */
 
 const KV: React.FC<{ rows: Array<[string, string]> }> = ({ rows }) => (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px', padding: '2px 6px', fontSize: '11.5px' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 8px', padding: '2px 6px', fontSize: '12px' }}>
         {rows.filter(r => r[1] !== '' && r[1] != null).map(([k, v], i) => (
             <React.Fragment key={`${k}-${i}`}>
                 <div style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{k}</div>
@@ -1092,7 +1092,7 @@ function symbolInfoRows(s: KiSymbol, t: TFn): Array<[string, string]> {
 
 const tableStyle: React.CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: '12px' };
 const thStyle: React.CSSProperties = {
-    textAlign: 'left', padding: '5px 8px', position: 'sticky', top: 0,
+    textAlign: 'left', padding: '4px 8px', position: 'sticky', top: 0,
     background: 'rgba(0,0,0,0.6)', color: TEXT_DIM, fontWeight: 600, whiteSpace: 'nowrap',
 };
 const tdStyle: React.CSSProperties = { padding: '4px 8px', borderTop: '1px solid rgba(255,255,255,0.06)', verticalAlign: 'top' };
@@ -1153,7 +1153,7 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
 };
 
 const ProjectInfo: React.FC<{ summary: ProjectSummary; t: TFn }> = ({ summary, t }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxWidth: '760px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}>
         {Object.keys(summary.meta).length > 0 && (
             <section>
                 <div style={sectionTitleStyle}>{t('preview.ic.info')}</div>

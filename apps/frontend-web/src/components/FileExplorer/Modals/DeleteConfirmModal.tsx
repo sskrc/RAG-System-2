@@ -51,7 +51,7 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                             </div>
 
                             <div>
-                                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
                                     {t('delete.title')}
                                 </h3>
                                 <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
@@ -67,7 +67,7 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                 <button
                                     onClick={onClose}
                                     className="ui-secondary-action"
-                                    style={{ flex: 1, padding: '10px' }}
+                                    style={{ flex: 1, padding: '8px' }}
                                 >
                                     {t('common.cancel')}
                                 </button>
@@ -76,7 +76,7 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ isOpen, onClose
                                     className="ui-danger-solid"
                                     style={{
                                         flex: 1,
-                                        padding: '10px',
+                                        padding: '8px',
                                         borderRadius: '8px',
                                         fontSize: '14px',
                                         fontWeight: 500,

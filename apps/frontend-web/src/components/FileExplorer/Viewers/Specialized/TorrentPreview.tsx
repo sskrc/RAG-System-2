@@ -183,7 +183,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         <MagnetIcon size={80} />
                     </div>
 
-                    <h2 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px', color: '#fff' }}>{metadata.name}</h2>
+                    <h2 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '8px', color: '#fff' }}>{metadata.name}</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px', fontFamily: 'monospace' }}>HASH: {metadata.infoHash}</p>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
@@ -200,14 +200,14 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         <span style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}>
                             {status.progress === 1 ? t('torrent.completed') : (isDownloading ? t('torrent.downloading') : t('torrent.ready'))}
                         </span>
-                        <span style={{ fontSize: '24px', fontWeight: 800, color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
+                        <span style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
                     </div>
 
-                    <div style={{ height: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '6px', overflow: 'hidden', marginBottom: '32px' }}>
+                    <div style={{ height: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden', marginBottom: '32px' }}>
                         <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${status.progress * 100}%` }}
-                            style={{ height: '100%', background: 'linear-gradient(90deg, #6366f1, #a855f7)', borderRadius: '6px' }}
+                            style={{ height: '100%', background: 'linear-gradient(90deg, #6366f1, #a855f7)', borderRadius: '4px' }}
                         />
                     </div>
 
@@ -243,10 +243,10 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
                 {/* File List */}
                 <div className="glass" style={{ padding: '32px', borderRadius: '24px' }}>
-                    <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <Files size={20} /> {t('torrent.files')}
                     </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px', overflow: 'hidden' }}>
                         {torrent?.files.map((f: any, i: number) => (
                             <div key={i} style={{ padding: '16px 20px', background: '#1e1e2e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

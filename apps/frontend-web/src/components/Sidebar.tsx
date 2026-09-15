@@ -111,7 +111,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                     <h1 className="gradient-text" style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.5px' }}>
                         {instanceName}
                     </h1>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '11px', fontWeight: 500, marginTop: '4px' }}>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '12px', fontWeight: 500, marginTop: '4px' }}>
                         {instanceName.toUpperCase()} MANAGEMENT
                     </p>
                 </div>
@@ -127,8 +127,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             width: '100%',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '10px',
-                            padding: '10px',
+                            gap: '8px',
+                            padding: '8px',
                             borderRadius: '12px',
                             border: '1px solid var(--border-color)',
                             background: 'var(--surface-hover)',
@@ -153,10 +153,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
                         <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: '13px', fontWeight: 600 }}>
+                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: '14px', fontWeight: 600 }}>
                                 {user?.username}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                            <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                                 UID: {user?.uid}
                             </div>
                         </div>
@@ -184,7 +184,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                     top: 'calc(100% + 8px)',
                                     zIndex: 1100,
                                     padding: '6px',
-                                    borderRadius: '10px',
+                                    borderRadius: '8px',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--panel-strong)',
                                     backdropFilter: 'blur(16px)',
@@ -203,12 +203,12 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         width: '100%',
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: '10px',
-                                        padding: '10px 12px',
+                                        gap: '8px',
+                                        padding: '8px 12px',
                                         border: 'none',
                                         borderRadius: '8px',
                                         cursor: 'pointer',
-                                        fontSize: '13px',
+                                        fontSize: '14px',
                                         fontWeight: 600,
                                         textAlign: 'left'
                                     }}
@@ -257,7 +257,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                             marginLeft: 'auto',
                                             width: '4px',
                                             height: '4px',
-                                            borderRadius: '2px',
+                                            borderRadius: '4px',
                                             background: 'var(--accent-primary)'
                                         }} />
                                     )}
@@ -301,7 +301,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                             marginLeft: 'auto',
                                             width: '4px',
                                             height: '4px',
-                                            borderRadius: '2px',
+                                            borderRadius: '4px',
                                             background: 'var(--accent-primary)'
                                         }} />
                                     )}

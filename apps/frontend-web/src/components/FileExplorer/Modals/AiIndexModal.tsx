@@ -31,8 +31,8 @@ const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({
             display: 'flex',
             flexDirection: 'column',
             gap: '2px',
-            padding: '8px 10px',
-            borderRadius: '10px',
+            padding: '8px',
+            borderRadius: '8px',
             border: `1px solid ${accent || 'var(--border-color)'}`,
             background: accent ? 'var(--surface-hover)' : 'var(--surface-color)',
             minWidth: 0,
@@ -54,10 +54,10 @@ const FieldBlock: React.FC<{
 }> = ({ label, value, accent }) => (
     <div
         style={{
-            borderRadius: '10px',
+            borderRadius: '8px',
             border: `1px solid ${accent || 'var(--border-color)'}`,
             background: 'rgba(0, 0, 0, 0.18)',
-            padding: '10px',
+            padding: '8px',
             minWidth: 0,
         }}
     >
@@ -137,7 +137,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
     return (
         <div
             style={{
-                borderRadius: '14px',
+                borderRadius: '12px',
                 border: `1px solid ${theme.border}`,
                 background: `linear-gradient(180deg, ${theme.background}, rgba(0, 0, 0, 0.18))`,
                 overflow: 'hidden',
@@ -153,7 +153,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     border: 'none',
                     background: 'transparent',
                     width: '100%',
-                    padding: '14px 16px',
+                    padding: '12px 16px',
                     display: 'flex',
                     alignItems: 'flex-start',
                     justifyContent: 'space-between',
@@ -168,7 +168,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                         style={{
                             width: '34px',
                             height: '34px',
-                            borderRadius: '10px',
+                            borderRadius: '8px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -181,7 +181,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     </div>
                     <div style={{ minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
                                 {`${index + 1}. ${unit.unit_type_label || unit.unit_type}`}
                             </div>
                             <span
@@ -211,10 +211,10 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                                 {unit.modality}
                             </span>
                         </div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', wordBreak: 'break-all' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', wordBreak: 'break-all' }}>
                             {unit.point_id ? unit.point_id : `point-${unit.unit_index}`}
                         </div>
-                        <div style={{ marginTop: '8px', color: 'var(--text-secondary)', fontSize: '12px', lineHeight: 1.6, ...LINE_CLAMP_3_STYLE }}>
+                        <div style={{ marginTop: '8px', color: 'var(--text-secondary)', fontSize: '12px', lineHeight: 1.5, ...LINE_CLAMP_3_STYLE }}>
                             {previewText || '—'}
                         </div>
                     </div>
@@ -241,7 +241,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
             </button>
 
             {expanded && detailTextEntries.length > 0 && (
-                <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ padding: '0 16px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                         {t('sidebar.aiIndexDetailTexts') || 'Text fields'}
                     </div>
@@ -259,7 +259,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
             )}
 
             {expanded && (
-                <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ padding: '0 16px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                         {t('sidebar.aiIndexStoredPayload') || 'Stored Qdrant payload'}
                     </div>
@@ -312,7 +312,7 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
             backdropBlur="8px"
             subtitle={(
                 <>
-                    <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px', wordBreak: 'break-all' }}>
+                    <div style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '4px', wordBreak: 'break-all' }}>
                         {subtitleName}
                     </div>
                     {subtitlePath && (
@@ -344,12 +344,12 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                     {error && (
                         <div style={{
                             borderRadius: '12px',
-                            padding: '14px',
+                            padding: '12px',
                             border: '1px solid var(--danger-border)',
                             background: 'var(--danger-soft)',
                             color: 'var(--danger)',
                             fontSize: '14px',
-                            lineHeight: 1.6,
+                            lineHeight: 1.5,
                         }}>
                             {error}
                         </div>
@@ -382,12 +382,12 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         <div
                             style={{
                                 borderRadius: '12px',
-                                padding: '12px 14px',
+                                padding: '12px',
                                 border: '1px solid var(--warning-border)',
                                 background: 'var(--warning-soft)',
                                 color: 'var(--warning)',
-                                fontSize: '13px',
-                                lineHeight: 1.6,
+                                fontSize: '14px',
+                                lineHeight: 1.5,
                             }}
                         >
                             {`Showing ${units.length} of ${pointCount} points.`}
@@ -459,13 +459,13 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         ) : (
                             <div
                                 style={{
-                                    padding: '14px',
+                                    padding: '12px',
                                     borderRadius: '12px',
                                     border: '1px dashed var(--border-color)',
                                     background: 'var(--surface-color)',
                                     color: 'var(--text-muted)',
-                                    fontSize: '13px',
-                                    lineHeight: 1.6,
+                                    fontSize: '14px',
+                                    lineHeight: 1.5,
                                 }}
                             >
                                 {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}
@@ -476,25 +476,25 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
             ) : error ? (
                 <div style={{
                     borderRadius: '12px',
-                    padding: '14px',
+                    padding: '12px',
                     border: '1px solid var(--danger-border)',
                     background: 'var(--danger-soft)',
                     color: 'var(--danger)',
                     fontSize: '14px',
-                    lineHeight: 1.6,
+                    lineHeight: 1.5,
                 }}>
                     {error}
                 </div>
             ) : (
                 <div
                     style={{
-                        padding: '14px',
+                        padding: '12px',
                         borderRadius: '12px',
                         border: '1px dashed var(--border-color)',
                         background: 'var(--surface-color)',
                         color: 'var(--text-muted)',
-                        fontSize: '13px',
-                        lineHeight: 1.6,
+                        fontSize: '14px',
+                        lineHeight: 1.5,
                     }}
                 >
                     {t('sidebar.aiIndexNoChunks') || 'No index chunks were found for this file.'}

@@ -522,7 +522,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
 
             {error && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', zIndex: 10, color: '#ff4444', padding: '20px', textAlign: 'center' }}>
-                    <p style={{ fontSize: '18px', fontWeight: 600 }}>{t('common.error')}</p>
+                    <p style={{ fontSize: '20px', fontWeight: 600 }}>{t('common.error')}</p>
                     <p>{error}</p>
                     <button onClick={() => window.location.reload()} style={{ marginTop: '20px', padding: '8px 16px', borderRadius: '8px', background: '#333', color: '#fff', border: 'none', cursor: 'pointer' }}>{t('preview.specialized.retry')}</button>
                 </div>
@@ -545,7 +545,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     height: '4px',
                                     appearance: 'none',
                                     background: `linear-gradient(to right, #6366f1 ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.2) ${(currentTime / (duration || 1)) * 100}%)`,
-                                    borderRadius: '2px',
+                                    borderRadius: '4px',
                                     cursor: 'pointer',
                                     // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
                                     outline: 'none'
@@ -561,7 +561,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                 <button onClick={handleStop} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 4 }}>
                                     <Square size={20} fill="#fff" />
                                 </button>
-                                <span style={{ color: '#fff', fontSize: '13px', fontFamily: 'monospace' }}>
+                                <span style={{ color: '#fff', fontSize: '14px', fontFamily: 'monospace' }}>
                                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                                 </span>
                             </div>

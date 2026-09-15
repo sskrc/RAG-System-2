@@ -434,7 +434,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 justifyContent: 'space-between',
                 gap: '12px',
             }}>
-                <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                     {placeLabel || title}
                 </strong>
                 <div style={{
@@ -444,7 +444,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                     flexWrap: 'wrap',
                     justifyContent: 'flex-end',
                 }}>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         {lat.toFixed(5)}, {lon.toFixed(5)}
                     </span>
                     <a
@@ -453,8 +453,8 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                         rel="noreferrer"
                         className="ui-secondary-action"
                         style={{
-                            padding: '6px 10px',
-                            fontSize: '11px',
+                            padding: '6px 8px',
+                            fontSize: '12px',
                             textDecoration: 'none',
                         }}
                     >
@@ -465,7 +465,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
             <div style={{
                 position: 'relative',
                 minHeight: '220px',
-                borderRadius: '20px',
+                borderRadius: '16px',
                 overflow: 'hidden',
                 border: '1px solid var(--border-color)',
                 background: 'linear-gradient(135deg, var(--info-soft), rgba(15,23,42,0.96))',
@@ -547,11 +547,11 @@ const PersonFaceChip: React.FC<{
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: '7px',
+                gap: '6px',
                 margin: 0,
                 padding: '4px',
                 border: 'none',
-                borderRadius: '14px',
+                borderRadius: '12px',
                 background: 'transparent',
                 color: 'inherit',
                 appearance: 'none',
@@ -587,7 +587,7 @@ const PersonFaceChip: React.FC<{
                 color: 'var(--text-primary)',
                 fontSize: '12px',
                 fontWeight: 700,
-                lineHeight: 1.25,
+                lineHeight: 1.2,
                 textAlign: 'center',
 }}>
                 {name || '\u00a0'}
@@ -697,16 +697,16 @@ const FaceActionOverlay: React.FC<{
     const menuButtonStyle = (danger = false): React.CSSProperties => ({
         width: '100%',
         minHeight: '42px',
-        padding: '10px 12px',
+        padding: '8px 12px',
         border: 'none',
-        borderRadius: '10px',
+        borderRadius: '8px',
         background: 'transparent',
         color: danger ? 'var(--danger)' : 'var(--text-primary)',
         display: 'flex',
         alignItems: 'center',
-        gap: '10px',
+        gap: '8px',
         textAlign: 'left',
-        fontSize: '13px',
+        fontSize: '14px',
         fontWeight: 700,
         cursor: 'pointer',
     });
@@ -764,7 +764,7 @@ const FaceActionOverlay: React.FC<{
                         maxHeight: menuHeight,
                         boxSizing: 'border-box',
                         padding: '8px',
-                        borderRadius: '14px',
+                        borderRadius: '12px',
                         border: '1px solid var(--border-color)',
                         background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
                         boxShadow: '0 22px 48px rgba(0,0,0,0.42)',
@@ -775,8 +775,8 @@ const FaceActionOverlay: React.FC<{
                     <div style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '10px',
-                        padding: '7px 8px 10px',
+                        gap: '8px',
+                        padding: '6px 8px 8px',
                         borderBottom: '1px solid var(--border-color)',
                         marginBottom: '4px',
                     }}>
@@ -797,7 +797,7 @@ const FaceActionOverlay: React.FC<{
                         <span className="ui-text-ellipsis" style={{
                             minWidth: 0,
                             fontSize: '12px',
-                            fontWeight: 800,
+                            fontWeight: 700,
                             color: 'var(--text-primary)',
 }}>
                             {personName || t('preview.mediaInfo.faceActions.unnamed', 'Name not set')}
@@ -938,14 +938,14 @@ const FaceActionOverlay: React.FC<{
                 <div style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '10px',
-                    padding: '16px 18px',
+                    gap: '8px',
+                    padding: '16px',
                     borderBottom: '1px solid var(--border-color)',
                 }}>
                     <strong className="ui-text-ellipsis" style={{
                         flex: 1,
                         minWidth: 0,
-                        fontSize: '15px',
+                        fontSize: '16px',
 }}>
                         {dialogTitle}
                     </strong>
@@ -955,18 +955,18 @@ const FaceActionOverlay: React.FC<{
                         onClick={onClose}
                         disabled={busy}
                         aria-label={t('common.close', 'Close')}
-                        style={{ width: 34, height: 34, padding: 0, borderRadius: '9px' }}
+                        style={{ width: 34, height: 34, padding: 0, borderRadius: '8px' }}
                     >
                         <X size={17} />
                     </button>
                 </div>
 
                 <div style={{
-                    padding: '18px',
+                    padding: '16px',
                     overflowY: 'auto',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '14px',
+                    gap: '12px',
                 }}>
                     {mode === 'name' && (
                         <form
@@ -1007,8 +1007,8 @@ const FaceActionOverlay: React.FC<{
                             <p style={{
                                 margin: 0,
                                 color: 'var(--text-secondary)',
-                                fontSize: '13px',
-                                lineHeight: 1.6,
+                                fontSize: '14px',
+                                lineHeight: 1.5,
                             }}>
                                 {t(
                                     'preview.mediaInfo.faceActions.notFaceConfirm',
@@ -1024,15 +1024,15 @@ const FaceActionOverlay: React.FC<{
                                 style={{
                                     alignSelf: 'flex-end',
                                     minHeight: 40,
-                                    padding: '9px 13px',
-                                    borderRadius: '10px',
+                                    padding: '8px 12px',
+                                    borderRadius: '8px',
                                     border: '1px solid var(--danger-border)',
                                     background: 'var(--danger-soft)',
                                     color: 'var(--danger)',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '8px',
-                                    fontWeight: 800,
+                                    fontWeight: 700,
                                     cursor: busy ? 'wait' : 'pointer',
                                 }}
                             >
@@ -1047,8 +1047,8 @@ const FaceActionOverlay: React.FC<{
                             <p style={{
                                 margin: 0,
                                 color: 'var(--text-secondary)',
-                                fontSize: '13px',
-                                lineHeight: 1.55,
+                                fontSize: '14px',
+                                lineHeight: 1.5,
                             }}>
                                 {t(
                                     'preview.mediaInfo.faceActions.chooseDestination',
@@ -1075,7 +1075,7 @@ const FaceActionOverlay: React.FC<{
                                         'preview.mediaInfo.faceActions.searchPeople',
                                         'Search people',
                                     )}
-                                    style={{ width: '100%', paddingLeft: 36 }}
+                                    style={{ width: '100%', paddingLeft: 32 }}
                                     disabled={busy}
                                 />
                             </div>
@@ -1105,7 +1105,7 @@ const FaceActionOverlay: React.FC<{
                                         display: 'grid',
                                         placeItems: 'center',
                                         color: 'var(--text-muted)',
-                                        fontSize: '13px',
+                                        fontSize: '14px',
                                     }}>
                                         {t(
                                             'preview.mediaInfo.faceActions.noPeople',
@@ -1124,14 +1124,14 @@ const FaceActionOverlay: React.FC<{
                                         }}
                                         style={{
                                             minWidth: 0,
-                                            padding: '9px',
+                                            padding: '8px',
                                             borderRadius: '12px',
                                             border: '1px solid var(--border-color)',
                                             background: 'var(--surface-hover)',
                                             color: 'var(--text-primary)',
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: '9px',
+                                            gap: '8px',
                                             cursor: busy ? 'wait' : 'pointer',
                                             textAlign: 'left',
                                         }}
@@ -1161,7 +1161,7 @@ const FaceActionOverlay: React.FC<{
                                         <span className="ui-text-ellipsis" style={{
                                             minWidth: 0,
                                             fontSize: '12px',
-                                            fontWeight: 800,
+                                            fontWeight: 700,
 }}>
                                             {person.display_name}
                                         </span>
@@ -1177,8 +1177,8 @@ const FaceActionOverlay: React.FC<{
                                 }}
                                 style={{
                                     minHeight: 42,
-                                    padding: '9px 12px',
-                                    borderRadius: '10px',
+                                    padding: '8px 12px',
+                                    borderRadius: '8px',
                                     border: '1px solid var(--danger-border)',
                                     background: 'var(--danger-soft)',
                                     color: 'var(--danger)',
@@ -1186,7 +1186,7 @@ const FaceActionOverlay: React.FC<{
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                     gap: '8px',
-                                    fontWeight: 800,
+                                    fontWeight: 700,
                                     cursor: busy ? 'wait' : 'pointer',
                                 }}
                             >
@@ -1198,8 +1198,8 @@ const FaceActionOverlay: React.FC<{
 
                     {error && (
                         <div style={{
-                            padding: '9px 11px',
-                            borderRadius: '10px',
+                            padding: '8px 12px',
+                            borderRadius: '8px',
                             border: '1px solid var(--danger-border)',
                             background: 'var(--danger-soft)',
                             color: 'var(--danger)',
@@ -1447,11 +1447,11 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 <div style={{ minWidth: 0, flex: 1 }}>
                     {headerDate && (
                         <div style={{
-                            fontSize: '18px',
-                            lineHeight: 1.3,
+                            fontSize: '20px',
+                            lineHeight: 1.2,
                             fontWeight: 700,
                             color: 'var(--text-primary)',
-                            marginBottom: '3px',
+                            marginBottom: '2px',
                             wordBreak: 'break-word',
                         }}>
                             {headerDate}
@@ -1459,7 +1459,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                     )}
                     <div style={{
                         fontSize: '14px',
-                        lineHeight: 1.4,
+                        lineHeight: 1.5,
                         color: 'var(--text-muted)',
                         wordBreak: 'break-word',
                     }}>
@@ -1473,7 +1473,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         onClick={onClose}
                         className="ui-secondary-action"
                         style={{
-                            padding: '8px 10px',
+                            padding: '8px',
                             flexShrink: 0,
                         }}
                         aria-label={t('common.close', 'Close')}
@@ -1494,7 +1494,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        padding: '7px 12px',
+                        padding: '6px 12px',
                         borderRadius: '999px',
                         background: 'var(--surface-active)',
                         color: 'var(--text-primary)',
@@ -1511,7 +1511,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '6px',
-                        padding: '7px 12px',
+                        padding: '6px 12px',
                         borderRadius: '999px',
                         background: 'var(--accent-soft)',
                         color: '#c7d2fe',
@@ -1542,13 +1542,13 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                             justifyContent: 'space-between',
                             gap: '8px',
                         }}>
-                            <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                            <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                                 {t('preview.mediaInfo.overview', 'Overview')}
                             </strong>
                         </div>
                         <div className="glass" style={{
                             padding: '12px 12px 8px',
-                            borderRadius: '18px',
+                            borderRadius: '16px',
                             background: 'var(--surface-hover)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -1577,9 +1577,9 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                             )}
                             {summaryPieces.length > 0 && (
                                 <div style={{
-                                    fontSize: '13px',
+                                    fontSize: '14px',
                                     color: 'var(--text-secondary)',
-                                    lineHeight: 1.45,
+                                    lineHeight: 1.5,
                                 }}>
                                     {summaryPieces.join(' • ')}
                                 </div>
@@ -1590,7 +1590,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                     alignItems: 'center',
                                     gap: '8px',
                                     color: 'var(--text-secondary)',
-                                    fontSize: '13px',
+                                    fontSize: '14px',
                                 }}>
                                     <Clock size={14} />
                                     <span>{formatMediaTime(durationMs / 1000)}</span>
@@ -1602,7 +1602,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
                 {hasPhotoMeta && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                        <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                             {t('preview.mediaInfo.camera', 'Camera')}
                         </strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1618,7 +1618,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
                 {hasVideoMeta && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                        <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                             {t('preview.mediaInfo.video', 'Video')}
                         </strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1634,7 +1634,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
                 {hasLocation && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                        <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                             {t('preview.mediaInfo.location', 'Location')}
                         </strong>
                         {locationMap}
@@ -1650,13 +1650,13 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
                 {hasPeople && (
                     <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <strong style={{ fontSize: '13px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+                        <strong style={{ fontSize: '14px', letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
                             {t('preview.mediaInfo.people', 'People')}
                         </strong>
                         <div style={{
                             display: 'flex',
                             flexWrap: 'wrap',
-                            gap: '14px 10px',
+                            gap: '12px 8px',
                         }}>
                             {peopleFaces.map((face) => (
                                 <PersonFaceChip

@@ -343,7 +343,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
                                 {/* Format Selection */}
                                 <div style={{ flexShrink: 0 }}>
-                                    <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px', fontWeight: 500 }}>{t('utaformatix.selectOutput')}</label>
+                                    <label style={{ display: 'block', fontSize: '14px', color: 'var(--text-secondary)', marginBottom: '12px', fontWeight: 500 }}>{t('utaformatix.selectOutput')}</label>
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '12px' }}>
                                         {availableFormats.map(fmt => (
                                             <div
@@ -416,13 +416,13 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                         {replacementRules.map((rule, idx) => (
                                             <div key={idx} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 80px 1fr 1fr 30px', gap: '8px', alignItems: 'center' }}>
                                                 {/* Row content */}
-                                                <select value={rule.filterType} onChange={e => handleUpdateRule(idx, 'filterType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '11px' }}>
+                                                <select value={rule.filterType} onChange={e => handleUpdateRule(idx, 'filterType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '12px' }}>
                                                     {Object.entries(t('utaformatix.rules', { returnObjects: true })).map(([k, v]) => (
                                                         <option key={k} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value={k}>{v as string}</option>
                                                     ))}
                                                 </select>
                                                 <input type="text" placeholder={t('utaformatix.placeholders.filter')} value={rule.filter} onChange={e => handleUpdateRule(idx, 'filter', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '4px', fontSize: '12px' }} />
-                                                <select value={rule.matchType} onChange={e => handleUpdateRule(idx, 'matchType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '11px' }}>
+                                                <select value={rule.matchType} onChange={e => handleUpdateRule(idx, 'matchType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '12px' }}>
                                                     {Object.entries(t('utaformatix.rules', { returnObjects: true })).map(([k, v]) => (
                                                         <option key={k} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value={k}>{v as string}</option>
                                                     ))}
@@ -471,7 +471,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                         {/* Toggle for Mapping */}
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                             <input type="checkbox" checked={phonemeMappingEnabled} onChange={e => setPhonemeMappingEnabled(e.target.checked)} id="ph_map" style={{ accentColor: '#6366f1' }} />
-                                            <label htmlFor="ph_map" style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{t('utaformatix.phonemeMapping')}</label>
+                                            <label htmlFor="ph_map" style={{ fontSize: '14px', color: 'var(--text-primary)' }}>{t('utaformatix.phonemeMapping')}</label>
                                         </div>
 
                                         {phonemeMappingEnabled && (
@@ -506,7 +506,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 {/* Fill Short Rests */}
                                 <SectionToggle title={t('utaformatix.fillShortRests')} checked={fillShortRests} onChange={setFillShortRests}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                        <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{t('utaformatix.threshold')}</span>
+                                        <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{t('utaformatix.threshold')}</span>
                                         <select
                                             value={shortRestThresholdStr}
                                             onChange={(e) => setShortRestThresholdStr(e.target.value)}
@@ -520,7 +520,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 </SectionToggle>
 
                                 {error && (
-                                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', display: 'flex', alignItems: 'center', gap: '12px', fontSize: '13px', color: 'var(--danger)' }}>
+                                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', color: 'var(--danger)' }}>
                                         <AlertTriangle size={16} />
                                         <span>{error}</span>
                                     </div>
@@ -529,8 +529,8 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                             {/* Footer */}
                             <div style={{ padding: '20px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '12px', background: 'rgba(0, 0, 0, 0.2)' }}>
-                                <button onClick={onClose} style={{ padding: '10px 20px', borderRadius: '8px', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '13px', fontWeight: 500, cursor: 'pointer', transition: 'all 0.2s' }}>{t('common.cancel')}</button>
-                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: '13px' }}>
+                                <button onClick={onClose} style={{ padding: '8px 20px', borderRadius: '8px', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '14px', fontWeight: 500, cursor: 'pointer', transition: 'all 0.2s' }}>{t('common.cancel')}</button>
+                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: '14px' }}>
                                     {converting ? t('common.processing') : (<><span>{t('utaformatix.convertDownload')}</span><Download size={16} /></>)}
                                 </button>
                             </div>

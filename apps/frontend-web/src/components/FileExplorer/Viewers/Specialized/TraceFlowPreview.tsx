@@ -41,13 +41,13 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#0f0f0f', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px', background: '#1a1a1a' }}>
+            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', background: '#1a1a1a' }}>
                 <Activity size={16} style={{ color: '#60a5fa' }} /> {t('preview.specialized.traceFlowTitle')}
                 <span style={{ opacity: 0.5, marginLeft: '8px' }}>{events.length} events</span>
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '40px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0' }}>
                     {events.slice(0, 100).map((ev, i) => {
                         const isBegin = ev.ph === 'B' || ev.ph === 'X';
                         const isEnd = ev.ph === 'E';
@@ -76,13 +76,13 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     margin: '4px 0'
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                        <span style={{ fontWeight: 600, color: '#f8fafc', fontSize: '13px' }}>{ev.name}</span>
+                                        <span style={{ fontWeight: 600, color: '#f8fafc', fontSize: '14px' }}>{ev.name}</span>
                                         <span style={{ fontSize: '10px', opacity: 0.6, background: '#0004', padding: '2px 6px', borderRadius: '4px' }}>
                                             {ev.ph}
                                         </span>
                                     </div>
 
-                                    <div style={{ display: 'flex', gap: '12px', fontSize: '11px', opacity: 0.7 }}>
+                                    <div style={{ display: 'flex', gap: '12px', fontSize: '12px', opacity: 0.7 }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                             <Clock size={12} /> {ev.ts.toLocaleString()}µs
                                         </div>

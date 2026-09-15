@@ -130,7 +130,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
         : null;
 
     const headerRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: '8px', fontSize: '13px', lineHeight: 1.6 }}>
+        <div style={{ display: 'flex', gap: '8px', fontSize: '14px', lineHeight: 1.5 }}>
             <span style={{ color: 'var(--text-muted)', width: '64px', flexShrink: 0 }}>{label}</span>
             <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{content}</span>
         </div>
@@ -139,7 +139,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
             <div style={{ flexShrink: 0, padding: compact ? '12px' : '16px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
-                <h2 style={{ margin: '0 0 10px', fontSize: compact ? '15px' : '18px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '15px' : '18px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
                     {msg.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
@@ -148,7 +148,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                 {headerRow(t('preview.email.cc', 'CC'), msg.cc)}
                 {headerRow(t('preview.email.date', '日時'), msg.date ? new Date(msg.date).toLocaleString() : null)}
                 {msg.attachments.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
                         {msg.attachments.map((attachment, index) => (
                             <a
                                 key={index}
@@ -173,7 +173,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                         style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
                     />
                 ) : (
-                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: '24px', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: '14px', lineHeight: 1.6, fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: '24px', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: '14px', lineHeight: 1.5, fontFamily: 'inherit', boxSizing: 'border-box' }}>
                         {msg.bodyText || t('preview.email.emptyBody', '(本文なし)')}
                     </pre>
                 )}

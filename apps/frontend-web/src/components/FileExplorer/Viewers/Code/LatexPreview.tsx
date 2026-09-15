@@ -176,7 +176,7 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
             padding: '32px 64px',
             background: '#fff',
             color: '#333',
-            lineHeight: 1.6,
+            lineHeight: 1.5,
             fontSize: '16px'
         }}>
             <div

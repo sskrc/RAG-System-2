@@ -266,7 +266,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 </div>
             )}
             {!compact && stats && (
-                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: '12px', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: '6px', padding: '4px 10px' }}>
+                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: '12px', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: '4px', padding: '4px 8px' }}>
                     {filename} · {t('preview.vox.stats', '{{voxels}} ボクセル / {{models}} モデル', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
                 </div>
             )}

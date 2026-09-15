@@ -178,8 +178,8 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
                 {selectedObject ? (
                     <div>
                         <div style={{ marginBottom: '16px', borderBottom: '1px solid #3d3d3d', paddingBottom: '12px' }}>
-                            <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#fff' }}>{selectedObject.name}</h2>
-                            <div style={{ fontSize: '11px', opacity: 0.6 }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
+                            <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#fff' }}>{selectedObject.name}</h2>
+                            <div style={{ fontSize: '12px', opacity: 0.6 }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
                         </div>
                         <div style={{ fontSize: '12px', background: '#1e1e1e', padding: '16px', borderRadius: '8px', border: '1px solid #333' }}>
                             <JsonNode data={selectedObject.data} label="data" isRoot={true} />
@@ -257,8 +257,8 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
     if (!isObject) {
         return (
             <div style={{ display: 'flex', gap: '8px', paddingLeft: '16px', margin: '2px 0' }}>
-                <span style={{ color: '#9cdcfe', fontSize: '11px' }}>{label}:</span>
-                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                <span style={{ color: '#9cdcfe', fontSize: '12px' }}>{label}:</span>
+                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -272,13 +272,13 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
                 style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
             >
                 {expanded ? <ChevronDown size={14} style={{ color: '#888' }} /> : <ChevronRight size={14} style={{ color: '#888' }} />}
-                <span style={{ color: '#9cdcfe', fontSize: '11px' }}>{label}:</span>
+                <span style={{ color: '#9cdcfe', fontSize: '12px' }}>{label}:</span>
                 <span style={{ color: '#888', fontSize: '10px' }}>
                     {isArray ? `Array(${displayData.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '7px', paddingLeft: '8px', marginTop: '2px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px', marginTop: '2px' }}>
                     {Object.entries(displayData).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

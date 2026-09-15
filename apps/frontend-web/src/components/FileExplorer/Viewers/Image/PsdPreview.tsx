@@ -366,7 +366,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '2px', overflow: 'hidden' }}>
+            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}
@@ -505,7 +505,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                                     textAlign: 'left'
                                 }}
                             >
-                                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     {t('preview.psdToolCompliant')}
                                 </div>
                                 <div style={{ fontSize: '12px', color: 'var(--text-primary)', lineHeight: 1.5, whiteSpace: 'pre-line' }}>

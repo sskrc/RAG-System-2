@@ -95,7 +95,7 @@ const PersonMergeModal: React.FC<{
                 maxWidth: '980px',
                 maxHeight: '90vh',
                 background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-                borderRadius: '18px',
+                borderRadius: '16px',
                 border: '1px solid var(--border-color)',
                 boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
                 overflow: 'hidden',
@@ -119,7 +119,7 @@ const PersonMergeModal: React.FC<{
                     style={{
                       width: '36px',
                       height: '36px',
-                      borderRadius: '10px',
+                      borderRadius: '8px',
                       background: 'linear-gradient(135deg, #7c3aed, var(--info-solid))',
                       display: 'flex',
                       alignItems: 'center',
@@ -134,7 +134,7 @@ const PersonMergeModal: React.FC<{
                     <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
                       {t('photos.personView.mergeWindowTitle', 'Merge into existing person')}
                     </h3>
-                    <div className="ui-text-ellipsis" style={{ marginTop: '3px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                    <div className="ui-text-ellipsis" style={{ marginTop: '2px', fontSize: '12px', color: 'var(--text-secondary)' }}>
                       {t('photos.personView.mergeWindowSubtitle', {
                         name: currentPersonName || t('photos.unknown.face', 'Unknown face'),
                         defaultValue: 'Choose a person to merge {{name}} into',
@@ -160,7 +160,7 @@ const PersonMergeModal: React.FC<{
               </div>
 
               <div style={{ padding: '20px 24px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <div style={{ position: 'relative', marginBottom: '18px' }}>
+                <div style={{ position: 'relative', marginBottom: '16px' }}>
                   <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                   <input
                     value={search}
@@ -168,7 +168,7 @@ const PersonMergeModal: React.FC<{
                     className="glass-input"
                     placeholder={t('photos.personView.mergeSearch', 'Search people')}
                     style={{
-                      paddingLeft: '36px',
+                      paddingLeft: '32px',
                       background: 'var(--surface-hover)',
                       borderColor: 'var(--border-color)',
                       color: 'var(--text-primary)',
@@ -177,18 +177,18 @@ const PersonMergeModal: React.FC<{
                 </div>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '18px 24px 24px' }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '16px 24px 24px' }}>
                 {candidates.length === 0 ? (
                   <div
                     className="glass"
                     style={{
                       minHeight: '240px',
-                      borderRadius: '14px',
+                      borderRadius: '12px',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '10px',
+                      gap: '8px',
                       color: 'var(--text-secondary)',
                       border: '1px dashed var(--border-color)',
                     }}
@@ -212,14 +212,14 @@ const PersonMergeModal: React.FC<{
                             border: busy ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
                             background: busy ? 'var(--info-soft)' : 'var(--surface-hover)',
                             borderRadius: '16px',
-                            padding: '16px 14px',
+                            padding: '16px 12px',
                             cursor: busyTargetId !== null ? 'wait' : 'pointer',
                             color: 'var(--text-primary)',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: '10px',
+                            gap: '8px',
                             minHeight: '162px',
                             transition: 'all 0.18s ease',
                             textAlign: 'center',
@@ -229,10 +229,10 @@ const PersonMergeModal: React.FC<{
                         >
                           <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} apiBasePath={apiBasePath} />
                           <div style={{ width: '100%', minWidth: 0 }}>
-                            <div className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 800, lineHeight: 1.25 }}>
+                            <div className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.2 }}>
                               {personName || '\u00a0'}
                             </div>
-                            <div style={{ marginTop: '5px', fontSize: '11px', color: 'var(--text-secondary)' }}>
+                            <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-secondary)' }}>
                               {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
                             </div>
                           </div>

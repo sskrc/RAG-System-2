@@ -15,7 +15,7 @@ export const headerBarStyle: CSSProperties = {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '4px 10px',
+    gap: '4px 8px',
     padding: '0 12px',
     borderBottom: PANEL_BORDER,
     background: 'rgba(0,0,0,0.35)',
@@ -78,14 +78,14 @@ export const sidePanelStyle: CSSProperties = {
     borderLeft: PANEL_BORDER,
     background: 'rgba(0,0,0,0.35)',
     overflowY: 'auto',
-    padding: '10px',
+    padding: '8px',
     fontSize: '12px',
     color: TEXT_MAIN,
 };
 
 export const sectionTitleStyle: CSSProperties = {
     margin: '12px 0 6px',
-    fontSize: '10.5px',
+    fontSize: '10px',
     letterSpacing: '0.08em',
     textTransform: 'uppercase',
     color: TEXT_DIM,
@@ -97,9 +97,9 @@ export const sectionTitleStyle: CSSProperties = {
 export const rowStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    gap: '7px',
-    padding: '3px 6px',
-    borderRadius: '5px',
+    gap: '6px',
+    padding: '2px 6px',
+    borderRadius: '4px',
     cursor: 'pointer',
     minWidth: 0,
 };
@@ -118,21 +118,21 @@ export const rowNameStyle: CSSProperties = {
 
 export const rowCountStyle: CSSProperties = {
     color: TEXT_DIM,
-    fontSize: '11px',
+    fontSize: '12px',
     fontVariantNumeric: 'tabular-nums',
 };
 
 export const smallButtonStyle: CSSProperties = {
     background: 'rgba(255,255,255,0.06)',
     border: PANEL_BORDER,
-    borderRadius: '6px',
-    padding: '4px 9px',
+    borderRadius: '4px',
+    padding: '4px 8px',
     color: TEXT_MAIN,
     cursor: 'pointer',
-    fontSize: '11.5px',
+    fontSize: '12px',
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '5px',
+    gap: '4px',
     whiteSpace: 'nowrap',
 };
 
@@ -149,10 +149,10 @@ export const overlayBadgeStyle: CSSProperties = {
     border: '1px solid rgba(255,255,255,0.08)',
     borderRadius: '8px',
     padding: '6px 12px',
-    fontSize: '11px',
+    fontSize: '12px',
     color: 'rgba(255,255,255,0.55)',
     display: 'flex',
-    gap: '14px',
+    gap: '12px',
     pointerEvents: 'none',
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
@@ -163,7 +163,7 @@ export const hintStyle: CSSProperties = {
     bottom: '12px',
     right: '12px',
     background: 'rgba(0,0,0,0.4)',
-    borderRadius: '6px',
+    borderRadius: '4px',
     padding: '4px 8px',
     fontSize: '10px',
     color: 'rgba(255,255,255,0.35)',
@@ -172,8 +172,8 @@ export const hintStyle: CSSProperties = {
 
 export const hintTextStyle: CSSProperties = {
     color: TEXT_DIM,
-    fontSize: '11.5px',
-    lineHeight: 1.55,
+    fontSize: '12px',
+    lineHeight: 1.5,
     padding: '0 4px',
 };
 
@@ -183,8 +183,8 @@ export const numberInputStyle: CSSProperties = {
     color: TEXT_MAIN,
     border: PANEL_BORDER,
     borderRadius: '4px',
-    padding: '2px 5px',
-    fontSize: '11px',
+    padding: '2px 4px',
+    fontSize: '12px',
     textAlign: 'right',
     fontVariantNumeric: 'tabular-nums',
 };
@@ -192,8 +192,8 @@ export const numberInputStyle: CSSProperties = {
 export const checkLabelStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    gap: '7px',
-    padding: '3px 6px',
+    gap: '6px',
+    padding: '2px 6px',
     cursor: 'pointer',
     color: TEXT_DIM,
     fontSize: '12px',
@@ -204,7 +204,7 @@ export const searchInputStyle: CSSProperties = {
     background: 'rgba(0,0,0,0.35)',
     color: TEXT_MAIN,
     border: PANEL_BORDER,
-    borderRadius: '6px',
+    borderRadius: '4px',
     padding: '4px 8px',
     fontSize: '12px',
     marginBottom: '4px',
@@ -214,7 +214,7 @@ export const searchInputStyle: CSSProperties = {
 export const swatchStyle = (color: string, on = true): CSSProperties => ({
     width: '12px',
     height: '12px',
-    borderRadius: '3px',
+    borderRadius: '4px',
     flex: '0 0 auto',
     background: color,
     border: '1px solid rgba(255,255,255,0.28)',
@@ -228,8 +228,8 @@ export const centerMessageStyle: CSSProperties = {
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '10px',
+    gap: '8px',
     padding: '24px',
     textAlign: 'center',
-    fontSize: '13px',
+    fontSize: '14px',
 };

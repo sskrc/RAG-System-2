@@ -28,7 +28,7 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
                 <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
                     {t('explorer.sharingLinkFor') || 'Sharing link for:'}
                 </p>
-                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                <p style={{ fontSize: '16px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
                     {file.name}
                 </p>
             </div>

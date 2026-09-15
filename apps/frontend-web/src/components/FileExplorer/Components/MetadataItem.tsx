@@ -77,7 +77,7 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '10px',
+                    gap: '8px',
                     padding: compact ? '3px 0' : '5px 0',
                     borderBottom: '1px solid var(--border-color)',
                     userSelect: 'none'

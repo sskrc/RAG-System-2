@@ -298,7 +298,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             className="ui-dark-row"
                             style={{
                                 padding: '12px 16px',
-                                borderRadius: '10px',
+                                borderRadius: '8px',
                                 marginBottom: '6px',
                                 cursor: 'pointer',
                                 display: 'flex',
@@ -322,7 +322,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                                 flex: 1,
 
-                                fontSize: '13px',
+                                fontSize: '14px',
 
                                 color: layer.visible ? '#fff' : 'var(--text-muted)',
                                 fontWeight: layer.visible ? 500 : 400,
@@ -333,7 +333,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 </div>
 
                 <div style={{ padding: '24px', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.7 }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.7 }}>
                         <Settings2 size={12} />
                         <span>{t('preview.renderingEngine')}: gerber-to-svg</span>
                     </div>

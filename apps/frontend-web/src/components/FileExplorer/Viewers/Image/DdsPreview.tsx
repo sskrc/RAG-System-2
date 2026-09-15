@@ -17,7 +17,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
 
     if (isPhysicalStorage) {
         return (
-            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 13 }}>
+            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 14 }}>
                 {t('preview.image.ddsPhysicalUnavailable')}
             </div>
         );
@@ -25,7 +25,7 @@ const DdsPreview: React.FC<DdsPreviewProps> = ({ fileUuid, filename, storageMode
 
     if (failed) {
         return (
-            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 13 }}>
+            <div className="status-pane status-pane--filled" style={{ minHeight: 220, fontSize: 14 }}>
                 {t('preview.image.ddsUnavailable')}
             </div>
         );

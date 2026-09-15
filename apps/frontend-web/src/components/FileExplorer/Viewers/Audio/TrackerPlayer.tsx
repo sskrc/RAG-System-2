@@ -229,7 +229,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                 onClick={handlePlayPause}
                                 style={{ background: 'var(--accent-primary)', border: 'none', borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', cursor: 'pointer' }}
                             >
-                                {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: '3px' }} />}
+                                {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: '2px' }} />}
                             </button>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <button
@@ -251,8 +251,8 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                         </div>
 
                         {!compact && meta?.message?.trim() && (
-                            <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '10px', padding: '14px', maxHeight: '180px', overflowY: 'auto' }}>
-                                <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '12px', maxHeight: '180px', overflowY: 'auto' }}>
+                                <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     {t('preview.tracker.songMessage', 'ソングメッセージ')}
                                 </div>
                                 <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#bbb', fontSize: '12px', fontFamily: 'var(--font-mono)' }}>{meta.message}</pre>

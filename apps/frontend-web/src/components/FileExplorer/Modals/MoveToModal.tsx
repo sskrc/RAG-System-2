@@ -81,7 +81,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         <div style={{ width: 14 }} />
                     )}
                     <Folder size={16} style={{ color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                    <span className="ui-text-ellipsis" style={{ fontSize: '13px', fontWeight: selectedIno === dir.id ? 600 : 400 }}>
+                    <span className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: selectedIno === dir.id ? 600 : 400 }}>
                         {dir.name}
                     </span>
                 </div>
@@ -137,7 +137,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         >
                             <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />
                             <Folder size={16} style={{ color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                            <span style={{ fontSize: '13px', fontWeight: 600 }}>{t('moveModal.root')}</span>
+                            <span style={{ fontSize: '14px', fontWeight: 600 }}>{t('moveModal.root')}</span>
                         </div>
                         {expanded[1] && renderTree(1, 1)}
                     </>

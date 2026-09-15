@@ -688,7 +688,7 @@ const SharedView: React.FC = () => {
                 }}>
                     <Loader2 className="animate-spin" size={48} style={{ color: 'var(--accent-primary)' }} />
                     <div style={{
-                        fontSize: '18px',
+                        fontSize: '20px',
                         fontWeight: 500,
                         color: 'var(--text-primary)',
                         letterSpacing: '0.5px'
@@ -704,12 +704,12 @@ const SharedView: React.FC = () => {
         const text = getUiText(t);
         return (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'var(--app-viewport-height)', width: '100vw', background: 'var(--bg-color)', color: 'var(--text-primary)', padding: '24px' }}>
-                <div className="glass" style={{ padding: '60px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--danger-border)', boxShadow: 'var(--shadow-lg)' }}>
+                <div className="glass" style={{ padding: '64px 40px', borderRadius: '24px', maxWidth: '500px', width: '100%', textAlign: 'center', border: '1px solid var(--danger-border)', boxShadow: 'var(--shadow-lg)' }}>
                     <div style={{ width: '80px', height: '80px', borderRadius: '50%', background: 'var(--danger-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 24px' }}>
                         <AlertCircle size={40} style={{ color: 'var(--danger)' }} />
                     </div>
-                    <h1 style={{ fontSize: '28px', fontWeight: 800, marginBottom: '16px', color: 'var(--danger)' }}>{text.error.title}</h1>
-                    <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.6, marginBottom: '8px' }}>{text.error.subtitle}</p>
+                    <h1 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '16px', color: 'var(--danger)' }}>{text.error.title}</h1>
+                    <p style={{ color: 'var(--text-primary)', fontSize: '16px', lineHeight: 1.5, marginBottom: '8px' }}>{text.error.subtitle}</p>
                     <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{error}</p>
                 </div>
             </div>
@@ -743,8 +743,8 @@ const SharedView: React.FC = () => {
                         width: 'min(92vw, 420px)',
                         background: 'var(--surface-hover)',
                         border: '1px solid var(--border-color)',
-                        borderRadius: '14px',
-                        padding: '18px'
+                        borderRadius: '12px',
+                        padding: '16px'
                     }}
                 >
                     <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -766,8 +766,8 @@ const SharedView: React.FC = () => {
                                 color: 'var(--text-primary)',
                                 border: '1px solid var(--border-strong)',
                                 borderRadius: '8px',
-                                padding: '9px 10px',
-                                fontSize: '13px'
+                                padding: '8px',
+                                fontSize: '14px'
                             }}
                             autoFocus
                         />
@@ -779,16 +779,16 @@ const SharedView: React.FC = () => {
                                 color: 'var(--on-solid)',
                                 border: 'none',
                                 borderRadius: '8px',
-                                padding: '9px 12px',
+                                padding: '8px 12px',
                                 cursor: verifying ? 'default' : 'pointer',
-                                fontSize: '13px',
+                                fontSize: '14px',
                                 opacity: verifying ? 0.8 : 1
                             }}
                         >
                             {verifying ? text.verifying : text.unlock}
                         </button>
                     </form>
-                    <div style={{ marginTop: '10px', color: 'var(--danger)', fontSize: '12px', minHeight: '16px' }}>
+                    <div style={{ marginTop: '8px', color: 'var(--danger)', fontSize: '12px', minHeight: '16px' }}>
                         {verifyError}
                     </div>
                 </motion.div>
@@ -853,10 +853,10 @@ const SharedView: React.FC = () => {
                         zIndex: 20
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
-                            <h1 className="ui-text-ellipsis" style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
+                            <h1 className="ui-text-ellipsis" style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 700, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
                                 {instanceName}
                             </h1>
                             <p style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 600, margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>
@@ -875,7 +875,7 @@ const SharedView: React.FC = () => {
                             overflowX: 'auto',
                             scrollbarWidth: 'none',
                             minWidth: 0,
-                            paddingBottom: '10px',
+                            paddingBottom: '8px',
                             borderBottom: '1px solid var(--border-color)'
                         }}
                     >
@@ -896,7 +896,7 @@ const SharedView: React.FC = () => {
                                         padding: isMobile ? '11px 14px' : '12px 16px',
                                         background: isActive ? 'var(--accent-soft)' : 'transparent',
                                         color: isActive ? 'white' : 'var(--text-muted)',
-                                        fontSize: '13px',
+                                        fontSize: '14px',
                                         fontWeight: 700,
                                         whiteSpace: 'nowrap',
                                         flexShrink: 0,
@@ -966,14 +966,14 @@ const SharedView: React.FC = () => {
                             >
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '14px' : '18px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
-                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'var(--accent-soft)', borderRadius: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
+                                        <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'var(--accent-soft)', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
                                         </div>
                                         <div style={{ minWidth: 0, flex: 1 }}>
                                             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
                                                 {ui.pages.download}
                                             </p>
-                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 850, margin: '8px 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 1.05 }}>
+                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 700, margin: '8px 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 1 }}>
                                                 {info?.name}
                                             </h2>
                                         </div>
@@ -1005,17 +1005,17 @@ const SharedView: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: '14px', maxWidth: isMobile ? 'none' : '420px', marginLeft: isMobile ? 0 : 'auto' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: '12px', maxWidth: isMobile ? 'none' : '420px', marginLeft: isMobile ? 0 : 'auto' }}>
                                     <button
                                         onClick={handleDownload}
                                         className="ui-btn"
-                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 800, borderRadius: '18px', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
+                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 700, borderRadius: '16px', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
                                     </button>
 
-                                    <div style={{ padding: isMobile ? '0' : '2px 4px 0', color: 'var(--text-muted)', fontSize: '13px', lineHeight: 1.8 }}>
+                                    <div style={{ padding: isMobile ? '0' : '2px 4px 0', color: 'var(--text-muted)', fontSize: '14px', lineHeight: 1.7 }}>
                                         {info?.is_dir
                                             ? 'ファイルタブで中身を確認し、写真が有効なら写真タブで見られます。'
                                             : 'ダウンロード後はそのまま開けます。'}
@@ -1078,7 +1078,7 @@ const SharedView: React.FC = () => {
                                         >
                                             <Download size={16} />
                                             {!isMobile && (
-                                                <span style={{ fontSize: '13px', fontWeight: 600 }}>
+                                                <span style={{ fontSize: '14px', fontWeight: 600 }}>
                                                     {selectedFiles.length > 0
                                                         ? `${ui.actions.downloadSelected} (${selectedFiles.length})`
                                                         : ui.actions.downloadSelected}
@@ -1109,7 +1109,7 @@ const SharedView: React.FC = () => {
                                                 >
                                                     <Pencil size={16} />
                                                     {!isMobile && (
-                                                        <span style={{ fontSize: '13px', fontWeight: 600 }}>{ui.actions.rename}</span>
+                                                        <span style={{ fontSize: '14px', fontWeight: 600 }}>{ui.actions.rename}</span>
                                                     )}
                                                 </button>
                                                 <button
@@ -1133,7 +1133,7 @@ const SharedView: React.FC = () => {
                                                 >
                                                     <Trash2 size={16} />
                                                     {!isMobile && (
-                                                        <span style={{ fontSize: '13px', fontWeight: 600 }}>{ui.actions.delete}</span>
+                                                        <span style={{ fontSize: '14px', fontWeight: 600 }}>{ui.actions.delete}</span>
                                                     )}
                                                 </button>
                                             </>

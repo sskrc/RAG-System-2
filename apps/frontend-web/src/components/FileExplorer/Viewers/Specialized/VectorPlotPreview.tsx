@@ -135,7 +135,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#1a1a1a', color: '#ccc', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '13px', color: '#888' }}>
+            <div style={{ padding: '16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', color: '#888' }}>
                 <Activity size={16} /> {t('preview.vector.title', { ext: ext?.toUpperCase() })}
             </div>
             <div style={{ flex: 1, padding: '24px', overflow: 'hidden', display: 'flex', gap: '24px' }}>
@@ -162,7 +162,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                     {vectors.length > 0 && (
                         <div style={{ background: '#252526', borderRadius: '8px', border: '1px solid #333', padding: '16px' }}>
                             <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '12px', opacity: 0.7, display: 'flex', alignItems: 'center', gap: '6px' }}><Box size={14} /> {t('preview.vector.spatialView')}</div>
-                            <div style={{ fontSize: '11px', opacity: 0.5, lineHeight: 1.4 }}>
+                            <div style={{ fontSize: '12px', opacity: 0.5, lineHeight: 1.5 }}>
                                 {t('preview.vector.colorsHint')}
                                 <div style={{ color: '#ff4444', marginTop: '4px' }}>• {t('preview.vector.redDirection')}</div>
                                 <div style={{ color: '#44ff44' }}>• {t('preview.vector.greenDirection')}</div>
@@ -171,7 +171,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                         </div>
                     )}
 
-                    <div style={{ marginTop: 'auto', fontSize: '11px', opacity: 0.5, lineHeight: 1.4, display: 'flex', gap: '6px' }}>
+                    <div style={{ marginTop: 'auto', fontSize: '12px', opacity: 0.5, lineHeight: 1.5, display: 'flex', gap: '6px' }}>
                         <Info size={12} />
                         {t('preview.vector.description')}
                     </div>
@@ -202,7 +202,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                                         height: `${Math.max(2, h)}%`,
                                         background: `hsl(${200 + (v / max) * 60}, 70%, 50%)`,
                                         minWidth: '2px',
-                                        borderRadius: '1px 1px 0 0',
+                                        borderRadius: '4px 4px 0 0',
                                         opacity: 0.8
                                     }} />
                                 );
@@ -213,7 +213,7 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
                     {/* Matrix View */}
                     <div style={{ background: '#111', borderRadius: '12px', border: '1px solid #333', padding: '20px' }}>
                         <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '12px', opacity: 0.7 }}>{t('preview.vector.samplesFirst')}</div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '4px', fontSize: '11px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '4px', fontSize: '12px' }}>
                             {magnitudes.slice(0, 100).map((v, i) => (
                                 <div key={i} style={{ padding: '6px', background: '#252526', borderRadius: '4px', textAlign: 'center' }}>{v.toFixed(4)}</div>
                             ))}

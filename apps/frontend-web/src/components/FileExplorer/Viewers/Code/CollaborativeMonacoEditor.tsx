@@ -515,8 +515,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                 }}>
                     {statusLabel && (
                         <div style={{
-                            padding: '6px 10px',
-                            borderRadius: 6,
+                            padding: '6px 8px',
+                            borderRadius: 4,
                             background: 'rgba(15, 23, 42, 0.9)',
                             border: '1px solid rgba(251, 191, 36, 0.6)',
                             color: '#fde68a',
@@ -527,8 +527,8 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                     )}
                     {errorMessage && (
                         <div style={{
-                            padding: '6px 10px',
-                            borderRadius: 6,
+                            padding: '6px 8px',
+                            borderRadius: 4,
                             background: 'rgba(15, 23, 42, 0.9)',
                             border: '1px solid rgba(248, 113, 113, 0.65)',
                             color: '#fecaca',

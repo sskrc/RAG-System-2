@@ -92,7 +92,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
         return (
             <div style={{ marginBottom: '24px' }}>
                 <div className="flex gap-2">
-                    <div className="text-muted" style={{ width: '40px', fontSize: '12px', textAlign: 'right', paddingTop: '10px', fontFamily: 'monospace' }}>
+                    <div className="text-muted" style={{ width: '40px', fontSize: '12px', textAlign: 'right', paddingTop: '8px', fontFamily: 'monospace' }}>
                         In [{cell.execution_count || ' '}]
                     </div>
                     <div style={{ flex: 1, borderRadius: '4px', overflow: 'hidden', border: '1px solid #ddd', background: '#f8f8f8' }}>

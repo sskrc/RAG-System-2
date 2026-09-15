@@ -68,7 +68,7 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
           minHeight: '42px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
           {Icon && <Icon size={18} style={{ opacity: 0.7 }} />}
           <span className="ui-text-ellipsis" style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '14px', minWidth: 0 }}>{selectedOption.label}</span>
         </div>
@@ -111,7 +111,7 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
                 color: option.disabled ? 'var(--text-muted)' : value === option.value ? 'var(--info)' : 'var(--text-primary)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '10px',
+                gap: '8px',
                 fontSize: '14px',
               }}
             >
@@ -141,7 +141,7 @@ const ToggleRow: React.FC<{
       style={{
         display: 'flex',
         alignItems: description ? 'flex-start' : 'center',
-        gap: '14px',
+        gap: '12px',
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.55 : 1,
         paddingLeft: indent,
@@ -152,7 +152,7 @@ const ToggleRow: React.FC<{
         <span className="slider round"></span>
       </div>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: compact ? '13px' : '14px', fontWeight: 500, lineHeight: 1.4 }}>{label}</div>
+        <div style={{ fontSize: compact ? '13px' : '14px', fontWeight: 500, lineHeight: 1.5 }}>{label}</div>
         {description && (
           <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             {description}
@@ -400,18 +400,18 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       )}
 
       <div>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
+        <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)' }}>
           <Globe size={22} /> {t('setup.sections.language')}
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: '20px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.instanceName', 'Instance Name')}</label>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.instanceName', 'Instance Name')}</label>
             <input type="text" name="instance_name" value={config.instance_name} onChange={handleChange} className="glass-input" placeholder="RAG-System" />
           </div>
           <div>
             <label
               aria-hidden="true"
-              style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', visibility: 'hidden' }}
+              style={{ display: 'block', fontSize: '14px', fontWeight: 500, marginBottom: '6px', visibility: 'hidden' }}
             >
               {t('setup.fields.favicon', 'Favicon')}
             </label>
@@ -447,7 +447,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             </button>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.systemLang')}</label>
+            <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.systemLang')}</label>
             <CustomDropdown
               icon={Globe}
               value={config.default_language}
@@ -466,12 +466,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       {mode === 'bootstrap' && (
         <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
+          <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)' }}>
             <HardDrive size={22} /> {t('setup.sections.infra')}
           </h3>
           <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(240px, 1fr))'), gap: '20px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
+              <label style={{ display: 'block', fontSize: '14px', fontWeight: 500, marginBottom: '6px' }}>{t('setup.fields.mountPoint', 'Mount Point (System Root)')}</label>
               <input type="text" name="mount_point" value={config.mount_point} onChange={handleChange} placeholder="/mnt/fuse" className="glass-input" required />
             </div>
           </div>
@@ -482,10 +482,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
         <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', marginBottom: '24px', gap: isMobile ? '12px' : '0' }}>
-          <h3 style={{ fontSize: '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)', margin: 0 }}>
+          <h3 style={{ fontSize: '20px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)', margin: 0 }}>
             <Database size={22} /> {t('setup.sections.backends', 'Storage Backends (Virtual Root)')}
           </h3>
-          <button type="button" onClick={addBackend} style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '10px', color: 'var(--info)', cursor: 'pointer', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
+          <button type="button" onClick={addBackend} style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '8px', color: 'var(--info)', cursor: 'pointer', fontSize: '14px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: isMobile ? '100%' : 'auto' }}>
             <Plus size={16} /> {t('setup.fields.addBackend', 'Add Backend')}
           </button>
         </div>
@@ -502,11 +502,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 gap: '16px'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', width: isMobile ? '100%' : 'auto' }}>
-                  <div style={{ padding: '10px', borderRadius: '12px', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.15)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)', flexShrink: 0 }}>
+                  <div style={{ padding: '8px', borderRadius: '12px', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.15)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)', flexShrink: 0 }}>
                     {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
                   </div>
                   <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                    <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
                       {t('setup.backend.mountPath')}
                     </label>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
@@ -520,7 +520,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         style={{ width: isMobile ? 'auto' : '260px', flex: isMobile ? '1 1 auto' : '0 0 260px', minWidth: 0 }}
                       />
                     </div>
-                    <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                    <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>
                       {backend.name && backend.name !== 'Default' ? t('setup.backend.mountedAt', { name: backend.name }) : t('setup.backend.mountedAtRoot')}
                     </div>
                   </div>
@@ -532,10 +532,10 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   alignItems: 'center',
                   width: isMobile ? '100%' : 'auto'
                 }}>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeObject')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeFileSystem')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: '6px 12px', borderRadius: '7px', fontSize: '11px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.2)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
-                  <button type="button" onClick={() => removeBackend(index)} style={{ padding: '10px', background: 'var(--danger-soft)', border: 'none', borderRadius: '10px', color: 'var(--danger)', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={18} /></button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} style={{ padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeObject')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} style={{ padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeFileSystem')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: '6px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600, border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.2)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
+                  <button type="button" onClick={() => removeBackend(index)} style={{ padding: '8px', background: 'var(--danger-soft)', border: 'none', borderRadius: '8px', color: 'var(--danger)', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={18} /></button>
                 </div>
               </div>
 
@@ -549,7 +549,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
               ) : backend.backend_type === 'gdrive' ? (
                 <div style={{ padding: formPadding, borderRadius: '16px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '16px' }}><Cloud size={16} style={{ color: 'var(--accent-secondary)' }} /> {t('setup.backend.googleOAuth')}</label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, marginBottom: '16px' }}><Cloud size={16} style={{ color: 'var(--accent-secondary)' }} /> {t('setup.backend.googleOAuth')}</label>
                   <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: '16px' }}>
                     <div>
                       <label style={{ display: 'block', fontSize: '12px', marginBottom: '6px', color: 'var(--text-muted)' }}>{t('setup.backend.clientId')}</label>
@@ -570,13 +570,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                             display: 'flex',
                             alignItems: 'center',
                             gap: '6px',
-                            padding: '6px 10px',
+                            padding: '6px 8px',
                             border: 'none',
                             borderRadius: '8px',
                             background: 'rgba(168, 85, 247, 0.18)',
                             color: 'var(--accent-secondary)',
                             cursor: googleOAuthBusyIndex === index ? 'wait' : 'pointer',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             fontWeight: 700,
                             opacity: googleOAuthBusyIndex === index ? 0.7 : 1,
                             width: isMobile ? '100%' : 'auto',
@@ -588,7 +588,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       </div>
                       <input type="password" value={backend.google_refresh_token || ''} onChange={(e) => handleBackendChange(index, 'google_refresh_token', e.target.value)} className="glass-input" placeholder={t('setup.placeholders.oauthRefreshToken')} />
                       {googleOAuthStatus[index] && (
-                        <div style={{ marginTop: '6px', fontSize: '11px', color: backend.google_refresh_token ? 'var(--success)' : 'var(--text-muted)' }}>
+                        <div style={{ marginTop: '6px', fontSize: '12px', color: backend.google_refresh_token ? 'var(--success)' : 'var(--text-muted)' }}>
                           {googleOAuthStatus[index]}
                         </div>
                       )}
@@ -610,16 +610,16 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               ) : (
                 <div style={{ padding: formPadding, borderRadius: '16px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', marginBottom: '20px', gap: isMobile ? '12px' : '0' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage', 'Physical Storage Pools (RAID)')}</label>
-                    <button type="button" onClick={() => addPoolToBackend(index)} style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '10px', color: 'var(--info)', cursor: 'pointer', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', width: isMobile ? '100%' : 'auto' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage', 'Physical Storage Pools (RAID)')}</label>
+                    <button type="button" onClick={() => addPoolToBackend(index)} style={{ padding: '8px 16px', background: 'var(--info-soft)', border: 'none', borderRadius: '8px', color: 'var(--info)', cursor: 'pointer', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', width: isMobile ? '100%' : 'auto' }}>
                       <Plus size={14} /> {t('setup.fields.addStorage', 'Add Pool')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {(backend.storage_pools || []).map((pool, pIndex) => (
-                      <div key={pIndex} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '10px', alignItems: isMobile ? 'stretch' : 'center', background: 'var(--surface-color)', padding: isMobile ? '10px' : '4px 10px', borderRadius: '12px' }}>
-                        <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" style={{ flex: 1, minWidth: 0, height: '38px', background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '13px', width: '100%' }} />
-                        <input type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" style={{ width: isMobile ? '100%' : '100px', height: '38px', background: 'transparent', border: 'none', textAlign: 'center', color: 'var(--info)', fontWeight: 700, fontSize: '13px' }} />
+                      <div key={pIndex} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px', alignItems: isMobile ? 'stretch' : 'center', background: 'var(--surface-color)', padding: isMobile ? '10px' : '4px 10px', borderRadius: '12px' }}>
+                        <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" style={{ flex: 1, minWidth: 0, height: '38px', background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '14px', width: '100%' }} />
+                        <input type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" style={{ width: isMobile ? '100%' : '100px', height: '38px', background: 'transparent', border: 'none', textAlign: 'center', color: 'var(--info)', fontWeight: 700, fontSize: '14px' }} />
                         <button type="button" onClick={() => removePoolFromBackend(index, pIndex)} style={{ padding: '8px', background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', alignSelf: isMobile ? 'flex-end' : 'auto' }}><Trash2 size={16} /></button>
                       </div>
                     ))}
@@ -632,15 +632,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
+        <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)' }}>
           <Shield size={22} /> {ai('sectionTitle', 'AI Settings')}
         </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div
             className="glass"
             style={{
               padding: formPadding,
-              borderRadius: '20px',
+              borderRadius: '16px',
               border: '1px solid var(--success-border)',
               background: 'linear-gradient(180deg, var(--success-soft), var(--surface-color))',
             }}
@@ -658,7 +658,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
             <div
               style={{
-                marginTop: '18px',
+                marginTop: '16px',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '16px',
@@ -672,12 +672,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   border: '1px solid var(--border-color)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-                  <div style={{ padding: '8px', borderRadius: '10px', background: 'var(--success-soft)', color: 'var(--success)', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
+                  <div style={{ padding: '8px', borderRadius: '8px', background: 'var(--success-soft)', color: 'var(--success)', flexShrink: 0 }}>
                     <Server size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('ollamaRuntimeTitle', 'Ollama Runtime')}</div>
+                    <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.5 }}>{ai('ollamaRuntimeTitle', 'Ollama Runtime')}</div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                       {ai('ollamaRuntimeDescription', 'Configure the Ollama base URL and model names used by chat, caption, and embedding.')}
                     </div>
@@ -685,7 +685,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 </div>
                 <div style={disableAiChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}}>
                   <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(2, minmax(0, 1fr))'), gap: '12px' }}>
-                    <div style={{ padding: '16px', borderRadius: '14px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                    <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaChatModel', 'Chat Model')}</label>
                       <input
                         type="text"
@@ -700,7 +700,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         {ai('ollamaChatModelDesc', 'Used for AI chat and agent tool calling.')}
                       </div>
                     </div>
-                    <div style={{ padding: '16px', borderRadius: '14px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                    <div style={{ padding: '16px', borderRadius: '12px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                       <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>{ai('ollamaVisionModel', 'Vision Model')}</label>
                       <input
                         type="text"
@@ -727,12 +727,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   border: '1px solid var(--border-color)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-                  <div style={{ padding: '8px', borderRadius: '10px', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
+                  <div style={{ padding: '8px', borderRadius: '8px', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
                     <Cpu size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>{ai('mediaProcessingGroupTitle', 'Media Processing')}</div>
+                    <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.5 }}>{ai('mediaProcessingGroupTitle', 'Media Processing')}</div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                       {ai('mediaProcessingDescription', 'Per-model switches for indexing: image captioning, OCR and audio/video transcription.')}
                     </div>
@@ -777,12 +777,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   border: '1px solid var(--border-color)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(168, 85, 247, 0.16)', color: 'var(--accent-secondary)', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
+                  <div style={{ padding: '8px', borderRadius: '8px', background: 'rgba(168, 85, 247, 0.16)', color: 'var(--accent-secondary)', flexShrink: 0 }}>
                     <Shield size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.5 }}>
                       {ai('indexingGroupTitle', 'RAG Indexing Controls')}
                     </div>
                     <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -976,7 +976,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             className="glass"
             style={{
               padding: formPadding,
-              borderRadius: '20px',
+              borderRadius: '16px',
               border: '1px solid var(--border-color)',
               background: 'var(--surface-color)',
             }}
@@ -1052,12 +1052,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '14px' }}>
-                <div style={{ padding: '8px', borderRadius: '10px', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '12px' }}>
+                <div style={{ padding: '8px', borderRadius: '8px', background: 'var(--info-soft)', color: 'var(--info)', flexShrink: 0 }}>
                   <Settings size={16} />
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, lineHeight: 1.4 }}>
+                  <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.5 }}>
                     {ai('photoPreviewTuningTitle', 'Preview Tuning')}
                   </div>
                   <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -1086,7 +1086,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                  <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                     {ai('photoPreviewMaxEdgeDesc', '0 disables resizing.')}
                   </div>
                 </div>
@@ -1105,7 +1105,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                  <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                     {ai('photoPreviewWebpQualityDesc', 'Higher values keep more detail and use more space.')}
                   </div>
                 </div>
@@ -1124,7 +1124,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     className="glass-input"
                     disabled={disablePhotoChildren}
                   />
-                  <div style={{ marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                  <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                     {ai('photoPreviewVideoQualityDesc', 'Higher values are lower quality and smaller files.')}
                   </div>
                 </div>
@@ -1135,11 +1135,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
+        <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)' }}>
           <Settings size={22} /> {t('settings.mediaTools.title', 'Media Tools')}
         </h3>
-        <div className="glass" style={{ padding: formPadding, borderRadius: '20px' }}>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: '14px' }}>
+        <div className="glass" style={{ padding: formPadding, borderRadius: '16px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5, marginBottom: '12px' }}>
             {t('settings.mediaTools.description', 'Control whether the UI exposes media conversion and image upscaling actions.')}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1173,13 +1173,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       <div style={{ paddingTop: '24px', borderTop: '1px solid var(--border-color)' }}>
-        <h3 style={{ fontSize: '18px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--info)' }}>
+        <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--info)' }}>
           <Shield size={22} /> {t('setup.sections.security')}
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', maxWidth: '500px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_sharing', 'Allow Sharing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '14px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_sharing" checked={config.allow_sharing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_sharing', 'Allow Sharing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="allow_publishing" checked={config.allow_publishing} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('settings.allow_publishing', 'Allow Publishing')}</div></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }}><div className="switch"><input type="checkbox" name="auth_enabled" checked={config.auth_enabled} onChange={handleChange} /><span className="slider round"></span></div><div style={{ fontWeight: 600, fontSize: '14px' }}>{t('setup.fields.oidc', 'Enable External Auth (OIDC / Authentik)')}</div></label>
           <div>
             <label htmlFor="audit_level" style={{ display: 'block', fontWeight: 600, fontSize: '14px', marginBottom: '6px' }}>
               {t('settings.audit_level', 'FUSE audit log level')}
@@ -1207,16 +1207,16 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
         {config.auth_enabled && (
           <div style={{ marginTop: '24px', padding: formPadding, borderRadius: '12px', background: 'var(--info-soft)', border: '1px solid var(--info-border)', display: 'grid', gridTemplateColumns: compactGrid('1fr 1fr'), gap: isMobile ? '16px' : '24px' }}>
-            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Link size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
-            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Key size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
-            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Lock size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" /></div>
-            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}><Globe size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
+            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}><Link size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcIssuer')}</label><input type="text" name="oidc_issuer_url" value={config.oidc_issuer_url} onChange={handleChange} className="glass-input" /></div>
+            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}><Key size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientId')}</label><input type="text" name="oidc_client_id" value={config.oidc_client_id} onChange={handleChange} className="glass-input" /></div>
+            <div><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}><Lock size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcClientSecret')}</label><input type="password" name="oidc_client_secret" value={config.oidc_client_secret} onChange={handleChange} className="glass-input" /></div>
+            <div style={{ gridColumn: isMobile ? 'auto' : 'span 2' }}><label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}><Globe size={16} style={{ color: 'var(--info)' }} /> {t('setup.fields.oidcRedirect')}</label><input type="text" name="oidc_redirect_url" value={config.oidc_redirect_url} onChange={handleChange} className="glass-input" /></div>
           </div>
         )}
       </div>
 
-      <div style={{ marginTop: '10px', display: 'flex', justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
-        <button type="submit" disabled={saving} className="ui-primary-action" style={{ padding: mode === 'bootstrap' ? '18px 80px' : '12px 28px', borderRadius: '18px', fontWeight: 700, fontSize: mode === 'bootstrap' ? '20px' : '16px', width: isMobile && mode !== 'bootstrap' ? '100%' : 'auto' }}>
+      <div style={{ marginTop: '8px', display: 'flex', justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
+        <button type="submit" disabled={saving} className="ui-primary-action" style={{ padding: mode === 'bootstrap' ? '18px 80px' : '12px 28px', borderRadius: '16px', fontWeight: 700, fontSize: mode === 'bootstrap' ? '20px' : '16px', width: isMobile && mode !== 'bootstrap' ? '100%' : 'auto' }}>
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}
         </button>

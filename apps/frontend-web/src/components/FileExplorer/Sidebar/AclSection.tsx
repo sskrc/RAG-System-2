@@ -32,7 +32,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)' }}>
                     <Shield size={16} />
-                    <h5 style={{ fontSize: '13px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('sidebar.aclTitle')}</h5>
+                    <h5 style={{ fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('sidebar.aclTitle')}</h5>
                 </div>
                 <button
                     onClick={onEdit}
@@ -54,7 +54,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                         {t('sidebar.ownerUid', { uid: file.owner_uid })}
                     </span>
                 </div>
-                <div style={{ margin: '8px -12px 10px -12px', borderTop: '1px solid var(--border-color)' }} />
+                <div style={{ margin: '8px -12px 8px -12px', borderTop: '1px solid var(--border-color)' }} />
                 {file.acl?.entries && Object.entries(file.acl.entries).length > 0 ? (
                     Object.entries(file.acl.entries).map(([user, perms]) => (
                         <div key={user} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '12px' }}>
@@ -67,7 +67,7 @@ const AclSection: React.FC<AclSectionProps> = ({ file, onEdit }) => {
                 ) : (
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center' }}>{t('sidebar.noAcl')}</p>
                 )}
-                <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '11px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)', fontSize: '12px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span>{t('sidebar.inheritParents')}:</span>
                         <span style={{ color: file.acl?.inherit ? 'var(--success)' : 'var(--danger)' }}>{file.acl?.inherit ? t('sidebar.yes') : t('sidebar.no')}</span>

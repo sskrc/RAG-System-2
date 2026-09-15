@@ -39,13 +39,13 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                 <div style={{ color: 'var(--accent-primary)', marginBottom: '24px' }}>
                     <RefreshCw size={64} className={loading ? 'animate-spin' : ''} style={{ margin: '0 auto', opacity: 0.8 }} />
                 </div>
-                <h2 style={{ fontSize: '26px', fontWeight: 700, marginBottom: '16px', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
+                <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '16px', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
                     {t('setup.errorUserTitle')}
                 </h2>
-                <p style={{ color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.6, fontSize: '15px' }}>
+                <p style={{ color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5, fontSize: '16px' }}>
                     {t('setup.errorUserDesc')}
                 </p>
-                <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontSize: '13px' }}>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontSize: '14px' }}>
                     {t('setup.errorContactAdmin')}
                 </p>
 
@@ -55,10 +55,10 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                         disabled={loading}
                         className="ui-primary-action"
                         style={{
-                            padding: '14px 40px',
+                            padding: '12px 40px',
                             borderRadius: '12px',
                             margin: '0 auto',
-                            fontSize: '15px',
+                            fontSize: '16px',
                         }}
                     >
                         {!loading && <RefreshCw size={18} />}
@@ -69,7 +69,7 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                         marginTop: '16px',
                         paddingTop: '24px',
                         borderTop: '1px solid var(--border-color)',
-                        fontSize: '11px',
+                        fontSize: '12px',
                         color: 'var(--text-muted)',
                         textAlign: 'center'
                     }}>

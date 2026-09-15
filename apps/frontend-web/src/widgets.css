@@ -35,7 +35,7 @@
     width: 100px;
     height: 4px;
     background: var(--surface-active);
-    border-radius: 2px;
+    border-radius: 4px;
     margin-top: 4px;
     overflow: hidden;
 }
@@ -62,7 +62,7 @@
     background: none;
     border: none;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 12px;
     cursor: pointer;
     padding: 4px 8px;
     border-radius: 4px;

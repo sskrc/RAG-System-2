@@ -718,12 +718,12 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         top: 16,
                         left: '50%',
                         transform: 'translateX(-50%)',
-                        padding: '6px 14px',
+                        padding: '6px 12px',
                         borderRadius: 999,
                         background: 'rgba(0, 0, 0, 0.66)',
                         border: '1px solid rgba(255, 255, 255, 0.08)',
                         color: '#fff',
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: 600,
                         letterSpacing: '0.02em',
                         whiteSpace: 'nowrap',
@@ -794,7 +794,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         style={{
                             position: 'absolute', top: 16, right: 16,
                             display: 'flex', gap: '4px', padding: '4px',
-                            borderRadius: '10px', backdropFilter: 'blur(4px)'
+                            borderRadius: '8px', backdropFilter: 'blur(4px)'
                         }}
                     >
                         <button
@@ -804,7 +804,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                             style={{
                                 background: visType === 'spectrum' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 6, padding: 6,
+                                border: 'none', borderRadius: 4, padding: 6,
                                 cursor: 'pointer',
                                 color: visType === 'spectrum' ? 'var(--accent-primary)' : '#aaa',
                                 width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -820,7 +820,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                             style={{
                                 background: visType === 'scope' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 6, padding: 6,
+                                border: 'none', borderRadius: 4, padding: 6,
                                 cursor: 'pointer',
                                 color: visType === 'scope' ? 'var(--accent-primary)' : '#aaa',
                                 width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -837,7 +837,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 }}
                                 style={{
                                     background: visType === 'artwork' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                    border: 'none', borderRadius: 6, padding: 6,
+                                    border: 'none', borderRadius: 4, padding: 6,
                                     cursor: 'pointer',
                                     color: visType === 'artwork' ? 'var(--accent-primary)' : '#aaa',
                                     width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -877,7 +877,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 </div>
                                 <button onClick={resetEQ} style={{
                                     background: 'transparent', border: '1px solid #444', color: '#ccc',
-                                    borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer'
+                                    borderRadius: 4, padding: '2px 8px', fontSize: 12, cursor: 'pointer'
                                 }}>{t('preview.reset')}</button>
                             </div>
                             <div style={{
@@ -913,7 +913,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                             <div style={{ fontSize: 10, color: 'var(--accent-primary)', marginBottom: 2 }}>
                                                 {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
                                             </div>
-                                            <div style={{ fontSize: 9, color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
+                                            <div style={{ fontSize: 10, color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
                                                 {band.label}
                                             </div>
                                         </div>
@@ -1006,7 +1006,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         style={{
                             background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
                             border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: 6,
+                            borderRadius: 4,
                             padding: isSlimTransport ? 7 : 8,
                             cursor: 'pointer',
                             color: showTranscript ? 'var(--accent-primary)' : '#aaa',
@@ -1053,7 +1053,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             style={{
                                 background: showEq ? 'rgba(255,255,255,0.1)' : 'transparent',
                                 border: '1px solid rgba(255,255,255,0.1)',
-                                borderRadius: 6,
+                                borderRadius: 4,
                                 padding: 8,
                                 cursor: 'pointer',
                                 color: showEq ? 'var(--accent-primary)' : '#aaa',
@@ -1063,7 +1063,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                         >
                             <Settings size={16} />
-                            <span style={{ fontSize: 11, fontWeight: 600 }}>EQ</span>
+                            <span style={{ fontSize: 12, fontWeight: 600 }}>EQ</span>
                         </button>
                     </div>
                 )}
