@@ -1,13 +1,8 @@
-# 残課題 (2026-09-14 統合版)
+# 残課題
 
-`remaining.md` (個別監査 = VFS / AI・RAG / コード構造 / セキュリティ / フロントエンドの残り) と
-`whole-repo-audit-2026-09-12.md` (白紙の目でリポジトリ全体を読み直した全体監査) を 2026-09-14 に
-1 本へ統合した。統合にあたって**全項目をコードと突き合わせ直し**、数値・行番号・事実関係を更新した
-(食い違っていた箇所は末尾の [統合時に直した記述](#統合時に直した記述) に一覧)。
-
-**運用**: 1 件直したらその節を**この文書から削除する**。要約はコミットメッセージに残す。
-部分完了は見出しを `[~]` にして残作業だけに本文を縮める。`⏸` は理由付きの保留。
-検証環境は `rag-system-dev` (`/mnt/rag`、DB は 2026-09-12 に新スキーマで再作成済み)。
+**この文書には未解決のものだけを置く。** 1 件直したらその節を削除し、要約はコミットメッセージに残す。
+部分完了は見出しを `[~]` にして**残作業だけに本文を縮める**。`⏸` は理由付きの保留。
+検証環境は `rag-system-dev` (`/mnt/rag`)。
 
 ## 番号の規約 (重要)
 
@@ -15,18 +10,12 @@
 (`grep -rn 'remaining\.md' --include=*.rs --include=*.tsx`)、その多くは**既に解決して本文から消えた
 項目**を指している。番号を再利用すると、それらのコメントが別の話を指すようになる。
 
-統合で 2 つの番号体系がぶつかったため (両文書とも 4 / 5 / 8 / 12 / 17 を別の内容に使っていた)、
-次のとおり名前空間を分けた。
+番号は 2 つの名前空間に分かれている。
 
 | 接頭辞 | 由来 | 例 |
 | --- | --- | --- |
-| 数字のみ | 旧 `remaining.md` (= 既存のコードコメントが指す番号) | `4`, `12`, `28` |
-| `W-` 付き | 旧 `whole-repo-audit-2026-09-12.md` (2026-09-12 の全体監査) | `W-1`, `W-15` |
-
-旧全体監査の解決済み項目 = **W-9** トレースログ・**W-10** 設定レジストリの乖離 (`9071f21`)・
-**W-11** FK 索引・**W-13** CI がない (`40c07d1`)・**W-14** `rebuild_worker` が死んでいる (`77ace8b`)。
-コード中で `whole-repo-audit-2026-09-12.md 9` を参照していた [`ai_chat/trace.rs`](../../apps/backend-rs/src/ai_chat/trace.rs) は
-この統合に合わせて `remaining.md W-9` に直した。
+| 数字のみ | 個別監査 (VFS / AI・RAG / コード構造 / セキュリティ / フロントエンド) | `4`, `12`, `28` |
+| `W-` 付き | 2026-09-12 の全体監査 | `W-1`, `W-3` |
 
 ## 索引
 
@@ -43,15 +32,15 @@
 
 ★ = 影響が大きいもの。
 
-## 対象と規模 (2026-09-14 実測)
+## 対象と規模 (2026-09-15 実測)
 
 | | |
 | --- | --- |
-| `apps/backend-rs` | Rust 141 ファイル / 81,348 行 |
-| `apps/frontend-web` | TS/TSX 94,567 行 |
+| `apps/backend-rs` | Rust 141 ファイル / 82,518 行 |
+| `apps/frontend-web` | TS/TSX 94,667 行 |
 | `apps/ai-worker` | Python 3,720 行 (うちテスト 992 行) |
-| `async-setup.sh` | 3,806 行 / 設定 250 項目 |
-| テスト | Rust 256 関数 / フロント 24 ファイル (`src/**` 23 + `preview-runtime/**` 1) / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
+| `async-setup.sh` | 3,801 行 / 設定 251 項目 |
+| テスト | Rust 262 関数 / フロント 24 ファイル (`src/**` 23 + `preview-runtime/**` 1) / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
 
 ---
 
@@ -59,67 +48,25 @@
 
 ## [~] W-1. FUSE のメタデータ問い合わせ ★
 
-**済み (2026-09-14) — `read()` / `write()` のチャンクごとの `get_inode()` を消した**
-
-`VirtualFS::read()` は本体に入る前に必ず `get_inode(ino)` (= `inodes` + 相関サブクエリ 3 本、
-`acls`、`xattrs` の **3 本の SQL** + `HashMap` と `String` 十数個の確保) を実行し、
-`inline_pattern` を見ていた。FUSE の read は既定 128KB 単位なので 1GB の読み出しで約 8,192 回、
-しかも `inline_pattern` が付くのは「作ったばかりで一度も書かれていない空ファイル」だけなので、
-**実データを持つファイルの読み出しは 100% 空振りする判定のために全チャンクで DB を引いていた**。
-`write()` も同じ形。
-
-`inline_pattern` を [`OpenedFile`](../../apps/backend-rs/src/vfs/def.rs#L39) に載せ、
-`open` / `create` で 1 回だけ解決するようにした。確定できる根拠:
-
-| | |
-| --- | --- |
-| **設定する**のは | `create()` だけ (ハンドルが存在する前) |
-| **消す**のは | `ObjectStorageBackend::materialize()` / `write_file()` だけ |
-| backend の `open()` | 書き込みアクセスなら materialize する = **書き込みハンドルは常に非 inline**。読み取り専用なら `NullFile` を返す |
-
-解決は `MetadataStore::open` の**後**で行う ([`resolve_open_inline_pattern`](../../apps/backend-rs/src/vfs/file.rs#L385))
-— open の前に読んだ inode はまだ materialize 前の値を持つため。
-非 inline だった inode は inline に戻らないので、common path は追加クエリ 0 本。
-
-サイズは**ハンドルに載せていない**。ゼロだけを書く write は materialize せずに
-`inode.size` だけ伸ばすので、inline ファイルの読み出しはサイズのために従来どおり inode を引く
-(inline は空ファイルだけなので頻度が無視できる)。dev で `truncate -s 1M` した inline ファイルが
-1MB のゼロとして読めることを確認済み — サイズをキャッシュしていたらここで 0 バイトになる。
-
-dev のマウント越しに確認したケース: 3MB の実データの書き戻しと `cp` の一致 / 空ファイル /
-ゼロのみ 64KB (inline のまま) / `truncate` で伸ばした穴 / 追記と再オープン /
-inline から実データへの遷移 / 文書化されている git clone + unlink 300 回の回帰 (`eio=0`、p50 0.6ms)。
-
-**性能は dev では実証できなかった**: 210MB のシーケンシャル読み出しを A/B で 3 巡 (各 9 回) 測って
-best 99/98/110ms → 84/97/97ms、median は重なった。6 並行読み出しでも差はノイズ以下。
-このマシンは inode 数が少なく SQLite が完全に warm で、`prepare_cached` 済みの 3 クエリが
-数 µs しかかからず、読み出し元もページキャッシュに乗っているため。
-**クエリ本数が 0 になること自体はコード上確定している**ので、効くのは inode 数が多くて
-ページが冷える環境・reader プールが API やワーカーと競合している環境である。
-
-**済み (2026-09-14) — 属性 TTL を設定可能にした**
-
-`util.rs` の TTL が **1 秒固定**だったのを `FS_ATTR_TTL_SECONDS` (既定 1、上限 3600) にした
-([`util::ttl()`](../../apps/backend-rs/src/util.rs#L5))。**既定は 1 秒のまま**である:
-FUSE はこのメタデータストアの唯一の書き手ではなく、Web API・WebDAV・SMB・ワーカーが
-直接 inode を書き、そのときカーネルのキャッシュは無効化されない。TTL がマウントとそれらの
-食い違う最大時間を決めているので、「ブラウザで上げたファイルがマウントに出る」は 1 秒の約束である。
-マウントが唯一の書き手である構成でだけ上げられるようにした。
-dev で既定 (ログなし) と `FS_ATTR_TTL_SECONDS=20` (初回 `getattr` で override ログ) を確認済み。
-
-**残り**
+`read()` / `write()` のチャンクごとの `get_inode()` は解消済み (`inline_pattern` を
+`OpenedFile` に載せた)。属性 TTL も `FS_ATTR_TTL_SECONDS` で設定できるようにしたが、
+**既定は 1 秒のまま**である。残っているのはその先の 2 つ。
 
 - **TTL を既定で上げるには、カーネルキャッシュの能動的な無効化が要る**。
+  FUSE はこのメタデータストアの唯一の書き手ではなく、Web API・WebDAV・SMB・ワーカーが
+  直接 inode を書き、そのときカーネルのキャッシュは無効化されない。TTL がマウントと
+  それらの食い違う最大時間を決めている。
   `fuser` 0.14 には [`Notifier`](../../apps/backend-rs/src/main.rs#L746) があり
   (`inval_inode` / `inval_entry` / `delete`)、`mount2` のかわりに `Session::new` +
   `session.notifier()` で取れる。FsEvent を購読するスレッドから無効化すれば、
   TTL を 30 秒にしても外部書き込みが即座に見えるようになる。
   **ただし `inval_entry` はカーネルが該当 dentry のロックを持っている間に呼ぶとデッドロックする**
   ので、実マウントでの検証とセットでないと入れられない。
-- **inode の LRU キャッシュは依然として不在** (`grep -rn 'lru\|moka\|inode_cache'` が 0 件)。
-  `getattr` / `lookup` は 1 回ごとに 3 クエリのままである。書き込みが
-  `MetadataStore::save_inode` に集約されているので write-through キャッシュは置けるが、
-  `link_child` / `remove_inode` / `rename_entry` / ACL 更新の全経路が無効化を漏らさないことが前提。
+- **inode の LRU キャッシュは不在** (`grep -rn 'lru\|moka\|inode_cache'` が 0 件)。
+  `getattr` / `lookup` は 1 回ごとに 3 クエリ (`inodes` + 相関サブクエリ 3 本、`acls`、`xattrs`)
+  のままである。書き込みが `MetadataStore::save_inode` に集約されているので write-through
+  キャッシュは置けるが、`link_child` / `remove_inode` / `rename_entry` / ACL 更新の全経路が
+  無効化を漏らさないことが前提。
 
 ## [~] 4. 共有 writer の待ちを踏まえた書き込みハンドラの整理
 
@@ -128,20 +75,14 @@ SQLite の書き込み接続を `Database::writer()` の 1 本にしたことで
 Mutex で待たせる**。`photo_store` のスキャン時 upsert 群や顔クラスタのマージが走っている間、
 FUSE のメタデータ書き込み (= マウント全体) がその分待つ。逆も同じ。
 
-**済み (2026-09-13)**: 待ち時間の計測を入れた。`Database::writer()` は取得待ちを
-log2 バケットのヒストグラムに記録し、`GET /system/stats` の `database.writer_wait` が
-acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す。
-単発で 500ms 以上待った場合は WARN ログを出す。
-
-**残り**: その数字を見てから決める部分 — `api/` からストアを同期で呼ぶ **246 箇所** (うち
-`spawn_blocking` は 13。2026-09-14 実測) のうち書き込みが重いものを `spawn_blocking` に寄せる、
-大きなトランザクションを分割する。2026-09-12 の計測 (create→unlink p99 ≈ 3〜9 ms) では
-問題になっていないが、**写真の大量スキャンと同時には測っていない**。
+待ち時間は `GET /system/stats` の `database.writer_wait` (acquisitions / total / max と
+p50・p90・p99) で見える。**残りはその数字を見てから決める部分** — `api/` からストアを同期で
+呼ぶ **246 箇所** (うち `spawn_blocking` は 13。2026-09-14 実測) のうち書き込みが重いものを
+`spawn_blocking` に寄せる、大きなトランザクションを分割する。2026-09-12 の計測
+(create→unlink p99 ≈ 3〜9 ms) では問題になっていないが、**写真の大量スキャンと同時には
+測っていない**。
 
 - 検証: 数千枚の写真スキャン中に FUSE の `unlink` p99 と `database.writer_wait` を並べて見る。
-- **前提だった W-6 (読み取りハンドラが writer を取る) は 2026-09-15 に解消済み**なので、
-  `database.writer_wait` はもう読み取り由来の取得を含まない。dev 実測: ディレクトリ一覧
-  3 回と root の一覧・メタデータ取得で acquisitions の増分は 0。
 
 ## W-4. Google Drive バックエンドがブロッキング HTTP を async ハンドラから叩く
 
@@ -173,48 +114,23 @@ acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す
 ## [~] W-3. 写真系が「全件ロード + Rust 側 N+1 + Rust 側集計」 ★
 
 `list_assets_for_index_catalog` は **LIMIT なし**で `photo_asset_view` を全件 SELECT し、
-呼び出し側が 1 行ごとに `asset_visible()` を回して `get_inode()` (= 3 クエリ) を引いていた。
-
-**済み (2026-09-14〜15)**
-
-| 経路 | 対応 |
-| --- | --- |
-| `GET /photos/summary` | SQL の `COUNT(*)` 1 本に。行を一切作らない |
-| `GET /photos/cameras` | `GROUP BY camera_make, camera_model` に。Rust 側のループは**カメラの種類数**しか回らない |
-| `GET /photos/directories` | ディレクトリ単位の `GROUP BY` に。Rust は各グループの祖先鎖を展開して件数を足すだけ |
-| `GET /photos/places` | 集計化はしない (カバー画像の選定・GPS 平均・geo アセット一覧で行そのものが要る)。**可視性だけ SQL 述語に**寄せて N+1 を消した |
-| `GET /photos/index-settings` | 同上。拡張子に添える `media_type` が「パス順で最初のアセット」依存で、`GROUP BY` だと tie-break を作り直すことになるため |
-
-土台は `check_visible` の SQL 版
-[`append_asset_visibility_filter`](../../apps/backend-rs/src/stores/photo_store/assets.rs#L721) で、
-admin 判定と物理ストレージ ACL バイパスだけを API 層の
-[`asset_visibility_filter`](../../apps/backend-rs/src/api/photos/visibility.rs#L18) から渡す。
-アセットは常にファイルなので `check_visible` のディレクトリ限定分岐 (ghost traversal) は出さない。
-inode 行が別バックエンドの DB にある (= SQL で判定できない) ぶんは
-[`CatalogAggregate::foreign`](../../apps/backend-rs/src/stores/photo_store/assets.rs) で返し、
-呼び出し側が従来どおり `MetadataStore` 経由で解決して畳み込む。
-
-`asset_visible_in_photo_index` の後半 (`asset_index_visible_for_user`) は
-`append_user_index_filter` が SQL で表しているものと同一なので、`index_uid` を渡した時点で
-二重に確認する必要はない。
-
-dev で新旧を突き合わせ済み: EXIF のカメラを仕込んだ 6 アセット (`EOS R5` と `EOS  R5` の
-空白違いを含む・1 枚は uid 10004 の 0600) に対し、**3 uid × 5 エンドポイント = 15 応答が
-バイト一致**。
-
-- **`idx_media_metadata_camera` は結局使われない** (EXPLAIN QUERY PLAN で確認)。グループ対象が
-  ビューの列で、`photo_assets` から `media_metadata` へ LEFT JOIN した先にあるため、SQLite は
-  アセットを走査して temp B-tree に落とす。`media_metadata` 側から駆動すれば索引は効くが、
-  カタログの正は `photo_assets` なので対象行が変わってしまう。利得は「行が SQLite から出ない」ことの方。
+呼び出し側が 1 行ごとに `asset_visible()` を回して `get_inode()` (= 3 クエリ) を引く。
+本体側の 5 経路 (summary / cameras / directories / places / index-settings) は
+`append_asset_visibility_filter` (= `check_visible` の SQL 版) と `GROUP BY` に寄せて解消済み。
 
 **残り**: 共有 (public share) 側の 3 箇所 —
 [shares.rs:2348](../../apps/backend-rs/src/api/shares.rs#L2348) (人物サマリ) /
 [:2532](../../apps/backend-rs/src/api/shares.rs#L2532) (共有の枚数) /
 [:2558](../../apps/backend-rs/src/api/shares.rs#L2558) (共有のカメラ一覧)。
-こちらは `photo_asset_visible_for_share` が `SharePhotoScope::contains` を含み、
+`photo_asset_visible_for_share` が `SharePhotoScope::contains` を含み、
 ディレクトリ共有ならパス前置、アルバム共有ならアセット ID 集合という**別の絞り込み**が要る。
 前者は SQL 述語にできるが後者は `album_id` 経由になるので、`SharePhotoScope` を
 SQL 条件に落とす小さな変換を先に用意してから。
+
+- 注意: `idx_media_metadata_camera` はカメラ集計に使えない (EXPLAIN QUERY PLAN で確認)。
+  グループ対象がビューの列で、`photo_assets` から `media_metadata` へ LEFT JOIN した先に
+  あるため、SQLite はアセットを走査して temp B-tree に落とす。`media_metadata` 側から
+  駆動すれば索引は効くが、カタログの正は `photo_assets` なので対象行が変わる。
 
 ## W-2. ディレクトリ一覧が、サブディレクトリごとに全部分木を再帰集計する
 
@@ -264,42 +180,29 @@ if inode.kind == FileKind::Directory && storage_mode == Object {
 
 ## [~] 12. 内部トークン: AI ノード用と backend ワーカー用でトークンが同じ ★ (B-1)
 
-重要度: 中 (2026-09-13 に公開経路からの悪用は塞いだ。残りは AI ノード侵害時の被害範囲)。
-
-**済み**: Caddy の公開サイトが全リバースプロキシで `header_up -X-Internal-Token` /
-`-X-User-ID` / `-X-User-Is-Admin` を剥がすようになり、`auth_middleware` の内部トークン分岐は
-[`util::internal_caller_check`](../../apps/backend-rs/src/api/util.rs#L294) で「プロキシ経由
-(`X-Forwarded-*` / `Forwarded` を持つ)」と「ループバック / プライベート帯 / CGNAT 以外のピア」を
-403 で拒否する。つまり `curl -H 'X-Internal-Token: ...' -H 'X-User-ID: 0' https://<app>/api/fs/files` は通らない。
-
-2026-09-13 に dev で実測: Caddy 経由で `X-Internal-Token` + `X-User-ID: 0` を付けた
-`/api/fs/user/info` は、Caddy の剥がし前でもバックエンドのガードで **403**、
-剥がした後は素の未認証扱いで **401**。同じトークンをループバックから直接出せば **200** のまま
-(ワーカーは動く)。アプリ本体と公開共有経路も通常どおり応答する。
+重要度: 中。公開経路からの悪用は塞いである (Caddy が `X-Internal-Token` / `X-User-ID` /
+`X-User-Is-Admin` を剥がし、[`util::internal_caller_check`](../../apps/backend-rs/src/api/util.rs#L294)
+がプロキシ経由と公開ピアを 403 で拒否する)。残っているのは AI ノード侵害時の被害範囲。
 
 **残り**: 同じ `FS_INTERNAL_API_TOKEN` が AI ゲートウェイ・分離 AI ノード・各ワーカーに配られており、
 内部トークンを持つ呼び出し元は `X-User-ID` を自由に指定できる (指定しなければ `0` = 事実上の
 スーパーユーザー)。プライベート網の中からは今も有効なので、**AI ノード 1 台の侵害 =
-全ユーザーのファイルへの管理者アクセス**のままである。
+全ユーザーのファイルへの管理者アクセス**である。
 
-- 方向: AI ノード向けトークン (`FS_AI_INTERNAL_API_TOKEN` など。2026-09-14 時点で未定義) を分け、
+- 方向: AI ノード向けトークン (`FS_AI_INTERNAL_API_TOKEN` など。未定義) を分け、
   そちらでは `X-User-ID` の指定を許さず uid 0 にも落とさない。
 - 前提として要る変更: ai-worker は現在 `X-User-ID` を一切送らず、暗黙の uid 0 で
   [`GET /config`](../../apps/backend-rs/src/api/config.rs#L170) (admin 必須) を読んでいる
   ([`ai_worker_common.backend_headers`](../../apps/ai-worker/ai_worker_common.py#L175) に
-  `user_id` を渡す呼び出し元は 0 箇所 — 唯一の呼び出しは
-  [:201](../../apps/ai-worker/ai_worker_common.py#L201) の `backend_headers()`)。
+  `user_id` を渡す呼び出し元は 0 箇所)。
   AI トークン用に「設定読み取りだけ許す」経路が要る。
   `rag_index_worker` は明示的に `X-User-ID: 0` を送っている
   ([backend.rs:76](../../apps/backend-rs/src/workers/rag_index_worker/backend.rs#L76))。
 
 ## [~] 17. フロントの推移依存に残る既知脆弱性 (B-11 / 8-3)
 
-重要度: 低。**Rust 側は 2026-09-13 に完了** — `cargo audit` を導入し、修正版のある脆弱性を 0 件にした
-(crossbeam-epoch 0.9.21 / quinn-proto 0.11.17 へ更新、`sevenz-rust` 0.6 → 維持されている
-`sevenz-rust2` 0.22 へ移行)。修正版の無い 2 件 (RUSTSEC-2023-0071 / RUSTSEC-2025-0040) だけ理由付きで
-[`apps/backend-rs/.cargo/audit.toml`](../../apps/backend-rs/.cargo/audit.toml) に除外してあり、
-CI の cargo audit ジョブは失敗扱い (新規混入を止める)。
+重要度: 低。Rust 側は `cargo audit` を導入して修正版のある脆弱性を 0 件にしてあり、
+CI のジョブは失敗扱い (新規混入を止める)。
 
 **残り**: `pnpm audit --prod` が critical 1 / high 50 / moderate 42 / low 7 (2026-09-13 実測)。
 実行時依存の直接更新 (axios / js-yaml / mermaid) は済んでいて、残りは
@@ -373,13 +276,7 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 ## [~] 5. 内容が変わっていない再インデックスで GPU 段をやり直す
 
-**済み (2026-09-13)**: リネーム・移動は `rag_index` ではなく `rag_repath` を積むようになった。
-ファイル名は `build_path_only_unit` ([units.rs:338](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L338)) が
-作る `metadata` ユニット 1 個だけが持ち、
-[`unit_embedding_text`](../../apps/backend-rs/src/workers/rag_index_worker/qdrant.rs#L36) も
-各ユニットの `search_text` も名前を含まない。したがってリネームは Qdrant の
-`set_payload` + そのユニット 1 個の再埋め込みで済み、whisper とフレームキャプションは走らない。
-拡張子が変わったときだけは取り込みパイプラインの選択が変わるので従来どおり再インデックスする。
+リネーム・移動は `rag_repath` になり、whisper とフレームキャプションは走らなくなった。
 
 **残り (方向 b)**: 内容が変わっていない再インデックス全般 (イベント取りこぼしの再処理など) では、
 [`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L847) が
@@ -396,12 +293,6 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
   既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
 
 ## [~] 8. 既定値・しきい値の調整余地 (モデル / score_threshold)
-
-**済み (2026-09-13)**: `AI_OLLAMA_NUM_CTX=auto` が常に最大値 32,768 を要求していたのを、
-名前どおり `/api/show` の `model_info.<arch>.context_length` からモデル自身の
-コンテキスト長を読み、`AI_OLLAMA_NUM_CTX_MIN` (既定 8,192) 〜 `MAX` (既定 32,768) に
-クランプする実装にした ([ai_chat/config.rs:77-103](../../apps/backend-rs/src/ai_chat/config.rs#L77-L103)。
-読めなければ従来どおり最大値)。
 
 **残り (実機材と実データでの判断が要る)**:
 
@@ -424,12 +315,11 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 ## [~] 26. 環境変数の直接読み取りが 172 箇所 (3-7)
 
-レジストリのずれ (旧「併せて」の半分) は 2026-09-13 に解消し CI で検査するようにした
-(下記)。**残っているのは Rust 側の読み方**だけ。
+`settings_table` と実装のずれは [`scripts/check-settings-registry.sh`](../../scripts/check-settings-registry.sh)
+が CI で検査するようになった。**残っているのは Rust 側の読み方**だけ。
 
 `QDRANT_URL` / `FS_INTERNAL_API_TOKEN` などを複数箇所で個別に `std::env::var`
-(**172 箇所**、2026-09-14 実測。監査当時の「164」「167」はどちらも古い)。
-`OnceLock` でキャッシュしている例
+(**172 箇所**、2026-09-14 実測)。`OnceLock` でキャッシュしている例
 ([`api/util.rs:184`](../../apps/backend-rs/src/api/util.rs#L184) `physical_storage_acl_bypass_enabled`)
 と毎回 `environ` を線形探索している例
 ([`ai_chat/trace.rs:200`](../../apps/backend-rs/src/ai_chat/trace.rs#L200) `trace_enabled()` は
@@ -437,25 +327,12 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 - 残作業: 起動時に 1 回パースして `ApiState` に載せ、ハンドラ/ワーカーからは
   そこを見る。`std::env::var` が残ってよいのは起動前 (`main` / `*_from_env`) だけにする。
-- 済 (2026-09-13): `settings_table` と実装のずれを 0 にし、
-  [`scripts/check-settings-registry.sh`](../../scripts/check-settings-registry.sh) を
-  CI ([`ci.yml` の `registry` ジョブ](../../.github/workflows/ci.yml#L80)) で回すようにした。検査は
-  (a) コードが読む env 名 ⊆ 表 ∪ 許可リスト、(b) 表 ⊆ 参照される名前、
-  (c) 名前を静的に決められない呼び出しが許可リストで説明済みか、の 3 方向。
-  読み出しヘルパ (`env_string` / `env_usize` / `get_oidc_param` など 15 個) は
-  決め打ちせず実コードから導出する。表に載せない名前は
-  [`scripts/settings-registry-allow.txt`](../../scripts/settings-registry-allow.txt) に理由付きで置く。
 
 ## W-19. リポジトリ・スクリプトの衛生
 
-**2026-09-14 に 3 件削除済み** (不在を再確認): リポジトリ直下の `node_modules/` (15MB、対応する
-`package.json` がなく、どのワークスペースからも参照されていなかった)、
-`apps/backend-rs/ai_chat_trace.log` (870KB、旧 W-9 の産物)、
-`apps/backend-rs/system_config.db` (root 所有だが `config` 表 0 行の空ファイル)。
-
 | 残り | 内容 |
 | --- | --- |
-| `apps/backend-rs/branding.__root_backup/` | root 所有 (755、7月25日) のファビコン一式のバックアップ。中身は git 追跡下の `apps/backend-rs/branding/` と同じ 9 ファイルなので捨ててよいが、**ディレクトリ自体が root 所有のため削除に `sudo` が要る**: `sudo rm -rf apps/backend-rs/branding.__root_backup` |
+| `apps/backend-rs/branding.__root_backup/` | root 所有 (755) のファビコン一式のバックアップ。中身は git 追跡下の `apps/backend-rs/branding/` と同じ 9 ファイルなので捨ててよいが、**ディレクトリ自体が root 所有のため削除に `sudo` が要る**: `sudo rm -rf apps/backend-rs/branding.__root_backup` |
 
 **再発の原因** (未修正、判断が要る): 環境変数が無いとき、システム設定 DB は
 [main.rs:162-166](../../apps/backend-rs/src/main.rs#L162-L166) で `current_dir().join("system_config.db")`
@@ -473,11 +350,9 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 - **`clippy --all-targets` が 152 警告**。内訳上位は `too_many_arguments` 39 /
   `taken reference of right operand` 12 / `the borrowed expression implements the required traits` 11 /
   `casting to the same type` 8 / `collapsible_if` 6 / `field assignment outside of initializer` 6。
-  `compiling a regex in a loop` は 0 (2026-09-14 に `OnceLock` へ出して解消)。CI では潰すまで non-fatal。
-- **`unwrap()` 709 / `expect()` 92。** `lock().unwrap()` は 2026-09-13 の parking_lot 移行で
-  **0** になったので、ロック取得起因のパニックはもう無い。残りは大半が `Mutex` 以外。
-- **`eprintln!` / `println!` 10 に対し `tracing` マクロ 248** (`35f36b3` で tracing へ一本化。
-  残るのはテストの文字列・`pe_icon` のベンチ出力・`logging.rs` の説明コメント)。
+  CI では潰すまで non-fatal。
+- **`unwrap()` 709 / `expect()` 92**。`lock().unwrap()` は 0 なので、ロック取得起因の
+  パニックは無い。残りは大半が `Mutex` 以外。
 - **RAG インデックスワーカーが 2 秒間隔で HTTP ポーリング** —
   [rag_index_worker/mod.rs:694](../../apps/backend-rs/src/workers/rag_index_worker/mod.rs#L694) の
   `IDLE_POLL_SECONDS = 2` (`tasks/claim` を叩く)。
@@ -500,14 +375,7 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 ## [~] 28. 巨大コンポーネントの残り (3-11)
 
-09-10 時点の 3 つは `FullPreviewOverlay.tsx` **3,848 → 2,037 行 / useState 20**、
-`FileExplorer.tsx` **3,017 → 2,753 行 / useState 44 → 37** (`utils/useSidebarFileDetails.ts` ほか)、
-`PhotoExplorer.tsx` **2,552 → 1,949 行 / useState 45 → 34**
-(`utils/useGalleryZoom.ts` / `PhotoFilterBar.tsx`) まで縮んだ。3,000 行超は 0 のまま。
-ただしこの表は 09-10 に挙げた 3 つだけを追っていたので、同じくらい大きいのに載っていない
-ファイルが 2 つある: [`AIChat.tsx`](../../apps/frontend-web/src/components/AIChat/AIChat.tsx)
-**2,875 行 / useState 12**、[`PeopleWorkspace.tsx`](../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx)
-**2,591 行 / useState 25**。前者は状態ではなく JSX とロジックが長い型。
+3,000 行超は 0。現状で大きいのは次の 5 つ。`AIChat.tsx` は状態ではなく JSX とロジックが長い型。
 
 | ファイル | 行数 | useState | useRef |
 | --- | --- | --- | --- |
@@ -519,31 +387,10 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 (2026-09-14 実測。`useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。)
 
-### `PhotoExplorer.tsx` のクラスタ分析 (2026-09-13、44 useState / 14 useRef を全件分類)
+### `PhotoExplorer.tsx` に残るクラスタ (2026-09-13 に 44 useState / 14 useRef を全件分類)
 
-切り出し済みは**ギャラリー拡大**
-([`utils/useGalleryZoom.ts`](../../apps/frontend-web/src/components/Photos/utils/useGalleryZoom.ts)、
-状態 3 + 約 200 行) と**絞り込み**
-([`PhotoFilterBar.tsx`](../../apps/frontend-web/src/components/Photos/PhotoFilterBar.tsx)、502 行) の 2 つ。
-前者は他クラスタとの結合が `activeFocusPerson` 1 つ
-(`<main ref={galleryScrollRef}>` が人物詳細と通常ギャラリーで別ノードになるため、
-リスナーの貼り直しに要る) しかなく、外から読まれるのが倍率 1 つだけだったため最初に切った。
-
-後者 (2026-09-13) は予告どおり**フックではなくコンポーネント**として出した。13 状態のうち
-`PhotoFilterBar` に閉じられたのは表示だけの 2 つ (`personPickerOpen` / `cameraInputFocused`
-と、ピッカーの外クリック effect) で、**残り 11 は親に残した**:
-
-- 値 9 つ (`query` / `camera` / `aiSearch` / `dateFrom` / `dateTo` / `gpsBounds` /
-  `selectedPersonIds` / `personMatch` / `selectedClusterId`) は `buildAssetSearchPayload` ・
-  `assetFilterSnapshot` (SSE 差分の再判定) ・ `photoEventQuery` (購読スコープ) が同じ値を読む。
-  9 本の useState を `PhotoFilterValues` 1 つにまとめ、`values` + `onChange(patch)` の 2 prop で渡す
-  (親側は分割代入で個々の名前に戻すので、依存配列の粒度は前と同じ)。
-- `cameraOptions` は親の初期ロードと SSE (`scan_completed` / `asset_changed` / `asset_deleted`) が
-  更新するので prop。子に移すと検索タブを開くまで `/cameras` を叩かなくなり、挙動が変わる。
-- `mapPickerOpen` は `<MapAreaPicker>` が `<main>` の外 (親のレイアウト) に居るため親。子に移すと
-  タブを離れるたびにモーダルが unmount され、再オープン時に `/places` を取り直す。
-
-結果: props 9 個 / 親の useState 44 → 34 / 行数 2,345 → 1,949。残りは結合の少ない順:
+ギャラリー拡大 (`utils/useGalleryZoom.ts`) と絞り込み (`PhotoFilterBar.tsx`) は切り出し済み。
+残りを結合の少ない順に並べたもの:
 
 | クラスタ | 状態 | 規模 | 他クラスタへの依存 |
 | --- | --- | --- | --- |
@@ -552,10 +399,10 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 | 人物・顔 | `people` / `clusters` / `personAssets` / `activePersonId` / `activeClusterId` / `personNameDraft` / `personNameSaving` / `personMerge*` ほか (13) | 約 500 行 | nav / selection / lightbox / assets |
 | 資産読み込み + ページング | `assets` / `assetTotalCount` / `loading` / `loadingMoreAssets` / `hasMoreAssets` (+ ref 5) | 約 140 行 | 絞り込みのペイロード生成と一体で、分けると往復が増える |
 | SSE (`handlePhotoEvents`) | ref 2 | 約 175 行 | assets / people / lightbox / similar / filters / nav の**全部**。依存配列 15。切らない |
-| 選択 | `photoSelectionMode` / `selectedPhotoIds` | — | ジェスチャ層は `usePhotoMultiSelect.ts` に切り出し済み。残っているのは store だけ |
+| 選択 | `photoSelectionMode` / `selectedPhotoIds` | — | ジェスチャ層は `usePhotoMultiSelect.ts` へ出してあり、残るのは store だけ |
 | `error` | 1 本 | — | 書き込み 19 箇所の共通シンク。単独では切れない |
 
-- 次の 1 手: 残るうち素直に切れるのは**重複削除** (状態 3 / 約 55 行) だけで、利得も 55 行と小さい。
+- 次の 1 手: 素直に切れるのは**重複削除** (状態 3 / 約 55 行) だけで、利得も 55 行と小さい。
   **人物・顔** (13 状態 / 約 500 行) は nav・ライトボックス・資産読み込みと相互に呼び合うので、
   「人物詳細を別ビューにする」再設計を伴わないと、切っても親子の往復が増えるだけになる。
   1,949 行 / 34 useState は「クラスタ分割で減らせる分はほぼ出し切った」水準と見ている
@@ -596,9 +443,7 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
   段階を決めて当てるとボタン約 50 個を目視でしか検証できない。
   ビューア 28 個のアイコンボタンはダーク固定の段階移行と同時にやるべき。
   2026-09-12 の監査が同じ提案を再掲したが、判断は理由ごと有効と再確認した
-- 代わりに**共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけ**を
-  処理した。ビューアの全面ステータスパネルを `.viewer-status`
-  (+ `--stacked` / `--padded` / `--overlay`) に集約し 28 箇所を置換
+- **共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけ**を処理する方針
 - `flex: 1` のような **1 プロパティの繰り返しはクラス化しない**。
   ユーティリティクラス層の新設になり、現行の設計判断と別物になる
 - **Prettier / `max-len` の導入も採らない**。どちらも未導入で (確認済み)、今から入れると
@@ -611,11 +456,7 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 ## フロントエンド設計
 
-`frontend.md` (`frontend-progress.md` / `frontend-followup.md` / `frontend-remaining.md` /
-`frontend-style-audit.md` を 2026-09-10 に統合したもの) を 2026-09-13 にコードと突き合わせ、
-着手可能だったもの — 理由の消えた eslint-disable 8 件、react-hooks の警告 56 件、z-index の
-第 2 の帯 — を修正 (commit `f42279b` / `06de005` / `eb8d514`) したうえで削除した。
-ここには**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため) を残す。
+**未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため)。
 
 **到達点 (2026-09-14 実測)**: `pnpm lint` **0 error / 257 warning** (全て `no-explicit-any`、
 baseline 55 ファイル内) ・ `pnpm test` **24 ファイル** (2026-09-13 時点で 375 ケース全パス。
@@ -775,8 +616,6 @@ emulatorjs (295MB / 227 ファイル) と ruffle (28MB / 5 ファイル) を
 - [ ] **5-8** WOPI ハンドラの共有 (`share_`) 経路 — パスワード付き共有を Collabora で開く / 長時間編集の保存
 - [ ] **7-1** X3D プレビューの iframe sandbox 化 — 外部テクスチャ付き X3D で表示確認
 - [ ] **8-4** systemd ハードニング — 次回 `async-setup.sh` 実行後にサービス起動を確認
-      (**8-5 の Caddy セキュリティヘッダは 2026-09-13 に dev で確認済み**: `X-Content-Type-Options` /
-      `Referrer-Policy` / `X-Frame-Options` / `Permissions-Policy` が応答に乗っている)
 - [ ] **5-5** セッション Cookie の期限・世代 — デプロイ直後の全員再ログインを確認
 - [ ] **ミラー同期** — 2 プール 1 グループの構成で FUSE 越しに `cp` し、両プールに同じ実体が
       できること / 片方を消しても読めること。ユニットテスト (`rebuild_worker`) は実ファイルで
@@ -826,26 +665,11 @@ cd / && rm -rf /mnt/rag/_t
   `translationKeys.test.ts` が守っている。インラインのデフォルトは到達しない。
 - **ai-worker のブロッキング処理** — `asyncio.to_thread` で正しくオフロードされている。
 - **`stores/db.rs` の writer 設計** — `BEGIN IMMEDIATE` 統一と `WRITER_BUSY_TIMEOUT` (500ms) の
-  根拠がコメントで明示されていて、判断が追える。読み取り接続の共有は 2026-09-13 に
-  `Database::reader()` の接続プールへ移して解消済み。
+  根拠がコメントで明示されていて、判断が追える。
 - **スキーマ設計そのもの** — `dir_entries` 単一正・`inode_paths` / `inode_visibility` の
-  マテリアライズは筋がよい。旧 W-11 (FK 索引の欠落) は漏れであって設計の問題ではなかった。
+  マテリアライズは筋がよい。
 - **`public/emulatorjs` 296MB など** — git 管理外で GitHub Releases 配布
   (`scripts/web-assets-dist.sh`)。意図どおり。
-
-## 過去の監査から落とした項目
-
-`audit-remaining-2026-09-10.md` の未対応項目のうち、2026-09-12 にコードを確認して
-**既に解消していた**もの。参照されても困らないよう理由ごと残す。
-
-| 元番号 | 09-10 の記述 | 実態 |
-| --- | --- | --- |
-| B-9 | ai-worker の `GET /api/ai/status` だけトークン不要 | `require_internal_token` を呼ぶようになった ([main.py:406](../../apps/ai-worker/main.py#L406))。`/api/ai/device-status` も同じハンドラで保護されている |
-| 7-2 | TSX ライブプレビューが esm.sh から React を読み込む | `vite.config.ts` の `tsxPreviewRuntimePlugin` が `react` / `react-dom` / `lucide-react` を自ホストの `/libs/tsx-preview` へバンドルする。`esm.sh` の参照は 0 件 |
-| 3-9 | フロントエンドの自動テストが 0 件 | vitest が **24 ファイル** (`src/**` 23 + `preview-runtime/**` 1) |
-| 3-12 | API クライアント層がない | `src/lib/api/` (client / paths / errors) が整備済み。生 `fetch` は `client.ts` 内の 1 箇所のみで、ESLint の `error` ルールが新規混入を止めている |
-| 3-6 | 巨大ファイル (`rag_index_worker.rs` 6,321 行 / `photo_store.rs` 5,824 行 / `photos.rs` 5,347 行) | いずれも分割済み。最大は `api/shares.rs` 3,986 行 |
-| 4-1 | 約 362MB のバイナリ資産が git 追跡下 | 追跡サイズ **441.5MB → 94.6MB**。履歴に残っている分は上の 11 |
 
 ---
 
@@ -865,69 +689,5 @@ cd / && rm -rf /mnt/rag/_t
    含むロジックが通常版とストリーム版で二重に書かれており、片方だけ直すと挙動が割れる。
 6. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
-**2026-09-14〜15 に片付けたもの** (番号は再利用しない): `/photos/summary` の `COUNT(*)` 化
-(W-3 の一部)・W-12 ディスク使用量 API・W-16 死活監視のキャッシュ・W-5 `GET /photos/assets` の削除・
-W-7 MIME 判定の一本化・W-1 の `read`/`write` のチャンクごとの `get_inode()` と属性 TTL の設定化・
-W-6 読み取りハンドラの writer 取得・W-15 共有経路のオーナーなりすまし。
-あわせて既存システムからの移行用コード (DB マイグレーション 0002〜0004・旧パスワードハッシュ・
-`AUTHENTIK_TAG` の旧 .env 互換) を削除した。
-
 CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。
-
----
-
-## 統合時に直した記述
-
-2026-09-14 の統合で、2 文書の食い違い・コードとのずれを突き合わせて直したもの。
-「なぜその数字だったか」を追えるように残す。
-
-### 2 文書が矛盾していたもの
-
-| 事項 | 旧 `remaining.md` | 旧 `whole-repo-audit` | 実測 (2026-09-14) |
-| --- | --- | --- | --- |
-| 項目番号 | 4 / 5 / 8 / 12 / 17 を使用 | 同じ 4 / 5 / 8 / 12 / 17 を**別の内容**で使用 | `W-` 接頭辞で分離 (上の「番号の規約」) |
-| フロントのテスト | 到達点「24 files / 375 tests」、落とした項目の表「22 ファイル / 310 ケース」 | 規模表「23 ファイル・328 ケース」 | **24 ファイル** (`src/**` 23 + `preview-runtime/**` 1) |
-| `std::env::var` の箇所数 | 26 の見出し「164 箇所」 | W-21「167 箇所」 | **172 箇所** |
-| writer の競合相手 | 4 は*書き込み*ハンドラ前提 | W-6 が「読み取りハンドラも writer を取る」と指摘 | W-6 が正しい。両項目を隣接させ相互参照を入れた |
-| `style={{` の箇所数 | 10 は「3,585」、到達点は「3,586」(同一文書内で不一致) | — | **3,596** |
-
-### コードと合っていなかったもの
-
-| 項目 | 旧記述 | 実測 (2026-09-14) |
-| --- | --- | --- |
-| W-6 | 「ディレクトリに URL UUID を振る経路はここ以外に存在しない。`api::create_directory` も WebDAV `MKCOL` も振らない」 | **誤り**。API / WebDAV は `ObjectStorageBackend::create_directory` で振る。振らないのは **FUSE `mkdir` だけ**。項目の適用範囲を書き直した |
-| W-15 | 「`AuthUid` / `VisibleInode` は現在 20 箇所で使用」 | `VisibleInode` **5 箇所**、`AuthUid` **0 箇所**。「型はあるがまだ普及していない」に書き直した |
-| W-15 | 「12 箇所の呼び出し」 | `make_fake_user_headers` の呼び出しは **11 箇所** |
-| W-3 | 「`asset_visible()` が `get_inode()` と `asset_index_visible_for_user()` を引く」 | `asset_visible()` は `get_inode()` + `check_visible()`。`asset_index_visible_for_user()` を呼ぶのは別関数の `asset_visible_in_photo_index()` |
-| W-7 | 手書き `match` 75 腕 | **71 腕** (`files.rs:664-745`) |
-| W-8 | i18n 1,864 キー | **1,878 キー** (en/ja 差分 0) |
-| W-21 | `unwrap()` 693 / `expect()` 84 / `eprintln!`+`println!` 14 | **709 / 92 / 10** |
-| W-21 | 「React.lazy 92 箇所」(問題ではないと判断した節) | `React.lazy(` 80 + 素の `lazy(` 66 = **146 箇所** |
-| 規模表 | Rust 81,045 行 / Python 2,728 行 / 設定 249 項目 | **81,348 行 / 3,720 行 (テスト込み) / 250 項目** |
-| 10 | 140 桁超 1,337 行、`style={{` 率 60〜84% | **1,439 行**、うち `style={{` を含むもの 966 = **67%** |
-| 11 | `.git` 404MB / 追跡 94.3MB | **410MB / 94.6MB** |
-| 26 の索引 | 「バックエンド構造 23〜26 (残 25・26)」だが本文に 25 が無い | 25 は `35f36b3` で解決済み。索引を作り直した |
-| 28 | `FullPreviewOverlay.tsx` useState 21 | **20** |
-| 33 | `#1e1e2e` 28 箇所 / スライダー 3 箇所の行番号 | **31 箇所** / 行番号は全て更新 (`MMDPreview:527→550`, `VerticalResetSlider:27→46`, `MidiDAWPlayer:1827→1855`) |
-| 到達点 | `pnpm lint` 0 error / 260 warning | **0 error / 257 warning** (全て `no-explicit-any`) |
-| 5 / 8 ほか | 各所の行番号リンク | `persist_media_transcription` 853→847、`get_transcription_by_uuid` 261→252、`unit_embedding_text` 27→36、`rag_search.rs` 0.18 が 1082→1103 など更新 |
-
-### 変わっていなかったことを確認したもの
-
-> この節は 2026-09-14 の**統合時点**の実測値である。同日の修正でこのうち
-> `list_assets_for_index_catalog` の呼び出し (8 → 7)・ディスク使用量の時定数
-> (TTL 300s / ポーリング 120s / タイムアウト 120s)・`/system/services` のキャッシュ
-> (TTL 10s + single-flight)・FUSE TTL (1 秒固定 → `FS_ATTR_TTL_SECONDS`、既定 1 秒) は
-> 変わった。W-1 / W-3 / W-12 / W-16 の記述を参照のこと
-> (W-12・W-16 は解決したので本文からは消えている)。inode の LRU キャッシュは依然不在。
-
-`clippy --all-targets` **152 警告** (内訳 `too_many_arguments` 39 / `taken reference` 12 /
-`collapsible_if` 6、`regex in a loop` 0) ・ `lock().unwrap()` **0** ・ `tracing` マクロ **248** ・
-`swr` の import **1 箇所** / `useEffect` **360 箇所** ・ `list_assets_for_index_catalog` の
-呼び出し **8 箇所** ・ inode の LRU キャッシュ **不在** ・ FUSE TTL **1 秒** ・
-ディスク使用量の TTL 60s / ポーリング 60s / タイムアウト 5s ・ `PROBE_TIMEOUT` 2 秒・
-`/system/services` のキャッシュ **無し** ・ `IDLE_POLL_SECONDS = 2` ・
-`eslint.any-baseline.json` **55 ファイル** ・ `--space-*` 宣言 6 / 使用 7 ・
-Rust テスト **256 関数** ・ フロント TS/TSX **94,567 行** ・ Rust **141 ファイル** ・
-`reqwest::blocking` は gdrive の **1 ファイルのみ** ・ 退行を止めている機構の **全ファイル実在**。
