@@ -876,8 +876,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.28 }}
                     style={{
-                        padding: isRoot ? '18px 20px' : node.important ? '14px 15px' : '12px 14px',
-                        borderRadius: isRoot ? '18px' : '14px',
+                        padding: isRoot ? '16px 20px' : node.important ? '12px 16px' : '12px',
+                        borderRadius: isRoot ? '16px' : '12px',
                         border: isRoot ? '1px solid rgba(56, 189, 248, 0.28)' : `1px solid ${palette.border}`,
                         background: isRoot
                             ? 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, var(--surface-color) 100%)'
@@ -890,16 +890,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 ? palette.glow
                                 : 'none',
                         opacity: node.state === 'not_monitored' ? 0.9 : 1,
-                        marginLeft: depth > 0 ? '14px' : 0,
+                        marginLeft: depth > 0 ? '12px' : 0,
                     }}
                 >
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0, flex: 1 }}>
                             <div style={{
                                 color: iconColor,
-                                fontSize: depth > 0 ? '15px' : '18px',
+                                fontSize: depth > 0 ? '16px' : '20px',
                                 lineHeight: 1,
-                                marginTop: depth > 0 ? '2px' : '0px',
+                                marginTop: depth > 0 ? '2px' : '0',
                             }}>
                                 {isRoot ? <Shield size={16} /> : node.dependency ? '┗' : '•'}
                             </div>
@@ -909,7 +909,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     alignItems: 'center',
                                     gap: '8px',
                                     flexWrap: 'wrap',
-                                    fontSize: depth > 0 ? '12px' : '13px',
+                                    fontSize: depth > 0 ? '12px' : '14px',
                                     fontWeight: 700,
                                     lineHeight: 1.2,
                                 }}>
@@ -993,7 +993,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '8px',
-                        marginLeft: depth === 0 ? '18px' : '16px',
+                        marginLeft: '16px',
                         paddingLeft: '16px',
                         borderLeft: '1px solid var(--border-strong)',
                     }}>

@@ -77,7 +77,7 @@ const DuplicateDeleteModal: React.FC<{
             >
               <div
                 style={{
-                  padding: isMobile ? '16px' : '18px 22px',
+                  padding: isMobile ? '16px' : '16px 20px',
                   borderBottom: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -111,7 +111,7 @@ const DuplicateDeleteModal: React.FC<{
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: isMobile ? '14px' : '18px 22px' }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: isMobile ? '12px' : '16px 20px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: '12px' }}>
                   {items.map((item) => {
                     const asset = item.asset;
@@ -184,7 +184,7 @@ const DuplicateDeleteModal: React.FC<{
 
               <div
                 style={{
-                  padding: isMobile ? '14px' : '16px 22px',
+                  padding: isMobile ? '12px' : '16px 20px',
                   borderTop: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',

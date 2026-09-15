@@ -1171,7 +1171,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '220px' : '320px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
-                <span style={{ fontSize: compact ? '13px' : '14px' }}>
+                <span style={{ fontSize: '14px' }}>
                     {t('preview.geoMap.loading', 'Loading map preview...')}
                 </span>
             </div>
@@ -1287,7 +1287,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     height: '100%',
                     minHeight: compact ? '240px' : '320px',
                     overflow: 'hidden',
-                    borderRadius: compact ? '16px' : '0 0 18px 18px',
+                    borderRadius: compact ? '16px' : '0 0 16px 16px',
                     background: 'linear-gradient(180deg, #09111f, #050914 60%, #03060d)',
                     touchAction: 'none',
                     cursor: dragRef.current ? 'grabbing' : 'grab',
@@ -1624,14 +1624,14 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 minHeight: compact ? '240px' : '320px',
                 overflow: 'auto',
                 background: 'rgba(2,6,23,0.9)',
-                borderRadius: compact ? '16px' : '0 0 18px 18px',
+                borderRadius: compact ? '16px' : '0 0 16px 16px',
                 border: '1px solid rgba(255,255,255,0.08)',
             }} className="scrollbar-hidden">
                 <pre style={{
                     margin: 0,
-                    padding: compact ? '14px 14px calc(14px + env(safe-area-inset-bottom))' : '18px 18px calc(18px + env(safe-area-inset-bottom))',
+                    padding: compact ? '12px 12px calc(12px + env(safe-area-inset-bottom))' : '16px 16px calc(16px + env(safe-area-inset-bottom))',
                     color: 'rgba(226,232,240,0.92)',
-                    fontSize: compact ? '11px' : '12px',
+                    fontSize: '12px',
                     lineHeight: 1.5,
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
                     whiteSpace: 'pre-wrap',
@@ -1665,10 +1665,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             flexDirection: 'column',
             overflow: 'hidden',
             background: 'linear-gradient(180deg, rgba(5,10,20,0.98), rgba(2,6,14,0.98))',
-            borderRadius: compact ? '18px' : '0 0 18px 18px',
+            borderRadius: compact ? '16px' : '0 0 16px 16px',
         }}>
             <div style={{
-                padding: compact ? '12px 12px 10px' : '14px 16px 12px',
+                padding: compact ? '12px 12px 8px' : '12px 16px 12px',
                 borderBottom: '1px solid rgba(255,255,255,0.08)',
                 background: 'rgba(0,0,0,0.18)',
                 display: 'flex',

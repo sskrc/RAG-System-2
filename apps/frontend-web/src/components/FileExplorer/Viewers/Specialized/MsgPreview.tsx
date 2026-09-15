@@ -139,7 +139,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
             <div style={{ flexShrink: 0, padding: compact ? '12px' : '16px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
-                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '15px' : '18px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '16px' : '20px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
                     {msg.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>

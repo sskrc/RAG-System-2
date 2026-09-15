@@ -143,7 +143,7 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                                     <div style={{
                                         width: `${badgeSize}px`,
                                         height: `${badgeSize}px`,
-                                        borderRadius: emphasis === 'large' ? '12px' : '10px',
+                                        borderRadius: emphasis === 'large' ? '12px' : '8px',
                                         background: 'var(--accent-soft)',
                                         display: 'flex',
                                         alignItems: 'center',

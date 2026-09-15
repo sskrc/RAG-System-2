@@ -629,7 +629,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         }}
                     />
                     {!isCanvasKind && (
-                        <div style={{ padding: narrow ? '10px' : '16px' }}>
+                        <div style={{ padding: narrow ? '8px' : '16px' }}>
                             {netlist && <NetlistTables doc={netlist} tab={netTab} t={t} />}
                             {project && <ProjectInfo summary={project} t={t} />}
                         </div>

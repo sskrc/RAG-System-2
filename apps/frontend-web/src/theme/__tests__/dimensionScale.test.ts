@@ -82,6 +82,32 @@ const onScale = (value: string, steps: number[], property: string): boolean =>
             return steps.some((step) => Math.round(step * 100) === Math.round(n * 100));
         });
 
+/**
+ * Every literal a property can end up holding.
+ *
+ * A dimension is often written as a choice -- `isMobile ? '12px' : '24px'`,
+ * `size ?? '8px'` -- and reading only a bare literal initializer left **140
+ * off-scale values** in those branches when the scale first went in, invisible
+ * to both the codemod and this test. `&&` contributes only its right side;
+ * its left is a condition, not a value.
+ */
+const chosenLiterals = (node: ts.Expression): (ts.StringLiteralLike | ts.NumericLiteral)[] => {
+    if (ts.isParenthesizedExpression(node)) return chosenLiterals(node.expression);
+    if (ts.isConditionalExpression(node)) {
+        return [...chosenLiterals(node.whenTrue), ...chosenLiterals(node.whenFalse)];
+    }
+    if (ts.isBinaryExpression(node)) {
+        const kind = node.operatorToken.kind;
+        if (kind === ts.SyntaxKind.QuestionQuestionToken || kind === ts.SyntaxKind.BarBarToken) {
+            return [...chosenLiterals(node.left), ...chosenLiterals(node.right)];
+        }
+        if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return chosenLiterals(node.right);
+        return [];
+    }
+    if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return [node];
+    return [];
+};
+
 const srcDir = fileURLToPath(new URL('../..', import.meta.url));
 
 const walk = (dir: string): string[] =>
@@ -125,18 +151,14 @@ for (const path of walk(srcDir)) {
     const visit = (node: ts.Node): void => {
         if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
             const steps = SCALES[node.name.text];
-            const value = node.initializer;
-            const literal = ts.isStringLiteralLike(value)
-                ? value.text
-                : ts.isNumericLiteral(value)
-                  ? value.text
-                  : null;
-            if (steps && literal !== null) {
-                inlineChecked += 1;
-                const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-                const justified = line > 0 && /off-scale:/.test(lines[line - 1]);
-                if (!justified && !onScale(literal, steps, node.name.text)) {
-                    inline.push({ where: `${where}:${line + 1}`, property: node.name.text, value: literal });
+            if (steps) {
+                for (const value of chosenLiterals(node.initializer)) {
+                    inlineChecked += 1;
+                    const { line } = source.getLineAndCharacterOfPosition(value.getStart(source));
+                    const justified = line > 0 && /off-scale:/.test(lines[line - 1]);
+                    if (!justified && !onScale(value.text, steps, node.name.text)) {
+                        inline.push({ where: `${where}:${line + 1}`, property: node.name.text, value: value.text });
+                    }
                 }
             }
         }

@@ -1782,7 +1782,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--surface-color)',
                                     borderRadius: '8px',
-                                    padding: attachment.kind === 'image' ? '6px 40px 6px 6px' : '8px 40px 8px 10px',
+                                    padding: attachment.kind === 'image' ? '6px 40px 6px 6px' : '8px 40px 8px 8px',
                                     maxWidth: '280px',
                                     position: 'relative',
                                     overflow: 'hidden',
@@ -2206,7 +2206,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <ImageIcon size={13} />
                         <span>{t('chat.toolTrace.images')}</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: searchImageGridColumns, gap: isMobile ? '3px' : '8px', width: '100%', minWidth: 0 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: searchImageGridColumns, gap: isMobile ? '2px' : '8px', width: '100%', minWidth: 0 }}>
                         {trace.images.map((image, imageIndex) => {
                             const previewSource = image.thumbnail_url || image.image_url;
                             const targetUrl = image.page_url || image.image_url;
@@ -2224,7 +2224,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         textDecoration: 'none',
                                         color: 'inherit',
                                         border: '1px solid var(--border-strong)',
-                                        borderRadius: isMobile ? '8px' : '10px',
+                                        borderRadius: '8px',
                                         background: 'var(--surface-hover)',
                                         overflow: 'hidden',
                                         minWidth: 0,
@@ -2585,7 +2585,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </button>
                 )}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                    <h2 style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <h2 style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
                         <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>{subtitle}</span>
@@ -2626,7 +2626,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             background: 'var(--danger-soft)',
                             color: 'var(--danger)',
                             borderRadius: '8px',
-                            padding: isMobile ? '8px' : '8px 10px',
+                            padding: '8px',
                             fontSize: '12px',
                             cursor: 'pointer',
                             whiteSpace: 'nowrap',
@@ -2697,7 +2697,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             <div style={{
                                 width: chatMessageAvatarSize,
                                 height: chatMessageAvatarSize,
-                                borderRadius: isMobile ? '7px' : '8px',
+                                borderRadius: '8px',
                                 background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2734,7 +2734,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         width: 'fit-content',
                                         maxWidth: '100%',
                                         padding: chatMessageBubblePadding,
-                                        borderRadius: isMobile ? '14px' : '16px',
+                                        borderRadius: isMobile ? '12px' : '16px',
                                         background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
                                         border: '1px solid var(--border-color)',
                                         fontSize: '14px',

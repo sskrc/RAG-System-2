@@ -307,7 +307,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                         flexDirection: 'column',
                                         alignItems: 'stretch',
                                         justifyContent: 'flex-start',
-                                        borderRadius: isDir ? '1px' : '2px',
+                                        borderRadius: '4px',
                                         opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95
                                     }}
                                     whileHover={{
@@ -328,8 +328,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                             lineHeight: 1
                                         }}>
                                             <div className="ui-text-ellipsis" style={{
-                                                fontSize: rect.depth === 0 ? '10px' : '8px',
-                                                fontWeight: isDir ? 600 : 800,
+                                                fontSize: '10px',
+                                                fontWeight: isDir ? 600 : 700,
                                                 color: '#fff',
                                                 textShadow: '0 1px 1px rgba(0,0,0,0.8)',
 }}>

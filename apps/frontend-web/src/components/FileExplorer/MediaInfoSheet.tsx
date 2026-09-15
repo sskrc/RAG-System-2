@@ -1442,7 +1442,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 alignItems: 'flex-start',
                 justifyContent: 'space-between',
                 gap: '16px',
-                padding: isInline ? '0 0 10px' : '0 18px 10px',
+                padding: isInline ? '0 0 8px' : '0 16px 8px',
             }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
                     {headerDate && (
@@ -1487,7 +1487,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: '8px',
-                padding: isInline ? '0 0 14px' : '0 18px 14px',
+                padding: isInline ? '0 0 12px' : '0 16px 12px',
             }}>
                 {formatBadge && (
                     <span style={{
@@ -1530,7 +1530,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                 gap: '16px',
                 flex: 1,
                 minHeight: 0,
-                padding: isInline ? '0' : '0 18px calc(18px + env(safe-area-inset-bottom))',
+                padding: isInline ? '0' : '0 16px calc(16px + env(safe-area-inset-bottom))',
                 overflowY: 'auto',
                 WebkitOverflowScrolling: 'touch',
             }} className="scrollbar-hidden">

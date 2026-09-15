@@ -186,7 +186,7 @@ const BenchmarkCard: React.FC<{
                 padding: isMobile ? '16px' : '24px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: isMobile ? '14px' : '16px',
+                gap: isMobile ? '12px' : '16px',
                 minWidth: 0,
                 width: '100%',
                 maxWidth: '100%',
@@ -244,8 +244,8 @@ const BenchmarkCard: React.FC<{
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
                             style={{
-                                padding: isMobile ? '12px' : '12px 14px',
-                                borderRadius: isMobile ? '14px' : '12px',
+                                padding: '12px',
+                                borderRadius: '12px',
                                 background: 'var(--surface-color)',
                                 border: `1px solid ${palette.border}`,
                                 display: 'flex',

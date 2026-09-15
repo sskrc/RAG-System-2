@@ -135,7 +135,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             width: isCompact ? '100%' : 'min(920px, 100%)',
                             maxHeight: isCompact ? 'calc(100dvh - 16px)' : 'min(92vh, 940px)',
                             background: 'linear-gradient(180deg, rgba(26, 28, 42, 0.98), rgba(16, 17, 28, 0.98))',
-                            borderRadius: isCompact ? '16px' : '20px',
+                            borderRadius: '16px',
                             border: '1px solid var(--border-color)',
                             boxShadow: '0 32px 80px rgba(0, 0, 0, 0.55)',
                             overflow: 'hidden',
@@ -168,10 +168,10 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     <Sparkles size={isCompact ? 18 : 20} color="white" />
                                 </div>
                                 <div>
-                                    <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: isCompact ? '17px' : '18px', fontWeight: 700 }}>
+                                    <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: isCompact ? '16px' : '20px', fontWeight: 700 }}>
                                         {t('upscale.title')}
                                     </h3>
-                                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '13px', lineHeight: 1.5 }}>
+                                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: isCompact ? '12px' : '14px', lineHeight: 1.5 }}>
                                         {t('upscale.subtitle')}
                                     </p>
                                 </div>
@@ -199,8 +199,8 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                         }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                                 <div style={{
-                                    padding: isCompact ? '14px' : '18px',
-                                    borderRadius: isCompact ? '16px' : '18px',
+                                    padding: isCompact ? '12px' : '16px',
+                                    borderRadius: '16px',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--surface-color)',
                                 }}>
@@ -212,7 +212,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                         <div style={{
                                             width: '72px',
                                             height: '72px',
-                                            borderRadius: isCompact ? '14px' : '18px',
+                                            borderRadius: isCompact ? '12px' : '16px',
                                             overflow: 'hidden',
                                             border: '1px solid var(--border-color)',
                                             background: 'rgba(0,0,0,0.18)',
@@ -318,7 +318,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                     style={{
                                                         textAlign: 'left',
                                                         width: '100%',
-                                                        padding: isCompact ? '12px 14px' : '14px 16px',
+                                                        padding: isCompact ? '12px' : '12px 16px',
                                                         color: 'var(--text-primary)',
                                                         cursor: 'pointer',
                                                         display: 'flex',
@@ -329,7 +329,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                     aria-pressed={selected}
                                                 >
                                                     <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                        <span style={{ fontSize: isCompact ? '14px' : '15px', fontWeight: 700, lineHeight: 1.2 }}>
+                                                        <span style={{ fontSize: isCompact ? '14px' : '16px', fontWeight: 700, lineHeight: 1.2 }}>
                                                             {model.label}
                                                         </span>
                                                         {model.id === capabilities?.default_model_id && (

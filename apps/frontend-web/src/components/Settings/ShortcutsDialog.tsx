@@ -176,7 +176,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     </button>
                 </div>
 
-                <div style={{ padding: isMobile ? '14px' : '20px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                <div style={{ padding: isMobile ? '12px' : '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
                     <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                         {t(
                             'settings.shortcuts.description',

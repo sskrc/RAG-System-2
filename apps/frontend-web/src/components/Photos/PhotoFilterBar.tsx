@@ -143,7 +143,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   };
 
   return (
-    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: isMobile ? '12px' : '14px', borderRadius: '8px', marginBottom: '12px' }}>
+    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: '12px', borderRadius: '8px', marginBottom: '12px' }}>
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '8px', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
@@ -151,7 +151,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             value={query}
             onChange={(e) => onChange({ query: e.target.value })}
             className="glass-input"
-            style={{ paddingLeft: '32px', paddingRight: isSharedGallery ? undefined : '62px' }}
+            style={{ paddingLeft: '32px', paddingRight: isSharedGallery ? undefined : '64px' }}
             placeholder={aiSearch
               ? t('photos.searchPlaceholderAi', 'AI search')
               : t('photos.searchPlaceholder', 'Search photos')}

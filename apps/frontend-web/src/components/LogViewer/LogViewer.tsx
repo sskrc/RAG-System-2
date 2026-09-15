@@ -173,7 +173,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </button>
                     )}
                     <div>
-                        <h2 style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600 }}>{t('logs.title')}</h2>
+                        <h2 style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 600 }}>{t('logs.title')}</h2>
                         <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{t('logs.subtitle')}</p>
                     </div>
                 </div>

@@ -311,7 +311,7 @@ const transcriptPanelBaseStyle = (
 ): React.CSSProperties => {
     if (placement === 'right') {
         return {
-            padding: compact ? '10px 12px 12px' : '12px 14px 14px',
+            padding: compact ? '8px 12px 12px' : '12px',
             borderLeft: '1px solid rgba(255,255,255,0.08)',
             background: variant === 'video' ? 'rgba(6, 8, 14, 0.88)' : 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
             backdropFilter: 'blur(12px)',
@@ -350,7 +350,7 @@ const transcriptPanelBaseStyle = (
     }
 
     return {
-        padding: compact ? '10px 12px 12px' : '12px 16px 16px',
+        padding: compact ? '8px 12px 12px' : '12px 16px 16px',
         borderTop: '1px solid rgba(255,255,255,0.06)',
         background: 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
         display: 'flex',
@@ -497,7 +497,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     borderRadius: '8px',
                     background: 'rgba(0, 0, 0, 0.62)',
                     color: '#fff',
-                    fontSize: compact ? '14px' : '17px',
+                    fontSize: compact ? '14px' : '16px',
                     fontWeight: 600,
                     lineHeight: 1.5,
                     textAlign: 'center',

@@ -224,7 +224,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         {t('preview.email.backToList', 'メッセージ一覧へ戻る')}
                     </button>
                 )}
-                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '15px' : '18px', color: '#fff' }}>
+                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '16px' : '20px', color: '#fff' }}>
                     {email.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
                 {headerRow(t('preview.email.from', '差出人'), addressToString(email.from))}

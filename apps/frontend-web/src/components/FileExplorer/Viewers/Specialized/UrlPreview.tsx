@@ -86,7 +86,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: compact ? '10px' : '20px',
+            padding: compact ? '8px' : '20px',
             textAlign: 'center',
             overflow: 'auto'
         }}>
@@ -131,7 +131,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                                 gap: '8px',
                                 padding: compact ? '6px 12px' : '12px 24px',
                                 borderRadius: '8px',
-                                fontSize: compact ? '12px' : '15px',
+                                fontSize: compact ? '12px' : '16px',
                                 textDecoration: 'none',
                                 fontWeight: 500,
                                 background: 'var(--accent-primary)',

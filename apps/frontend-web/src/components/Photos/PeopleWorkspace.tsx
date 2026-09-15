@@ -1222,14 +1222,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           <div
             ref={folderDialogRef}
             className="modal-sheet"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: isMobile ? '16px' : '18px', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border 150ms ease, transform 150ms ease' }}
+            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: '16px', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border 150ms ease, transform 150ms ease' }}
           >
             <div style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '12px',
-              padding: isMobile ? '15px 16px' : '18px 22px',
+              padding: isMobile ? '16px' : '16px 20px',
               borderBottom: '1px solid var(--border-color)',
               background: 'var(--surface-color)',
               color: 'var(--text-primary)',
@@ -1484,7 +1484,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             <div
               style={{
                 minHeight: isMobile ? 300 : 360,
-                padding: isMobile ? '18px 14px 20px' : '22px 24px 26px',
+                padding: isMobile ? '16px 12px 20px' : '20px 24px 24px',
                 overflowY: 'auto',
               }}
             >
@@ -1494,7 +1494,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                   gridTemplateColumns: isMobile
                     ? 'repeat(3, minmax(0, 1fr))'
                     : 'repeat(auto-fill, minmax(128px, 1fr))',
-                  gap: isMobile ? '18px 8px' : '18px 12px',
+                  gap: isMobile ? '16px 8px' : '16px 12px',
                   alignItems: 'start',
                 }}>
                   {openGroupMembers.map((person) => renderPersonTile(person, openGroup.id))}
@@ -1553,7 +1553,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
         >
           <div
             className="modal-content"
-            style={{ width: '100%', maxWidth: '420px', padding: isMobile ? '24px 20px 20px' : '28px 26px 24px' }}
+            style={{ width: '100%', maxWidth: '420px', padding: isMobile ? '24px 20px 20px' : '24px' }}
           >
             <div style={{
               display: 'flex',
@@ -2025,7 +2025,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         )}
       </section>
 
-      <section style={{ ...panelStyle, padding: isMobile ? '13px' : '16px', minWidth: 0 }}>
+      <section style={{ ...panelStyle, padding: isMobile ? '12px' : '16px', minWidth: 0 }}>
         {!selectedGroup ? (
           <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
             <span style={{ display: 'grid', justifyItems: 'center', gap: '8px', textAlign: 'center' }}>
@@ -2389,7 +2389,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
         </div>
       </section>
 
-      <section style={{ ...panelStyle, padding: isMobile ? '12px' : '15px', minWidth: 0 }}>
+      <section style={{ ...panelStyle, padding: isMobile ? '12px' : '16px', minWidth: 0 }}>
         {!activeCluster ? (
           <div style={{ minHeight: 300, display: 'grid', placeItems: 'center', color: 'var(--text-muted)' }}>
             {t('photos.peopleWorkspace.faces.empty', 'No face groups')}

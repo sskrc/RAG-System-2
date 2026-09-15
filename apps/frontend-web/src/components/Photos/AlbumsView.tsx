@@ -487,7 +487,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                   : '150px minmax(0, 1fr)',
                 alignItems: 'stretch',
                 gap: isMobile ? '8px' : '16px',
-                padding: isMobile ? '12px 10px' : '14px',
+                padding: isMobile ? '12px 8px' : '12px',
                 borderRadius: '8px',
                 minWidth: 0,
               }}
@@ -512,7 +512,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                 </div>
               ) : (
                 <div style={{ minWidth: 0, minHeight: isMobile ? 76 : 150, display: 'flex', flexDirection: 'column' }}>
-                  <h3 style={{ margin: 0, fontSize: isMobile ? '19px' : '24px', lineHeight: 1.2, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
+                  <h3 style={{ margin: 0, fontSize: isMobile ? '20px' : '24px', lineHeight: 1.2, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{detail.album.title}</h3>
                   <div style={{ marginTop: '4px', color: 'var(--text-muted)', fontSize: '14px' }}>
                     {t('photos.albums.itemCount', { count: detail.album.item_count, defaultValue: '{{count}} items' })}
                   </div>
@@ -675,7 +675,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
       {error && <div style={{ color: 'var(--danger)', padding: '8px 12px', background: 'var(--danger-soft)', borderRadius: '8px' }}>{error}</div>}
       {loading && albums.length === 0 && <div style={{ padding: '48px', textAlign: 'center' }}><Loader2 size={24} className="animate-spin" /></div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(190px, 1fr))', gap: isMobile ? '10px' : '14px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fill, minmax(190px, 1fr))', gap: isMobile ? '8px' : '12px' }}>
         {albums.map((album) => (
           <button
             type="button"
@@ -695,7 +695,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
             <div style={{ width: '100%', aspectRatio: '4 / 3' }}>
               <AlbumCover album={album} />
             </div>
-            <span style={{ display: 'block', padding: isMobile ? '10px' : '12px', minWidth: 0 }}>
+            <span style={{ display: 'block', padding: isMobile ? '8px' : '12px', minWidth: 0 }}>
                 <strong style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.2 }}>{album.title}</strong>
               <span style={{ color: 'var(--text-muted)', fontSize: '12px', display: 'block', marginTop: '2px' }}>
                 {t('photos.albums.itemCount', { count: album.item_count, defaultValue: '{{count}} items' })}

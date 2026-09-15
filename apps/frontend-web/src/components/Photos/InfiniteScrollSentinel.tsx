@@ -49,7 +49,7 @@ const InfiniteScrollSentinel: React.FC<{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: loading ? '18px 0' : 0,
+        padding: loading ? '16px 0' : 0,
         color: 'var(--text-muted)',
       }}
     >

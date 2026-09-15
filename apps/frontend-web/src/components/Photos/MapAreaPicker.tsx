@@ -223,7 +223,7 @@ const MapAreaPicker: React.FC<{
           <style>{MAP_PICKER_STYLES}</style>
           <div
             style={{
-              padding: isMobile ? '14px 16px' : '16px 20px',
+              padding: isMobile ? '12px 16px' : '16px 20px',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
@@ -294,7 +294,7 @@ const MapAreaPicker: React.FC<{
 
           <div
             style={{
-              padding: isMobile ? '12px 16px' : '14px 20px',
+              padding: isMobile ? '12px 16px' : '12px 20px',
               borderTop: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',

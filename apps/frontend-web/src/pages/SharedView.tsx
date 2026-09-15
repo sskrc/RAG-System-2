@@ -856,7 +856,7 @@ const SharedView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
-                            <h1 className="ui-text-ellipsis" style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 700, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
+                            <h1 className="ui-text-ellipsis" style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 700, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
                                 {instanceName}
                             </h1>
                             <p style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 600, margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>
@@ -893,7 +893,7 @@ const SharedView: React.FC = () => {
                                         borderBottom: `2px solid ${isActive ? 'var(--accent-primary)' : 'transparent'}`,
                                         borderTopLeftRadius: '12px',
                                         borderTopRightRadius: '12px',
-                                        padding: isMobile ? '11px 14px' : '12px 16px',
+                                        padding: isMobile ? '12px' : '12px 16px',
                                         background: isActive ? 'var(--accent-soft)' : 'transparent',
                                         color: isActive ? 'white' : 'var(--text-muted)',
                                         fontSize: '14px',
@@ -934,7 +934,7 @@ const SharedView: React.FC = () => {
                             overflow: 'hidden'
                         }}
                     >
-                        <div style={{ position: 'relative', height: '100%', overflowY: 'auto', padding: isMobile ? '18px 12px 22px' : '32px 28px 36px' }}>
+                        <div style={{ position: 'relative', height: '100%', overflowY: 'auto', padding: isMobile ? '16px 12px 20px' : '32px 24px 32px' }}>
                             <div
                                 aria-hidden="true"
                                 style={{
@@ -958,13 +958,13 @@ const SharedView: React.FC = () => {
                                     margin: '0 auto',
                                     display: 'grid',
                                     gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.2fr) minmax(280px, 0.8fr)',
-                                    gap: isMobile ? '22px' : '40px',
+                                    gap: isMobile ? '20px' : '40px',
                                     alignItems: 'center',
                                     position: 'relative',
                                     zIndex: 1
                                 }}
                             >
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '14px' : '18px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? '12px' : '16px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
                                         <div style={{ width: isMobile ? '56px' : '72px', height: isMobile ? '56px' : '72px', background: 'var(--accent-soft)', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-border)', boxShadow: 'var(--shadow-md)', flexShrink: 0 }}>
                                             <Folder size={isMobile ? 30 : 38} color="var(--accent-primary)" strokeWidth={1.5} />
@@ -973,7 +973,7 @@ const SharedView: React.FC = () => {
                                             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
                                                 {ui.pages.download}
                                             </p>
-                                            <h2 style={{ fontSize: isMobile ? '28px' : '44px', fontWeight: 700, margin: '8px 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 1 }}>
+                                            <h2 style={{ fontSize: '32px', fontWeight: 700, margin: '8px 0 0', color: 'var(--text-primary)', wordBreak: 'break-all', lineHeight: 1 }}>
                                                 {info?.name}
                                             </h2>
                                         </div>
@@ -1009,7 +1009,7 @@ const SharedView: React.FC = () => {
                                     <button
                                         onClick={handleDownload}
                                         className="ui-btn"
-                                        style={{ width: '100%', padding: isMobile ? '16px' : '18px 20px', fontSize: isMobile ? '15px' : '16px', fontWeight: 700, borderRadius: '16px', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
+                                        style={{ width: '100%', padding: isMobile ? '16px' : '16px 20px', fontSize: '16px', fontWeight: 700, borderRadius: '16px', background: 'var(--accent-primary)', color: 'var(--on-solid)', boxShadow: 'var(--shadow-md)', border: 'none' }}
                                     >
                                         <Download size={18} />
                                         {ui.actions.downloadZip}
@@ -1063,7 +1063,7 @@ const SharedView: React.FC = () => {
                                             className="glass"
                                             title={ui.actions.downloadSelected}
                                             style={{
-                                                padding: isMobile ? '8px' : '8px 10px',
+                                                padding: '8px',
                                                 border: '1px solid var(--border-color)',
                                                 borderRadius: '8px',
                                                 color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -1094,7 +1094,7 @@ const SharedView: React.FC = () => {
                                                     className="glass"
                                                     title={ui.actions.rename}
                                                     style={{
-                                                        padding: isMobile ? '8px' : '8px 10px',
+                                                        padding: '8px',
                                                         border: '1px solid var(--border-color)',
                                                         borderRadius: '8px',
                                                         color: selectedFiles.length === 1 ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -1118,7 +1118,7 @@ const SharedView: React.FC = () => {
                                                     className="glass"
                                                     title={ui.actions.delete}
                                                     style={{
-                                                        padding: isMobile ? '8px' : '8px 10px',
+                                                        padding: '8px',
                                                         border: '1px solid var(--border-color)',
                                                         borderRadius: '8px',
                                                         color: selectedFiles.length > 0 ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -1304,10 +1304,10 @@ const SharedView: React.FC = () => {
                         }}
                     />
                 ) : (
-                    <div style={{ padding: isMobile ? '48px 0' : '80px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: '20px' }}>
+                    <div style={{ padding: isMobile ? '48px 0' : '64px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', color: 'var(--text-muted)', gap: '20px' }}>
                         <FileIcon size={isMobile ? 64 : 80} strokeWidth={1} opacity={0.3} />
                         <div style={{ textAlign: 'center' }}>
-                            <p style={{ margin: '0 0 8px 0', fontSize: isMobile ? '16px' : '18px', fontWeight: 600, color: 'var(--text-secondary)' }}>{ui.actions.noPreview}</p>
+                            <p style={{ margin: '0 0 8px 0', fontSize: isMobile ? '16px' : '20px', fontWeight: 600, color: 'var(--text-secondary)' }}>{ui.actions.noPreview}</p>
                             <p style={{ margin: 0, fontSize: '14px' }}>{ui.actions.noPreviewDesc}</p>
                         </div>
                     </div>

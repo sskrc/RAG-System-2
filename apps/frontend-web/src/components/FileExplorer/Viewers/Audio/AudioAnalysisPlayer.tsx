@@ -1007,7 +1007,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
                             border: '1px solid rgba(255,255,255,0.1)',
                             borderRadius: 4,
-                            padding: isSlimTransport ? 7 : 8,
+                            padding: isSlimTransport ? 6 : 8,
                             cursor: 'pointer',
                             color: showTranscript ? 'var(--accent-primary)' : '#aaa',
                             display: 'flex',

@@ -683,7 +683,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </button>
             </div>
 
-            <div style={{ padding: isMobile ? '14px' : '18px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ padding: isMobile ? '12px' : '16px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {photoSettingsLoading ? (
                 <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)' }}>
                   <Loader2 size={18} className="animate-spin" />

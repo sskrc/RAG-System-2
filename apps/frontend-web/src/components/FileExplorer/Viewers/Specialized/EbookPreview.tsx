@@ -109,7 +109,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: compact ? '8px 12px' : '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: compact ? '8px 12px' : '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
                 <BookOpen size={16} style={{ flexShrink: 0 }} />
                 <span className="ui-text-ellipsis" style={{ fontWeight: 600, flex: 1 }}>
                     {title || filename}

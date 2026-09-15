@@ -226,7 +226,7 @@ const PhotoDatePicker: React.FC<{
                         color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
                         fontSize: '12px',
-                        fontWeight: selected ? 800 : 600,
+                        fontWeight: selected ? 700 : 600,
                       }}
                     >
                       {date.getDate()}
@@ -264,7 +264,7 @@ const PhotoDatePicker: React.FC<{
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       fontSize: '12px',
-                      fontWeight: selectedMonth ? 800 : 600,
+                      fontWeight: selectedMonth ? 700 : 600,
                     }}
                   >
                     {label}
@@ -299,7 +299,7 @@ const PhotoDatePicker: React.FC<{
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
                       fontSize: '12px',
-                      fontWeight: selectedYear ? 800 : 600,
+                      fontWeight: selectedYear ? 700 : 600,
                     }}
                   >
                     {year}

@@ -685,7 +685,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             )}
 
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: compact ? '0 10px' : '0 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#0f172a' }}>
+                <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: compact ? '0 8px' : '0 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#0f172a' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         {!compact && (
                             <button

@@ -1598,7 +1598,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               </div>
             </section>
 
-            <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '14px' }}>
+            <section className="glass" style={{ borderRadius: '8px', padding: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: '14px' }}>{t('photos.personView.photosTitle', 'Photos')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
@@ -1717,7 +1717,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         display: 'flex',
                         alignItems: 'baseline',
                         gap: '8px',
-                        padding: isMobile ? '11px 12px 7px' : '11px 6px 7px',
+                        padding: isMobile ? '12px 12px 6px' : '12px 6px 6px',
                         background: 'rgba(8, 10, 16, 0.94)',
                         backdropFilter: 'blur(10px)',
                         WebkitBackdropFilter: 'blur(10px)',
@@ -1747,7 +1747,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           {tab === 'search' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {searchPeopleCandidates.length > 0 && (
-                <section className="glass" style={{ borderRadius: '8px', padding: isMobile ? '12px' : '14px' }}>
+                <section className="glass" style={{ borderRadius: '8px', padding: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: '14px' }}>{t('photos.search.peopleCandidates', 'People matches')}</strong>
                     <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>

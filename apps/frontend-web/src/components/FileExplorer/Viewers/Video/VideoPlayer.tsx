@@ -987,7 +987,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Controls Overlay */}
             <div ref={controlsRef} style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
-                padding: isSlimTransport ? '12px 12px 14px' : '20px',
+                padding: isSlimTransport ? '12px' : '20px',
                 background: 'linear-gradient(transparent, rgba(0,0,0,0.8))',
                 opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
                 transition: 'opacity 0.3s ease',
@@ -1013,7 +1013,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     </button>
 
                     <div style={{
-                        fontSize: isSlimTransport ? '11px' : '13px',
+                        fontSize: isSlimTransport ? '12px' : '14px',
                         color: '#fff',
                         fontFamily: 'monospace',
                         minWidth: isSlimTransport ? 0 : '100px',
@@ -1059,7 +1059,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 color: playbackRate !== 1 ? 'var(--accent-primary)' : '#fff',
                                 cursor: 'pointer',
                                 borderRadius: '8px',
-                                padding: isSlimTransport ? 6 : '8px 10px',
+                                padding: isSlimTransport ? 6 : '8px',
                                 display: 'flex',
                                 alignItems: 'center',
                                 gap: isSlimTransport ? '4px' : '6px',

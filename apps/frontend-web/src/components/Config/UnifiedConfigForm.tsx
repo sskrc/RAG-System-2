@@ -133,9 +133,8 @@ const ToggleRow: React.FC<{
   label: React.ReactNode;
   description?: React.ReactNode;
   disabled?: boolean;
-  compact?: boolean;
   indent?: number;
-}> = ({ name, checked, onChange, label, description, disabled = false, compact = false, indent = 0 }) => {
+}> = ({ name, checked, onChange, label, description, disabled = false, indent = 0 }) => {
   return (
     <label
       style={{
@@ -152,7 +151,7 @@ const ToggleRow: React.FC<{
         <span className="slider round"></span>
       </div>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: compact ? '13px' : '14px', fontWeight: 500, lineHeight: 1.5 }}>{label}</div>
+        <div style={{ fontSize: '14px', fontWeight: 500, lineHeight: 1.5 }}>{label}</div>
         {description && (
           <div style={{ marginTop: '4px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             {description}
@@ -617,7 +616,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     {(backend.storage_pools || []).map((pool, pIndex) => (
-                      <div key={pIndex} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px', alignItems: isMobile ? 'stretch' : 'center', background: 'var(--surface-color)', padding: isMobile ? '10px' : '4px 10px', borderRadius: '12px' }}>
+                      <div key={pIndex} style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px', alignItems: isMobile ? 'stretch' : 'center', background: 'var(--surface-color)', padding: isMobile ? '8px' : '4px 8px', borderRadius: '12px' }}>
                         <input type="text" value={pool.path} onChange={(e) => handleBackendPoolChange(index, pIndex, 'path', e.target.value)} placeholder="/mnt/disk1/data" style={{ flex: 1, minWidth: 0, height: '38px', background: 'transparent', border: 'none', color: 'var(--text-primary)', fontSize: '14px', width: '100%' }} />
                         <input type="text" value={pool.group} onChange={(e) => handleBackendPoolChange(index, pIndex, 'group', e.target.value)} placeholder="g1" style={{ width: isMobile ? '100%' : '100px', height: '38px', background: 'transparent', border: 'none', textAlign: 'center', color: 'var(--info)', fontWeight: 700, fontSize: '14px' }} />
                         <button type="button" onClick={() => removePoolFromBackend(index, pIndex)} style={{ padding: '8px', background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', alignSelf: isMobile ? 'flex-end' : 'auto' }}><Trash2 size={16} /></button>
@@ -666,7 +665,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             >
               <div
                 style={{
-                  padding: isMobile ? '16px' : '18px',
+                  padding: '16px',
                   borderRadius: '16px',
                   background: 'rgba(0, 0, 0, 0.18)',
                   border: '1px solid var(--border-color)',
@@ -721,7 +720,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
               <div
                 style={{
-                  padding: isMobile ? '16px' : '18px',
+                  padding: '16px',
                   borderRadius: '16px',
                   background: 'rgba(0, 0, 0, 0.18)',
                   border: '1px solid var(--border-color)',
@@ -746,7 +745,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     label={ai('imageAnalysisEnabled', 'Image/OCR Analysis')}
                     description={ai('imageAnalysisEnabledDesc', 'Enable vision-based analysis for image files.')}
                     disabled={!config.ai_processing_enabled}
-                    compact
                   />
                   <ToggleRow
                     name="yomitoku_ocr_enabled"
@@ -755,7 +753,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     label={ai('yomitokuOcrEnabled', 'Yomitoku OCR Engine')}
                     description={ai('yomitokuOcrEnabledDesc', 'Use Yomitoku to extract text from images.')}
                     disabled={disableAiChildren}
-                    compact
                   />
                   <ToggleRow
                     name="whisper_transcription_enabled"
@@ -764,14 +761,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     label={ai('whisperTranscriptionEnabled', 'Whisper Transcription')}
                     description={ai('whisperTranscriptionEnabledDesc', 'Transcribe audio and video files with whisper.cpp during indexing.')}
                     disabled={disableAiChildren}
-                    compact
                   />
                 </div>
               </div>
 
               <div
                 style={{
-                  padding: isMobile ? '16px' : '18px',
+                  padding: '16px',
                   borderRadius: '16px',
                   background: 'rgba(0, 0, 0, 0.18)',
                   border: '1px solid var(--border-color)',
@@ -959,7 +955,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     onChange={handleChange}
                     label={ai('requireIdleBeforeIndexing', 'Require Idle Before Indexing')}
                     disabled={disableAiChildren}
-                    compact
                   />
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: config.ai_processing_enabled ? 1 : 0.55 }}>
                     <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>{ai('indexingDeviceNoteTitle', 'Indexing Device Note')}</div>
@@ -997,7 +992,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 display: 'grid',
                 gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(220px, 1fr))'),
                 gap: '12px',
-                paddingLeft: isMobile ? 0 : '28px',
+                paddingLeft: isMobile ? 0 : '24px',
                 ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
               }}
             >
@@ -1007,7 +1002,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 onChange={handleChange}
                 label={ai('photoFaceDetectionEnabled', 'Face Detection')}
                 disabled={disablePhotoChildren}
-                compact
               />
               <ToggleRow
                 name="photo_derivative_generation_enabled"
@@ -1015,7 +1009,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 onChange={handleChange}
                 label={ai('photoDerivativeGenerationEnabled', 'Generate lightweight previews')}
                 disabled={disablePhotoChildren}
-                compact
               />
               <ToggleRow
                 name="photo_heic_high_quality_enabled"
@@ -1023,7 +1016,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 onChange={handleChange}
                 label={ai('photoHeicHighQualityEnabled', 'Generate high-quality HEIC PNG')}
                 disabled={disablePhotoChildren}
-                compact
               />
               <ToggleRow
                 name="photo_similarity_detection_enabled"
@@ -1031,7 +1023,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 onChange={handleChange}
                 label={ai('photoSimilarityDetectionEnabled', 'Similarity Detection')}
                 disabled={disablePhotoChildren}
-                compact
               />
               <ToggleRow
                 name="photo_video_analysis_enabled"
@@ -1039,13 +1030,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 onChange={handleChange}
                 label={ai('photoVideoAnalysisEnabled', 'Video Analysis')}
                 disabled={disablePhotoChildren}
-                compact
               />
             </div>
             <div
               style={{
                 marginTop: '16px',
-                padding: isMobile ? '16px' : '18px',
+                padding: '16px',
                 borderRadius: '16px',
                 background: 'rgba(0, 0, 0, 0.16)',
                 border: '1px solid var(--border-color)',
@@ -1149,7 +1139,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               onChange={handleChange}
               label={t('settings.mediaTools.mediaConversionEnabled', 'Media Conversion')}
               description={t('settings.mediaTools.mediaConversionEnabledDesc', 'Show the media conversion menu item and enable the conversion endpoints.')}
-              compact
             />
             <ToggleRow
               name="image_upscale_enabled"
@@ -1157,7 +1146,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               onChange={handleChange}
               label={t('settings.mediaTools.imageUpscaleEnabled', 'Image Upscaling')}
               description={t('settings.mediaTools.imageUpscaleEnabledDesc', 'Show the image upscaling menu item and enable the high-resolution tools.')}
-              compact
             />
           </div>
         </div>
@@ -1216,7 +1204,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       <div style={{ marginTop: '8px', display: 'flex', justifyContent: mode === 'bootstrap' ? 'center' : 'flex-end' }}>
-        <button type="submit" disabled={saving} className="ui-primary-action" style={{ padding: mode === 'bootstrap' ? '18px 80px' : '12px 28px', borderRadius: '16px', fontWeight: 700, fontSize: mode === 'bootstrap' ? '20px' : '16px', width: isMobile && mode !== 'bootstrap' ? '100%' : 'auto' }}>
+        <button type="submit" disabled={saving} className="ui-primary-action" style={{ padding: mode === 'bootstrap' ? '16px 64px' : '12px 24px', borderRadius: '16px', fontWeight: 700, fontSize: mode === 'bootstrap' ? '20px' : '16px', width: isMobile && mode !== 'bootstrap' ? '100%' : 'auto' }}>
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}
         </button>
