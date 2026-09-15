@@ -134,7 +134,7 @@ const PersonMergeModal: React.FC<{
                     <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
                       {t('photos.personView.mergeWindowTitle', 'Merge into existing person')}
                     </h3>
-                    <div style={{ marginTop: '3px', fontSize: '12px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div className="ui-text-ellipsis" style={{ marginTop: '3px', fontSize: '12px', color: 'var(--text-secondary)' }}>
                       {t('photos.personView.mergeWindowSubtitle', {
                         name: currentPersonName || t('photos.unknown.face', 'Unknown face'),
                         defaultValue: 'Choose a person to merge {{name}} into',
@@ -229,7 +229,7 @@ const PersonMergeModal: React.FC<{
                         >
                           <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} apiBasePath={apiBasePath} />
                           <div style={{ width: '100%', minWidth: 0 }}>
-                            <div style={{ fontSize: '14px', fontWeight: 800, lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 800, lineHeight: 1.25 }}>
                               {personName || '\u00a0'}
                             </div>
                             <div style={{ marginTop: '5px', fontSize: '11px', color: 'var(--text-secondary)' }}>

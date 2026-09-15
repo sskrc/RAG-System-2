@@ -125,7 +125,7 @@ const PhotoDatePicker: React.FC<{
           color: selectedDate ? 'var(--text-primary)' : 'var(--text-muted)',
         }}
       >
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayedValue}</span>
+        <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>{displayedValue}</span>
         <CalendarDays size={15} style={{ flex: '0 0 auto', color: 'var(--text-muted)' }} />
       </button>
       {open && (
@@ -163,6 +163,7 @@ const PhotoDatePicker: React.FC<{
               disabled={viewMode === 'years'}
               aria-label={t('photos.calendar.zoomOut', 'Wider range')}
               title={viewMode === 'years' ? undefined : t('photos.calendar.zoomOut', 'Wider range')}
+              className="ui-text-ellipsis"
               style={{
                 border: 'none',
                 background: 'transparent',
@@ -171,9 +172,6 @@ const PhotoDatePicker: React.FC<{
                 fontWeight: 800,
                 color: 'var(--text-primary)',
                 minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
                 cursor: viewMode === 'years' ? 'default' : 'pointer',
                 padding: '6px 2px',
                 borderRadius: '7px',

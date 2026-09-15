@@ -1122,13 +1122,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
                                                                 <div
                                                                     title={pool.path}
+                                                                    className="ui-text-ellipsis"
                                                                     style={{
                                                                         fontSize: '14px',
                                                                         fontWeight: 500,
                                                                         minWidth: 0,
-                                                                        overflow: 'hidden',
-                                                                        textOverflow: 'ellipsis',
-                                                                        whiteSpace: 'nowrap'
                                                                     }}
                                                                 >
                                                                     {pool.path}
@@ -1419,7 +1417,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             >
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                                                                     <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--success-solid)', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} style={{ fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '11px', flex: 1 }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
                                                                     <span style={{ fontSize: '9px', color: 'var(--text-muted)', flexShrink: 0 }}>
@@ -1440,7 +1438,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             >
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                                                                     <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--warning-solid)', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
                                                                 </div>
@@ -1449,11 +1447,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     </AnimatePresence>
                                                     {failed.map((task) => (
                                                         <div key={task.id} style={{ padding: '6px 9px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: '8px' }}>
-                                                            <div title={queueTaskTarget(task.payload)} style={{ fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            <div title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '10px' }}>
                                                                 {queueTaskTarget(task.payload)}
                                                             </div>
                                                             {task.last_error && (
-                                                                <div title={task.last_error} style={{ fontSize: '9px', color: 'var(--danger)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                <div title={task.last_error} className="ui-text-ellipsis" style={{ fontSize: '9px', color: 'var(--danger)', marginTop: '2px' }}>
                                                                     {task.last_error}
                                                                 </div>
                                                             )}
@@ -1772,7 +1770,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         gap: '10px'
                                     }}>
                                         <div style={{ minWidth: 0 }}>
-                                            <div style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>
                                                 {(p.slug || '').substring(0, 10).toUpperCase()}
                                             </div>
                                             {(p.has_password || p.expires_at) && (
@@ -1865,10 +1863,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         gap: '10px'
                                     }}>
                                         <div style={{ minWidth: 0 }}>
-                                            <div style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>
                                                 {shortToken}
                                             </div>
-                                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                                                 {s.inode_name || `inode:${s.inode_id}`}
                                             </div>
                                             {(s.has_password || s.expires_at) && (

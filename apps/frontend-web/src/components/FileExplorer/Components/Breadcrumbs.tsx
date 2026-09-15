@@ -106,6 +106,7 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                         onDragOver={(e) => handleDragOver(e, p)}
                         onDragLeave={handleDragLeave}
                         onDrop={(e) => handleDrop(e, p)}
+                        className="ui-text-ellipsis"
                         style={{
                             cursor: 'pointer',
                             color: i === pathStack.length - 1 ? 'var(--text-secondary)' : 'var(--text-muted)',
@@ -115,11 +116,8 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = ({ pathStack, onNavigate, onDrop
                             display: 'block',
                             flex: '0 0 auto',
                             maxWidth: isMobile ? '46vw' : '280px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
                             outline: (dragOverIno === p.id || touchDropTargetIno === p.id) ? '1px dashed var(--accent-primary)' : 'none',
-                            transition: 'all 0.2s ease'
+                            transition: 'all 0.2s ease',
                         }}
                     >
                         {p.name === 'Root' ? t('explorer.root') : p.name}

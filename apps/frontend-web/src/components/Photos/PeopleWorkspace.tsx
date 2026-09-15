@@ -891,18 +891,15 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           personLabel,
           avatarSize,
         )}
-        <span style={{
+        <span className="ui-text-ellipsis" style={{
           width: '100%',
           minHeight: '15px',
           color: 'var(--text-primary)',
           fontSize: '12px',
           fontWeight: 700,
           lineHeight: 1.25,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
           pointerEvents: 'none',
-        }}>
+}}>
           {person.is_unnamed ? '\u00a0' : person.display_name}
         </span>
       </button>
@@ -995,17 +992,14 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               />
             )}
         </span>
-        <span style={{
+        <span className="ui-text-ellipsis" style={{
           width: '100%',
           color: 'var(--text-primary)',
           fontSize: '12px',
           fontWeight: 800,
           lineHeight: 1.25,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
           pointerEvents: 'none',
-        }}>
+}}>
           {group.name}
         </span>
         <span style={{
@@ -1382,15 +1376,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                       gap: '6px',
                       minWidth: 0,
                     }}>
-                      <h3 style={{
+                      <h3 className="ui-text-ellipsis" style={{
                         margin: 0,
                         color: 'var(--text-primary)',
                         fontSize: '16px',
                         fontWeight: 800,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}>
+}}>
                         {openGroup.name}
                       </h3>
                       {canEdit && (
@@ -1690,16 +1681,13 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             visiblePersonName(dragVisual.person),
             isMobile ? 48 : 58,
           )}
-          <span style={{
+          <span className="ui-text-ellipsis" style={{
             width: '100%',
             minHeight: '12px',
             fontSize: '10px',
             fontWeight: 800,
             textAlign: 'center',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}>
+}}>
             {dragVisual.person.is_unnamed ? '\u00a0' : dragVisual.person.display_name}
           </span>
         </div>
@@ -1938,7 +1926,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 flex: '0 0 auto',
               }} />
               <span style={{ minWidth: 0, flex: 1 }}>
-                <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '12px' }}>
+                <strong className="ui-text-ellipsis" style={{ display: 'block', fontSize: '12px' }}>
                   {group.name}
                 </strong>
                 <span style={{ display: 'block', fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -2050,7 +2038,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <span style={{ width: 12, height: 42, borderRadius: '8px', background: 'var(--accent-primary)', flex: '0 0 auto' }} />
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedGroup.name}</strong>
+                  <strong className="ui-text-ellipsis" style={{ display: 'block' }}>{selectedGroup.name}</strong>
                   <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                     ID {selectedGroup.id} · {selectedGroup.child_group_ids.length} {t('photos.peopleWorkspace.groups.children', 'child groups')}
                   </span>
@@ -2167,7 +2155,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                     >
                       <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: canEdit ? 'pointer' : 'default' }}>
                         <input type="checkbox" checked={member} onChange={() => toggleMember(person.id)} disabled={!canEdit} />
-                        <span style={{ minWidth: 0, fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="ui-text-ellipsis" style={{ minWidth: 0, fontSize: '12px', fontWeight: 700 }}>
                           {person.is_unnamed ? '\u00a0' : person.display_name}
                         </span>
                       </label>
@@ -2384,7 +2372,7 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                   style={{ width: 42, height: 42, borderRadius: '12px', objectFit: 'cover', background: 'var(--surface-active)' }}
                 />
                 <span style={{ minWidth: 0, flex: 1 }}>
-                  <strong style={{ display: 'block', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <strong className="ui-text-ellipsis" style={{ display: 'block', fontSize: '12px' }}>
                     {cluster.person_name || t('photos.peopleWorkspace.faces.unknown', 'Unassigned')}
                   </strong>
                   <span style={{ display: 'block', marginTop: '3px', color: 'var(--text-muted)', fontSize: '10px' }}>

@@ -177,7 +177,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
             {!compact && (
                 <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 12px', gap: '8px', color: '#ccc', fontSize: '13px' }}>
                     <BookOpen size={16} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '30%' }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{ maxWidth: '30%' }}>{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
                         {pageIndex + 1}{pagesPerView > 1 && pageIndex + 1 < pages.length ? `-${pageIndex + 2}` : ''} / {pages.length}
                     </span>

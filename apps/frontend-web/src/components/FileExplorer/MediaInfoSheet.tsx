@@ -582,17 +582,14 @@ const PersonFaceChip: React.FC<{
                     />
                 )}
             </span>
-            <span style={{
+            <span className="ui-text-ellipsis" style={{
                 width: '100%',
                 color: 'var(--text-primary)',
                 fontSize: '12px',
                 fontWeight: 700,
                 lineHeight: 1.25,
                 textAlign: 'center',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-            }}>
+}}>
                 {name || '\u00a0'}
             </span>
         </button>
@@ -797,15 +794,12 @@ const FaceActionOverlay: React.FC<{
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />
                         </span>
-                        <span style={{
+                        <span className="ui-text-ellipsis" style={{
                             minWidth: 0,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
                             fontSize: '12px',
                             fontWeight: 800,
                             color: 'var(--text-primary)',
-                        }}>
+}}>
                             {personName || t('preview.mediaInfo.faceActions.unnamed', 'Name not set')}
                         </span>
                     </div>
@@ -872,13 +866,10 @@ const FaceActionOverlay: React.FC<{
                             }}
                         >
                             <UserRoundX size={17} />
-                            <span style={{
+                            <span className="ui-text-ellipsis" style={{
                                 flex: 1,
                                 minWidth: 0,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                            }}>
+}}>
                                 {t('preview.mediaInfo.faceActions.notPerson', {
                                     name: personName,
                                     defaultValue: 'This is not {{name}}',
@@ -951,14 +942,11 @@ const FaceActionOverlay: React.FC<{
                     padding: '16px 18px',
                     borderBottom: '1px solid var(--border-color)',
                 }}>
-                    <strong style={{
+                    <strong className="ui-text-ellipsis" style={{
                         flex: 1,
                         minWidth: 0,
                         fontSize: '15px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                    }}>
+}}>
                         {dialogTitle}
                     </strong>
                     <button
@@ -1170,14 +1158,11 @@ const FaceActionOverlay: React.FC<{
                                                 />
                                             ) : <User size={18} />}
                                         </span>
-                                        <span style={{
+                                        <span className="ui-text-ellipsis" style={{
                                             minWidth: 0,
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
-                                            whiteSpace: 'nowrap',
                                             fontSize: '12px',
                                             fontWeight: 800,
-                                        }}>
+}}>
                                             {person.display_name}
                                         </span>
                                     </button>
@@ -1584,7 +1569,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                                         color: 'var(--text-primary)',
                                     }}>
                                         <Camera size={15} style={{ color: 'var(--text-muted)' }} />
-                                        <span style={{ fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        <span className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 600 }}>
                                             {camera}
                                         </span>
                                     </div>

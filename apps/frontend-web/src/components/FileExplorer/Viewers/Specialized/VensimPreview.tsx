@@ -763,7 +763,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
             {!compact && (
                 <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <Activity size={15} color="#4f9cf5" />
-                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, minWidth: 0 }}>{filename}</span>
                     {currentView && model && model.views.length > 1 && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{currentView.name}</span>}
                     <div style={{ flex: 1 }} />
                     <div style={narrow ? narrowTabRowStyle : tabRowStyle}>

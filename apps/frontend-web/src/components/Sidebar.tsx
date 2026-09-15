@@ -153,7 +153,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
                         <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div style={{ color: 'var(--text-primary)', fontSize: '13px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: '13px', fontWeight: 600 }}>
                                 {user?.username}
                             </div>
                             <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>

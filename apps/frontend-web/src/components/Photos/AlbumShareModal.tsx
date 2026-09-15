@@ -309,7 +309,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: '"JetBrains Mono", monospace', fontSize: '12px' }}>
+                <div className="ui-text-ellipsis" style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: '12px' }}>
                   {`${window.location.origin}/share/${share.token}`}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginTop: '5px', color: 'var(--text-muted)', fontSize: '11px' }}>

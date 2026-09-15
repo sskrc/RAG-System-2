@@ -81,7 +81,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         <div style={{ width: 14 }} />
                     )}
                     <Folder size={16} style={{ color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                    <span style={{ fontSize: '13px', fontWeight: selectedIno === dir.id ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span className="ui-text-ellipsis" style={{ fontSize: '13px', fontWeight: selectedIno === dir.id ? 600 : 400 }}>
                         {dir.name}
                     </span>
                 </div>

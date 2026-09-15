@@ -557,7 +557,7 @@ const PlacesView: React.FC<{
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
             <MapPin size={17} style={{ flex: '0 0 auto' }} />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectionLabel}</span>
+            <span className="ui-text-ellipsis" >{selectionLabel}</span>
           </div>
           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
             {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
@@ -747,10 +747,10 @@ const PlacesView: React.FC<{
                           minWidth: 0,
                         }}
                       >
-                        <span style={{ fontSize: '13px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="ui-text-ellipsis" style={{ fontSize: '13px', fontWeight: 800 }}>
                           {displayLabel}
                         </span>
-                        <span style={{ fontSize: '11px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="ui-text-ellipsis" style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                           {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}
                           {rangeLabel ? ` · ${rangeLabel}` : ''}
                         </span>

@@ -856,7 +856,7 @@ const SharedView: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                         <Share2 color="var(--accent-primary)" size={18} strokeWidth={2.2} style={{ flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
-                            <h1 style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            <h1 className="ui-text-ellipsis" style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: 800, margin: 0, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>
                                 {instanceName}
                             </h1>
                             <p style={{ color: 'var(--text-muted)', fontSize: '10px', fontWeight: 600, margin: 0, letterSpacing: '1px', textTransform: 'uppercase' }}>

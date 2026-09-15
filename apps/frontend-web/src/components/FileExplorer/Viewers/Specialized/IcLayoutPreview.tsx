@@ -433,9 +433,9 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
             {!compact && (
                 <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <CircuitBoard size={15} color="#4fc3f7" />
-                    <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, minWidth: 0 }}>{filename}</span>
                     {gds && !narrow && (
-                        <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <span className="ui-text-ellipsis" style={{ color: TEXT_DIM }}>
                             {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
                         </span>
                     )}

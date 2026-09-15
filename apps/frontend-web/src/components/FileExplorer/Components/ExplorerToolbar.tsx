@@ -125,7 +125,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
-                        <h2 className="explorer-title" style={{ fontSize: '18px', fontWeight: 600, userSelect: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', margin: 0 }}>{t('explorer.title')}</h2>
+                        <h2 className="explorer-title ui-text-ellipsis" style={{ fontSize: '18px', fontWeight: 600, userSelect: 'none', margin: 0 }}>{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
                         <div style={{ display: 'flex', gap: '8px', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', zIndex: 1 }}>

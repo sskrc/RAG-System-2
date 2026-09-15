@@ -175,7 +175,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 borderRadius: '6px',
                                 overflow: 'hidden'
                             }}>
-                                <span style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <span className="ui-text-ellipsis" style={{ flex: 1, padding: '8px 12px', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace', color: 'var(--text-primary)' }}>
                                     {`${window.location.origin}/pages/${lastCreatedSlug}`}
                                 </span>
                                 <button
@@ -354,7 +354,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             >
                                 <div style={{ minWidth: 0 }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                                        <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
                                             {slugUpper}
                                         </span>
                                         {(p.has_password || p.expires_at) && (

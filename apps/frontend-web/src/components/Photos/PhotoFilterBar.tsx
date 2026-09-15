@@ -224,7 +224,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             ) : (
               <FaceThumbnailAvatar faceId={singleSelectedPerson.faceId} label={singleSelectedPerson.label} size={24} apiBasePath={apiBasePath} eager />
             )}
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
               {personFilterLabel}
             </span>
             <ChevronDown
@@ -332,7 +332,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} apiBasePath={apiBasePath} eager />
                     )}
                     <span style={{ minWidth: 0, flex: 1 }}>
-                      <span style={{ display: 'block', fontSize: '12px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span className="ui-text-ellipsis" style={{ display: 'block', fontSize: '12px', fontWeight: 700 }}>
                         {option.label}
                       </span>
                       {option.count !== null && (
@@ -432,7 +432,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         textAlign: 'left',
                       }}
                     >
-                      <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px', fontWeight: 700 }}>
+                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: '13px', fontWeight: 700 }}>
                         {option.label}
                       </span>
                     </button>
@@ -464,7 +464,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           }}
         >
           <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'rgba(165,180,252,0.95)' : 'var(--text-muted)' }} />
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
             {gpsBounds
               ? t('photos.mapFilter.active', 'Map area filter active')
               : t('photos.mapFilter.placeholder', 'Location (pick on map)')}

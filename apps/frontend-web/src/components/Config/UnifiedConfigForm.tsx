@@ -70,7 +70,7 @@ const CustomDropdown = ({ options, value, onChange, icon: Icon, disabled = false
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           {Icon && <Icon size={18} style={{ opacity: 0.7 }} />}
-          <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '14px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedOption.label}</span>
+          <span className="ui-text-ellipsis" style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '14px', minWidth: 0 }}>{selectedOption.label}</span>
         </div>
         <div style={{ opacity: 0.5, transform: isDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s', display: 'flex' }}>
           <ChevronDown size={18} />

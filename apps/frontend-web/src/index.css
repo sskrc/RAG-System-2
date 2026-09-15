@@ -1558,19 +1558,15 @@ a[href]:focus-visible,
     min-width: 0;
   }
 
+  /* The ellipsis itself comes from `.ui-text-ellipsis` on the element, at every
+     width; only the narrow-screen cap belongs here. */
   .full-preview-title {
     max-width: calc(100vw - 124px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: 15px !important;
   }
 
   .full-preview-meta {
     max-width: calc(100vw - 124px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }
 

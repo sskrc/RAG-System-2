@@ -161,7 +161,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 700 }}>
                         <Keyboard size={18} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="ui-text-ellipsis" >
                             {t('settings.shortcuts.title', 'Keyboard shortcuts')}
                         </span>
                     </div>

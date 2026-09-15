@@ -126,7 +126,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
                 <Activity size={16} />
-                <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
                     {t('preview.har.requestCount', '{{count}} リクエスト', { count: entries.length })}
                 </span>
@@ -171,9 +171,9 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                         <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', maxWidth: '340px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                                 {expanded ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#eee' }} title={entry.request.url}>{path}</span>
+                                                <span className="ui-text-ellipsis" style={{ color: '#eee' }} title={entry.request.url}>{path}</span>
                                             </div>
-                                            {host && <div style={{ color: 'var(--text-muted)', fontSize: '11px', paddingLeft: '16px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{host}</div>}
+                                            {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '11px', paddingLeft: '16px' }}>{host}</div>}
                                         </td>
                                         <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
                                         <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>

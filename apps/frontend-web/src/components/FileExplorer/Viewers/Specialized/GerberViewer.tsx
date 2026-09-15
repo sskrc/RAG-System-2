@@ -96,9 +96,9 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                 for (let i = 0; i < gerberFiles.length; i++) {
                     const filePath = gerberFiles[i];
-                    
+
                     if (filePath.toLowerCase().endsWith('.pcbdoc')) continue;
-                    
+
                     try {
                         const res = await apiFetch(resolveUrl(filePath, 'extract'));
                         if (!res.ok) {
@@ -115,9 +115,9 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                         // Sanitize input (remove BOM, normalize line endings)
                         const sanitizedText = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-                        
-                        const isDrill = filePath.toLowerCase().endsWith('.drl') || 
-                                        filePath.toLowerCase().endsWith('.xln') || 
+
+                        const isDrill = filePath.toLowerCase().endsWith('.drl') ||
+                                        filePath.toLowerCase().endsWith('.xln') ||
                                         filePath.toLowerCase().endsWith('.txt') ||
                                         filePath.toLowerCase().endsWith('.drill');
                         const converterOptions = isDrill ? { filetype: 'drill' } : {};
@@ -240,34 +240,34 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
         <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0a0a0f', overflow: 'hidden', position: 'relative' }}>
             {/* Main Viewer Area */}
             <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px' }}>
-                <div style={{ 
-                    width: '100%', 
-                    height: '100%', 
-                    position: 'relative', 
-                    display: 'flex', 
-                    alignItems: 'center', 
+                <div style={{
+                    width: '100%',
+                    height: '100%',
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
                     justifyContent: 'center',
                     filter: 'drop-shadow(0 0 30px rgba(0,0,0,0.6))'
                 }}>
-                    <svg 
-                        viewBox={viewBox} 
-                        style={{ 
-                            maxWidth: '100%', 
-                            maxHeight: '100%', 
+                    <svg
+                        viewBox={viewBox}
+                        style={{
+                            maxWidth: '100%',
+                            maxHeight: '100%',
                             transition: 'all 0.3s ease',
                         }}
                     >
                         {layers.map((layer, idx) => (
-                            <g 
-                                key={idx} 
-                                style={{ 
+                            <g
+                                key={idx}
+                                style={{
                                     display: layer.visible ? 'block' : 'none',
                                     mixBlendMode: 'screen',
                                     opacity: 0.85,
                                     color: layer.color,
                                 }}
                                 transform={getLayerCompositeTransform(layer.viewBox, combinedViewBox)}
-                                dangerouslySetInnerHTML={{ 
+                                dangerouslySetInnerHTML={{
                                     __html: layer.svg
                                 }}
                             />
@@ -277,9 +277,9 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
             </div>
 
             {/* Sidebar Controls */}
-            <div style={{ 
-                width: '320px', 
-                background: 'rgba(255,255,255,0.03)', 
+            <div style={{
+                width: '320px',
+                background: 'rgba(255,255,255,0.03)',
                 borderLeft: '1px solid rgba(255,255,255,0.1)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -292,11 +292,11 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                 <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
                     {layers.map((layer, idx) => (
-                        <div 
+                        <div
                             key={idx}
                             onClick={() => toggleLayer(layer.id)}
                             className="ui-dark-row"
-                            style={{ 
+                            style={{
                                 padding: '12px 16px',
                                 borderRadius: '10px',
                                 marginBottom: '6px',
@@ -311,22 +311,22 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             }}
 
                         >
-                            <div style={{ 
-                                width: '14px', 
-                                height: '14px', 
-                                borderRadius: '4px', 
+                            <div style={{
+                                width: '14px',
+                                height: '14px',
+                                borderRadius: '4px',
                                 background: layer.color,
                                 boxShadow: `0 0 10px ${layer.color}88`
                             }} />
-                            <span style={{ 
-                                flex: 1, 
-                                fontSize: '13px', 
+                            <span className="ui-text-ellipsis" style={{
+
+                                flex: 1,
+
+                                fontSize: '13px',
+
                                 color: layer.visible ? '#fff' : 'var(--text-muted)',
                                 fontWeight: layer.visible ? 500 : 400,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis'
-                            }}>{layer.name}</span>
+}}>{layer.name}</span>
                             {layer.visible ? <Eye size={16} color="var(--accent-primary)" /> : <EyeOff size={16} color="var(--text-muted)" />}
                         </div>
                     ))}

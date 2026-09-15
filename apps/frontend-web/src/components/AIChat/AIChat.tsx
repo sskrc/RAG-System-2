@@ -1798,7 +1798,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <FileText size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                 )}
                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <div className="ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
                                         {attachment.name}
                                     </div>
                                     <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
@@ -2068,7 +2068,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         alignItems: 'baseline',
                                     }}
                                 >
-                                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
                                         {job.source_path || job.source_label || t('chat.progress.ffmpegJob')}
                                     </span>
                                     <span style={{ whiteSpace: 'nowrap' }}>
@@ -2588,7 +2588,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     <h2 style={{ fontSize: isMobile ? '16px' : '18px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
-                        <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</span>
+                        <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>{subtitle}</span>
                     </h2>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>

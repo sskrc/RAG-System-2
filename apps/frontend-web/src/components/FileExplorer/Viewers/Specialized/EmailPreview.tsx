@@ -182,7 +182,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                                 style={{ padding: '12px 16px', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}
                             >
                                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                                    <span style={{ fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.subject}</span>
+                                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, color: '#fff' }}>{item.subject}</span>
                                     {item.date && <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>{new Date(item.date).toLocaleString()}</span>}
                                 </div>
                                 <div style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '2px' }}>{item.from}</div>

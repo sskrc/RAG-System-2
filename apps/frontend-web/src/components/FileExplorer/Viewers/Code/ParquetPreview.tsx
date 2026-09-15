@@ -116,7 +116,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
             {!compact && (
                 <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '10px', padding: '0 14px', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: '13px' }}>
                     <Table2 size={16} />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
+                    <span className="ui-text-ellipsis" >{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
                         {t('preview.parquet.stats', '{{rows}} 行 × {{cols}} 列', { rows: totalRows.toLocaleString(), cols: columns.length })}
                         {fileSizeBytes ? ` · ${formatSize(fileSizeBytes)}` : ''}
@@ -165,7 +165,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                                     {page * PAGE_SIZE + i + 1}
                                 </td>
                                 {row.map((cell, j) => (
-                                    <td key={j} style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', whiteSpace: 'nowrap', maxWidth: '400px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    <td key={j} className="ui-text-ellipsis" style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
                                         {formatCell(cell)}
                                     </td>
                                 ))}

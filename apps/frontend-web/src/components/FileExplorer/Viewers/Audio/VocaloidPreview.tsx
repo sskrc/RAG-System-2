@@ -864,7 +864,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             </button>
 
                             <div style={{ display: 'flex', flexDirection: 'column', width: 120 }}>
-                                <span style={{ fontSize: '11px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.name}</span>
+                                <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700 }}>{track.name}</span>
                                 <span style={{ fontSize: '9px', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
                             </div>
 

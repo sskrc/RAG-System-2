@@ -196,7 +196,7 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
                 <Globe size={16} />
-                <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>
                     {title || filename}
                 </span>
             </div>

@@ -156,7 +156,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 transform: selectedTable === table ? 'scale(1.1)' : 'scale(1)',
                                 transition: 'transform 0.2s'
                             }} />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{table}</span>
+                            <span className="ui-text-ellipsis" >{table}</span>
                         </button>
                     ))}
                     {tables.length === 0 && (
@@ -220,15 +220,12 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                         onMouseOut={(e) => e.currentTarget.style.background = i % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)'}
                                     >
                                         {row.map((cell, j) => (
-                                            <td key={j} style={{
+                                            <td key={j} className="ui-text-ellipsis" style={{
                                                 padding: '14px 20px',
                                                 maxWidth: '450px',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                whiteSpace: 'nowrap',
                                                 borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
-                                                color: cell === null ? '#555' : '#aaa'
-                                            }}>
+                                                color: cell === null ? '#555' : '#aaa',
+}}>
                                                 {cell === null ? <span style={{ color: '#f87171', fontStyle: 'italic', fontSize: '11px', fontWeight: 500 }}>NULL</span> : String(cell)}
                                             </td>
                                         ))}
@@ -300,7 +297,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                 .db-preview-scrollable::-webkit-scrollbar-corner {
                     background: transparent;
                 }
-                
+
                 /* Sidebar specific scrollbar */
                 .db-sidebar-scrollable::-webkit-scrollbar {
                     width: 4px;

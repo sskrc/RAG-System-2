@@ -56,7 +56,7 @@ A "Force Lite" toggle has been added to the right end of the track bar.
 The customization panel for Lite mode has been significantly enhanced:
 - **Oscillator Selection**: A categorized dropdown menu offering over 20 oscillator types, including **Basic**, **Fat**, **PWM**, **AM**, and **FM** variations.
 - **Harmonic Partials**: A new "P" slider allows adjusting the harmonic count from 1 to 32 (e.g., creating `sine4` or `fatsawtooth16`), adding depth and grit to the sound.
-- **Visual Synthesis Aids**: 
+- **Visual Synthesis Aids**:
     - **Waveform Icons**: Icons representing Sine, Square, Triangle, etc., dynamically update based on selection.
     - **ADSR Graph**: A real-time SVG visualization of the envelope curve (Attack, Decay, Sustain, Release) providing immediate visual feedback on the sound's shape.
 - **Double-Click Reset**: All sliders (Attack, Decay, Sustain, Release, and Partials) now support double-clicking to instantly revert to their default, recommended values.
@@ -833,8 +833,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                 /* Load Instruments */
                 const actx = Tone.context; // Usage of Tone's context wrapper
-                // We need the raw context for WAF, but Tone.context is good? 
-                // WAF expects AudioContext. 
+                // We need the raw context for WAF, but Tone.context is good?
+                // WAF expects AudioContext.
                 // Tone.context.rawContext is the native one.
                 const rawCtx = actx.rawContext as AudioContext;
 
@@ -1209,7 +1209,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             if (e.shiftKey) {
                 // Solo behavior
                 if (newSet.size === 1 && newSet.has(trackId)) {
-                    // Already soloed this one, maybe restore all? 
+                    // Already soloed this one, maybe restore all?
                     // For now, keep it as is (solo mode).
                 } else {
                     newSet.clear();
@@ -1270,10 +1270,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 {/* Icon + Filename */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <Music size={20} color="var(--accent-primary)" />
-                    <span style={{
-                        fontSize: '13px', fontWeight: 700, color: '#e2e8f0',
-                        maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{
+                        fontSize: '13px',
+ fontWeight: 700,
+ color: '#e2e8f0',
+                        maxWidth: '180px',
+}}>{filename}</span>
                 </div>
 
                 {loadError ? (
@@ -1324,7 +1326,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         {/* BPM + Volume */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                             <div style={{ position: 'relative' }}>
-                                <div 
+                                <div
                                     onClick={handleBpmClick}
                                     style={{
                                         fontSize: 10, fontWeight: 800, fontFamily: 'monospace',
@@ -1337,9 +1339,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 </div>
                                 {isEditingBpm && (
                                     <>
-                                        <div 
+                                        <div
                                             onClick={() => setIsEditingBpm(false)}
-                                            style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }} 
+                                            style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }}
                                         />
                                         <div className="glass" style={{
                                             position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
@@ -1349,15 +1351,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: '12px'
                                         }}>
                                             <span style={{ fontSize: 9, fontWeight: 900, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
-                                            <input 
-                                                type="text" 
+                                            <input
+                                                type="text"
                                                 value={bpmInput}
                                                 onChange={(e) => setBpmInput(e.target.value)}
                                                 onBlur={applyBpm}
-                                                onKeyDown={(e) => { 
+                                                onKeyDown={(e) => {
                                                     if (e.key === 'Enter') {
                                                         applyBpm();
-                                                        setIsEditingBpm(false); 
+                                                        setIsEditingBpm(false);
                                                     }
                                                 }}
                                                 autoFocus
@@ -1441,10 +1443,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 {/* Title */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: '1 0 auto' }}>
                     <Music size={16} color="var(--accent-primary)" style={{ opacity: 0.8 }} />
-                    <span style={{
-                        fontSize: '13px', fontWeight: 800, color: '#e2e8f0',
-                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '160px',
-                    }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{
+                        fontSize: '13px',
+ fontWeight: 800,
+ color: '#e2e8f0',
+ maxWidth: '160px',
+}}>{filename}</span>
                 </div>
 
                 {/* Controls */}
@@ -1474,7 +1478,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                     {/* BPM */}
                     <div style={{ position: 'relative' }}>
-                        <div 
+                        <div
                             onClick={handleBpmClick}
                             style={{
                                 background: 'rgba(255,165,0,0.1)', padding: '5px 8px', borderRadius: 6,
@@ -1489,9 +1493,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         </div>
                         {isEditingBpm && (
                             <>
-                                <div 
+                                <div
                                     onClick={() => setIsEditingBpm(false)}
-                                    style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }} 
+                                    style={{ position: 'fixed', inset: 0, zIndex: 90, cursor: 'default' }}
                                 />
                                 <div className="glass" style={{
                                     position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
@@ -1501,15 +1505,15 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: '12px'
                                 }}>
                                     <span style={{ fontSize: 9, fontWeight: 900, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
-                                    <input 
-                                        type="text" 
+                                    <input
+                                        type="text"
                                         value={bpmInput}
                                         onChange={(e) => setBpmInput(e.target.value)}
                                         onBlur={applyBpm}
-                                        onKeyDown={(e) => { 
+                                        onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
                                                 applyBpm();
-                                                setIsEditingBpm(false); 
+                                                setIsEditingBpm(false);
                                             }
                                         }}
                                         autoFocus

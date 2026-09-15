@@ -125,14 +125,12 @@ const V86Preview: React.FC<V86PreviewProps> = ({
             >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                     <div
+                        className="ui-text-ellipsis"
                         style={{
                             fontSize: '12px',
                             fontWeight: 600,
                             color: '#eee',
                             letterSpacing: '0.02em',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
                         }}
                     >
                         {filename}

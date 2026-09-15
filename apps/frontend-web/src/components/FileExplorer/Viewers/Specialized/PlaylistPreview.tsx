@@ -439,7 +439,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
                         <ListMusic size={18} />
-                        <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
+                        <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
                             {t('preview.playlist.hlsStream', 'HLS ストリーム')}
                         </span>
@@ -463,7 +463,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
                         <ListMusic size={18} />
-                        <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>
                             {playlist.cueTitle || filename}
                         </span>
                         <span style={{ color: 'var(--text-muted)', fontSize: '13px', flexShrink: 0 }}>
@@ -492,10 +492,10 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
                                     </div>
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div style={{ color: isActive ? 'var(--accent-primary)' : '#eee', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '14px' }}>
+                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : '#eee', fontSize: '14px' }}>
                                             {entry.title}
                                         </div>
-                                        <div style={{ color: 'var(--text-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
                                             {[entry.performer, entry.location].filter(Boolean).join(' · ')}
                                         </div>
                                     </div>

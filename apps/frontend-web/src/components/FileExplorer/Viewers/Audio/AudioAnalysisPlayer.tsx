@@ -256,7 +256,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         audio.addEventListener('pause', onPause);
         audio.addEventListener('error', onError);
 
-        /* 
+        /*
         // Auto play only if NOT compact (Respect autoplay policy: wait for gesture)
         if (!compact) {
             audio.play().catch(e => console.warn("Auto-play blocked", e));
@@ -296,7 +296,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     // --- EQ Updates ---
     useEffect(() => {
         eqFiltersRef.current.forEach((filter, i) => {
-            // We need to make sure filter is valid. 
+            // We need to make sure filter is valid.
             // The filters are created in the mounting effect, so this effect should run after.
             if (filter) {
                 const v = eqEnabled ? eqGains[i] : 0;
@@ -968,15 +968,12 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
                     {!isSlimTransport && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                            <div style={{
+                            <div className="ui-text-ellipsis" style={{
                                 fontSize: 14,
                                 fontWeight: 600,
                                 color: '#fff',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                maxWidth: 220
-                            }}>
+                                maxWidth: 220,
+}}>
                                 {filename}
                             </div>
                             <div style={{ fontSize: 12, color: '#888', fontFamily: 'monospace' }}>

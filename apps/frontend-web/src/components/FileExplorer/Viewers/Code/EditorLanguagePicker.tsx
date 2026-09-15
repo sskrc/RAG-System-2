@@ -150,7 +150,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                                     <span style={{ width: '14px', flex: '0 0 auto' }}>
                                         {language.id === currentLanguage && <Check size={14} color="#4ade80" />}
                                     </span>
-                                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span className="ui-text-ellipsis" style={{ flex: 1, minWidth: 0 }}>
                                         {language.label}
                                     </span>
                                     <span style={{ color: '#6b7280', fontFamily: 'var(--font-mono)', fontSize: '11px', whiteSpace: 'nowrap' }}>

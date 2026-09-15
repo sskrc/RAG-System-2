@@ -278,7 +278,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#252526' }}>
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
                 <ListTree size={16} />
-                <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{filename}</span>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>
                     {format === 'binary'
                         ? t('preview.plist.binaryFormat', 'バイナリ形式')

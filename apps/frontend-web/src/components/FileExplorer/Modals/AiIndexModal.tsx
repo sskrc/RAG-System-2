@@ -41,7 +41,7 @@ const StatPill: React.FC<{ label: string; value: string; accent?: string }> = ({
         <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             {label}
         </span>
-        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
             {value}
         </span>
     </div>

@@ -287,6 +287,7 @@ const BenchmarkCard: React.FC<{
                                     <span
                                         title={item.backend}
                                         aria-label={item.backend}
+                                        className="ui-text-ellipsis"
                                         style={{
                                             display: 'inline-flex',
                                             alignItems: 'center',
@@ -300,9 +301,6 @@ const BenchmarkCard: React.FC<{
                                             fontSize: '11px',
                                             fontWeight: 700,
                                             letterSpacing: '0.04em',
-                                            whiteSpace: 'nowrap',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
                                         }}
                                     >
                                         {isAcceleratedBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
@@ -344,6 +342,7 @@ const BenchmarkCard: React.FC<{
                                 {item.binary && (
                                     <span
                                         title={item.binary}
+                                        className="ui-text-ellipsis"
                                         style={{
                                             fontSize: '10px',
                                             fontWeight: 700,
@@ -353,10 +352,7 @@ const BenchmarkCard: React.FC<{
                                             border: '1px solid var(--border-color)',
                                             borderRadius: '999px',
                                             padding: '4px 8px',
-                                            whiteSpace: 'nowrap',
                                             maxWidth: isMobile ? '100%' : '220px',
-                                            overflow: 'hidden',
-                                            textOverflow: 'ellipsis',
                                         }}
                                     >
                                         {formatBinaryLabel(item.binary)}

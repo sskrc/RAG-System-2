@@ -240,12 +240,10 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 {statusText && (
                     <span
                         title={statusText}
+                        className="ui-text-ellipsis"
                         style={{
                             color: saveError ? '#f87171' : (dirty && !saving ? '#fbbf24' : TEXT_DIM),
                             minWidth: 0,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
                             flex: '1 1 auto',
                         }}
                     >

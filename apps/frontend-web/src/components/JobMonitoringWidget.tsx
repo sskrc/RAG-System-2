@@ -132,20 +132,17 @@ const JobMonitoringWidget: React.FC = () => {
                                                 ) : (
                                                     <FileVideo size={12} color="var(--accent-primary)" />
                                                 )}
-                                                <span style={{ color: isCancelled ? 'var(--text-muted)' : 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                <span className="ui-text-ellipsis" style={{ color: isCancelled ? 'var(--text-muted)' : 'var(--text-primary)' }}>
                                                     {job.name}
                                                 </span>
                                             </div>
                                             {job.type === 'upscale' && upscaleDetail && (
-                                                <div style={{
+                                                <div className="ui-text-ellipsis" style={{
                                                     paddingLeft: '20px',
                                                     color: 'var(--text-secondary)',
                                                     fontSize: '11px',
                                                     lineHeight: 1.35,
-                                                    whiteSpace: 'nowrap',
-                                                    overflow: 'hidden',
-                                                    textOverflow: 'ellipsis',
-                                                }}>
+}}>
                                                     {upscaleDetail}
                                                 </div>
                                             )}

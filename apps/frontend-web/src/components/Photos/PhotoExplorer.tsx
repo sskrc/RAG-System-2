@@ -1470,10 +1470,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       >
         <FaceThumbnailAvatar faceId={faceId} label={accessibleName} size={52} apiBasePath={apiBasePath} />
         <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '13px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="ui-text-ellipsis" style={{ fontSize: '13px', fontWeight: 800 }}>
             {personName || '\u00a0'}
           </span>
-          <span style={{ color: 'var(--text-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
             {t('photos.personView.photosCount', { count: person.asset_count, defaultValue: '{{count}} photos' })}
           </span>
         </span>

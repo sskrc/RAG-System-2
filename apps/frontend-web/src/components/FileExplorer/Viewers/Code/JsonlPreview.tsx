@@ -72,7 +72,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
                         <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
                             <td style={{ padding: '6px 12px', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{i + 1}</td>
                             {columns.map(col => (
-                                <td key={col} style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', whiteSpace: 'nowrap', maxWidth: '400px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                <td key={col} className="ui-text-ellipsis" style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
                                     {formatCell(row[col])}
                                 </td>
                             ))}

@@ -668,7 +668,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, fontWeight: 700 }}>
                 <SlidersHorizontal size={18} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="ui-text-ellipsis" >
                   {t('settings.photo_index.title', 'Image settings')}
                 </span>
               </div>
@@ -783,7 +783,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             onEnabledChange={(enabled) => togglePhotoDirectory(dir.path, enabled)}
                           />
                           <FolderTree size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
                             {dir.path === '/' ? '/' : dir.name}
                           </span>
                           <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{dir.asset_count}</span>

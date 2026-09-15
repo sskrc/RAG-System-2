@@ -697,7 +697,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                             </button>
                         )}
                         <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: compact ? '12px' : '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <div className="ui-text-ellipsis" style={{ fontSize: compact ? '12px' : '14px', fontWeight: 600 }}>
                                 {activeChapter?.label || book.title || filename}
                             </div>
                             {!compact && (

@@ -594,7 +594,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                         >
                                                             <div style={{ minWidth: 0 }}>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                                    <span className="ui-text-ellipsis" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-primary)', fontFamily: '"JetBrains Mono", monospace', letterSpacing: '0.04em' }}>
                                                                         {slugShort}
                                                                     </span>
                                                                     {(p.has_password || p.expires_at) && (
@@ -750,7 +750,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         }}>
                                             <Thumbnail file={f} size={14} fallbackIconSize={14} />
                                         </div>
-                                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                                        <span className="ui-text-ellipsis" >{f.name}</span>
                                     </div>
                                 ))}
                                 {selectedFiles.length > 5 && (

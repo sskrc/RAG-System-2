@@ -87,7 +87,7 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                     <span style={{ display: 'inline-flex', flex: '0 0 auto', width: compact ? 14 : 16, height: compact ? 14 : 16, alignItems: 'center', justifyContent: 'center' }}>
                         {icon}
                     </span>
-                    <span style={{ fontSize: compact ? '9px' : '10px', fontWeight: 600, textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+                    <span className="ui-text-ellipsis" style={{ fontSize: compact ? '9px' : '10px', fontWeight: 600, textTransform: 'uppercase' }}>{label}</span>
                 </div>
                 <div
                     ref={valueWrapRef}

@@ -169,7 +169,7 @@ const DuplicateDeleteModal: React.FC<{
                           </span>
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '12px', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 800 }}>
                             {asset.filename}
                           </div>
                           <div style={{ marginTop: '3px', color: 'var(--text-secondary)', fontSize: '11px' }}>

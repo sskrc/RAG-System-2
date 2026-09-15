@@ -179,7 +179,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                         <Music2 size={28} color="#fff" />
                     </div>
                     <div style={{ minWidth: 0 }}>
-                        <div style={{ color: '#fff', fontWeight: 600, fontSize: '16px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
+                        <div className="ui-text-ellipsis" style={{ color: '#fff', fontWeight: 600, fontSize: '16px' }}>{title}</div>
                         <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
                             {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile', 'トラッカーモジュール')}
                         </div>

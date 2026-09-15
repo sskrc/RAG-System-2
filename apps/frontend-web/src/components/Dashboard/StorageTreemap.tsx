@@ -241,13 +241,10 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         >
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                                 <Folder size={14} style={{ color: '#fbbf24', opacity: 0.8 }} />
-                                <span style={{
+                                <span className="ui-text-ellipsis" style={{
                                     fontWeight: isLast ? 700 : 400,
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                    maxWidth: isMobile ? '180px' : 'none'
-                                }}>{i === 0 ? "/" : node.name}</span>
+                                    maxWidth: isMobile ? '180px' : 'none',
+}}>{i === 0 ? "/" : node.name}</span>
                             </div>
                             <span style={{ fontFamily: 'monospace', color: 'rgba(255,255,255,0.5)', fontSize: '12px' }}>({formatBytes(node.size)})</span>
                         </div>
@@ -330,15 +327,12 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                             borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none',
                                             lineHeight: 1.1
                                         }}>
-                                            <div style={{
+                                            <div className="ui-text-ellipsis" style={{
                                                 fontSize: rect.depth === 0 ? '10px' : '8px',
                                                 fontWeight: isDir ? 600 : 800,
                                                 color: '#fff',
                                                 textShadow: '0 1px 1px rgba(0,0,0,0.8)',
-                                                overflow: 'hidden',
-                                                textOverflow: 'ellipsis',
-                                                whiteSpace: 'nowrap'
-                                            }}>
+}}>
                                                 {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span style={{ opacity: 0.6, fontWeight: 400, fontSize: '7px' }}>({formatBytes(rect.data.size)})</span>
                                             </div>
                                         </div>
@@ -375,7 +369,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                     {hoveredNode.data.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
                                 </div>
                                 <div style={{ overflow: 'hidden' }}>
-                                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hoveredNode.data.name}</div>
+                                    <div className="ui-text-ellipsis" style={{ fontSize: '15px', fontWeight: 800, color: '#fff' }}>{hoveredNode.data.name}</div>
                                     <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginTop: '2px' }}>
                                         <b style={{ color: '#fff' }}>{formatBytes(hoveredNode.data.actualSize || hoveredNode.data.size)}</b> ({t('dashboard.storageTreemap.percentOfCurrent', { percent: Math.round(((hoveredNode.data.actualSize || hoveredNode.data.size) / currentNode.size) * 1000) / 10 })})
                                     </div>
