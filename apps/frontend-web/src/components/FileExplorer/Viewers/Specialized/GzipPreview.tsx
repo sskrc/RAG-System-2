@@ -109,7 +109,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (inner.kind === 'image') {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e2e', padding: '16px', boxSizing: 'border-box' }}>
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e2e', padding: 'var(--space-6)', boxSizing: 'border-box' }}>
                 <img src={inner.url} alt={innerName} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
         );
@@ -129,14 +129,14 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
     return (
         <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
             <FileArchive size={40} />
-            <div style={{ color: '#fff', fontWeight: 600 }}>{innerName}</div>
-            <div style={{ fontSize: '14px' }}>
+            <div style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{innerName}</div>
+            <div style={{ fontSize: 'var(--text-3)' }}>
                 {t('preview.gzip.binaryInner', '解凍後のファイルはバイナリです ({{size}})', { size: formatSize(inner.size) })}
             </div>
             <a
                 href={inner.url}
                 download={innerName}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', color: 'var(--accent-primary)', fontSize: '14px', fontWeight: 500, textDecoration: 'none' }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--accent-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', textDecoration: 'none' }}
             >
                 <Download size={16} />
                 {t('preview.gzip.downloadDecompressed', '解凍済みファイルをダウンロード')}

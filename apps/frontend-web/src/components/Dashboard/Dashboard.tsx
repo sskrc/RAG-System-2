@@ -870,14 +870,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const iconColor = isRoot ? '#38bdf8' : palette.accent;
 
         return (
-            <div key={node.key} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div key={node.key} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 <motion.div
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.28 }}
                     style={{
-                        padding: isRoot ? '16px 20px' : node.important ? '12px 16px' : '12px',
-                        borderRadius: isRoot ? '16px' : '12px',
+                        padding: isRoot ? 'var(--space-6) var(--space-7)' : node.important ? 'var(--space-5) var(--space-6)' : 'var(--space-5)',
+                        borderRadius: isRoot ? 'var(--radius-4)' : 'var(--radius-3)',
                         border: isRoot ? '1px solid rgba(56, 189, 248, 0.28)' : `1px solid ${palette.border}`,
                         background: isRoot
                             ? 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, var(--surface-color) 100%)'
@@ -890,16 +890,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 ? palette.glow
                                 : 'none',
                         opacity: node.state === 'not_monitored' ? 0.9 : 1,
-                        marginLeft: depth > 0 ? '12px' : 0,
+                        marginLeft: depth > 0 ? 'var(--space-5)' : 0,
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', minWidth: 0, flex: 1 }}>
                             <div style={{
                                 color: iconColor,
-                                fontSize: depth > 0 ? '16px' : '20px',
-                                lineHeight: 1,
-                                marginTop: depth > 0 ? '2px' : '0',
+                                fontSize: depth > 0 ? 'var(--text-4)' : 'var(--text-5)',
+                                lineHeight: 'var(--leading-none)',
+                                marginTop: depth > 0 ? 'var(--space-1)' : '0',
                             }}>
                                 {isRoot ? <Shield size={16} /> : node.dependency ? '┗' : '•'}
                             </div>
@@ -907,22 +907,22 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <div style={{
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '8px',
+                                    gap: 'var(--space-4)',
                                     flexWrap: 'wrap',
-                                    fontSize: depth > 0 ? '12px' : '14px',
-                                    fontWeight: 700,
-                                    lineHeight: 1.2,
+                                    fontSize: depth > 0 ? 'var(--text-2)' : 'var(--text-3)',
+                                    fontWeight: 'var(--weight-bold)',
+                                    lineHeight: 'var(--leading-tight)',
                                 }}>
                                     <span>{node.name}</span>
                                     {node.label && (
                                         <span style={{
-                                            fontSize: '10px',
-                                            fontWeight: 700,
+                                            fontSize: 'var(--text-1)',
+                                            fontWeight: 'var(--weight-bold)',
                                             color: 'var(--text-secondary)',
                                             background: 'var(--surface-active)',
                                             border: '1px solid var(--border-strong)',
-                                            borderRadius: '999px',
-                                            padding: '2px 6px',
+                                            borderRadius: 'var(--radius-pill)',
+                                            padding: 'var(--space-1) var(--space-3)',
                                             letterSpacing: '0.04em',
                                         }}>
                                             {node.label}
@@ -930,53 +930,53 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     )}
                                 </div>
                                 <div style={{
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                     color: 'var(--text-muted)',
-                                    marginTop: '4px',
-                                    lineHeight: 1.5,
+                                    marginTop: 'var(--space-2)',
+                                    lineHeight: 'var(--leading-normal)',
                                     wordBreak: 'break-word',
                                 }}>
                                     {subtitle}
-                                    {node.error && <span style={{ color: 'var(--danger)', marginLeft: '8px' }}>[{node.error}]</span>}
+                                    {node.error && <span style={{ color: 'var(--danger)', marginLeft: 'var(--space-4)' }}>[{node.error}]</span>}
                                 </div>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-4)', flexShrink: 0 }}>
                             <span style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '6px',
-                                padding: '4px 8px',
-                                borderRadius: '999px',
+                                gap: 'var(--space-3)',
+                                padding: 'var(--space-2) var(--space-4)',
+                                borderRadius: 'var(--radius-pill)',
                                 background: palette.background,
                                 border: `1px solid ${palette.border}`,
                                 color: palette.accent,
-                                fontSize: '12px',
-                                fontWeight: 700,
+                                fontSize: 'var(--text-2)',
+                                fontWeight: 'var(--weight-bold)',
                                 whiteSpace: 'nowrap',
                             }}>
                                 <span style={{
                                     width: '7px',
                                     height: '7px',
-                                    borderRadius: '999px',
+                                    borderRadius: 'var(--radius-pill)',
                                     background: palette.accent,
                                     boxShadow: node.state === 'operational' ? `0 0 10px ${palette.accent}` : 'none',
                                 }} />
                                 {describeServiceState(node.state)}
                             </span>
                             {node.chips && node.chips.length > 0 && (
-                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                     {node.chips.map((chip: string) => (
                                         <span key={chip} style={{
-                                            fontSize: '10px',
-                                            fontWeight: 700,
+                                            fontSize: 'var(--text-1)',
+                                            fontWeight: 'var(--weight-bold)',
                                             letterSpacing: '0.04em',
                                             color: 'var(--text-secondary)',
                                             background: 'var(--surface-hover)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '999px',
-                                            padding: '4px 8px',
+                                            borderRadius: 'var(--radius-pill)',
+                                            padding: 'var(--space-2) var(--space-4)',
                                             whiteSpace: 'nowrap',
                                         }}>
                                             {chip}
@@ -992,9 +992,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <div style={{
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '8px',
-                        marginLeft: '16px',
-                        paddingLeft: '16px',
+                        gap: 'var(--space-4)',
+                        marginLeft: 'var(--space-6)',
+                        paddingLeft: 'var(--space-6)',
                         borderLeft: '1px solid var(--border-strong)',
                     }}>
                         {node.children!.map((child) => renderTopologyNode(child, depth + 1))}
@@ -1008,7 +1008,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         <div
             className="animate-fade flex flex-col gap-6 overflow-auto"
             style={{
-                paddingRight: '8px',
+                paddingRight: 'var(--space-4)',
                 minHeight: 'var(--app-viewport-height)',
                 minWidth: 0,
                 width: '100%',
@@ -1024,10 +1024,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 onClick={onMenuClick}
                                 className="mobile-only-flex glass flex items-center justify-center"
                                 style={{
-                                    padding: '8px',
+                                    padding: 'var(--space-4)',
                                     border: 'none',
                                     color: 'var(--text-primary)',
-                                    borderRadius: '12px',
+                                    borderRadius: 'var(--radius-3)',
                                     cursor: 'pointer'
                                 }}
                             >
@@ -1035,14 +1035,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </button>
                         )}
                         <div>
-                            <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 700 }}>{t('dashboard.title')}</h2>
-                            <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>{t('dashboard.subtitle')}</p>
+                            <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-bold)' }}>{t('dashboard.title')}</h2>
+                            <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-3)' }}>{t('dashboard.subtitle')}</p>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '16px', minWidth: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 'var(--space-6)', minWidth: 0 }}>
                 {mainStats.map((stat, i) => (
                     <motion.div
                         key={i}
@@ -1053,7 +1053,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         <div className="flex items-center justify-center" style={{
                             width: '48px',
                             height: '48px',
-                            borderRadius: '12px',
+                            borderRadius: 'var(--radius-3)',
                             background: 'var(--surface-color)',
                             color: stat.color,
                             border: '1px solid var(--border-color)',
@@ -1062,26 +1062,26 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <stat.icon size={24} />
                         </div>
                         <div style={{ overflow: 'hidden', flex: 1 }}>
-                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500, textTransform: 'uppercase' }}>{stat.label}</p>
+                            <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', textTransform: 'uppercase' }}>{stat.label}</p>
                             <p style={{
-                                fontSize: '16px',
-                                fontWeight: 600,
-                                marginTop: '2px',
+                                fontSize: 'var(--text-4)',
+                                fontWeight: 'var(--weight-semibold)',
+                                marginTop: 'var(--space-1)',
                                 whiteSpace: 'normal',
                                 wordBreak: 'break-word',
-                                lineHeight: '1.2'
+                                lineHeight: 'var(--leading-tight)'
                             }} title={stat.value}>{stat.value}</p>
                         </div>
                     </motion.div>
                 ))}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '24px', minWidth: 0 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 'var(--space-8)', minWidth: 0 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', minWidth: 0 }}>
                     {hasObjectBackend && (
-                        <div className="glass" style={{ padding: '24px' }}>
-                            <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '20px' }}>{t('dashboard.storagePool.title')}</h3>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+                        <div className="glass" style={{ padding: 'var(--space-8)' }}>
+                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)' }}>{t('dashboard.storagePool.title')}</h3>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)' }}>
                             {systemStats ? (() => {
                                 const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
                                 const groups: { [key: string]: any[] } = {};
@@ -1092,25 +1092,25 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                                 const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
                                     <div key={groupIdx} className="glass" style={{
-                                        padding: '16px',
+                                        padding: 'var(--space-6)',
                                         background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
-                                        borderRadius: '12px'
+                                        borderRadius: 'var(--radius-3)'
                                     }}>
                                         <div style={{
-                                            fontSize: '12px',
+                                            fontSize: 'var(--text-2)',
                                             color: 'var(--accent-primary)',
-                                            fontWeight: 700,
+                                            fontWeight: 'var(--weight-bold)',
                                             textTransform: 'uppercase',
-                                            marginBottom: '12px',
+                                            marginBottom: 'var(--space-5)',
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: '6px'
+                                            gap: 'var(--space-3)'
                                         }}>
                                             <Database size={12} />
                                             {t('dashboard.storagePool.mirrorGroup', { name: groupName })}
                                         </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                                             {groupPools.map((pool, i) => {
                                                 const usagePercent = Math.round((pool.used_bytes / pool.total_bytes) * 100) || 0;
                                                 const isFastest = systemStats.storage.pools[0]?.path === pool.path;
@@ -1118,14 +1118,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
                                                 return (
                                                     <div key={i}>
-                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', alignItems: 'flex-end', gap: '12px', flexWrap: 'wrap' }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-4)', alignItems: 'flex-end', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, flex: 1 }}>
                                                                 <div
                                                                     title={pool.path}
                                                                     className="ui-text-ellipsis"
                                                                     style={{
-                                                                        fontSize: '14px',
-                                                                        fontWeight: 500,
+                                                                        fontSize: 'var(--text-3)',
+                                                                        fontWeight: 'var(--weight-medium)',
                                                                         minWidth: 0,
                                                                     }}
                                                                 >
@@ -1135,13 +1135,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                     <div style={{
                                                                         display: 'flex',
                                                                         alignItems: 'center',
-                                                                        gap: '4px',
+                                                                        gap: 'var(--space-2)',
                                                                         background: 'var(--warning-soft)',
                                                                         color: 'var(--warning)',
-                                                                        padding: '2px 6px',
-                                                                        borderRadius: '4px',
-                                                                        fontSize: '10px',
-                                                                        fontWeight: 700,
+                                                                        padding: 'var(--space-1) var(--space-3)',
+                                                                        borderRadius: 'var(--radius-1)',
+                                                                        fontSize: 'var(--text-1)',
+                                                                        fontWeight: 'var(--weight-bold)',
                                                                         textTransform: 'uppercase',
                                                                         border: '1px solid var(--warning-border)'
                                                                     }}>
@@ -1151,13 +1151,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 )}
                                                             </div>
                                                             <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                                                <div style={{ fontSize: '14px', fontWeight: 600 }}>{usagePercent}%</div>
-                                                                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                                                <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{usagePercent}%</div>
+                                                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
                                                                     {formatBytes(pool.used_bytes)} / {formatBytes(pool.total_bytes)}
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                        <div style={{ height: '6px', background: 'var(--surface-hover)', borderRadius: '4px', overflow: 'hidden', marginBottom: '12px' }}>
+                                                        <div style={{ height: '6px', background: 'var(--surface-hover)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-5)' }}>
                                                             <motion.div
                                                                 initial={{ width: 0 }}
                                                                 animate={{ width: `${usagePercent}%` }}
@@ -1165,7 +1165,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 style={{
                                                                     height: '100%',
                                                                     background: usagePercent > 90 ? 'var(--danger-solid)' : usagePercent > 70 ? 'var(--warning-solid)' : 'var(--accent-primary)',
-                                                                    borderRadius: '4px'
+                                                                    borderRadius: 'var(--radius-1)'
                                                                 }}
                                                             />
                                                         </div>
@@ -1174,34 +1174,34 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             <div style={{
                                                                 display: 'grid',
                                                                 gridTemplateColumns: 'repeat(2, 1fr)',
-                                                                gap: '8px',
+                                                                gap: 'var(--space-4)',
                                                                 background: 'var(--surface-color)',
-                                                                padding: '8px',
-                                                                borderRadius: '8px',
+                                                                padding: 'var(--space-4)',
+                                                                borderRadius: 'var(--radius-2)',
                                                                 border: '1px solid var(--border-color)'
                                                             }}>
                                                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqRead')}</span>
-                                                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                                                        {perf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: '10px', fontWeight: 400 }}>MiB/s</span>
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqRead')}</span>
+                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
+                                                                        {perf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
                                                                     </span>
                                                                 </div>
                                                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqWrite')}</span>
-                                                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                                                        {perf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: '10px', fontWeight: 400 }}>MiB/s</span>
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.seqWrite')}</span>
+                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
+                                                                        {perf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
                                                                     </span>
                                                                 </div>
                                                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.randomIops')}</span>
-                                                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                                                        {Math.round(perf.rand_read_iops)} <span style={{ fontSize: '10px', fontWeight: 400 }}>IOPS</span>
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.randomIops')}</span>
+                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
+                                                                        {Math.round(perf.rand_read_iops)} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>IOPS</span>
                                                                     </span>
                                                                 </div>
                                                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.latency')}</span>
-                                                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                                                        {perf.latency_us} <span style={{ fontSize: '10px', fontWeight: 400 }}>μs</span>
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('dashboard.storagePool.latency')}</span>
+                                                                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
+                                                                        {perf.latency_us} <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-normal)' }}>μs</span>
                                                                     </span>
                                                                 </div>
                                                             </div>
@@ -1218,11 +1218,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         {groupElements}
                                         {fuseMetrics?.fusePerf && (
                                             <div style={{
-                                                marginTop: '24px',
-                                                padding: '16px',
-                                                paddingTop: '32px',
+                                                marginTop: 'var(--space-8)',
+                                                padding: 'var(--space-6)',
+                                                paddingTop: 'var(--space-9)',
                                                 background: 'var(--info-soft)',
-                                                borderRadius: '12px',
+                                                borderRadius: 'var(--radius-3)',
                                                 border: '1px solid var(--info-border)',
                                                 position: 'relative',
                                                 overflow: 'hidden'
@@ -1231,38 +1231,38 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     position: 'absolute',
                                                     top: 0,
                                                     left: 0,
-                                                    padding: '4px 12px',
+                                                    padding: 'var(--space-2) var(--space-5)',
                                                     background: 'var(--accent-primary)',
                                                     color: 'var(--text-on-accent)',
-                                                    fontSize: '10px',
-                                                    fontWeight: 700,
+                                                    fontSize: 'var(--text-1)',
+                                                    fontWeight: 'var(--weight-bold)',
                                                     textTransform: 'uppercase',
                                                     borderBottomRightRadius: '8px',
                                                     display: 'flex',
                                                     alignItems: 'center',
-                                                    gap: '6px'
+                                                    gap: 'var(--space-3)'
                                                 }}>
                                                     <Activity size={12} />
                                                     {t('dashboard.storagePool.fusePerformance')}
                                                 </div>
 
-                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-6)' }}>
                                                     <div>
-                                                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('dashboard.storagePool.seqRead')}</div>
-                                                        <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                                            {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 400 }}>MiB/s</span>
+                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('dashboard.storagePool.seqRead')}</div>
+                                                        <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
+                                                            {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                             <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadRead.toFixed(1)}%
                                                         </div>
                                                     </div>
                                                     <div>
-                                                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('dashboard.storagePool.seqWrite')}</div>
-                                                        <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                                                            {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 400 }}>MiB/s</span>
+                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('dashboard.storagePool.seqWrite')}</div>
+                                                        <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
+                                                            {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)' }}>MiB/s</span>
                                                         </div>
-                                                        <div style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--danger)', marginTop: 'var(--space-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                             <Zap size={10} style={{ transform: 'rotate(180deg)', color: 'var(--danger)' }} />
                                                             {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadWrite.toFixed(1)}%
                                                         </div>
@@ -1270,16 +1270,16 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
 
                                                 <div style={{
-                                                    marginTop: '12px',
-                                                    paddingTop: '12px',
+                                                    marginTop: 'var(--space-5)',
+                                                    paddingTop: 'var(--space-5)',
                                                     borderTop: '1px solid var(--border-color)',
-                                                    fontSize: '12px',
+                                                    fontSize: 'var(--text-2)',
                                                     color: 'var(--text-muted)',
                                                     display: 'flex',
                                                     justifyContent: 'space-between'
                                                 }}>
                                                     <span>{t('dashboard.storagePool.rawPerformance')}</span>
-                                                    <span style={{ fontWeight: 600 }}>{fuseMetrics.rawMaxRead.toFixed(1)} / {fuseMetrics.rawMaxWrite.toFixed(1)} MiB/s</span>
+                                                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{fuseMetrics.rawMaxRead.toFixed(1)} / {fuseMetrics.rawMaxWrite.toFixed(1)} MiB/s</span>
                                                 </div>
                                             </div>
                                         )}
@@ -1299,17 +1299,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     />
 
                     {isAdmin && (
-                        <div className="glass" style={{ padding: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                                <h3 style={{ fontSize: '16px', fontWeight: 600 }}>{t('dashboard.queueMonitor.title')}</h3>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <div className="glass" style={{ padding: 'var(--space-8)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
+                                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.queueMonitor.title')}</h3>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                     {queueStatus?.chat_priority_active && (
-                                        <span style={{ fontSize: '12px', background: 'rgba(168, 85, 247, 0.25)', color: '#d8b4fe', padding: '2px 8px', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <span style={{ fontSize: 'var(--text-2)', background: 'rgba(168, 85, 247, 0.25)', color: '#d8b4fe', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             <Zap size={11} />
                                             {t('dashboard.queueMonitor.chatPriority')}
                                         </span>
                                     )}
-                                    <span style={{ fontSize: '12px', background: 'var(--accent-primary)', color: 'var(--text-on-accent)', padding: '2px 8px', borderRadius: '8px' }}>
+                                    <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-primary)', color: 'var(--text-on-accent)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)' }}>
                                         {t('dashboard.queueMonitor.activeCount', {
                                             count: (queueStatus?.queues || []).reduce((sum, q) => sum + q.pending + q.deferred + q.running, 0),
                                         })}
@@ -1318,11 +1318,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             </div>
 
                             {(queueStatus?.queues?.length || 0) === 0 ? (
-                                <p style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}>
+                                <p style={{ textAlign: 'center', padding: 'var(--space-7)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                                     {t('dashboard.queueMonitor.noTasks')}
                                 </p>
                             ) : (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', alignItems: 'start' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 'var(--space-5)', alignItems: 'start' }}>
                                     {(queueStatus?.queues || []).map((q) => {
                                         const key = q.queue.replace(/^tasks:/, '');
                                         const running = (queueStatus?.running || []).filter((task) => task.queue === q.queue);
@@ -1350,20 +1350,20 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                             <div
                                                 key={q.queue}
                                                 style={{
-                                                    padding: '12px',
+                                                    padding: 'var(--space-5)',
                                                     background: state === 'running' ? 'rgba(74, 222, 128, 0.04)' : 'var(--surface-color)',
                                                     border: `1px solid ${state === 'running' ? 'rgba(74, 222, 128, 0.35)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
-                                                    borderRadius: '12px',
+                                                    borderRadius: 'var(--radius-3)',
                                                     display: 'flex',
                                                     flexDirection: 'column',
-                                                    gap: '8px',
+                                                    gap: 'var(--space-4)',
                                                 }}
                                             >
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <div style={{ fontSize: '14px', fontWeight: 700 }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
                                                         {t(`dashboard.queueMonitor.queueNames.${key}`, key)}
                                                     </div>
-                                                    <span style={{ fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px', color: stateColor, fontWeight: 600 }}>
+                                                    <span style={{ fontSize: 'var(--text-1)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: stateColor, fontWeight: 'var(--weight-semibold)' }}>
                                                         <span style={{
                                                             width: '6px', height: '6px', borderRadius: '50%', background: stateColor,
                                                             animation: state === 'running' ? 'pulse 1.5s infinite' : undefined,
@@ -1374,11 +1374,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
 
                                                 {mySlots.length > 0 && (
-                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                                         {mySlots.map((slot) => (
-                                                            <div key={slot.holder} style={{ fontSize: '10px', color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                            <div key={slot.holder} style={{ fontSize: 'var(--text-1)', color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)', display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
                                                                 <span style={{
-                                                                    padding: '2px 6px', borderRadius: '8px', fontWeight: 600,
+                                                                    padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-2)', fontWeight: 'var(--weight-semibold)',
                                                                     background: slot.yielded ? 'var(--warning-soft)' : 'rgba(74, 222, 128, 0.15)',
                                                                     color: slot.yielded ? 'var(--warning)' : 'var(--success)',
                                                                 }}>
@@ -1390,21 +1390,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     </div>
                                                 )}
 
-                                                <div style={{ display: 'flex', gap: '8px', fontSize: '12px', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{q.pending + q.deferred}</span></span>
-                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: 'var(--success)', fontWeight: 600 }}>{q.running}</span></span>
+                                                <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+                                                    <span>{t('dashboard.queueMonitor.pendingShort')}: <span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{q.pending + q.deferred}</span></span>
+                                                    <span>{t('dashboard.queueMonitor.runningShort')}: <span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{q.running}</span></span>
                                                     {(q.waiting || 0) > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: 'var(--info)', fontWeight: 600 }}>{q.waiting}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.waitingChildren')}: <span style={{ color: 'var(--info)', fontWeight: 'var(--weight-semibold)' }}>{q.waiting}</span></span>
                                                     )}
                                                     {q.failed > 0 && (
-                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: 'var(--danger)', fontWeight: 600 }}>{q.failed}</span></span>
+                                                        <span>{t('dashboard.queueMonitor.failedShort')}: <span style={{ color: 'var(--danger)', fontWeight: 'var(--weight-semibold)' }}>{q.failed}</span></span>
                                                     )}
                                                     {q.oldest_pending_seconds !== null && q.oldest_pending_seconds !== undefined && (q.pending + q.deferred) > 0 && (
                                                         <span>{t('dashboard.queueMonitor.oldestWait')}: {formatQueueDuration(q.oldest_pending_seconds)}</span>
                                                     )}
                                                 </div>
 
-                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto', paddingRight: '2px' }}>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: '220px', overflowY: 'auto', paddingRight: 'var(--space-1)' }}>
                                                     <AnimatePresence initial={false}>
                                                         {running.map((task) => (
                                                             <motion.div
@@ -1413,14 +1413,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0, scale: 0.97 }}
                                                                 animate={{ opacity: 1, scale: 1 }}
                                                                 exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
-                                                                style={{ padding: '6px 8px', background: 'rgba(74, 222, 128, 0.06)', border: '1px solid rgba(74, 222, 128, 0.18)', borderRadius: '8px' }}
+                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'rgba(74, 222, 128, 0.06)', border: '1px solid rgba(74, 222, 128, 0.18)', borderRadius: 'var(--radius-2)' }}
                                                             >
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
                                                                     <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--success-solid)', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '12px', flex: 1 }}>
+                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', flex: 1 }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
-                                                                    <span style={{ fontSize: '10px', color: 'var(--text-muted)', flexShrink: 0 }}>
+                                                                    <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)', flexShrink: 0 }}>
                                                                         {formatQueueDuration(task.running_seconds)}
                                                                         {(task.attempts || 0) > 1 ? ` · ${t('dashboard.queueMonitor.attempt', { count: task.attempts })}` : ''}
                                                                     </span>
@@ -1434,11 +1434,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0 }}
                                                                 animate={{ opacity: 1 }}
                                                                 exit={{ opacity: 0, transition: { duration: 0.15 } }}
-                                                                style={{ padding: '6px 8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: '8px', opacity: 0.7 }}
+                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--surface-color)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', opacity: 0.7 }}
                                                             >
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
                                                                     <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'var(--warning-solid)', flexShrink: 0 }}></span>
-                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                                                                    <span title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>
                                                                         {queueTaskTarget(task.payload)}
                                                                     </span>
                                                                 </div>
@@ -1446,19 +1446,19 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                         ))}
                                                     </AnimatePresence>
                                                     {failed.map((task) => (
-                                                        <div key={task.id} style={{ padding: '6px 8px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: '8px' }}>
-                                                            <div title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: '10px' }}>
+                                                        <div key={task.id} style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-2)' }}>
+                                                            <div title={queueTaskTarget(task.payload)} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)' }}>
                                                                 {queueTaskTarget(task.payload)}
                                                             </div>
                                                             {task.last_error && (
-                                                                <div title={task.last_error} className="ui-text-ellipsis" style={{ fontSize: '10px', color: 'var(--danger)', marginTop: '2px' }}>
+                                                                <div title={task.last_error} className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', color: 'var(--danger)', marginTop: 'var(--space-1)' }}>
                                                                     {task.last_error}
                                                                 </div>
                                                             )}
                                                         </div>
                                                     ))}
                                                     {running.length === 0 && pending.length === 0 && failed.length === 0 && (
-                                                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
+                                                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-4) 0' }}>
                                                             {t('dashboard.queueMonitor.emptyQueue')}
                                                         </div>
                                                     )}
@@ -1472,98 +1472,98 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     )}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
-                    <div className="glass" style={{ padding: '24px' }}>
-                        <h3 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '16px' }}>{t('dashboard.overview.title')}</h3>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>
-                            <div style={{ borderRight: '1px solid var(--border-color)', paddingRight: '12px' }}>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', minWidth: 0 }}>
+                    <div className="glass" style={{ padding: 'var(--space-8)' }}>
+                        <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)' }}>{t('dashboard.overview.title')}</h3>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-6)' }}>
+                            <div style={{ borderRight: '1px solid var(--border-color)', paddingRight: 'var(--space-5)' }}>
+                                <div style={{ marginBottom: 'var(--space-6)' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <Server size={12} /> {t('dashboard.overview.os')}
                                     </div>
-                                    <div style={{ fontSize: '14px', fontWeight: 500, marginTop: '4px' }}>{systemStats?.system.os || '...'}</div>
+                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats?.system.os || '...'}</div>
                                 </div>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <div style={{ marginBottom: 'var(--space-6)' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <Activity size={12} /> {t('dashboard.overview.uptime')}
                                     </div>
-                                    <div style={{ fontSize: '14px', fontWeight: 500, marginTop: '4px' }}>{formatUptime(systemStats?.system.uptime_seconds)}</div>
+                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{formatUptime(systemStats?.system.uptime_seconds)}</div>
                                 </div>
                                 <div>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <HardDrive size={12} /> {t('dashboard.overview.mountPoint')}
                                     </div>
-                                    <div style={{ fontSize: '12px', fontWeight: 500, marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis' }}><code>{systemStats?.config.mount_point || '...'}</code></div>
+                                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)', overflow: 'hidden', textOverflow: 'ellipsis' }}><code>{systemStats?.config.mount_point || '...'}</code></div>
                                 </div>
                             </div>
-                            <div style={{ paddingLeft: '4px' }}>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <div style={{ paddingLeft: 'var(--space-2)' }}>
+                                <div style={{ marginBottom: 'var(--space-6)' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <Cpu size={12} /> {t('dashboard.overview.cpu')}
                                     </div>
-                                    <div style={{ fontSize: '14px', fontWeight: 500, marginTop: '4px', whiteSpace: 'normal', wordBreak: 'break-word' }} title={systemStats?.cpu.model}>
+                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)', whiteSpace: 'normal', wordBreak: 'break-word' }} title={systemStats?.cpu.model}>
                                         {systemStats?.cpu.model || '...'}
                                     </div>
                                 </div>
-                                <div style={{ marginBottom: '16px' }}>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <div style={{ marginBottom: 'var(--space-6)' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <Shield size={12} /> {t('dashboard.overview.ramTotal')}
                                     </div>
-                                    <div style={{ fontSize: '14px', fontWeight: 500, marginTop: '4px' }}>{systemStats ? formatBytes(systemStats.memory.total_bytes) : '...'}</div>
+                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats ? formatBytes(systemStats.memory.total_bytes) : '...'}</div>
                                 </div>
                                 <div>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                         <Database size={12} /> {t('dashboard.overview.coreDb')}
                                     </div>
-                                    <div style={{ fontSize: '14px', fontWeight: 500, marginTop: '4px' }}>{systemStats?.config?.db_type.toUpperCase() || '...'}</div>
+                                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>{systemStats?.config?.db_type.toUpperCase() || '...'}</div>
                                 </div>
                             </div>
                         </div>
-                        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>{t('dashboard.overview.ragModels')}</div>
-                            <div style={{ padding: '8px', background: 'var(--surface-color)', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
-                                <div><span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
-                                <div style={{ marginTop: '4px' }}>{describeRuntime(status?.models?.caption)}</div>
-                                <div style={{ marginTop: '4px' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
-                                <div style={{ marginTop: '4px' }}><span style={{ color: 'var(--success)', fontWeight: 600 }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
-                                <div style={{ marginTop: '4px' }}><span style={{ color: '#fb7185', fontWeight: 600 }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
+                        <div style={{ marginTop: 'var(--space-7)', paddingTop: 'var(--space-6)', borderTop: '1px solid var(--border-color)' }}>
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-4)' }}>{t('dashboard.overview.ragModels')}</div>
+                            <div style={{ padding: 'var(--space-4)', background: 'var(--surface-color)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', fontSize: 'var(--text-2)' }}>
+                                <div><span style={{ color: 'var(--warning)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.chat')}:</span> {describeRuntime(status?.models?.chat)}</div>
+                                <div style={{ marginTop: 'var(--space-2)' }}>{describeRuntime(status?.models?.caption)}</div>
+                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
+                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
+                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: '#fb7185', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
                             </div>
                         </div>
                     </div>
 
                     {showLegacyBenchmarks && (
-                    <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                            <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
+                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <Activity size={16} />
                                 {t('dashboard.benchmarks.title')}
                             </h3>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                 <span style={{
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                     background: 'var(--surface-hover)',
                                     color: 'var(--text-secondary)',
-                                    padding: '2px 8px',
-                                    borderRadius: '8px',
+                                    padding: 'var(--space-1) var(--space-4)',
+                                    borderRadius: 'var(--radius-2)',
                                     border: '1px solid var(--border-color)',
                                 }}>
                                     {startupBenchmarkOverallLabel}
                                 </span>
                                 <span style={{
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                     background: 'var(--accent-primary)',
                                     color: 'var(--text-on-accent)',
-                                    padding: '2px 8px',
-                                    borderRadius: '8px'
+                                    padding: 'var(--space-1) var(--space-4)',
+                                    borderRadius: 'var(--radius-2)'
                                 }}>
                                     {startupBenchmarkCompleted}/{startupBenchmarkItems.length || 0}
                                 </span>
                             </div>
                         </div>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '14px', lineHeight: 1.5 }}>
+                        <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
                             {t('dashboard.benchmarks.subtitle')}
                         </p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                             {startupBenchmarkItems.length > 0 ? startupBenchmarkItems.map((item, idx) => {
                                 const palette = getServicePalette(getBenchmarkState(item));
                                 const benchmarkPerformance = describeBenchmarkPerformance(item);
@@ -1574,28 +1574,28 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         animate={{ opacity: 1, y: 0 }}
                                         transition={{ duration: 0.22, delay: idx * 0.03 }}
                                         style={{
-                                            padding: '12px',
-                                            borderRadius: '12px',
+                                            padding: 'var(--space-5)',
+                                            borderRadius: 'var(--radius-3)',
                                             background: 'var(--surface-color)',
                                             border: `1px solid ${palette.border}`,
                                         }}
                                     >
-                                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
                                             <div style={{ minWidth: 0, flex: 1 }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                                    <span style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.2 }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
+                                                    <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)' }}>
                                                         {describeBenchmarkLabel(item.key)}
                                                     </span>
                                                     {!item.enabled && (
                                                         <span style={{
-                                                            fontSize: '10px',
-                                                            fontWeight: 700,
+                                                            fontSize: 'var(--text-1)',
+                                                            fontWeight: 'var(--weight-bold)',
                                                             letterSpacing: '0.04em',
                                                             color: 'var(--text-secondary)',
                                                             background: 'var(--surface-active)',
                                                             border: '1px solid var(--border-strong)',
-                                                            borderRadius: '999px',
-                                                            padding: '2px 6px',
+                                                            borderRadius: 'var(--radius-pill)',
+                                                            padding: 'var(--space-1) var(--space-3)',
                                                         }}>
                                                             {t('dashboard.benchmarks.disabled')}
                                                         </span>
@@ -1603,10 +1603,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
                                                 {item.detail && (
                                                     <div style={{
-                                                        fontSize: '12px',
+                                                        fontSize: 'var(--text-2)',
                                                         color: 'var(--text-muted)',
-                                                        marginTop: '4px',
-                                                        lineHeight: 1.5,
+                                                        marginTop: 'var(--space-2)',
+                                                        lineHeight: 'var(--leading-normal)',
                                                         wordBreak: 'break-word',
                                                     }}>
                                                         {item.detail}
@@ -1614,49 +1614,49 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 )}
                                                 {item.error && (
                                                     <div style={{
-                                                        fontSize: '12px',
+                                                        fontSize: 'var(--text-2)',
                                                         color: 'var(--danger)',
-                                                        marginTop: '4px',
-                                                        lineHeight: 1.5,
+                                                        marginTop: 'var(--space-2)',
+                                                        lineHeight: 'var(--leading-normal)',
                                                         wordBreak: 'break-word',
                                                     }}>
                                                         {item.error}
                                                     </div>
                                                 )}
                                             </div>
-                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px', flexShrink: 0 }}>
+                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 'var(--space-4)', flexShrink: 0 }}>
                                                 <span style={{
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
-                                                    gap: '6px',
-                                                    padding: '4px 8px',
-                                                    borderRadius: '999px',
+                                                    gap: 'var(--space-3)',
+                                                    padding: 'var(--space-2) var(--space-4)',
+                                                    borderRadius: 'var(--radius-pill)',
                                                     background: palette.background,
                                                     border: `1px solid ${palette.border}`,
                                                     color: palette.accent,
-                                                    fontSize: '12px',
-                                                    fontWeight: 700,
+                                                    fontSize: 'var(--text-2)',
+                                                    fontWeight: 'var(--weight-bold)',
                                                     whiteSpace: 'nowrap',
                                                 }}>
                                                     <span style={{
                                                         width: '7px',
                                                         height: '7px',
-                                                        borderRadius: '999px',
+                                                        borderRadius: 'var(--radius-pill)',
                                                         background: palette.accent,
                                                     }} />
                                                     {describeBenchmarkStatus(item)}
                                                 </span>
-                                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                                <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                                     {typeof item.duration_ms === 'number' && (
                                                         <span style={{
-                                                            fontSize: '10px',
-                                                            fontWeight: 700,
+                                                            fontSize: 'var(--text-1)',
+                                                            fontWeight: 'var(--weight-bold)',
                                                             letterSpacing: '0.04em',
                                                             color: 'var(--text-secondary)',
                                                             background: 'var(--surface-hover)',
                                                             border: '1px solid var(--border-color)',
-                                                            borderRadius: '999px',
-                                                            padding: '4px 8px',
+                                                            borderRadius: 'var(--radius-pill)',
+                                                            padding: 'var(--space-2) var(--space-4)',
                                                             whiteSpace: 'nowrap',
                                                         }}>
                                                             {formatBenchmarkDuration(item.duration_ms)}
@@ -1664,14 +1664,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     )}
                                                     {typeof item.metric_value === 'number' && item.metric_label && (
                                                         <span style={{
-                                                            fontSize: '10px',
-                                                            fontWeight: 700,
+                                                            fontSize: 'var(--text-1)',
+                                                            fontWeight: 'var(--weight-bold)',
                                                             letterSpacing: '0.04em',
                                                             color: 'var(--text-secondary)',
                                                             background: 'var(--surface-hover)',
                                                             border: '1px solid var(--border-color)',
-                                                            borderRadius: '999px',
-                                                            padding: '4px 8px',
+                                                            borderRadius: 'var(--radius-pill)',
+                                                            padding: 'var(--space-2) var(--space-4)',
                                                             whiteSpace: 'nowrap',
                                                         }}>
                                                             {item.metric_value.toFixed(1)} {item.metric_label}
@@ -1682,12 +1682,12 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                     <div style={{
                                                         display: 'flex',
                                                         justifyContent: 'flex-end',
-                                                        marginTop: '8px',
+                                                        marginTop: 'var(--space-4)',
                                                     }}>
                                                         <div style={{
                                                             display: 'grid',
                                                             gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                                            gap: '4px',
+                                                            gap: 'var(--space-2)',
                                                             width: '160px',
                                                         }}>
                                                             {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
@@ -1699,9 +1699,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                         style={{
                                                                             height: '8px',
                                                                             borderRadius: tierIdx === 0
-                                                                                ? '999px 0 0 999px'
+                                                                                ? 'var(--radius-pill) 0 0 var(--radius-pill)'
                                                                                 : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
-                                                                                    ? '0 999px 999px 0'
+                                                                                    ? '0 var(--radius-pill) var(--radius-pill) 0'
                                                                                     : '0',
                                                                             background: active
                                                                                 ? color
@@ -1721,40 +1721,40 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                     </motion.div>
                                 );
                             }) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.benchmarks.empty')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.benchmarks.empty')}</p>
                             )}
                         </div>
                     </div>
                     )}
 
-                    <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <Globe size={16} />
                                 {t('dashboard.published.title')}
                             </h3>
                             <span style={{
-                                fontSize: '12px',
+                                fontSize: 'var(--text-2)',
                                 background: 'var(--accent-primary)',
                                 color: 'var(--text-on-accent)',
-                                padding: '2px 8px',
-                                borderRadius: '8px'
+                                padding: 'var(--space-1) var(--space-4)',
+                                borderRadius: 'var(--radius-2)'
                             }}>
                                 {t('dashboard.published.count', { count: publishedPages.length })}
                             </span>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto', paddingRight: '4px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
                             {config?.allow_publishing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.published.disabled', 'Publishing is disabled')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.disabled', 'Publishing is disabled')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesLoading && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.published.loading')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.loading')}</p>
                             )}
                             {config?.allow_publishing !== false && !publishedPagesLoading && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.published.empty')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.published.empty')}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPagesError && publishedPages.length === 0 && (
-                                <p style={{ color: 'var(--danger)', fontSize: '12px' }}>{publishedPagesError}</p>
+                                <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{publishedPagesError}</p>
                             )}
                             {config?.allow_publishing !== false && publishedPages.map((p) => {
                                 const url = `/pages/${p.slug}`;
@@ -1763,25 +1763,25 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         display: 'grid',
                                         gridTemplateColumns: '1fr auto',
                                         alignItems: 'center',
-                                        padding: '8px 12px',
-                                        borderRadius: '8px',
+                                        padding: 'var(--space-4) var(--space-5)',
+                                        borderRadius: 'var(--radius-2)',
                                         background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
-                                        gap: '8px'
+                                        gap: 'var(--space-4)'
                                     }}>
                                         <div style={{ minWidth: 0 }}>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: '"JetBrains Mono", monospace' }}>
                                                 {(p.slug || '').substring(0, 10).toUpperCase()}
                                             </div>
                                             {(p.has_password || p.expires_at) && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
                                                     {p.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {p.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 4px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
                                                             <Calendar size={10} />
                                                             {new Date(p.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1789,7 +1789,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                             <a
                                                 href={url}
                                                 target="_blank"
@@ -1820,34 +1820,34 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <Globe size={16} />
                                 {t('dashboard.shares.title', 'Shared Links')}
                             </h3>
                             <span style={{
-                                fontSize: '12px',
+                                fontSize: 'var(--text-2)',
                                 background: 'var(--accent-primary)',
                                 color: 'var(--text-on-accent)',
-                                padding: '2px 8px',
-                                borderRadius: '8px'
+                                padding: 'var(--space-1) var(--space-4)',
+                                borderRadius: 'var(--radius-2)'
                             }}>
                                 {t('dashboard.shares.count', { count: shares.length })}
                             </span>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto', paddingRight: '4px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '300px', overflowY: 'auto', paddingRight: 'var(--space-2)' }}>
                             {config?.allow_sharing === false && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.shares.disabled', 'Sharing is disabled')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.disabled', 'Sharing is disabled')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.shares.loading', 'Loading...')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.loading', 'Loading...')}</p>
                             )}
                             {config?.allow_sharing !== false && !sharesLoading && shares.length === 0 && (
-                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.shares.empty', 'No shared links')}</p>
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.shares.empty', 'No shared links')}</p>
                             )}
                             {config?.allow_sharing !== false && sharesError && shares.length === 0 && (
-                                <p style={{ color: 'var(--danger)', fontSize: '12px' }}>{sharesError}</p>
+                                <p style={{ color: 'var(--danger)', fontSize: 'var(--text-2)' }}>{sharesError}</p>
                             )}
                             {config?.allow_sharing !== false && shares.map((s) => {
                                 const shortToken = (s.token || '').substring(0, 10).toUpperCase();
@@ -1856,28 +1856,28 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         display: 'grid',
                                         gridTemplateColumns: '1fr auto',
                                         alignItems: 'center',
-                                        padding: '8px 12px',
-                                        borderRadius: '8px',
+                                        padding: 'var(--space-4) var(--space-5)',
+                                        borderRadius: 'var(--radius-2)',
                                         background: 'var(--surface-color)',
                                         border: '1px solid var(--border-color)',
-                                        gap: '8px'
+                                        gap: 'var(--space-4)'
                                     }}>
                                         <div style={{ minWidth: 0 }}>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700, fontFamily: '"JetBrains Mono", monospace' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: '"JetBrains Mono", monospace' }}>
                                                 {shortToken}
                                             </div>
-                                            <div className="ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                            <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
                                                 {s.inode_name || `inode:${s.inode_id}`}
                                             </div>
                                             {(s.has_password || s.expires_at) && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
                                                     {s.has_password && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', borderRadius: '4px', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--accent-soft)', color: 'var(--accent-primary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
                                                             <LockIcon size={10} />
                                                         </span>
                                                     )}
                                                     {s.expires_at && (
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 4px', borderRadius: '4px', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: '10px', fontWeight: 700 }}>
+                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--surface-active)', color: 'var(--text-secondary)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
                                                             <Calendar size={10} />
                                                             {new Date(s.expires_at * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                                         </span>
@@ -1885,7 +1885,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                             <a
                                                 href={`/share/${s.token}`}
                                                 target="_blank"
@@ -1916,21 +1916,21 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    <div className="glass" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                    <div className="glass" style={{ padding: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--space-5)' }}>
                             <div>
-                                <h3 style={{ fontSize: '16px', fontWeight: 600 }}>{t('dashboard.services.title')}</h3>
+                                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.services.title')}</h3>
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                             {renderTopologyNode(serviceTopologyRoot, 0)}
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div style={{ padding: '0 0 24px 0' }}>
+            <div style={{ padding: '0 0 var(--space-8) 0' }}>
                 <StorageTreemap data={diskUsage} />
             </div>
 

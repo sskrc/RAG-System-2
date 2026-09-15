@@ -165,31 +165,31 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     if (isMbox && (selectedIndex === null || !email)) {
         return (
             <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-                <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+                <div style={{ maxWidth: '900px', margin: '0 auto', padding: 'var(--space-7)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <Mail size={18} />
-                        <span style={{ fontWeight: 600 }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
+                        <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                             {t('preview.email.messageCount', '{{count}} 件のメッセージ', { count: mailboxItems?.length || 0 })}
                         </span>
                     </div>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
                                 className="ui-dark-hover-soft"
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
-                                style={{ padding: '12px 16px', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}
+                                style={{ padding: 'var(--space-5) var(--space-6)', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}
                             >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
-                                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, color: '#fff' }}>{item.subject}</span>
-                                    {item.date && <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>{new Date(item.date).toLocaleString()}</span>}
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-5)' }}>
+                                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', color: '#fff' }}>{item.subject}</span>
+                                    {item.date && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>{new Date(item.date).toLocaleString()}</span>}
                                 </div>
-                                <div style={{ color: 'var(--text-muted)', fontSize: '14px', marginTop: '2px' }}>{item.from}</div>
+                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-1)' }}>{item.from}</div>
                             </div>
                         ))}
                         {(mailboxItems || []).length === 0 && (
-                            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
                                 {t('preview.email.emptyMailbox', 'メッセージが見つかりませんでした')}
                             </div>
                         )}
@@ -206,7 +206,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     }
 
     const headerRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: '8px', fontSize: '14px', lineHeight: 1.5 }}>
+        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
             <span style={{ color: 'var(--text-muted)', width: '64px', flexShrink: 0 }}>{label}</span>
             <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{content}</span>
         </div>
@@ -214,17 +214,17 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, padding: compact ? '12px' : '16px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', padding: 0, marginBottom: '8px', fontSize: '14px' }}
+                        style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', padding: 0, marginBottom: 'var(--space-4)', fontSize: 'var(--text-3)' }}
                     >
                         <ChevronLeft size={14} />
                         {t('preview.email.backToList', 'メッセージ一覧へ戻る')}
                     </button>
                 )}
-                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '16px' : '20px', color: '#fff' }}>
+                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', color: '#fff' }}>
                     {email.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
                 {headerRow(t('preview.email.from', '差出人'), addressToString(email.from))}
@@ -232,13 +232,13 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                 {headerRow(t('preview.email.cc', 'CC'), addressListToString(email.cc))}
                 {headerRow(t('preview.email.date', '日時'), email.date ? new Date(email.date).toLocaleString() : null)}
                 {email.attachments.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
                         {email.attachments.map((attachment, index) => (
                             <a
                                 key={index}
                                 href={attachmentUrl(attachment)}
                                 download={attachment.filename || `attachment-${index}`}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '16px', padding: '4px 12px', color: '#ddd', fontSize: '12px', textDecoration: 'none' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none' }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.filename || `attachment-${index}`}
@@ -257,7 +257,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
                     />
                 ) : (
-                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: '24px', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: '14px', lineHeight: 1.5, fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
                         {email.text || t('preview.email.emptyBody', '(本文なし)')}
                     </pre>
                 )}

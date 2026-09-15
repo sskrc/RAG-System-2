@@ -173,27 +173,27 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e2e', overflowY: 'auto' }}>
-            <div style={{ width: '100%', maxWidth: compact ? '100%' : '520px', padding: compact ? '12px' : '32px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                    <div style={{ width: '64px', height: '64px', borderRadius: '12px', background: 'linear-gradient(135deg, #7c3aed, #db2777)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <div style={{ width: '100%', maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+                    <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-3)', background: 'linear-gradient(135deg, #7c3aed, #db2777)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <Music2 size={28} color="#fff" />
                     </div>
                     <div style={{ minWidth: 0 }}>
-                        <div className="ui-text-ellipsis" style={{ color: '#fff', fontWeight: 600, fontSize: '16px' }}>{title}</div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
+                        <div className="ui-text-ellipsis" style={{ color: '#fff', fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-4)' }}>{title}</div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-2)' }}>
                             {[meta?.type_long || meta?.type, meta?.tracker, meta?.artist].filter(Boolean).join(' · ') || t('preview.tracker.moduleFile', 'トラッカーモジュール')}
                         </div>
                     </div>
                 </div>
 
                 {loading ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)', padding: '20px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', padding: 'var(--space-7)' }}>
                         <Loader2 size={20} className="animate-spin" />
                         <span>{t('preview.loadingPreview')}</span>
                     </div>
                 ) : (
                     <>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             <input
                                 type="range"
                                 min={0}
@@ -206,7 +206,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                 style={{ width: '100%' }}
                                 disabled={!started}
                             />
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                                 <span>{formatMediaTime(position)}</span>
                                 {patternPos && (
                                     <span>
@@ -217,7 +217,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                             </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', justifyContent: 'center' }}>
                             <button
                                 onClick={handleStop}
                                 disabled={!started}
@@ -229,9 +229,9 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                                 onClick={handlePlayPause}
                                 style={{ background: 'var(--accent-primary)', border: 'none', borderRadius: '50%', width: '56px', height: '56px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', cursor: 'pointer' }}
                             >
-                                {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: '2px' }} />}
+                                {playing ? <Pause size={24} /> : <Play size={24} style={{ marginLeft: 'var(--space-1)' }} />}
                             </button>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                 <button
                                     onClick={() => applyVolume(volume, !muted)}
                                     style={{ background: 'transparent', border: 'none', color: '#ccc', cursor: 'pointer', display: 'flex' }}
@@ -251,11 +251,11 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                         </div>
 
                         {!compact && meta?.message?.trim() && (
-                            <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '12px', maxHeight: '180px', overflowY: 'auto' }}>
-                                <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-2)', padding: 'var(--space-5)', maxHeight: '180px', overflowY: 'auto' }}>
+                                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginBottom: 'var(--space-4)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     {t('preview.tracker.songMessage', 'ソングメッセージ')}
                                 </div>
-                                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#bbb', fontSize: '12px', fontFamily: 'var(--font-mono)' }}>{meta.message}</pre>
+                                <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#bbb', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>{meta.message}</pre>
                             </div>
                         )}
                     </>

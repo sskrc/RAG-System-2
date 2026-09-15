@@ -1262,30 +1262,30 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     if (compact) {
         return (
             <div style={{
-                width: '100%', padding: '20px',
-                background: '#0d0d14', borderRadius: '12px',
+                width: '100%', padding: 'var(--space-7)',
+                background: '#0d0d14', borderRadius: 'var(--radius-3)',
                 border: '1px solid rgba(255,255,255,0.08)',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px',
+                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)',
             }}>
                 {/* Icon + Filename */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Music size={20} color="var(--accent-primary)" />
                     <span className="ui-text-ellipsis" style={{
-                        fontSize: '14px',
- fontWeight: 700,
+                        fontSize: 'var(--text-3)',
+ fontWeight: 'var(--weight-bold)',
  color: '#e2e8f0',
                         maxWidth: '180px',
 }}>{filename}</span>
                 </div>
 
                 {loadError ? (
-                    <div style={{ color: '#fca5a5', fontSize: 12, lineHeight: 1.5, textAlign: 'center', padding: '8px 0' }}>
+                    <div style={{ color: '#fca5a5', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', textAlign: 'center', padding: 'var(--space-4) 0' }}>
                         {t('preview.audio.scorePlaybackFailed')}: {loadError}
                     </div>
                 ) : loading ? (
                     <div style={{
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px',
-                        padding: '8px 0',
+                        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
+                        padding: 'var(--space-4) 0',
                     }}>
                         <div style={{
                             width: 24, height: 24,
@@ -1295,12 +1295,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             animation: 'spin 0.8s linear infinite',
                         }} />
                         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-                        <div style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', letterSpacing: '0.05em' }}>{t('preview.audio.bootingSynth')}</div>
+                        <div style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: '#94a3b8', letterSpacing: '0.05em' }}>{t('preview.audio.bootingSynth')}</div>
                     </div>
                 ) : (
                     <>
                         {/* Controls row */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                             <PlaybackToggleButton
                                 isPlaying={isPlaying}
                                 onClick={togglePlay}
@@ -1319,18 +1319,18 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Timer */}
                         <div ref={timerRef} style={{
-                            fontSize: '14px', fontWeight: 700, fontFamily: 'monospace',
+                            fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
                             color: 'var(--accent-primary)',
                         }}>0:00 / 0:00</div>
 
                         {/* BPM + Volume */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                             <div style={{ position: 'relative' }}>
                                 <div
                                     onClick={handleBpmClick}
                                     style={{
-                                        fontSize: 10, fontWeight: 700, fontFamily: 'monospace',
-                                        color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 4,
+                                        fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
+                                        color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                         cursor: 'pointer'
                                     }}
                                 >
@@ -1345,12 +1345,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         />
                                         <div className="glass" style={{
                                             position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
-                                            padding: '12px', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                            gap: 8, minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
+                                            padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
+                                            gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
                                             background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
-                                            boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: '12px'
+                                            boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: 'var(--radius-3)'
                                         }}>
-                                            <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
+                                            <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
                                             <input
                                                 type="text"
                                                 value={bpmInput}
@@ -1366,14 +1366,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                 style={{
                                                     background: 'rgba(0,0,0,0.3)',
                                                     border: '1px solid rgba(255,255,255,0.1)',
-                                                    borderRadius: '4px',
+                                                    borderRadius: 'var(--radius-1)',
                                                     color: '#fbbf24',
-                                                    fontSize: '16px',
-                                                    fontWeight: '700',
+                                                    fontSize: 'var(--text-4)',
+                                                    fontWeight: 'var(--weight-bold)',
                                                     fontFamily: 'monospace',
                                                     width: '70px',
                                                     textAlign: 'center',
-                                                    padding: '6px',
+                                                    padding: 'var(--space-3)',
                                                     // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
                                                     outline: 'none'
                                                 }}
@@ -1382,7 +1382,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     </>
                                 )}
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                 <Volume2 size={13} color="#94a3b8" />
                                 <input type="range" min="0" max="1" step="0.01" value={volume}
                                     onChange={e => setVolume(parseFloat(e.target.value))}
@@ -1394,10 +1394,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Progress bar */}
                         <div style={{
-                            width: '100%', height: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 4,
+                            width: '100%', height: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 'var(--radius-1)',
                         }}>
                             <div ref={progressRef} style={{
-                                width: '0%', height: '100%', borderRadius: 4,
+                                width: '0%', height: '100%', borderRadius: 'var(--radius-1)',
                                 background: 'var(--accent-primary)',
                             }} />
                         </div>
@@ -1414,7 +1414,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         <div style={{
             width: '100%', height: '100%', minHeight: '400px',
             display: 'flex', flexDirection: 'column',
-            background: '#0d0d14', borderRadius: '16px',
+            background: '#0d0d14', borderRadius: 'var(--radius-4)',
             overflow: 'hidden',
             border: '1px solid rgba(255,255,255,0.08)',
             boxShadow: '0 25px 60px rgba(0,0,0,0.7)',
@@ -1435,25 +1435,25 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
             {/* ── TRANSPORT BAR ── */}
             <div style={{
-                padding: '8px 16px',
+                padding: 'var(--space-4) var(--space-6)',
                 background: '#1a1a24',
                 borderBottom: '1px solid rgba(255,255,255,0.05)',
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px',
+                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-5)',
                 zIndex: 50,
             }}>
                 {/* Title */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 0 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flex: '1 0 auto' }}>
                     <Music size={16} color="var(--accent-primary)" style={{ opacity: 0.8 }} />
                     <span className="ui-text-ellipsis" style={{
-                        fontSize: '14px',
- fontWeight: 700,
+                        fontSize: 'var(--text-3)',
+ fontWeight: 'var(--weight-bold)',
  color: '#e2e8f0',
  maxWidth: '160px',
 }}>{filename}</span>
                 </div>
 
                 {/* Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                     <PlaybackToggleButton
                         isPlaying={isPlaying}
                         onClick={togglePlay}
@@ -1471,8 +1471,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                     {/* Timer */}
                     <div ref={timerRef} style={{
-                        background: 'rgba(0,0,0,0.3)', padding: '4px 8px', borderRadius: 4,
-                        fontSize: 12, fontWeight: 700, fontFamily: 'monospace',
+                        background: 'rgba(0,0,0,0.3)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                        fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
                         color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.05)',
                         minWidth: 120, textAlign: 'center',
                     }}>0:00 / 0:00</div>
@@ -1482,10 +1482,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         <div
                             onClick={handleBpmClick}
                             style={{
-                                background: 'rgba(255,165,0,0.1)', padding: '4px 8px', borderRadius: 4,
-                                fontSize: 10, fontWeight: 700, fontFamily: 'monospace',
+                                background: 'rgba(255,165,0,0.1)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                                fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
                                 color: '#fbbf24', border: '1px solid rgba(251,191,36,0.2)',
-                                display: 'flex', alignItems: 'center', gap: 4,
+                                display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                 cursor: 'pointer'
                             }}
                         >
@@ -1500,12 +1500,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 />
                                 <div className="glass" style={{
                                     position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
-                                    padding: '12px', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                    gap: 8, minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
+                                    padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
+                                    gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
                                     background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
-                                    boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: '12px'
+                                    boxShadow: '0 8px 32px rgba(0,0,0,0.5)', borderRadius: 'var(--radius-3)'
                                 }}>
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
+                                    <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>{t('preview.audio.setTempo')}</span>
                                     <input
                                         type="text"
                                         value={bpmInput}
@@ -1521,14 +1521,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         style={{
                                             background: 'rgba(0,0,0,0.3)',
                                             border: '1px solid rgba(255,255,255,0.1)',
-                                            borderRadius: '4px',
+                                            borderRadius: 'var(--radius-1)',
                                             color: '#fbbf24',
-                                            fontSize: '16px',
-                                            fontWeight: '700',
+                                            fontSize: 'var(--text-4)',
+                                            fontWeight: 'var(--weight-bold)',
                                             fontFamily: 'monospace',
                                             width: '70px',
                                             textAlign: 'center',
-                                            padding: '6px',
+                                            padding: 'var(--space-3)',
                                             // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
                                             outline: 'none'
                                         }}
@@ -1539,7 +1539,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     </div>
 
                     {/* Volume */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: 140, marginLeft: 'auto' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', width: 140, marginLeft: 'auto' }}>
                         <Volume2 size={14} color="#94a3b8" style={{ flexShrink: 0 }} />
                         <input type="range" min="0" max="1" step="0.01" value={volume}
                             onChange={e => setVolume(parseFloat(e.target.value))}
@@ -1568,7 +1568,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             background: k.black ? '#0a0a0f' : '#cbd5e1',
                             borderBottom: '1px solid rgba(0,0,0,0.08)',
                             display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                            paddingRight: 4, fontSize: 10, fontWeight: 700,
+                            paddingRight: 'var(--space-2)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                             color: k.black ? '#475569' : '#1e293b',
                         }}>
                             {!k.black && k.label.startsWith('C') ? k.label : ''}
@@ -1651,10 +1651,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
                     }}>
                         <div style={{ textAlign: 'center' }}>
-                            <div className="pulse" style={{ color: 'var(--accent-primary)', marginBottom: 8 }}>
+                            <div className="pulse" style={{ color: 'var(--accent-primary)', marginBottom: 'var(--space-4)' }}>
                                 <Music size={28} />
                             </div>
-                            <div style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0', letterSpacing: '0.05em' }}>
+                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: '#e2e8f0', letterSpacing: '0.05em' }}>
                                 {t('preview.audio.bootingMidi')}
                             </div>
                         </div>
@@ -1665,12 +1665,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         position: 'absolute', inset: 0,
                         background: 'rgba(10,10,20,0.92)', backdropFilter: 'blur(10px)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
-                        color: '#fca5a5', padding: 24, textAlign: 'center'
+                        color: '#fca5a5', padding: 'var(--space-8)', textAlign: 'center'
                     }}>
                         <div>
-                            <Music size={28} style={{ marginBottom: 8 }} />
-                            <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{t('preview.audio.scorePlaybackFailed')}</div>
-                            <div style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 460 }}>{loadError}</div>
+                            <Music size={28} style={{ marginBottom: 'var(--space-4)' }} />
+                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-3)' }}>{t('preview.audio.scorePlaybackFailed')}</div>
+                            <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', maxWidth: 460 }}>{loadError}</div>
                         </div>
                     </div>
                 )}
@@ -1700,10 +1700,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     minWidth: 0,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
+                    gap: 'var(--space-4)',
                     overflowX: 'auto',
                     overflowY: 'hidden',
-                    padding: '0 8px 0 16px',
+                    padding: '0 var(--space-4) 0 var(--space-6)',
                     scrollbarWidth: 'thin',
                     scrollbarColor: 'rgba(148,163,184,0.35) transparent',
                 }}>
@@ -1713,11 +1713,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             setEnabledTracks(newSet);
                             enabledTracksRef.current = newSet;
                         }}
-                        style={{ height: 22, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6, opacity: 0.6, cursor: 'pointer', userSelect: 'none' }}
+                        style={{ height: 22, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-3)', opacity: 0.6, cursor: 'pointer', userSelect: 'none' }}
                         title={t('preview.audio.enableAllTracks')}
                     >
                         <Layers size={12} color="var(--accent-primary)" />
-                        <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase' }}>{t('preview.audio.mixed')}</span>
+                        <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase' }}>{t('preview.audio.mixed')}</span>
                     </div>
                     {activeTracks.map((track, displayIndex) => (
                         <div
@@ -1728,9 +1728,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 width: 28,
                                 height: 22,
                                 background: enabledTracks.has(track.id) ? `${channelColor(track.index)}18` : '#222',
-                                borderRadius: 4,
+                                borderRadius: 'var(--radius-1)',
                                 border: enabledTracks.has(track.id) ? `1px solid ${channelColor(track.index)}40` : '1px solid rgba(255,255,255,0.1)',
-                                fontSize: 10, fontWeight: 700,
+                                fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                                 color: enabledTracks.has(track.id) ? channelColor(track.index) : '#666',
                                 cursor: 'pointer',
                                 opacity: enabledTracks.has(track.id) ? 1 : 0.5,
@@ -1760,8 +1760,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     flexShrink: 0,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
-                    padding: '0 16px 0 8px',
+                    gap: 'var(--space-4)',
+                    padding: '0 var(--space-6) 0 var(--space-4)',
                     borderLeft: '1px solid rgba(255,255,255,0.08)',
                     background: 'rgba(8,8,12,0.72)',
                     boxShadow: '-12px 0 18px rgba(0,0,0,0.2)',
@@ -1771,24 +1771,24 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     {/* ── LITE CUSTOMIZATION PANEL ── */}
                     {(userForcedLite || (activeTracks.length > 0 && liteTracks.size > 0)) && (
                         <div style={{
-                            display: 'flex', alignItems: 'center', gap: 12,
+                            display: 'flex', alignItems: 'center', gap: 'var(--space-5)',
                             flexShrink: 0,
                             zIndex: 1002 // Ensure customization panel is above everything else
                         }}>
                         {/* Oscillator Categorized Selection */}
-                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                             <button
                                 onClick={() => setShowWaveSelector(!showWaveSelector)}
                                 style={{
                                     background: 'rgba(255,255,255,0.05)',
                                     color: 'var(--accent-primary)',
                                     border: '1px solid rgba(255,255,255,0.1)',
-                                    borderRadius: '4px',
-                                    fontSize: '10px',
-                                    fontWeight: 700,
-                                    padding: '2px 8px',
+                                    borderRadius: 'var(--radius-1)',
+                                    fontSize: 'var(--text-1)',
+                                    fontWeight: 'var(--weight-bold)',
+                                    padding: 'var(--space-1) var(--space-4)',
                                     cursor: 'pointer',
-                                    display: 'flex', alignItems: 'center', gap: 4,
+                                    display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                     transition: 'all 0.2s',
                                     textTransform: 'uppercase'
                                 }}
@@ -1804,19 +1804,19 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         style={{ position: 'fixed', inset: 0, zIndex: 1003 }}
                                     />
                                     <div style={{
-                                        position: 'absolute', bottom: '100%', right: 0, marginBottom: 8,
+                                        position: 'absolute', bottom: '100%', right: 0, marginBottom: 'var(--space-4)',
                                         background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
-                                        borderRadius: 12, padding: 12, zIndex: 1004,
+                                        borderRadius: 'var(--radius-3)', padding: 'var(--space-5)', zIndex: 1004,
                                         boxShadow: '0 10px 40px rgba(0,0,0,0.6)',
                                         minWidth: 260, backdropFilter: 'blur(20px)'
                                     }}>
-                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--space-6)' }}>
                                             {Object.entries(OSCILLATOR_CATEGORIES).map(([category, types]) => (
-                                                <div key={category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                                    <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent-primary)', opacity: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                                <div key={category} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                                                    <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', opacity: 0.5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                         {category}
                                                     </span>
-                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                                                         {types.map(t => (
                                                             <button
                                                                 key={t}
@@ -1825,10 +1825,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                                     setShowWaveSelector(false);
                                                                 }}
                                                                 style={{
-                                                                    padding: '4px 6px', borderRadius: 4, border: 'none',
+                                                                    padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-1)', border: 'none',
                                                                     background: oscillatorType === t ? 'var(--accent-primary)' : 'rgba(255,255,255,0.03)',
                                                                     color: oscillatorType === t ? '#000' : 'rgba(255,255,255,0.6)',
-                                                                    fontSize: 10, fontWeight: 700, cursor: 'pointer',
+                                                                    fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
                                                                     transition: 'all 0.15s', whiteSpace: 'nowrap'
                                                                 }}
                                                             >
@@ -1846,8 +1846,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Partials Slider */}
                         {!['pwm', 'pulse'].includes(oscillatorType) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingRight: 8, borderRight: '1px solid rgba(255,255,255,0.1)' }}>
-                                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.4 }}>P</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', paddingRight: 'var(--space-4)', borderRight: '1px solid rgba(255,255,255,0.1)' }}>
+                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.4 }}>P</span>
                                 <input
                                     type="range"
                                     min={1}
@@ -1863,7 +1863,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     }}
                                     title={t('preview.audio.partialsValue', { count: partials })}
                                 />
-                                <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent-primary)', width: 12 }}>{partials}</span>
+                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', width: 12 }}>{partials}</span>
                             </div>
                         )}
 
@@ -1878,7 +1878,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         </svg>
 
                         {/* ADSR Controls */}
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
                             {(['attack', 'decay', 'sustain', 'release'] as const).map(param => (
                                 <div key={param} style={{ position: 'relative' }}>
                                     <button
@@ -1887,7 +1887,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             width: 18, height: 18, borderRadius: '50%', border: 'none',
                                             background: editingAdsrParam === param ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
                                             color: editingAdsrParam === param ? '#000' : 'rgba(255,255,255,0.4)',
-                                            fontSize: 10, fontWeight: 700, cursor: 'pointer',
+                                            fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', cursor: 'pointer',
                                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                                             transition: 'all 0.2s'
                                         }}
@@ -1903,14 +1903,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             />
                                             <div style={{
                                                 position: 'absolute', bottom: '100%', left: '50%',
-                                                transform: 'translateX(-50%)', marginBottom: 8,
+                                                transform: 'translateX(-50%)', marginBottom: 'var(--space-4)',
                                                 background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
-                                                borderRadius: 8, padding: '12px 8px', zIndex: 1004,
+                                                borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-4)', zIndex: 1004,
                                                 boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-                                                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
+                                                display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
                                                 backdropFilter: 'blur(20px)'
                                             }}>
-                                                <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
+                                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)', textTransform: 'uppercase' }}>
                                                     {param}
                                                 </span>
                                                 <div style={{ height: 100, width: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1923,7 +1923,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                         onChange={(next) => setAdsr(prev => ({ ...prev, [param]: next }))}
                                                     />
                                                 </div>
-                                                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.9, color: 'var(--accent-primary)' }}>
+                                                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.9, color: 'var(--accent-primary)' }}>
                                                     {adsr[param].toFixed(2)}
                                                 </span>
                                             </div>
@@ -1933,7 +1933,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             ))}
 
                             {/* ADSR Visual Graph */}
-                            <svg width="24" height="20" viewBox="0 0 40 20" style={{ opacity: 0.6, marginLeft: 4 }}>
+                            <svg width="24" height="20" viewBox="0 0 40 20" style={{ opacity: 0.6, marginLeft: 'var(--space-2)' }}>
                                 <path
                                     d={`M 0 20 L ${Math.min(10, adsr.attack * 5)} 0 L ${Math.min(20, 10 + adsr.decay * 5)} ${20 * (1 - adsr.sustain)} L 30 ${20 * (1 - adsr.sustain)} L ${Math.min(40, 30 + adsr.release * 5)} 20`}
                                     fill="none"
@@ -1947,12 +1947,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                     {/* ── LITE MODE SWITCH ── */}
                     {activeTracks.length > 0 && liteTracks.size < activeTracks.length && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                        <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.6, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{t('preview.audio.forceLite')}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
+                        <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.6, textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{t('preview.audio.forceLite')}</span>
                         <div
                             onClick={() => setUserForcedLite(!userForcedLite)}
                             style={{
-                                width: 22, height: 12, borderRadius: 4,
+                                width: 22, height: 12, borderRadius: 'var(--radius-1)',
                                 background: userForcedLite ? 'var(--accent-primary)' : '#333',
                                 position: 'relative', cursor: 'pointer', transition: 'background 0.2s',
                                 border: '1px solid rgba(255,255,255,0.05)'

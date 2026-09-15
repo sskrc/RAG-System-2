@@ -225,15 +225,15 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, pare
                     justifyContent: 'center',
                     color: '#fca5a5',
                     background: 'rgba(0,0,0,0.6)',
-                    fontSize: '12px',
+                    fontSize: 'var(--text-2)',
                     textAlign: 'center',
-                    padding: '12px'
+                    padding: 'var(--space-5)'
                 }}>
                     {renderError}
                 </div>
             )}
             {!compact && (
-                <div style={{ position: 'absolute', bottom: '10px', left: '10px', color: '#fff', fontSize: '12px', pointerEvents: 'none', background: 'rgba(0,0,0,0.5)', padding: '4px 8px', borderRadius: '4px' }}>
+                <div style={{ position: 'absolute', bottom: '10px', left: '10px', color: '#fff', fontSize: 'var(--text-2)', pointerEvents: 'none', background: 'rgba(0,0,0,0.5)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)' }}>
                     {t('preview.x3domHint') || 'Use mouse to rotate/zoom/pan'}
                 </div>
             )}

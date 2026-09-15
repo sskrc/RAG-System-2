@@ -22,7 +22,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '20px'
+                    padding: 'var(--space-7)'
                 }}>
                     <motion.div
                         initial={{ opacity: 0 }}
@@ -49,48 +49,48 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             zIndex: 1,
                             width: '400px',
                             maxWidth: '100%',
-                            padding: '24px',
-                            borderRadius: '16px',
+                            padding: 'var(--space-8)',
+                            borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
                             background: 'var(--panel-bg)',
                             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                             display: 'flex',
                             flexDirection: 'column',
-                            gap: '20px'
+                            gap: 'var(--space-7)'
                         }}
                     >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                             <div style={{
                                 width: '48px',
                                 height: '48px',
-                                borderRadius: '12px',
+                                borderRadius: 'var(--radius-3)',
                                 background: 'rgba(249, 115, 22, 0.2)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                fontSize: '24px'
+                                fontSize: 'var(--text-6)'
                             }}>
                                 ⚠️
                             </div>
-                            <h3 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                            <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', margin: 0 }}>
                                 {t('common.conflict.title')}
                             </h3>
                         </div>
 
-                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5, fontSize: '16px' }}>
+                        <p style={{ color: 'var(--text-secondary)', margin: 0, lineHeight: 'var(--leading-normal)', fontSize: 'var(--text-4)' }}>
                             {t('common.conflict.message', { name: itemName })}
                         </p>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                             <button
                                 className="ui-warning-solid"
                                 onClick={() => onResolve('overwrite')}
                                 style={{
                                     width: '100%',
-                                    padding: '12px',
-                                    borderRadius: '8px',
-                                    fontSize: '16px',
-                                    fontWeight: 600,
+                                    padding: 'var(--space-5)',
+                                    borderRadius: 'var(--radius-2)',
+                                    fontSize: 'var(--text-4)',
+                                    fontWeight: 'var(--weight-semibold)',
                                     boxShadow: '0 4px 12px rgba(249, 115, 22, 0.2)'
                                 }}
                             >
@@ -101,11 +101,11 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                 onClick={() => onResolve('skip')}
                                 style={{
                                     width: '100%',
-                                    padding: '12px',
+                                    padding: 'var(--space-5)',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
-                                    fontSize: '16px',
-                                    fontWeight: 600,
+                                    borderRadius: 'var(--radius-2)',
+                                    fontSize: 'var(--text-4)',
+                                    fontWeight: 'var(--weight-semibold)',
                                 }}
                             >
                                 {t('common.conflict.skip', { defaultValue: 'Skip' })}
@@ -118,12 +118,12 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                 }}
                                 style={{
                                     width: '100%',
-                                    padding: '12px',
+                                    padding: 'var(--space-5)',
                                     background: 'none',
                                     border: 'none',
-                                    borderRadius: '8px',
-                                    fontSize: '14px',
-                                    fontWeight: 500,
+                                    borderRadius: 'var(--radius-2)',
+                                    fontSize: 'var(--text-3)',
+                                    fontWeight: 'var(--weight-medium)',
                                 }}
                             >
                                 {t('common.conflict.cancel')}

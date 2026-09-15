@@ -79,12 +79,12 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
             height: '100%', 
             overflowY: 'auto', 
             background: 'white',
-            borderRadius: '8px',
-            padding: '20px',
+            borderRadius: 'var(--radius-2)',
+            padding: 'var(--space-7)',
             boxSizing: 'border-box'
         }}>
             {!isLoaded && (
-                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '240px', color: error ? '#b91c1c' : '#666', textAlign: 'center', padding: 24 }}>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '240px', color: error ? '#b91c1c' : '#666', textAlign: 'center', padding: 'var(--space-8)' }}>
                     {error ? `楽譜を表示できませんでした: ${error}` : '楽譜を読み込み中...'}
                 </div>
             )}

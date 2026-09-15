@@ -149,7 +149,7 @@ const placeFilterLabels = (place: PhotoPlaceOption) =>
   place.labels && place.labels.length > 0 ? place.labels : [place.label];
 
 const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (
-  <div className="glass" style={{ minHeight: '240px', borderRadius: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '8px' }}>
+  <div className="glass" style={{ minHeight: '240px', borderRadius: 'var(--radius-2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: 'var(--space-4)' }}>
     {icon}
     <div>{label}</div>
   </div>
@@ -537,7 +537,7 @@ const PlacesView: React.FC<{
   };
 
   const errorBanner = error ? (
-    <div style={{ marginBottom: '12px', padding: '12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
+    <div style={{ marginBottom: 'var(--space-5)', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
       {error}
     </div>
   ) : null;
@@ -552,14 +552,14 @@ const PlacesView: React.FC<{
       : selection.label ?? t('photos.places.mapCluster', 'Selected map area');
     const selectionCount = selection.type === 'place' ? selection.place.asset_count : selection.count;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
         {errorBanner}
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+          <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
             <MapPin size={17} style={{ flex: '0 0 auto' }} />
             <span className="ui-text-ellipsis" >{selectionLabel}</span>
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+          <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>
             {t('photos.personView.photosCount', { count: selectionCount, defaultValue: '{{count}} photos' })}
           </div>
         </div>
@@ -573,7 +573,7 @@ const PlacesView: React.FC<{
               {placeAssets.map((asset) => assetTile(asset, placeAssets))}
             </div>
             {placeHasMore && (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', padding: 'var(--space-4) 0' }}>
                 <button
                   type="button"
                   onClick={() => void loadMorePlaceAssets()}
@@ -594,7 +594,7 @@ const PlacesView: React.FC<{
   const hasAnything = places.length > 0 || geoAssets.length > 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       {errorBanner}
       {!hasAnything ? (
         <PlacesEmptyState icon={<MapPin size={42} />} label={t('photos.places.empty', 'No photos with location info yet')} />
@@ -604,7 +604,7 @@ const PlacesView: React.FC<{
             <section
               className="glass"
               style={{
-                borderRadius: isMobile ? 0 : '8px',
+                borderRadius: isMobile ? 0 : 'var(--radius-2)',
                 overflow: 'hidden',
                 height: isMobile ? 'min(46vh, 380px)' : 'min(52vh, 480px)',
                 position: 'relative',
@@ -622,13 +622,13 @@ const PlacesView: React.FC<{
                   top: 10,
                   right: 10,
                   zIndex: 1000,
-                  padding: '4px 8px',
-                  borderRadius: '999px',
+                  padding: 'var(--space-2) var(--space-4)',
+                  borderRadius: 'var(--radius-pill)',
                   background: 'rgba(11,13,22,0.82)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
-                  fontSize: '12px',
-                  fontWeight: 700,
+                  fontSize: 'var(--text-2)',
+                  fontWeight: 'var(--weight-bold)',
                   pointerEvents: 'none',
                 }}
               >
@@ -639,9 +639,9 @@ const PlacesView: React.FC<{
 
           {groupedPlaces.length > 0 && (
             <section>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '2px 2px 8px', flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '14px' }}>{t('photos.places.title', 'Places')}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', margin: 'var(--space-1) var(--space-1) var(--space-4)', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.places.title', 'Places')}</strong>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                   {t('photos.places.count', { count: groupedPlaces.length, defaultValue: '{{count}} places' })}
                 </span>
                 <div
@@ -650,9 +650,9 @@ const PlacesView: React.FC<{
                   style={{
                     marginLeft: 'auto',
                     display: 'flex',
-                    gap: '2px',
-                    padding: '2px',
-                    borderRadius: '999px',
+                    gap: 'var(--space-1)',
+                    padding: 'var(--space-1)',
+                    borderRadius: 'var(--radius-pill)',
                     border: '1px solid var(--border-color)',
                     background: 'var(--surface-hover)',
                   }}
@@ -666,12 +666,12 @@ const PlacesView: React.FC<{
                         onClick={() => changeGrouping(option)}
                         aria-pressed={active}
                         style={{
-                          padding: '2px 8px',
-                          borderRadius: '999px',
+                          padding: 'var(--space-1) var(--space-4)',
+                          borderRadius: 'var(--radius-pill)',
                           border: 'none',
                           cursor: 'pointer',
-                          fontSize: '12px',
-                          fontWeight: 700,
+                          fontSize: 'var(--text-2)',
+                          fontWeight: 'var(--weight-bold)',
                           whiteSpace: 'nowrap',
                           background: active ? 'rgba(79,110,247,0.85)' : 'transparent',
                           color: active ? '#fff' : 'var(--text-muted)',
@@ -689,7 +689,7 @@ const PlacesView: React.FC<{
                   gridTemplateColumns: isMobile
                     ? 'repeat(auto-fill, minmax(140px, 1fr))'
                     : 'repeat(auto-fill, minmax(180px, 1fr))',
-                  gap: '8px',
+                  gap: 'var(--space-4)',
                 }}
               >
                 {groupedPlaces.map((place) => {
@@ -706,7 +706,7 @@ const PlacesView: React.FC<{
                         position: 'relative',
                         padding: 0,
                         border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
+                        borderRadius: 'var(--radius-2)',
                         overflow: 'hidden',
                         cursor: 'pointer',
                         background: '#000',
@@ -739,18 +739,18 @@ const PlacesView: React.FC<{
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          padding: '20px 8px 8px',
+                          padding: 'var(--space-7) var(--space-4) var(--space-4)',
                           background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.78) 78%)',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '2px',
+                          gap: 'var(--space-1)',
                           minWidth: 0,
                         }}
                       >
-                        <span className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: 700 }}>
+                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
                           {displayLabel}
                         </span>
-                        <span className="ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
                           {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}
                           {rangeLabel ? ` · ${rangeLabel}` : ''}
                         </span>

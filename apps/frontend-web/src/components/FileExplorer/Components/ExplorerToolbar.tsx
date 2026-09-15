@@ -83,18 +83,18 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
     }, []);
 
     return (
-        <header className="explorer-header" style={{ display: 'flex', gap: '20px', alignItems: 'center', marginBottom: isMobile ? '0' : '24px' }}>
-            <div className="explorer-toolbar-left" style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+        <header className="explorer-header" style={{ display: 'flex', gap: 'var(--space-7)', alignItems: 'center', marginBottom: isMobile ? '0' : 'var(--space-8)' }}>
+            <div className="explorer-toolbar-left" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', flex: 1, minWidth: 0 }}>
                 {onMenuClick && (
                     <button
                         type="button"
                         onClick={onMenuClick}
                         className="mobile-only-flex glass"
                         style={{
-                            padding: '8px',
+                            padding: 'var(--space-4)',
                             border: 'none',
                             color: 'var(--text-primary)',
-                            borderRadius: '12px',
+                            borderRadius: 'var(--radius-3)',
                             cursor: 'pointer',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -111,8 +111,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                     style={{
                         background: 'var(--surface-color)',
                         border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        padding: '8px',
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-4)',
                         color: !canBack ? 'var(--text-muted)' : 'var(--text-primary)',
                         cursor: !canBack ? 'not-allowed' : 'pointer',
                         display: 'flex',
@@ -122,13 +122,13 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                 >
                     <ArrowLeft size={16} />
                 </button>
-                <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? '12px' : '0' }}>
+                <div style={{ minWidth: 0, overflow: 'visible', display: 'flex', flexDirection: isMobile ? 'row' : 'column', flex: 1, alignItems: isMobile ? 'center' : 'stretch', gap: isMobile ? 'var(--space-5)' : '0' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', flex: isMobile ? '1 1 0%' : 1, minWidth: 0, overflow: 'hidden' }}>
                         <Breadcrumbs pathStack={pathStack} onNavigate={onNavigate} onDropToFolder={onDropToFolder} touchDropTargetIno={touchDropTargetIno} isMobile={isMobile} />
-                        <h2 className="explorer-title ui-text-ellipsis" style={{ fontSize: '20px', fontWeight: 600, userSelect: 'none', margin: 0 }}>{t('explorer.title')}</h2>
+                        <h2 className="explorer-title ui-text-ellipsis" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', userSelect: 'none', margin: 0 }}>{t('explorer.title')}</h2>
                     </div>
                     {isMobile && (
-                        <div style={{ display: 'flex', gap: '8px', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', zIndex: 1 }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-4)', flex: '0 0 auto', justifyContent: 'flex-end', alignItems: 'center', position: 'relative', zIndex: 1 }}>
                             {toolbarActions}
                             {(onCreateFile || onCreateFolder) && (
                                 <div style={{ position: 'relative' }} ref={isMobile ? createMenuRef : null}>
@@ -141,9 +141,9 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         className="glass"
                                         title={t('explorer.newItem')}
                                         style={{
-                                            padding: '8px',
+                                            padding: 'var(--space-4)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '8px',
+                                            borderRadius: 'var(--radius-2)',
                                             color: 'var(--text-primary)',
                                             cursor: 'pointer',
                                             display: 'flex',
@@ -159,10 +159,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             position: 'absolute',
                                             top: '100%',
                                             right: 0,
-                                            marginTop: '8px',
+                                            marginTop: 'var(--space-4)',
                                             background: 'var(--bg-elevated)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '8px',
+                                            borderRadius: 'var(--radius-2)',
                                             boxShadow: 'var(--shadow-md)',
                                             zIndex: 1000,
                                             minWidth: '132px',
@@ -177,8 +177,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                     }}
                                                     className="menu-item-hover"
                                                     style={{
-                                                        width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                                     }}
                                                 >
                                                     <FileText size={14} />
@@ -194,8 +194,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                     }}
                                                     className="menu-item-hover"
                                                     style={{
-                                                        width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                                     }}
                                                 >
                                                     <FolderPlus size={14} />
@@ -217,9 +217,9 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         className="glass"
                                         title={t('explorer.upload')}
                                         style={{
-                                            padding: '8px',
+                                            padding: 'var(--space-4)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '8px',
+                                            borderRadius: 'var(--radius-2)',
                                             color: 'var(--text-primary)',
                                             cursor: 'pointer',
                                             display: 'flex',
@@ -235,10 +235,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             position: 'absolute',
                                             top: '100%',
                                             right: 0,
-                                            marginTop: '8px',
+                                            marginTop: 'var(--space-4)',
                                             background: 'var(--bg-elevated)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '8px',
+                                            borderRadius: 'var(--radius-2)',
                                             boxShadow: 'var(--shadow-md)',
                                             zIndex: 1000,
                                             minWidth: '132px',
@@ -252,8 +252,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                 }}
                                                 className="menu-item-hover"
                                                 style={{
-                                                    width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                    textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                    width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                    textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                                 }}
                                             >
                                                 <UploadCloud size={14} />
@@ -268,8 +268,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                     }}
                                                     className="menu-item-hover"
                                                     style={{
-                                                        width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                        textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                        width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                        textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                                     }}
                                                 >
                                                     <FolderPlus size={14} />
@@ -286,7 +286,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
             </div>
 
             {!isMobile && (
-                <div className="explorer-toolbar-right" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
+                <div className="explorer-toolbar-right" style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', flexShrink: 0 }}>
                     {toolbarActions}
                     {(onCreateFile || onCreateFolder) && (
                         <div style={{ position: 'relative' }} ref={!isMobile ? createMenuRef : null}>
@@ -299,9 +299,9 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                 className="glass"
                                 title={t('explorer.newItem')}
                                 style={{
-                                    padding: '8px',
+                                    padding: 'var(--space-4)',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     color: 'var(--text-primary)',
                                     cursor: 'pointer',
                                     display: 'flex',
@@ -317,10 +317,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                     position: 'absolute',
                                     top: '100%',
                                     right: 0,
-                                    marginTop: '8px',
+                                    marginTop: 'var(--space-4)',
                                     background: 'var(--bg-elevated)',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     boxShadow: 'var(--shadow-md)',
                                     zIndex: 1000,
                                     minWidth: '132px',
@@ -335,8 +335,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             }}
                                             className="menu-item-hover"
                                             style={{
-                                                width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                             }}
                                         >
                                             <FileText size={14} />
@@ -352,8 +352,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             }}
                                             className="menu-item-hover"
                                             style={{
-                                                width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                             }}
                                         >
                                             <FolderPlus size={14} />
@@ -375,9 +375,9 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                 className="glass"
                                 title={t('explorer.upload')}
                                 style={{
-                                    padding: '8px',
+                                    padding: 'var(--space-4)',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     color: 'var(--text-primary)',
                                     cursor: 'pointer',
                                     display: 'flex',
@@ -393,10 +393,10 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                     position: 'absolute',
                                     top: '100%',
                                     right: 0,
-                                    marginTop: '8px',
+                                    marginTop: 'var(--space-4)',
                                     background: 'var(--bg-elevated)',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     boxShadow: 'var(--shadow-md)',
                                     zIndex: 1000,
                                     minWidth: '132px',
@@ -410,8 +410,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         }}
                                         className="menu-item-hover"
                                         style={{
-                                            width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                            textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                            width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                            textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                         }}
                                     >
                                         <UploadCloud size={14} />
@@ -426,8 +426,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                             }}
                                             className="menu-item-hover"
                                             style={{
-                                                width: '100%', padding: '8px 16px', border: 'none', color: 'var(--text-primary)',
-                                                textAlign: 'left', cursor: 'pointer', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px'
+                                                width: '100%', padding: 'var(--space-4) var(--space-6)', border: 'none', color: 'var(--text-primary)',
+                                                textAlign: 'left', cursor: 'pointer', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                                             }}
                                         >
                                             <FolderPlus size={14} />
@@ -448,17 +448,17 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             onChange={(e) => onSearchChange(e.target.value)}
                             className="explorer-search-input glass-input"
                             style={{
-                                borderRadius: '8px',
-                                padding: '8px 12px',
-                                paddingLeft: '32px',
-                                fontSize: '14px',
+                                borderRadius: 'var(--radius-2)',
+                                padding: 'var(--space-4) var(--space-5)',
+                                paddingLeft: 'var(--space-9)',
+                                fontSize: 'var(--text-3)',
                                 width: '200px'
                             }}
                         />
                     </div>
                     <div
                         className="glass view-mode-toggle"
-                        style={{ display: 'flex', gap: '4px', padding: '4px', borderRadius: '8px', cursor: 'pointer' }}
+                        style={{ display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-2)', borderRadius: 'var(--radius-2)', cursor: 'pointer' }}
                         onClick={() => onViewModeChange(viewMode === 'list' ? 'grid' : 'list')}
                     >
                         <button
@@ -466,7 +466,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             style={{
                                 background: viewMode === 'list' ? 'var(--surface-active)' : 'transparent',
                                 border: 'none', color: viewMode === 'list' ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                padding: '6px', borderRadius: '4px', cursor: 'pointer', pointerEvents: 'none'
+                                padding: 'var(--space-3)', borderRadius: 'var(--radius-1)', cursor: 'pointer', pointerEvents: 'none'
                             }}
                         >
                             <List size={18} />
@@ -476,7 +476,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                             style={{
                                 background: viewMode === 'grid' ? 'var(--surface-active)' : 'transparent',
                                 border: 'none', color: viewMode === 'grid' ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                padding: '6px', borderRadius: '4px', cursor: 'pointer', pointerEvents: 'none'
+                                padding: 'var(--space-3)', borderRadius: 'var(--radius-1)', cursor: 'pointer', pointerEvents: 'none'
                             }}
                         >
                             <LayoutGrid size={18} />

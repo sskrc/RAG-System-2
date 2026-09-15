@@ -949,7 +949,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                 style={{
                     width: '100%',
                     height: '100%',
-                    borderRadius: compact ? '8px' : '12px',
+                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
                     overflow: 'hidden',
                     cursor: 'grab',
                 }}
@@ -965,11 +965,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     justifyContent: 'center',
                     background: 'rgba(10, 10, 20, 0.85)',
                     backdropFilter: 'blur(8px)',
-                    borderRadius: compact ? '8px' : '12px',
-                    gap: '12px',
+                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
+                    gap: 'var(--space-5)',
                 }}>
                     <Loader2 size={32} color="#6366f1" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: '14px' }}>{t('preview.specialized.loadingModel')}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.6)', fontSize: 'var(--text-3)' }}>{t('preview.specialized.loadingModel')}</span>
                 </div>
             )}
 
@@ -982,11 +982,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                     alignItems: 'center',
                     justifyContent: 'center',
                     background: 'rgba(10, 10, 20, 0.9)',
-                    borderRadius: compact ? '8px' : '12px',
-                    gap: '8px',
+                    borderRadius: compact ? 'var(--radius-2)' : 'var(--radius-3)',
+                    gap: 'var(--space-4)',
                 }}>
                     <Box size={32} color="#ef4444" />
-                    <span style={{ color: '#fca5a5', fontSize: '14px', textAlign: 'center', padding: '0 16px' }}>{error}</span>
+                    <span style={{ color: '#fca5a5', fontSize: 'var(--text-3)', textAlign: 'center', padding: '0 var(--space-6)' }}>{error}</span>
                 </div>
             )}
 
@@ -1000,7 +1000,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: '8px',
+                            gap: 'var(--space-4)',
                             background: 'rgba(10, 10, 20, 0.7)',
                             backdropFilter: 'blur(4px)',
                         }}>
@@ -1013,11 +1013,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                                     maxWidth: '92%',
                                     maxHeight: '82%',
                                     objectFit: 'contain',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     boxShadow: '0 8px 30px rgba(0,0,0,0.45)',
                                 }}
                             />
-                            <span style={{ color: 'rgba(255,255,255,0.72)', fontSize: '12px' }}>
+                            <span style={{ color: 'rgba(255,255,255,0.72)', fontSize: 'var(--text-2)' }}>
                                 {fallbackMessage}
                             </span>
                         </div>
@@ -1033,14 +1033,14 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             background: 'rgba(0,0,0,0.5)',
                             backdropFilter: 'blur(8px)',
                             border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: '8px',
-                            padding: '8px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
                             color: 'rgba(255,255,255,0.7)',
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '12px',
+                            gap: 'var(--space-2)',
+                            fontSize: 'var(--text-2)',
                             transition: 'all 0.2s',
                         }}
                     >
@@ -1055,11 +1055,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             background: 'rgba(0,0,0,0.5)',
                             backdropFilter: 'blur(8px)',
                             border: '1px solid rgba(255,255,255,0.08)',
-                            borderRadius: '8px',
-                            padding: '6px 12px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-3) var(--space-5)',
                             display: 'flex',
-                            gap: '16px',
-                            fontSize: '12px',
+                            gap: 'var(--space-6)',
+                            fontSize: 'var(--text-2)',
                             color: 'rgba(255,255,255,0.5)',
                         }}>
                             <span>▲ {info.vertices.toLocaleString()} vertices</span>
@@ -1074,9 +1074,9 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         bottom: '12px',
                         right: '12px',
                         background: 'rgba(0,0,0,0.4)',
-                        borderRadius: '4px',
-                        padding: '4px 8px',
-                        fontSize: '10px',
+                        borderRadius: 'var(--radius-1)',
+                        padding: 'var(--space-2) var(--space-4)',
+                        fontSize: 'var(--text-1)',
                         color: 'rgba(255,255,255,0.3)',
                     }}>
                         {t('preview.specialized.dragRotateScrollZoomDot')}

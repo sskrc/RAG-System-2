@@ -24,10 +24,10 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                 style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '4px',
-                    padding: '2px 4px',
+                    gap: 'var(--space-2)',
+                    padding: 'var(--space-1) var(--space-2)',
                     cursor: hasChildren ? 'pointer' : 'default',
-                    borderRadius: '4px',
+                    borderRadius: 'var(--radius-1)',
                     transition: 'background 0.2s',
                     color: node.type === 'tag' ? '#569cd6' : '#9cdcfe'
                 }}
@@ -35,16 +35,16 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                 className="ui-dark-hover-soft"
             >
                 {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div style={{ width: 14 }} />}
-                <span style={{ fontWeight: 600 }}>{node.name}</span>
+                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.name}</span>
                 {Object.entries(node.attributes).map(([k, v]) => (
-                    <span key={k} style={{ fontSize: '12px', opacity: 0.7, marginLeft: '8px' }}>
+                    <span key={k} style={{ fontSize: 'var(--text-2)', opacity: 0.7, marginLeft: 'var(--space-4)' }}>
                         <span style={{ color: '#9cdcfe' }}>{k}</span>=
                         <span style={{ color: '#ce9178' }}>"{v}"</span>
                     </span>
                 ))}
             </div>
             {expanded && hasChildren && (
-                <div style={{ borderLeft: '1px solid #333', marginLeft: '6px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #333', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
                     {node.children.map((child, i) => (
                         <TreeNodeView key={i} node={child} depth={0} />
                     ))}
@@ -125,14 +125,14 @@ export const UITreePreview: React.FC<UITreePreviewProps> = ({ value, filename })
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#1e1e1e', color: '#ccc', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', background: '#252526' }}>
+            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', background: '#252526' }}>
                 <Layout size={16} /> {t('preview.specialized.uiTreeTitleForType', { type: ext?.toUpperCase() })}
             </div>
-            <div style={{ flex: 1, padding: '20px', overflowY: 'auto', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
+            <div style={{ flex: 1, padding: 'var(--space-7)', overflowY: 'auto', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)' }}>
                 {treeData ? treeData.map((node, i) => (
                     <TreeNodeView key={i} node={node} depth={0} />
                 )) : (
-                    <div style={{ opacity: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '64px', gap: '16px' }}>
+                    <div style={{ opacity: 0.5, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'var(--space-12)', gap: 'var(--space-6)' }}>
                         <Code size={48} />
                         {t('preview.specialized.parseErrorEmpty')}
                     </div>

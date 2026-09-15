@@ -53,14 +53,14 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
             className="status-pane status-pane--stacked status-pane--padded" style={{ minHeight: compact ? '120px' : '240px' }}
         >
             <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
-            <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{heading}</div>
-            <div style={{ fontSize: '14px', maxWidth: '440px', lineHeight: 1.5 }}>{body}</div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <div style={{ color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>{heading}</div>
+            <div style={{ fontSize: 'var(--text-3)', maxWidth: '440px', lineHeight: 'var(--leading-normal)' }}>{body}</div>
+            <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap', justifyContent: 'center' }}>
                 {staleBundle ? (
                     <button
                         className="glass"
                         onClick={() => window.location.reload()}
-                        style={{ padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}
                     >
                         <RotateCcw size={14} />
                         {t('errors.boundary.reload')}
@@ -69,7 +69,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                     <button
                         className="glass"
                         onClick={onRetry}
-                        style={{ padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}
                     >
                         <RotateCcw size={14} />
                         {t('errors.boundary.retry')}
@@ -79,7 +79,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                     <button
                         className="glass"
                         onClick={() => setDetailsOpen((v) => !v)}
-                        style={{ padding: '8px 12px', borderRadius: '8px', cursor: 'pointer' }}
+                        style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', cursor: 'pointer' }}
                     >
                         {detailsOpen ? t('errors.boundary.hideDetails') : t('errors.boundary.showDetails')}
                     </button>
@@ -92,9 +92,9 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                         maxHeight: '180px',
                         overflow: 'auto',
                         textAlign: 'left',
-                        fontSize: '12px',
-                        padding: '8px',
-                        borderRadius: '8px',
+                        fontSize: 'var(--text-2)',
+                        padding: 'var(--space-4)',
+                        borderRadius: 'var(--radius-2)',
                         background: 'rgba(0,0,0,0.35)',
                         border: '1px solid var(--border-color)'
                     }}

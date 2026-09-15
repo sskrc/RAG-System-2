@@ -20,7 +20,7 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
     const sampleJapaneseFull = "あいうえお かきくけこ さしすせそ たちつてと なにぬねの";
 
     return (
-        <div style={{ padding: '40px', background: '#1e1e2e', color: '#fff', width: '100%', height: '100%', overflowY: 'auto' }}>
+        <div style={{ padding: 'var(--space-10)', background: '#1e1e2e', color: '#fff', width: '100%', height: '100%', overflowY: 'auto' }}>
             <style>
                 {`
                 @font-face {
@@ -31,43 +31,43 @@ const FontPreview: React.FC<FontPreviewProps> = ({ fileUuid, filename, shareToke
             </style>
 
             <div style={{ maxWidth: '800px', margin: '0 auto' }}>
-                <div style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '20px', marginBottom: '40px' }}>
-                    <h2 style={{ fontSize: '24px', fontWeight: 600 }}>{t('preview.specialized.fontPreview')}: {filename}</h2>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('preview.specialized.fontFamilyId')}: {fontFamily}</p>
+                <div style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: 'var(--space-7)', marginBottom: 'var(--space-10)' }}>
+                    <h2 style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.fontPreview')}: {filename}</h2>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('preview.specialized.fontFamilyId')}: {fontFamily}</p>
                 </div>
 
-                <div style={{ display: 'grid', gap: '32px' }}>
+                <div style={{ display: 'grid', gap: 'var(--space-9)' }}>
                     <section>
-                        <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.lowercaseUppercase')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.lowercaseUppercase')}</h3>
+                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'rgba(255,255,255,0.03)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleText.toLowerCase()}</p>
                             <p>{sampleText.toUpperCase()}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.numbersSymbols')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.numbersSymbols')}</h3>
+                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'rgba(255,255,255,0.03)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleNumbers}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.japaneseHiragana')}</h3>
-                        <div style={{ fontFamily, fontSize: '32px', lineHeight: 1.5, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.japaneseHiragana')}</h3>
+                        <div style={{ fontFamily, fontSize: 'var(--text-7)', lineHeight: 'var(--leading-normal)', background: 'rgba(255,255,255,0.03)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.05)' }}>
                             <p>{sampleJapanese}</p>
                             <p>{sampleJapaneseFull}</p>
                         </div>
                     </section>
 
                     <section>
-                        <h3 style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>{t('preview.specialized.sizes')}</h3>
-                        <div style={{ fontFamily, background: 'rgba(255,255,255,0.03)', padding: '24px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)', display: 'grid', gap: '16px' }}>
-                            <p style={{ fontSize: '12px' }}>12px: {sampleText}</p>
-                            <p style={{ fontSize: '16px' }}>16px: {sampleText}</p>
-                            <p style={{ fontSize: '24px' }}>24px: {sampleText}</p>
-                            <p style={{ fontSize: '32px' }}>36px: {sampleText}</p>
-                            <p style={{ fontSize: '32px' }}>48px: {sampleText}</p>
+                        <h3 style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 'var(--space-5)' }}>{t('preview.specialized.sizes')}</h3>
+                        <div style={{ fontFamily, background: 'rgba(255,255,255,0.03)', padding: 'var(--space-8)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.05)', display: 'grid', gap: 'var(--space-6)' }}>
+                            <p style={{ fontSize: 'var(--text-2)' }}>12px: {sampleText}</p>
+                            <p style={{ fontSize: 'var(--text-4)' }}>16px: {sampleText}</p>
+                            <p style={{ fontSize: 'var(--text-6)' }}>24px: {sampleText}</p>
+                            <p style={{ fontSize: 'var(--text-7)' }}>36px: {sampleText}</p>
+                            <p style={{ fontSize: 'var(--text-7)' }}>48px: {sampleText}</p>
                         </div>
                     </section>
                 </div>

@@ -53,26 +53,26 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
     return (
         <div style={{ height: '100%', overflow: 'auto', background: '#1e1e2e', color: '#ddd' }}>
             {(totalLines > MAX_ROWS || invalidLines > 0) && (
-                <div style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
                     {totalLines > MAX_ROWS && t('preview.jsonl.truncated', '先頭 {{max}} 行のみ表示 (全 {{total}} 行)', { max: MAX_ROWS, total: totalLines })}
                     {invalidLines > 0 && ` · ${t('preview.jsonl.invalidLines', '{{count}} 行をパースできませんでした', { count: invalidLines })}`}
                 </div>
             )}
-            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px' }}>
+            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)' }}>
                 <thead>
                     <tr style={{ position: 'sticky', top: 0, background: '#2d2d3a', zIndex: 1 }}>
-                        <th style={{ padding: '8px 12px', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 500, borderBottom: '1px solid #444' }}>#</th>
+                        <th style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', borderBottom: '1px solid #444' }}>#</th>
                         {columns.map(col => (
-                            <th key={col} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
+                            <th key={col} style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'left', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
                         ))}
                     </tr>
                 </thead>
                 <tbody>
                     {rows.map((row, i) => (
                         <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
-                            <td style={{ padding: '6px 12px', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{i + 1}</td>
+                            <td style={{ padding: 'var(--space-3) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>{i + 1}</td>
                             {columns.map(col => (
-                                <td key={col} className="ui-text-ellipsis" style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
+                                <td key={col} className="ui-text-ellipsis" style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
                                     {formatCell(row[col])}
                                 </td>
                             ))}

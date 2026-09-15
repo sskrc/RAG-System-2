@@ -24,7 +24,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     onClick={onClose}
-                    style={{ padding: '20px' }}
+                    style={{ padding: 'var(--space-7)' }}
                 >
                     <motion.div
                         className="modal-content"
@@ -34,48 +34,48 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                         onClick={(e) => e.stopPropagation()}
                         style={{ width: '420px' }}
                     >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center', textAlign: 'center' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-7)', alignItems: 'center', textAlign: 'center' }}>
                             <div style={{
                                 width: '56px',
                                 height: '56px',
-                                borderRadius: '16px',
+                                borderRadius: 'var(--radius-4)',
                                 background: 'var(--accent-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 color: 'var(--accent-primary)',
-                                marginBottom: '8px'
+                                marginBottom: 'var(--space-4)'
                             }}>
                                 <Save size={28} style={{ margin: 'auto' }} />
                             </div>
 
                             <div>
-                                <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '12px' }}>
+                                <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-5)' }}>
                                     {t('preview.unsavedChangesTitle') || 'Unsaved Changes'}
                                 </h3>
-                                <p style={{ fontSize: '16px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                                <p style={{ fontSize: 'var(--text-4)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
                                     {t('preview.unsavedChangesMessage') || 'You have unsaved changes. Would you like to save them before closing?'}
                                 </p>
                             </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginTop: '8px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', width: '100%', marginTop: 'var(--space-4)' }}>
                                 <button
                                     className="ui-brighten-hover"
                                     onClick={onSaveAndClose}
                                     style={{
                                         width: '100%',
-                                        padding: '12px',
-                                        borderRadius: '12px',
+                                        padding: 'var(--space-5)',
+                                        borderRadius: 'var(--radius-3)',
                                         border: 'none',
                                         background: 'var(--accent-primary)',
                                         color: 'var(--on-solid)',
                                         cursor: 'pointer',
-                                        fontSize: '16px',
-                                        fontWeight: 600,
+                                        fontSize: 'var(--text-4)',
+                                        fontWeight: 'var(--weight-semibold)',
                                         display: 'flex',
                                         alignItems: 'center',
                                         justifyContent: 'center',
-                                        gap: '8px',
+                                        gap: 'var(--space-4)',
                                         boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
                                         transition: 'all 0.2s'
                                     }}
@@ -84,11 +84,11 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     {t('preview.saveAndClose') || 'Save and Close'}
                                 </button>
 
-                                <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
                                     <button
                                         className="ui-danger-soft"
                                         onClick={onDiscard}
-                                        style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid var(--danger-border)', fontSize: '14px', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
+                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--danger-border)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all 0.2s' }}
                                     >
                                         <LogOut size={16} />
                                         {t('preview.discardAndClose') || 'Discard Changes'}
@@ -97,7 +97,7 @@ const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, 
                                     <button
                                         className="ui-neutral-action"
                                         onClick={onClose}
-                                        style={{ flex: 1, padding: '12px', borderRadius: '12px', border: '1px solid var(--border-color)', fontSize: '14px', fontWeight: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', transition: 'all 0.2s' }}
+                                        style={{ flex: 1, padding: 'var(--space-5)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', transition: 'all 0.2s' }}
                                     >
                                         <X size={16} />
                                         {t('common.cancel') || 'Cancel'}

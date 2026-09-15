@@ -508,7 +508,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#d1d5db', fontFamily: 'monospace', textAlign: 'left' }}>
-            <div style={{ height: '40px', borderBottom: '1px solid #333', display: 'flex', alignItems: 'center', padding: '0 16px', gap: '8px', background: '#252526' }}>
+            <div style={{ height: '40px', borderBottom: '1px solid #333', display: 'flex', alignItems: 'center', padding: '0 var(--space-6)', gap: 'var(--space-4)', background: '#252526' }}>
                 <ViewModeTabs
                     active={viewMode}
                     onChange={(key) => setViewMode(key as 'hex' | 'disasm')}
@@ -519,13 +519,13 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 />
             </div>
 
-            <div onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: '24px' }}>
+            <div onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: 'var(--space-8)' }}>
                 {loading ? (
                     <StatusPane tone="loading">{t('preview.binary.processing')}</StatusPane>
                 ) : error ? (
                     <StatusPane tone="error" stacked={false} padded={false} icon={<AlertCircle size={24} />}>{error}</StatusPane>
                 ) : viewMode === 'hex' ? (
-                    <div style={{ fontSize: '14px', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
+                    <div style={{ fontSize: 'var(--text-3)', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
                         <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>
                             {hexDumpRows.map((row) => (
                                 <div
@@ -536,7 +536,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                                         left: 0,
                                         height: `${HEX_ROW_HEIGHT}px`,
                                         display: 'flex',
-                                        gap: '24px',
+                                        gap: 'var(--space-8)',
                                         whiteSpace: 'pre',
                                     }}
                                 >
@@ -547,30 +547,30 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                             ))}
                         </div>
                         {partialLoadText && (
-                            <div style={{ marginTop: '8px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            <div style={{ marginTop: 'var(--space-4)', color: 'var(--text-muted)', fontStyle: 'italic' }}>
                                 {partialLoadText}
                             </div>
                         )}
                         {loadingMore && (
-                            <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)' }}>
+                            <div style={{ marginTop: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
                                 <Loader2 size={16} className="animate-spin" />
                                 <span>{t('preview.binary.loadingNextRange')}</span>
                             </div>
                         )}
                     </div>
                 ) : (
-                    <div style={{ fontSize: '14px', lineHeight: 1.5, color: '#e5e7eb', textAlign: 'left' }}>
+                    <div style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', color: '#e5e7eb', textAlign: 'left' }}>
                         <div style={{ whiteSpace: 'pre-wrap', textAlign: 'left' }}>
                             {disasmText}
                         </div>
                         {partialLoadText && (
-                            <div style={{ marginTop: '16px', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center' }}>
+                            <div style={{ marginTop: 'var(--space-6)', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center' }}>
                                 {partialLoadText}
                             </div>
                         )}
                         {truncated && (
-                            <div style={{ marginTop: '24px', padding: '16px', borderTop: '1px solid rgba(255,255,255,0.1)', textAlign: 'center' }}>
-                                <div style={{ color: 'var(--text-muted)', marginBottom: '16px', fontStyle: 'italic' }}>
+                            <div style={{ marginTop: 'var(--space-8)', padding: 'var(--space-6)', borderTop: '1px solid rgba(255,255,255,0.1)', textAlign: 'center' }}>
+                                <div style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)', fontStyle: 'italic' }}>
                                     {t('preview.binary.performanceLimit', { count: maxInsns })}
                                 </div>
                                 <button
@@ -579,19 +579,19 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                                     }}
                                     disabled={loadingMore}
                                     style={{
-                                        padding: '8px 24px',
-                                        borderRadius: '8px',
+                                        padding: 'var(--space-4) var(--space-8)',
+                                        borderRadius: 'var(--radius-2)',
                                         background: 'var(--accent-primary)',
                                         color: '#fff',
                                         border: 'none',
                                         cursor: loadingMore ? 'not-allowed' : 'pointer',
-                                        fontSize: '14px',
-                                        fontWeight: 500,
+                                        fontSize: 'var(--text-3)',
+                                        fontWeight: 'var(--weight-medium)',
                                         boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)',
                                         opacity: loadingMore ? 0.7 : 1,
                                         display: 'inline-flex',
                                         alignItems: 'center',
-                                        gap: '8px'
+                                        gap: 'var(--space-4)'
                                     }}
                                 >
                                     {loadingMore ? (

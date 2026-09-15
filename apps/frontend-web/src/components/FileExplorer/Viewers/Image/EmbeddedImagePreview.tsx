@@ -155,20 +155,20 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e1e' }}>
             {!compact && (
-                <div style={{ height: '36px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 12px', borderBottom: '1px solid #333', background: '#252526', color: 'var(--text-muted)', fontSize: '12px' }}>
+                <div style={{ height: '36px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: '0 var(--space-5)', borderBottom: '1px solid #333', background: '#252526', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                     <span>{t('preview.embedded.flattenedPreview', '統合プレビュー')}: {entryName}</span>
                     <div style={{ flex: 1 }} />
                     <a
                         href={previewUrl}
                         download={`${filename}.png`}
-                        style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
+                        style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', textDecoration: 'none' }}
                     >
                         <Download size={14} />
                         PNG
                     </a>
                 </div>
             )}
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', backgroundImage: 'repeating-conic-gradient(#2a2a2a 0% 25%, #222 0% 50%)', backgroundSize: '24px 24px' }}>
+            <div style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-6)', backgroundImage: 'repeating-conic-gradient(#2a2a2a 0% 25%, #222 0% 50%)', backgroundSize: '24px 24px' }}>
                 <img src={previewUrl} alt={filename} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
         </div>

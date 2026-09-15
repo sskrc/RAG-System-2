@@ -346,7 +346,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                 style={{
                     width: '100%',
                     height: '100%',
-                    borderRadius: compact ? '8px' : '0',
+                    borderRadius: compact ? 'var(--radius-2)' : '0',
                     overflow: 'hidden',
                     cursor: 'grab',
                 }}
@@ -360,13 +360,13 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                     color: 'rgba(255,255,255,0.72)',
                     background: 'rgba(11, 16, 32, 0.86)',
                     backdropFilter: 'blur(8px)',
                 }}>
                     <Loader2 size={32} color="#60a5fa" style={{ animation: 'spin 1s linear infinite' }} />
-                    <span style={{ fontSize: '14px' }}>{status}</span>
+                    <span style={{ fontSize: 'var(--text-3)' }}>{status}</span>
                 </div>
             )}
 
@@ -378,14 +378,14 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '8px',
-                    padding: '24px',
+                    gap: 'var(--space-4)',
+                    padding: 'var(--space-8)',
                     color: '#fca5a5',
                     background: 'rgba(11, 16, 32, 0.92)',
                     textAlign: 'center',
                 }}>
                     <Box size={36} color="#ef4444" />
-                    <div style={{ fontSize: '14px', maxWidth: '520px' }}>{error}</div>
+                    <div style={{ fontSize: 'var(--text-3)', maxWidth: '520px' }}>{error}</div>
                 </div>
             )}
 
@@ -400,14 +400,14 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                             right: '12px',
                             background: 'rgba(0,0,0,0.52)',
                             border: '1px solid rgba(255,255,255,0.12)',
-                            borderRadius: '8px',
-                            padding: '8px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
                             color: 'rgba(255,255,255,0.78)',
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            fontSize: '12px',
+                            gap: 'var(--space-3)',
+                            fontSize: 'var(--text-2)',
                         }}
                     >
                         <RotateCcw size={14} /> {t('preview.reset')}
@@ -420,12 +420,12 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                             left: '12px',
                             background: 'rgba(0,0,0,0.5)',
                             border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: '8px',
-                            padding: '6px 12px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-3) var(--space-5)',
                             display: 'flex',
-                            gap: '12px',
+                            gap: 'var(--space-5)',
                             flexWrap: 'wrap',
-                            fontSize: '12px',
+                            fontSize: 'var(--text-2)',
                             color: 'rgba(255,255,255,0.62)',
                         }}>
                             <span>{stats.meshes.toLocaleString()} meshes</span>
@@ -440,9 +440,9 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                         bottom: '12px',
                         right: '12px',
                         background: 'rgba(0,0,0,0.42)',
-                        borderRadius: '4px',
-                        padding: '4px 8px',
-                        fontSize: '10px',
+                        borderRadius: 'var(--radius-1)',
+                        padding: 'var(--space-2) var(--space-4)',
+                        fontSize: 'var(--text-1)',
                         color: 'rgba(255,255,255,0.4)',
                     }}>
                         {t('preview.specialized.dragRotateScrollZoom')}

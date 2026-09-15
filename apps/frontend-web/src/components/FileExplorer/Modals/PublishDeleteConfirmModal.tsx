@@ -35,7 +35,7 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                         exit={{ opacity: 0, scale: 0.95, x: '-50%', y: '-40%' }}
                         style={{ width: '400px' }}
                     >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', textAlign: 'center' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', alignItems: 'center', textAlign: 'center' }}>
                             <div style={{
                                 width: '48px',
                                 height: '48px',
@@ -50,21 +50,21 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                             </div>
 
                             <div>
-                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+                                <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', marginBottom: 'var(--space-4)' }}>
                                     {t('sidebar.deletePublish') || 'Delete Published Page'}
                                 </h3>
-                                <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                                <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
                                     {t('sidebar.deletePublishConfirm', { slug: shortSlug }) || `Are you sure you want to delete the published page "${shortSlug}"?`}
                                     <br />
                                     {t('delete.warning')}
                                 </p>
                             </div>
 
-                            <div style={{ display: 'flex', gap: '12px', width: '100%', marginTop: '8px' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-5)', width: '100%', marginTop: 'var(--space-4)' }}>
                                 <button
                                     onClick={onClose}
                                     className="ui-secondary-action"
-                                    style={{ flex: 1, padding: '8px' }}
+                                    style={{ flex: 1, padding: 'var(--space-4)' }}
                                 >
                                     {t('common.cancel')}
                                 </button>
@@ -73,10 +73,10 @@ const PublishDeleteConfirmModal: React.FC<PublishDeleteConfirmModalProps> = ({ i
                                     className="ui-danger-solid"
                                     style={{
                                         flex: 1,
-                                        padding: '8px',
-                                        borderRadius: '8px',
-                                        fontSize: '14px',
-                                        fontWeight: 500,
+                                        padding: 'var(--space-4)',
+                                        borderRadius: 'var(--radius-2)',
+                                        fontSize: 'var(--text-3)',
+                                        fontWeight: 'var(--weight-medium)',
                                         boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
                                     }}
                                 >

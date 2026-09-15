@@ -184,50 +184,50 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
     if (isCalendar) {
         return (
             <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <Calendar size={18} />
-                        <span style={{ fontWeight: 600 }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
+                        <span style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                             {t('preview.calendar.eventCount', '{{count}} 件の予定', { count: events?.length || 0 })}
                         </span>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         {(events || []).map((event, index) => (
-                            <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', padding: '12px 16px', borderLeft: '3px solid var(--accent-primary)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fff', fontWeight: 600 }}>
+                            <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-6)', borderLeft: '3px solid var(--accent-primary)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: '#fff', fontWeight: 'var(--weight-semibold)' }}>
                                     {event.summary}
                                     {event.recurring && (
-                                        <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: '8px', padding: '0 8px' }}>
+                                        <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
                                             {t('preview.calendar.recurring', '繰り返し')}
                                         </span>
                                     )}
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '6px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-3)' }}>
                                     <Clock size={13} />
                                     {eventDateLabel(event)}
                                 </div>
                                 {event.location && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-2)' }}>
                                         <MapPin size={13} />
                                         {event.location}
                                     </div>
                                 )}
                                 {event.organizer && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '14px', marginTop: '4px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginTop: 'var(--space-2)' }}>
                                         <User size={13} />
                                         {event.organizer}
                                     </div>
                                 )}
                                 {event.description && (
-                                    <div style={{ color: '#bbb', fontSize: '14px', marginTop: '8px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+                                    <div style={{ color: '#bbb', fontSize: 'var(--text-3)', marginTop: 'var(--space-4)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>
                                         {event.description}
                                     </div>
                                 )}
                             </div>
                         ))}
                         {(events || []).length === 0 && (
-                            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
                                 {t('preview.calendar.noEvents', '予定が見つかりませんでした')}
                             </div>
                         )}
@@ -239,55 +239,55 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
     return (
         <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-            <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px', display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: '12px' }}>
+            <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
                 {(contacts || []).map((contact, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-3)', padding: 'var(--space-6)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', marginBottom: 'var(--space-5)' }}>
                             <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'linear-gradient(135deg, #3b82f6, #8b5cf6)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                 <User size={20} color="#fff" />
                             </div>
                             <div style={{ minWidth: 0 }}>
-                                <div style={{ color: '#fff', fontWeight: 600 }}>{contact.fullName || t('preview.vcard.noName', '(名前なし)')}</div>
+                                <div style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{contact.fullName || t('preview.vcard.noName', '(名前なし)')}</div>
                                 {(contact.title || contact.org) && (
-                                    <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                                         {[contact.title, contact.org].filter(Boolean).join(' · ')}
                                     </div>
                                 )}
                             </div>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '14px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 'var(--text-3)' }}>
                             {contact.phones.map((phone, i) => (
-                                <div key={`tel-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div key={`tel-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                     <Phone size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                     <a href={`tel:${phone}`} style={{ color: 'var(--accent-primary)', textDecoration: 'none' }}>{phone}</a>
                                 </div>
                             ))}
                             {contact.emails.map((email, i) => (
-                                <div key={`mail-${i}`} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div key={`mail-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                     <Mail size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                     <a href={`mailto:${email}`} style={{ color: 'var(--accent-primary)', textDecoration: 'none', wordBreak: 'break-all' }}>{email}</a>
                                 </div>
                             ))}
                             {contact.addresses.map((address, i) => (
-                                <div key={`adr-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-                                    <MapPin size={13} style={{ color: 'var(--text-muted)', flexShrink: 0, marginTop: '2px' }} />
+                                <div key={`adr-${i}`} style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)' }}>
+                                    <MapPin size={13} style={{ color: 'var(--text-muted)', flexShrink: 0, marginTop: 'var(--space-1)' }} />
                                     <span>{address}</span>
                                 </div>
                             ))}
                             {contact.birthday && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                     <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                     <span>{contact.birthday}</span>
                                 </div>
                             )}
                             {contact.note && (
-                                <div style={{ color: '#aaa', marginTop: '6px', whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{contact.note}</div>
+                                <div style={{ color: '#aaa', marginTop: 'var(--space-3)', whiteSpace: 'pre-wrap', lineHeight: 'var(--leading-normal)' }}>{contact.note}</div>
                             )}
                         </div>
                     </div>
                 ))}
                 {(contacts || []).length === 0 && (
-                    <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', gridColumn: '1 / -1' }}>
+                    <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)', gridColumn: '1 / -1' }}>
                         {t('preview.vcard.noContacts', '連絡先が見つかりませんでした')}
                     </div>
                 )}

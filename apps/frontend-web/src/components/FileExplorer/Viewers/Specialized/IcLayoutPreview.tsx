@@ -433,7 +433,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
             {!compact && (
                 <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <CircuitBoard size={15} color="#4fc3f7" />
-                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, minWidth: 0 }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>{filename}</span>
                     {gds && !narrow && (
                         <span className="ui-text-ellipsis" style={{ color: TEXT_DIM }}>
                             {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
@@ -508,7 +508,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                         </div>
                     )}
                     {!compact && tab === 'layout' && !loading && !error && (
-                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>−</button>
                         </div>
@@ -526,7 +526,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                     <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
                         {tab === 'layout' ? (
                             <>
-                                <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.ic.cells')}<span style={{ flex: 1 }} /><span>{gds.lib.cells.size}</span></div>
+                                <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.cells')}<span style={{ flex: 1 }} /><span>{gds.lib.cells.size}</span></div>
                                 {gds.lib.order.filter(n => !n.startsWith('$$$')).map(name => (
                                     <div
                                         key={name}
@@ -535,7 +535,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                     >
                                         <span style={rowNameStyle}>
                                             {name}
-                                            {tops.has(name) && <span style={{ marginLeft: '6px', fontSize: '10px', color: TEXT_DIM, border: '1px solid rgba(255,255,255,0.15)', borderRadius: '4px', padding: '0 4px' }}>top</span>}
+                                            {tops.has(name) && <span style={{ marginLeft: 'var(--space-3)', fontSize: 'var(--text-1)', color: TEXT_DIM, border: '1px solid rgba(255,255,255,0.15)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>top</span>}
                                         </span>
                                         <span style={rowCountStyle}>{gds.lib.cells.get(name)?.elements.length ?? 0}</span>
                                     </div>
@@ -549,7 +549,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                         <span style={rowCountStyle}>{L.n}</span>
                                     </div>
                                 ))}
-                                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', padding: '0 4px' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', padding: '0 var(--space-2)' }}>
                                     <button style={smallButtonStyle} onClick={() => setAllLayers(true)}>{t('preview.ic.showAll')}</button>
                                     <button style={smallButtonStyle} onClick={() => setAllLayers(false)}>{t('preview.ic.hideAll')}</button>
                                 </div>
@@ -563,8 +563,8 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                             </>
                         ) : (
                             <>
-                                <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.ic.viewpoint')}</div>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '0 4px' }}>
+                                <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.viewpoint')}</div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
                                     {(Object.keys(VIEWS) as ViewPreset[]).map(k => (
                                         <button key={k} style={smallButtonStyle} onClick={() => fit3d(k)}>{t(`preview.ic.view_${k}`)}</button>
                                     ))}
@@ -579,12 +579,12 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                 </label>
 
                                 <div style={sectionTitleStyle}>{t('preview.ic.exaggeration')}<span style={{ flex: 1 }} /><span>×{exag}</span></div>
-                                <div style={{ padding: '0 6px' }}>
+                                <div style={{ padding: '0 var(--space-3)' }}>
                                     <input type="range" min={1} max={20} step={0.5} value={exag} onChange={e => setExag(+e.target.value)} style={{ width: '100%', accentColor: 'var(--accent-primary)' }} />
                                 </div>
 
                                 <div style={sectionTitleStyle}>{t('preview.ic.layerStack')} <span style={{ textTransform: 'none' }}>[µm]</span></div>
-                                <div style={{ display: 'flex', gap: '6px', padding: '0 6px 2px', color: TEXT_DIM, fontSize: '10px' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', padding: '0 var(--space-3) var(--space-1)', color: TEXT_DIM, fontSize: 'var(--text-1)' }}>
                                     <span style={{ flex: 1 }}>layer / dt</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.bottomZ')}</span>
                                     <span style={{ width: '54px', textAlign: 'right' }}>{t('preview.ic.thickness')}</span>
@@ -600,11 +600,11 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                         </div>
                                     );
                                 })}
-                                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', padding: '0 4px' }}>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', padding: '0 var(--space-2)' }}>
                                     <button style={smallButtonStyle} onClick={resetStack}><RotateCcw size={12} /> {t('preview.ic.resetDefaults')}</button>
                                     <button style={smallButtonStyle} onClick={() => fit3d()}><Maximize2 size={12} /> {t('preview.fitToScreen')}</button>
                                 </div>
-                                <div style={{ ...hintTextStyle, marginTop: '8px' }}>{t('preview.ic.stackNote')}</div>
+                                <div style={{ ...hintTextStyle, marginTop: 'var(--space-4)' }}>{t('preview.ic.stackNote')}</div>
                             </>
                         )}
                     </aside>

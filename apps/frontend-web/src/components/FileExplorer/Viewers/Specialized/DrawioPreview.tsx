@@ -120,7 +120,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, onDir
 
     if (error) {
         return (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--danger)' }}>
+            <div style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--danger)' }}>
                 <p>{error}</p>
             </div>
         );

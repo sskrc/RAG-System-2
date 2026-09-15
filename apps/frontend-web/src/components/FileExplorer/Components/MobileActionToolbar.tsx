@@ -59,20 +59,20 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             background: 'rgba(30, 30, 46, 0.9)',
                             backdropFilter: 'blur(20px)',
                             border: '1px solid var(--border-strong)',
-                            borderRadius: '24px',
-                            padding: '8px 16px',
+                            borderRadius: 'var(--radius-5)',
+                            padding: 'var(--space-4) var(--space-6)',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '16px',
+                            gap: 'var(--space-6)',
                             boxShadow: '0 20px 40px rgba(0, 0, 0, 0.5)'
                         }}
                     >
                         {selectedFiles.length > 1 && (
                             <div style={{
-                                paddingRight: '12px',
+                                paddingRight: 'var(--space-5)',
                                 borderRight: '1px solid var(--border-color)',
-                                fontSize: '12px',
-                                fontWeight: 700,
+                                fontSize: 'var(--text-2)',
+                                fontWeight: 'var(--weight-bold)',
                                 color: 'var(--accent-primary)',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -91,7 +91,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                padding: '6px',
+                                padding: 'var(--space-3)',
                                 cursor: 'pointer'
                             }}
                             title={t('common.move') || 'Move'}
@@ -108,7 +108,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                padding: '6px',
+                                padding: 'var(--space-3)',
                                 cursor: 'pointer'
                             }}
                             title={t('common.download')}
@@ -126,7 +126,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    padding: '6px',
+                                    padding: 'var(--space-3)',
                                     cursor: 'pointer'
                                 }}
                                 title={t('common.rename') || 'Rename'}
@@ -144,7 +144,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                padding: '6px',
+                                padding: 'var(--space-3)',
                                 cursor: 'pointer'
                             }}
                             title={t('common.delete') || 'Delete'}
@@ -162,7 +162,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    padding: '6px',
+                                    padding: 'var(--space-3)',
                                     cursor: 'pointer'
                                 }}
                                 title={t('common.share') || 'Share'}
@@ -181,7 +181,7 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'center',
-                                    padding: '6px',
+                                    padding: 'var(--space-3)',
                                     cursor: 'pointer'
                                 }}
                                 title={t('sidebar.infoTitle') || 'Info'}
@@ -190,14 +190,14 @@ const MobileActionToolbar: React.FC<MobileActionToolbarProps> = ({
                             </button>
                         )}
 
-                        <div style={{ marginLeft: '4px', paddingLeft: '12px', borderLeft: '1px solid var(--border-color)', height: '24px', display: 'flex', alignItems: 'center' }}>
+                        <div style={{ marginLeft: 'var(--space-2)', paddingLeft: 'var(--space-5)', borderLeft: '1px solid var(--border-color)', height: '24px', display: 'flex', alignItems: 'center' }}>
                             <button
                                 onClick={onClose}
                                 style={{
                                     background: 'var(--surface-hover)',
                                     border: 'none',
                                     color: 'var(--text-muted)',
-                                    padding: '6px',
+                                    padding: 'var(--space-3)',
                                     borderRadius: '50%',
                                     cursor: 'pointer',
                                     display: 'flex',

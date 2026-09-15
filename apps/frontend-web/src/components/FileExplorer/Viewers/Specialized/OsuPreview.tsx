@@ -77,65 +77,65 @@ export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#121212', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid #333', display: 'flex', gap: '20px', alignItems: 'center', background: '#1a1a1a' }}>
+            <div style={{ padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-7)', alignItems: 'center', background: '#1a1a1a' }}>
                 {modeInfo.icon}
                 <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '20px', fontWeight: 700 }}>{metadata.Title || t('preview.osu.unknownBeatmap')}</div>
-                    <div style={{ fontSize: '14px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                    <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)' }}>{metadata.Title || t('preview.osu.unknownBeatmap')}</div>
+                    <div style={{ fontSize: 'var(--text-3)', opacity: 0.6, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginTop: 'var(--space-2)' }}>
                         <User size={14} /> {metadata.Artist} | {t('preview.osu.creator')}: {metadata.Creator}
                     </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 600, color: '#facc15' }}>{metadata.Version || t('preview.osu.standard')}</div>
-                    <div style={{ fontSize: '12px', opacity: 0.5 }}>{t('preview.osu.mode')}: {modeInfo.name}</div>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: '#facc15' }}>{metadata.Version || t('preview.osu.standard')}</div>
+                    <div style={{ fontSize: 'var(--text-2)', opacity: 0.5 }}>{t('preview.osu.mode')}: {modeInfo.name}</div>
                 </div>
             </div>
 
             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Stats Sidebar */}
-                <div style={{ width: '240px', borderRight: '1px solid #222', padding: '24px', background: '#0d0d0d' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.difficultyStats')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ width: '240px', borderRight: '1px solid #222', padding: 'var(--space-8)', background: '#0d0d0d' }}>
+                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#555', marginBottom: 'var(--space-6)', textTransform: 'uppercase' }}>{t('preview.osu.difficultyStats')}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                         {[
                             { label: t('preview.osu.circleSize'), val: metadata.CircleSize },
                             { label: t('preview.osu.overallDifficulty'), val: metadata.OverallDifficulty },
                             { label: t('preview.osu.approachRate'), val: metadata.ApproachRate },
                         ].map((stat, i) => (
-                            <div key={i} style={{ background: '#1a1a1a', padding: '8px 12px', borderRadius: '8px', borderLeft: '3px solid #ec4899' }}>
-                                <div style={{ fontSize: '10px', opacity: 0.4, marginBottom: '2px' }}>{stat.label}</div>
-                                <div style={{ fontWeight: 600, fontSize: '14px' }}>{stat.val || '0'}</div>
+                            <div key={i} style={{ background: '#1a1a1a', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', borderLeft: '3px solid #ec4899' }}>
+                                <div style={{ fontSize: 'var(--text-1)', opacity: 0.4, marginBottom: 'var(--space-1)' }}>{stat.label}</div>
+                                <div style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-3)' }}>{stat.val || '0'}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', fontSize: '12px', color: '#888', display: 'flex', gap: '8px' }}>
+                    <div style={{ marginTop: 'auto', padding: 'var(--space-6)', background: '#ffffff05', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-2)', color: '#888', display: 'flex', gap: 'var(--space-4)' }}>
                         <Info size={16} style={{ color: '#ec4899', flexShrink: 0 }} />
                         {t('preview.osu.description', { mode: metadata.Mode })}
                     </div>
                 </div>
 
                 {/* Objects View */}
-                <div style={{ flex: 1, padding: '24px', overflowY: 'auto', background: '#050505' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ flex: 1, padding: 'var(--space-8)', overflowY: 'auto', background: '#050505' }}>
+                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#555', marginBottom: 'var(--space-6)', textTransform: 'uppercase' }}>{t('preview.osu.hitObjects', { count: hitObjects.length })}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         {hitObjects.slice(0, 500).map((obj, i) => (
                             <div key={i} style={{
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: '16px',
-                                padding: '8px 16px',
+                                gap: 'var(--space-6)',
+                                padding: 'var(--space-4) var(--space-6)',
                                 background: '#111',
-                                borderRadius: '4px',
-                                fontSize: '12px',
+                                borderRadius: 'var(--radius-1)',
+                                fontSize: 'var(--text-2)',
                                 borderLeft: `2px solid ${obj.type & 1 ? '#ec4899' : obj.type & 2 ? '#3b82f6' : '#6b7280'}`
                             }}>
                                 <span style={{ width: '60px', opacity: 0.5 }}>{obj.time}ms</span>
-                                <span style={{ fontWeight: 600 }}>{obj.type & 1 ? 'HitCircle' : obj.type & 2 ? 'Slider' : obj.type & 12 ? 'Spinner' : 'Object'}</span>
+                                <span style={{ fontWeight: 'var(--weight-semibold)' }}>{obj.type & 1 ? 'HitCircle' : obj.type & 2 ? 'Slider' : obj.type & 12 ? 'Spinner' : 'Object'}</span>
                                 <span style={{ opacity: 0.3 }}>({obj.x}, {obj.y})</span>
                             </div>
                         ))}
                         {hitObjects.length > 500 && (
-                            <div style={{ textAlign: 'center', padding: '8px', opacity: 0.3, fontSize: '12px' }}>
+                            <div style={{ textAlign: 'center', padding: 'var(--space-4)', opacity: 0.3, fontSize: 'var(--text-2)' }}>
                                 {t('preview.osu.moreObjects', { count: hitObjects.length - 500 })}
                             </div>
                         )}

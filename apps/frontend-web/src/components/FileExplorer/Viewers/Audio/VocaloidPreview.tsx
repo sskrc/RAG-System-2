@@ -775,7 +775,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         return (
             <div className="status-pane status-pane--filled status-pane--stacked">
                 <div style={{ width: 40, height: 40, border: '4px solid #333', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-                <p style={{ marginTop: 16 }}>{t('preview.audio.vocaloidLoading')}</p>
+                <p style={{ marginTop: 'var(--space-6)' }}>{t('preview.audio.vocaloidLoading')}</p>
                 <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
             </div>
         );
@@ -785,24 +785,24 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
         <div style={{
             display: 'flex', flexDirection: 'column', height: '100%',
             backgroundColor: '#0d0d14', color: 'white', overflow: 'hidden',
-            fontFamily: 'sans-serif', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)'
+            fontFamily: 'sans-serif', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.08)'
         }}>
             {/* Toolbar */}
             <div style={{
-                padding: '8px 16px', borderBottom: '1px solid #333',
-                display: 'flex', alignItems: 'center', gap: 16, background: '#1a1a24'
+                padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid #333',
+                display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: '#1a1a24'
             }}>
-                <button onClick={isPlaying ? stopPlayback : () => startPlayback()} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', padding: 4 }}>
+                <button onClick={isPlaying ? stopPlayback : () => startPlayback()} style={{ background: 'none', border: 'none', color: 'white', cursor: 'pointer', padding: 'var(--space-2)' }}>
                     {isPlaying ? <Pause size={20} /> : <Play size={20} fill="white" />}
                 </button>
                 {isBuffering && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#fbbf24', fontSize: '12px', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: '#fbbf24', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
                         {t('preview.audio.synthesizing')}
                     </div>
                 )}
                 <div style={{ flexGrow: 1 }} />
-                <div style={{ fontSize: '12px', fontFamily: 'monospace', minWidth: 100, color: '#6366f1', fontWeight: 700 }}>
+                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'monospace', minWidth: 100, color: '#6366f1', fontWeight: 'var(--weight-bold)' }}>
                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                 </div>
             </div>
@@ -810,13 +810,13 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
             {/* Main Area */}
             <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 {/* Tracks Pane Header */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-2) var(--space-4)' }}>
                     <Music size={14} color="#6366f1" />
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
+                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#e2e8f0', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{t('preview.audio.tracks')}</span>
                 </div>
                 <div style={{
                     height: '180px', overflowY: 'auto', borderBottom: '2px solid #000',
-                    padding: '8px', background: '#12121a'
+                    padding: 'var(--space-4)', background: '#12121a'
                 }} className="hide-scrollbar">
                     {/* Pre-existing: `times` below reads noteTimesRef during render.
                         The synthesis loop fills that ref and also sets the note-status
@@ -828,9 +828,9 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             key={idx}
                             onClick={() => setSelectedTrackIndex(idx)}
                             style={{
-                                marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8, height: 44,
+                                marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', height: 44,
                                 background: selectedTrackIndex === idx ? '#1e1e2d' : '#161620',
-                                borderRadius: 8, padding: '0 12px', position: 'relative',
+                                borderRadius: 'var(--radius-2)', padding: '0 var(--space-5)', position: 'relative',
                                 border: selectedTrackIndex === idx ? '1px solid #6366f166' : '1px solid rgba(255,255,255,0.05)',
                                 cursor: 'pointer', transition: 'all 0.2s'
                             }}
@@ -864,14 +864,14 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             </button>
 
                             <div style={{ display: 'flex', flexDirection: 'column', width: 120 }}>
-                                <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700 }}>{track.name}</span>
-                                <span style={{ fontSize: '10px', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
+                                <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>{track.name}</span>
+                                <span style={{ fontSize: 'var(--text-1)', opacity: 0.5 }}>{t('preview.audio.noteCount', { count: track.notes.length })}</span>
                             </div>
 
                             {/* Clip Preview */}
                             <div style={{
                                 flexGrow: 1, height: '32px', background: '#08080c',
-                                borderRadius: 4, overflow: 'hidden', position: 'relative',
+                                borderRadius: 'var(--radius-1)', overflow: 'hidden', position: 'relative',
                                 border: '1px solid rgba(255,255,255,0.03)'
                             }}>
                                 <TrackClipPreview
@@ -908,7 +908,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                                 background: k.black ? '#0a0a0f' : '#cbd5e1',
                                 borderBottom: '1px solid rgba(0,0,0,0.08)',
                                 display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
-                                paddingRight: 4, fontSize: '10px', fontWeight: 700,
+                                paddingRight: 'var(--space-2)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)',
                                 color: k.black ? '#475569' : '#1e293b',
                             }}>
                                 {!k.black && k.label.startsWith('C') ? k.label : ''}

@@ -71,14 +71,14 @@ const JobMonitoringWidget: React.FC = () => {
             style={{ width: expanded ? '320px' : '240px' }}
         >
             <div className="job-monitor-header" onClick={() => setExpanded(!expanded)}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     {activeCount > 0 ? (
                         <Loader2 size={16} className="animate-spin" color="var(--accent-primary)" />
                     ) : (
                         <Check size={16} color="var(--success)" />
                     )}
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                        <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>
                             {activeCount > 0
                                 ? t('jobs.processingCount', { count: activeCount, defaultValue: `Processing ${activeCount} tasks...` })
                                 : t('jobs.allComplete', { defaultValue: 'All Tasks Complete' })}
@@ -121,8 +121,8 @@ const JobMonitoringWidget: React.FC = () => {
 
                                 return (
                                     <div key={job.id} className="job-monitor-item ui-list-row">
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden', flex: 1, minWidth: 0 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', overflow: 'hidden' }}>
                                                 {job.type === 'upload' ? (
                                                     <FileCode size={12} color="var(--text-secondary)" />
                                                 ) : job.type === 'delete' ? (
@@ -138,22 +138,22 @@ const JobMonitoringWidget: React.FC = () => {
                                             </div>
                                             {job.type === 'upscale' && upscaleDetail && (
                                                 <div className="ui-text-ellipsis" style={{
-                                                    paddingLeft: '20px',
+                                                    paddingLeft: 'var(--space-7)',
                                                     color: 'var(--text-secondary)',
-                                                    fontSize: '12px',
-                                                    lineHeight: 1.2,
+                                                    fontSize: 'var(--text-2)',
+                                                    lineHeight: 'var(--leading-tight)',
 }}>
                                                     {upscaleDetail}
                                                 </div>
                                             )}
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: '12px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginLeft: 'var(--space-5)' }}>
                                             {isError ? (
                                                 <AlertCircle size={14} color="var(--danger)" />
                                             ) : isDone ? (
                                                 <Check size={14} color="var(--success)" />
                                             ) : isCancelled ? (
-                                                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{t('jobs.cancelled')}</span>
+                                                <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{t('jobs.cancelled')}</span>
                                             ) : (
                                                 <span style={{ color: 'var(--text-secondary)', minWidth: '30px', textAlign: 'right' }}>
                                                     {Math.round(job.progress)}%
@@ -178,7 +178,7 @@ const JobMonitoringWidget: React.FC = () => {
                             })}
                         </div>
                         <div className="job-monitor-footer">
-                            <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
                                 {activeCount > 0 && (
                                     <button className="job-monitor-btn-clear job-monitor-btn-clear--danger" onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllImageUpscaleJobs(); }} style={{ flex: 1 }}>
                                         {t('jobs.cancelAll', { defaultValue: 'Cancel All' })}

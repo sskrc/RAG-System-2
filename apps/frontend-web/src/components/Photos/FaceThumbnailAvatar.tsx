@@ -32,7 +32,7 @@ const FaceThumbnailAvatar: React.FC<{
         width: cssSize,
         height: typeof size === 'number' ? cssSize : undefined,
         aspectRatio: '1 / 1',
-        borderRadius: '999px',
+        borderRadius: 'var(--radius-pill)',
         overflow: 'hidden',
         flex: typeof size === 'number' ? `0 0 ${cssSize}` : '0 0 auto',
         display: 'inline-flex',

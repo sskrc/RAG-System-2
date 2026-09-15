@@ -261,15 +261,15 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 transform: 'translateX(-50%)',
                 background: 'rgba(0,0,0,0.6)',
                 backdropFilter: 'blur(10px)',
-                borderRadius: '8px',
-                padding: '4px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-2)',
                 display: 'flex',
-                gap: '4px',
+                gap: 'var(--space-2)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 zIndex: 10
             }}>
-                <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><ZoomIn size={18} /></button>
-                <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><ZoomOut size={18} /></button>
+                <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
+                <button onClick={() => setZoom(z => Math.max(z / 1.2, 0.1))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
                 <button onClick={() => {
                     if (containerRef.current) {
                         const cw = containerRef.current.clientWidth;
@@ -278,8 +278,8 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                         setZoom(scale > 0 ? scale : 1);
                         setOffset({ x: 0, y: 0 });
                     }
-                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><RotateCcw size={18} /></button>
+                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><Maximize size={18} /></button>
+                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><RotateCcw size={18} /></button>
             </div>
 
             <div style={{
@@ -288,10 +288,10 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 right: '20px',
                 background: 'rgba(0,0,0,0.6)',
                 backdropFilter: 'blur(10px)',
-                borderRadius: '8px',
-                padding: '8px 12px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-4) var(--space-5)',
                 color: '#fff',
-                fontSize: '12px',
+                fontSize: 'var(--text-2)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 pointerEvents: 'none'
             }}>

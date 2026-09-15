@@ -910,11 +910,11 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             zIndex: 2,
                         }}
                         >
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', color: '#fff' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-5)', color: '#fff' }}>
                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.1, ease: 'linear' }}>
                                 <Loader2 size={28} />
                             </motion.div>
-                            <span style={{ fontSize: '12px', letterSpacing: '0.02em', color: 'rgba(255,255,255,0.78)' }}>
+                            <span style={{ fontSize: 'var(--text-2)', letterSpacing: '0.02em', color: 'rgba(255,255,255,0.78)' }}>
                                 {t('preview.loadingOriginal', 'Loading original')}
                             </span>
                         </div>
@@ -936,13 +936,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     zIndex: 12,
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 12px',
-                    borderRadius: 999,
+                    gap: 'var(--space-3)',
+                    padding: 'var(--space-3) var(--space-5)',
+                    borderRadius: 'var(--radius-pill)',
                     background: 'rgba(0,0,0,0.6)',
                     color: '#fff',
-                    fontSize: 14,
-                    fontWeight: 600,
+                    fontSize: 'var(--text-3)',
+                    fontWeight: 'var(--weight-semibold)',
                     letterSpacing: '0.02em',
                 }}
             >
@@ -972,13 +972,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: 2,
+                        gap: 'var(--space-1)',
                         pointerEvents: 'none',
                         zIndex: 12,
                     }}
                 >
                     {skipFeedback.direction === 'back' ? <RotateCcw size={22} /> : <RotateCw size={22} />}
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>
+                    <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
                         {skipFeedback.direction === 'back' ? `-${skipFeedback.seconds}s` : `+${skipFeedback.seconds}s`}
                     </span>
                 </motion.div>
@@ -987,12 +987,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {/* Controls Overlay */}
             <div ref={controlsRef} style={{
                 position: 'absolute', bottom: 0, left: 0, right: 0,
-                padding: isSlimTransport ? '12px' : '20px',
+                padding: isSlimTransport ? 'var(--space-5)' : 'var(--space-7)',
                 background: 'linear-gradient(transparent, rgba(0,0,0,0.8))',
                 opacity: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 1 : 0,
                 transition: 'opacity 0.3s ease',
                 pointerEvents: (controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen) ? 'auto' : 'none',
-                display: 'flex', flexDirection: 'column', gap: '8px'
+                display: 'flex', flexDirection: 'column', gap: 'var(--space-4)'
             }}>
                 {/* Seek Bar */}
                 <input
@@ -1007,13 +1007,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     style={{ width: '100%', accentColor: 'var(--accent-primary)', height: '4px', cursor: 'pointer' }}
                 />
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: isSlimTransport ? '6px' : '16px', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: isSlimTransport ? 'var(--space-3)' : 'var(--space-6)', minWidth: 0 }}>
                     <button onClick={togglePlay} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', flexShrink: 0, padding: 0, display: 'flex' }}>
                         {playing ? <Pause size={24} /> : <Play size={24} fill="#fff" />}
                     </button>
 
                     <div style={{
-                        fontSize: isSlimTransport ? '12px' : '14px',
+                        fontSize: isSlimTransport ? 'var(--text-2)' : 'var(--text-3)',
                         color: '#fff',
                         fontFamily: 'monospace',
                         minWidth: isSlimTransport ? 0 : '100px',
@@ -1034,8 +1034,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             border: '1px solid rgba(255,255,255,0.12)',
                             color: showTranscript ? 'var(--accent-primary)' : '#fff',
                             cursor: 'pointer',
-                            borderRadius: '8px',
-                            padding: isSlimTransport ? 6 : 8,
+                            borderRadius: 'var(--radius-2)',
+                            padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                             display: 'flex',
                             alignItems: 'center',
                             flexShrink: 0,
@@ -1058,15 +1058,15 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                 border: '1px solid rgba(255,255,255,0.12)',
                                 color: playbackRate !== 1 ? 'var(--accent-primary)' : '#fff',
                                 cursor: 'pointer',
-                                borderRadius: '8px',
-                                padding: isSlimTransport ? 6 : '8px',
+                                borderRadius: 'var(--radius-2)',
+                                padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: isSlimTransport ? '4px' : '6px',
+                                gap: isSlimTransport ? 'var(--space-2)' : 'var(--space-3)',
                             }}
                         >
                             <Gauge size={18} />
-                            <span style={{ fontSize: '12px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', minWidth: isSlimTransport ? 0 : 34 }}>
+                            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', fontVariantNumeric: 'tabular-nums', minWidth: isSlimTransport ? 0 : 34 }}>
                                 {formatPlaybackRate(playbackRate)}
                             </span>
                         </button>
@@ -1080,8 +1080,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     bottom: 'calc(100% + 8px)',
                                     right: 0,
                                     minWidth: '160px',
-                                    padding: '6px',
-                                    borderRadius: '8px',
+                                    padding: 'var(--space-3)',
+                                    borderRadius: 'var(--radius-2)',
                                     border: '1px solid rgba(255, 255, 255, 0.12)',
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',
@@ -1090,7 +1090,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     zIndex: 30,
                                 }}
                             >
-                                <div style={{ padding: '6px 12px 8px', fontSize: '12px', fontWeight: 600, letterSpacing: '0.04em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>
+                                <div style={{ padding: 'var(--space-3) var(--space-5) var(--space-4)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', letterSpacing: '0.04em', color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase' }}>
                                     {t('preview.playbackSpeed', 'Playback speed')}
                                 </div>
                                 {PLAYBACK_RATE_OPTIONS.map((rate) => {
@@ -1120,7 +1120,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     {/* Volume */}
                     <div
                         ref={volumeMenuRef}
-                        style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}
+                        style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}
                     >
                         <button
                             type="button"
@@ -1136,8 +1136,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                             style={{
                                 background: volumeMenuOpen ? 'rgba(255,255,255,0.1)' : 'none',
                                 border: 'none',
-                                borderRadius: '8px',
-                                padding: isSlimTransport ? 4 : 0,
+                                borderRadius: 'var(--radius-2)',
+                                padding: isSlimTransport ? 'var(--space-2)' : 0,
                                 color: '#fff',
                                 cursor: 'pointer',
                                 display: 'flex',
@@ -1170,9 +1170,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     right: 0,
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '8px 12px',
-                                    borderRadius: '8px',
+                                    gap: 'var(--space-4)',
+                                    padding: 'var(--space-4) var(--space-5)',
+                                    borderRadius: 'var(--radius-2)',
                                     border: '1px solid rgba(255, 255, 255, 0.12)',
                                     background: 'rgba(16, 16, 24, 0.96)',
                                     backdropFilter: 'blur(16px)',

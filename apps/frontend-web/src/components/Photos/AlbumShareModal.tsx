@@ -163,7 +163,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px',
+        padding: 'var(--space-6)',
         background: 'rgba(0,0,0,0.72)',
       }}
       onMouseDown={(event) => {
@@ -178,19 +178,19 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          borderRadius: '12px',
+          borderRadius: 'var(--radius-3)',
           border: '1px solid var(--border-color)',
         }}
       >
-        <header style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px', borderBottom: '1px solid var(--border-color)' }}>
-          <span style={{ width: 38, height: 38, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)', background: 'var(--accent-soft)', flexShrink: 0 }}>
+        <header style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-6)', borderBottom: '1px solid var(--border-color)' }}>
+          <span style={{ width: 38, height: 38, borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)', background: 'var(--accent-soft)', flexShrink: 0 }}>
             <Link2 size={20} />
           </span>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <strong style={{ display: 'block', fontSize: '16px' }}>
+            <strong style={{ display: 'block', fontSize: 'var(--text-4)' }}>
               {t('photos.albums.shareTitle', 'Share album')}
             </strong>
-            <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '12px', overflowWrap: 'anywhere' }}>
+            <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-2)', overflowWrap: 'anywhere' }}>
               {album.title}
             </span>
           </div>
@@ -199,11 +199,11 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           </button>
         </header>
 
-        <div style={{ overflowY: 'auto', padding: '12px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+        <div style={{ overflowY: 'auto', padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-4)' }}>
             <div>
-              <strong style={{ fontSize: '14px' }}>{t('photos.albums.shareLinks', 'Share links')}</strong>
-              <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '2px' }}>
+              <strong style={{ fontSize: 'var(--text-3)' }}>{t('photos.albums.shareLinks', 'Share links')}</strong>
+              <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-1)' }}>
                 {t('photos.albums.shareHint', 'Only photos in this album are visible.')}
               </div>
             </div>
@@ -216,8 +216,8 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           </div>
 
           {createOpen && (
-            <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}>
+            <div style={{ padding: 'var(--space-5)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', borderRadius: 'var(--radius-2)', border: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
                 <Lock size={15} color="var(--accent-primary)" />
                 {t('sidebar.passwordProtection', 'Password protection')}
                 <input
@@ -239,11 +239,11 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
               )}
 
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '12px', fontWeight: 600 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
                   <Calendar size={14} />
                   {t('sidebar.expiresIn', 'Expires in')}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 'var(--space-3)' }}>
                   {[
                     { label: '24h', value: 1 },
                     { label: '7d', value: 7 },
@@ -255,7 +255,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                       key={option.value ?? 'never'}
                       className={expiryDays === option.value ? 'ui-primary-action' : 'ui-secondary-action'}
                       onClick={() => setExpiryDays(option.value)}
-                      style={{ justifyContent: 'center', minWidth: 0, padding: '6px 4px' }}
+                      style={{ justifyContent: 'center', minWidth: 0, padding: 'var(--space-3) var(--space-2)' }}
                     >
                       {option.label}
                     </button>
@@ -277,19 +277,19 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
           )}
 
           {error && (
-            <div style={{ padding: '8px 12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)' }}>
+            <div style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', color: 'var(--danger)', background: 'var(--danger-soft)' }}>
               {error}
             </div>
           )}
 
           {loading && shares.length === 0 && (
-            <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            <div style={{ padding: 'var(--space-8)', textAlign: 'center', color: 'var(--text-muted)' }}>
               <Loader2 size={21} className="animate-spin" />
             </div>
           )}
 
           {!loading && shares.length === 0 && !createOpen && (
-            <div style={{ padding: '32px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            <div style={{ padding: 'var(--space-9) var(--space-5)', textAlign: 'center', color: 'var(--text-muted)' }}>
               {t('photos.albums.noShareLinks', 'No share links yet')}
             </div>
           )}
@@ -301,18 +301,18 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                 display: 'grid',
                 gridTemplateColumns: 'minmax(0, 1fr) auto',
                 alignItems: 'center',
-                gap: '8px',
-                padding: '12px',
-                borderRadius: '8px',
+                gap: 'var(--space-4)',
+                padding: 'var(--space-5)',
+                borderRadius: 'var(--radius-2)',
                 border: '1px solid var(--border-color)',
                 background: 'var(--surface-color)',
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div className="ui-text-ellipsis" style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: '12px' }}>
+                <div className="ui-text-ellipsis" style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 'var(--text-2)' }}>
                   {`${window.location.origin}/share/${share.token}`}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px', color: 'var(--text-muted)', fontSize: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', marginTop: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                   {share.has_password && <span><Lock size={11} /> {t('photos.albums.passwordProtected', 'Password')}</span>}
                   <span>
                     <Calendar size={11} />{' '}
@@ -322,14 +322,14 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                   </span>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                 <a
                   href={`/share/${share.token}`}
                   target="_blank"
                   rel="noreferrer"
                   className="ui-secondary-action"
                   aria-label={t('common.open', 'Open')}
-                  style={{ padding: '6px', textDecoration: 'none' }}
+                  style={{ padding: 'var(--space-3)', textDecoration: 'none' }}
                 >
                   <ExternalLink size={15} />
                 </a>
@@ -338,7 +338,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                   className="ui-secondary-action"
                   onClick={() => void copyShare(share.token)}
                   aria-label={t('sidebar.copyToClipboard', 'Copy')}
-                  style={{ padding: '6px' }}
+                  style={{ padding: 'var(--space-3)' }}
                 >
                   {copiedToken === share.token ? <Check size={15} color="#34d399" /> : <Copy size={15} />}
                 </button>
@@ -347,7 +347,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                   className="ui-secondary-action"
                   onClick={() => setDeleteToken(share.token)}
                   aria-label={t('sidebar.deleteShare', 'Delete share')}
-                  style={{ padding: '6px', color: 'var(--danger)' }}
+                  style={{ padding: 'var(--space-3)', color: 'var(--danger)' }}
                 >
                   <Trash2 size={15} />
                 </button>

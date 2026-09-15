@@ -75,10 +75,10 @@ const NoteSet: React.FC<{ chars: string }> = ({ chars }) => {
         dirs = getDirections(chars[0]);
     }
 
-    if (dirs.length === 0) return <div style={{ width: 24, height: 24, opacity: 0.1, border: '1px solid #333', borderRadius: '4px' }} />;
+    if (dirs.length === 0) return <div style={{ width: 24, height: 24, opacity: 0.1, border: '1px solid #333', borderRadius: 'var(--radius-1)' }} />;
 
     return (
-        <div style={{ display: 'flex', gap: '2px', justifyContent: 'center', minWidth: '24px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-1)', justifyContent: 'center', minWidth: '24px' }}>
             {dirs.map((d, i) => <Arrow key={i} dir={d} color={colors[d] || '#ccc'} />)}
         </div>
     );
@@ -147,60 +147,60 @@ export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#0a0a0a', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: '16px 24px', borderBottom: '1px solid #333', display: 'flex', gap: '20px', alignItems: 'center', background: '#111' }}>
+            <div style={{ padding: 'var(--space-6) var(--space-8)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-7)', alignItems: 'center', background: '#111' }}>
                 <Music size={28} style={{ color: '#ec4899' }} />
                 <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em' }}>{metadata.title || 'Unknown Title'}</div>
-                    <div style={{ fontSize: '14px', opacity: 0.6, display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                    <div style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.02em' }}>{metadata.title || 'Unknown Title'}</div>
+                    <div style={{ fontSize: 'var(--text-3)', opacity: 0.6, display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginTop: 'var(--space-1)' }}>
                         <User size={14} /> {metadata.artist || 'Unknown Artist'}
                     </div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '16px', fontWeight: 700, color: '#facc15' }}>BPM: {metadata.bpm || '???'}</div>
-                    <div style={{ fontSize: '12px', opacity: 0.4 }}>GAP: {metadata.gap || '0'}ms</div>
+                    <div style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: '#facc15' }}>BPM: {metadata.bpm || '???'}</div>
+                    <div style={{ fontSize: 'var(--text-2)', opacity: 0.4 }}>GAP: {metadata.gap || '0'}ms</div>
                 </div>
             </div>
 
             <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-                <div style={{ width: '240px', borderRight: '1px solid #222', padding: '24px', background: '#0d0d0d', display: 'flex', flexDirection: 'column' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#555', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{t('preview.dwi.difficulties')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ width: '240px', borderRight: '1px solid #222', padding: 'var(--space-8)', background: '#0d0d0d', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: '#555', marginBottom: 'var(--space-6)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>{t('preview.dwi.difficulties')}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                         {charts.map((c, i) => (
-                            <div key={i} style={{ padding: '12px 16px', background: '#1a1a1a', borderRadius: '8px', fontSize: '14px', borderLeft: '4px solid #ec4899' }}>
-                                <div style={{ fontSize: '10px', opacity: 0.4, fontWeight: 600, marginBottom: '2px' }}>{c.type}</div>
-                                <div style={{ fontWeight: 600 }}>{c.difficulty}</div>
+                            <div key={i} style={{ padding: 'var(--space-5) var(--space-6)', background: '#1a1a1a', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-3)', borderLeft: '4px solid #ec4899' }}>
+                                <div style={{ fontSize: 'var(--text-1)', opacity: 0.4, fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-1)' }}>{c.type}</div>
+                                <div style={{ fontWeight: 'var(--weight-semibold)' }}>{c.difficulty}</div>
                             </div>
                         ))}
                     </div>
 
-                    <div style={{ marginTop: 'auto', padding: '16px', background: '#ffffff05', borderRadius: '12px', border: '1px solid #ffffff0a', fontSize: '12px', lineHeight: '1.5', color: '#888' }}>
-                        <Info size={16} style={{ marginBottom: '8px', color: '#ec4899' }} />
+                    <div style={{ marginTop: 'auto', padding: 'var(--space-6)', background: '#ffffff05', borderRadius: 'var(--radius-3)', border: '1px solid #ffffff0a', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: '#888' }}>
+                        <Info size={16} style={{ marginBottom: 'var(--space-4)', color: '#ec4899' }} />
                         {t('preview.dwi.description')}
                     </div>
                 </div>
 
-                <div style={{ flex: 1, display: 'flex', gap: '4px', padding: '24px', overflowX: 'auto', background: '#000', scrollbarWidth: 'thin' }}>
+                <div style={{ flex: 1, display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-8)', overflowX: 'auto', background: '#000', scrollbarWidth: 'thin' }}>
                     {charts.map((chart, i) => {
                         const parsedNotes = parseNotes(chart.notes);
                         return (
-                            <div key={i} style={{ minWidth: '200px', height: '100%', border: '1px solid #222', borderRadius: '12px', background: '#0a0a0a', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                                <div style={{ padding: '8px', textAlign: 'center', background: '#151515', fontSize: '12px', fontWeight: 700, borderBottom: '1px solid #222', color: '#ec4899' }}>
+                            <div key={i} style={{ minWidth: '200px', height: '100%', border: '1px solid #222', borderRadius: 'var(--radius-3)', background: '#0a0a0a', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+                                <div style={{ padding: 'var(--space-4)', textAlign: 'center', background: '#151515', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', borderBottom: '1px solid #222', color: '#ec4899' }}>
                                     {chart.difficulty}
                                 </div>
-                                <div style={{ flex: 1, padding: '20px 8px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'center' }}>
+                                <div style={{ flex: 1, padding: 'var(--space-7) var(--space-4)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', alignItems: 'center' }}>
                                     {parsedNotes.length > 0 ? parsedNotes.slice(0, 500).map((u, ni) => (
                                         <div key={ni} style={{
                                             width: '100%',
                                             display: 'flex',
                                             justifyContent: 'center',
-                                            padding: '4px 0',
+                                            padding: 'var(--space-2) 0',
                                             borderBottom: ni % 8 === 7 ? '1px solid #ffffff10' : 'none',
                                             opacity: u === '0' ? 0.3 : 1
                                         }}>
                                             <NoteSet chars={u} />
                                         </div>
                                     )) : (
-                                        <div style={{ padding: '40px 0', opacity: 0.3, fontSize: '12px' }}>{t('preview.dwi.noNotes')}</div>
+                                        <div style={{ padding: 'var(--space-10) 0', opacity: 0.3, fontSize: 'var(--text-2)' }}>{t('preview.dwi.noNotes')}</div>
                                     )}
                                 </div>
                             </div>

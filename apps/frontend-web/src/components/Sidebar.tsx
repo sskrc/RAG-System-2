@@ -99,24 +99,24 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
 
             <div className={`glass sidebar-drawer ${isOpen ? 'open' : ''}`} style={{
                 width: '260px',
-                margin: '16px',
-                marginRight: '8px',
+                margin: 'var(--space-6)',
+                marginRight: 'var(--space-4)',
                 display: 'flex',
                 flexDirection: 'column',
-                padding: '20px',
+                padding: 'var(--space-7)',
                 zIndex: 'var(--z-drawer)',
                 transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
             }}>
-                <div style={{ marginBottom: '32px', padding: '0 12px' }}>
-                    <h1 className="gradient-text" style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.5px' }}>
+                <div style={{ marginBottom: 'var(--space-9)', padding: '0 var(--space-5)' }}>
+                    <h1 className="gradient-text" style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-bold)', letterSpacing: '-0.5px' }}>
                         {instanceName}
                     </h1>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '12px', fontWeight: 500, marginTop: '4px' }}>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', marginTop: 'var(--space-2)' }}>
                         {instanceName.toUpperCase()} MANAGEMENT
                     </p>
                 </div>
 
-                <div ref={userMenuRef} style={{ padding: '0 12px', marginBottom: '24px', position: 'relative' }}>
+                <div ref={userMenuRef} style={{ padding: '0 var(--space-5)', marginBottom: 'var(--space-8)', position: 'relative' }}>
                     <button
                         type="button"
                         className="glass"
@@ -127,9 +127,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             width: '100%',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '8px',
-                            padding: '8px',
-                            borderRadius: '12px',
+                            gap: 'var(--space-4)',
+                            padding: 'var(--space-4)',
+                            borderRadius: 'var(--radius-3)',
                             border: '1px solid var(--border-color)',
                             background: 'var(--surface-hover)',
                             color: 'inherit',
@@ -141,7 +141,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         <div style={{
                             width: '32px',
                             height: '32px',
-                            borderRadius: '8px',
+                            borderRadius: 'var(--radius-2)',
                             // Decorative avatar gradients: the gold one is the admin marker and
                             // stays gold in both themes.
                             background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), #0ea5e9)',
@@ -153,10 +153,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             {user?.is_admin ? <Crown size={16} /> : <UserIcon size={16} />}
                         </div>
                         <div style={{ flex: 1, overflow: 'hidden' }}>
-                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: '14px', fontWeight: 600 }}>
+                            <div className="ui-text-ellipsis" style={{ color: 'var(--text-primary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>
                                 {user?.username}
                             </div>
-                            <div style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                                 UID: {user?.uid}
                             </div>
                         </div>
@@ -183,8 +183,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                     right: '12px',
                                     top: 'calc(100% + 8px)',
                                     zIndex: 1100,
-                                    padding: '6px',
-                                    borderRadius: '8px',
+                                    padding: 'var(--space-3)',
+                                    borderRadius: 'var(--radius-2)',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--panel-strong)',
                                     backdropFilter: 'blur(16px)',
@@ -203,13 +203,13 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         width: '100%',
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: '8px',
-                                        padding: '8px 12px',
+                                        gap: 'var(--space-4)',
+                                        padding: 'var(--space-4) var(--space-5)',
                                         border: 'none',
-                                        borderRadius: '8px',
+                                        borderRadius: 'var(--radius-2)',
                                         cursor: 'pointer',
-                                        fontSize: '14px',
-                                        fontWeight: 600,
+                                        fontSize: 'var(--text-3)',
+                                        fontWeight: 'var(--weight-semibold)',
                                         textAlign: 'left'
                                     }}
                                 >
@@ -237,16 +237,16 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         width: '100%',
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: '12px',
-                                        padding: '12px 16px',
+                                        gap: 'var(--space-5)',
+                                        padding: 'var(--space-5) var(--space-6)',
                                         border: 'none',
                                         background: isActive ? 'var(--surface-color)' : 'transparent',
                                         color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        borderRadius: '12px',
+                                        borderRadius: 'var(--radius-3)',
                                         cursor: 'pointer',
                                         transition: 'var(--transition-smooth)',
-                                        marginBottom: '4px',
-                                        fontWeight: isActive ? 600 : 400,
+                                        marginBottom: 'var(--space-2)',
+                                        fontWeight: isActive ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                                         textAlign: 'left'
                                     }}
                                 >
@@ -257,7 +257,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                             marginLeft: 'auto',
                                             width: '4px',
                                             height: '4px',
-                                            borderRadius: '4px',
+                                            borderRadius: 'var(--radius-1)',
                                             background: 'var(--accent-primary)'
                                         }} />
                                     )}
@@ -266,7 +266,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                         })}
                     </div>
 
-                    <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
+                    <div style={{ marginTop: 'auto', paddingTop: 'var(--space-6)', borderTop: '1px solid var(--border-color)' }}>
                         {bottomMenuItems.map((item) => {
                             const Icon = item.icon;
                             const isActive = activeTab === item.id;
@@ -281,16 +281,16 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                         width: '100%',
                                         display: 'flex',
                                         alignItems: 'center',
-                                        gap: '12px',
-                                        padding: '12px 16px',
+                                        gap: 'var(--space-5)',
+                                        padding: 'var(--space-5) var(--space-6)',
                                         border: 'none',
                                         background: isActive ? 'var(--surface-color)' : 'transparent',
                                         color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        borderRadius: '12px',
+                                        borderRadius: 'var(--radius-3)',
                                         cursor: 'pointer',
                                         transition: 'var(--transition-smooth)',
-                                        marginBottom: '4px',
-                                        fontWeight: isActive ? 600 : 400,
+                                        marginBottom: 'var(--space-2)',
+                                        fontWeight: isActive ? 'var(--weight-semibold)' : 'var(--weight-normal)',
                                         textAlign: 'left'
                                     }}
                                 >
@@ -301,7 +301,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                                             marginLeft: 'auto',
                                             width: '4px',
                                             height: '4px',
-                                            borderRadius: '4px',
+                                            borderRadius: 'var(--radius-1)',
                                             background: 'var(--accent-primary)'
                                         }} />
                                     )}
@@ -311,10 +311,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                     </div>
                 </nav>
 
-                <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', opacity: 0.6 }}>
+                <div style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 'var(--space-6)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-5)', opacity: 0.6 }}>
                         <Terminal size={14} />
-                        <span style={{ fontSize: '12px' }}>v0.1.0-alpha</span>
+                        <span style={{ fontSize: 'var(--text-2)' }}>v0.1.0-alpha</span>
                     </div>
                 </div>
             </div>

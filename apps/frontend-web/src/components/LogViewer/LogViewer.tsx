@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { api, apiClient } from '../../lib/api';
 import { RefreshCw, Clock, User, Menu } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { useIsMobile } from '../../hooks/useIsMobile';
 
 interface AuditEntry {
     id: number;
@@ -40,7 +39,6 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [loading, setLoading] = useState(true);
     const lastIdRef = useRef<number | null>(null);
 
-    const isMobile = useIsMobile();
 
     const fetchLogs = async (isInitial = false) => {
         if (!isInitial && loading) return;
@@ -160,7 +158,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     };
 
     return (
-        <div className="animate-fade ui-stack-fill" style={{ gap: '16px' }}>
+        <div className="animate-fade ui-stack-fill" style={{ gap: 'var(--space-6)' }}>
             <header className="ui-toolbar">
                 <div className="ui-toolbar-group">
                     {onMenuClick && (
@@ -173,8 +171,8 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </button>
                     )}
                     <div>
-                        <h2 style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 600 }}>{t('logs.title')}</h2>
-                        <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{t('logs.subtitle')}</p>
+                        <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)' }}>{t('logs.title')}</h2>
+                        <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>{t('logs.subtitle')}</p>
                     </div>
                 </div>
                 <button
@@ -190,7 +188,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 <div className="ui-list-header" style={{
                     display: 'grid',
                     gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
-                    padding: '16px 24px',
+                    padding: 'var(--space-6) var(--space-8)',
                     borderBottom: '1px solid var(--border-color)',
                 }}>
                     <div>{t('logs.columns.time')}</div>
@@ -201,7 +199,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     <div style={{ textAlign: 'right' }}>{t('logs.columns.status')}</div>
                 </div>
 
-                <div className="ui-list-scroll" style={{ padding: '8px' }}>
+                <div className="ui-list-scroll" style={{ padding: 'var(--space-4)' }}>
                     {logs.map((log, i) => {
                         const parsed = parseServiceAction(log);
                         const action = parsed.action;
@@ -225,28 +223,28 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 style={{
                                     display: 'grid',
                                     gridTemplateColumns: '120px 80px 110px 100px 1fr 100px',
-                                    padding: '12px 16px',
+                                    padding: 'var(--space-5) var(--space-6)',
                                     background: 'var(--surface-color)',
                                 }}
                                 whileHover={{ background: 'var(--surface-color)' }}
                             >
-                                <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <Clock size={12} />
                                     {formatTime(log.timestamp)}
                                 </div>
-                                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <div style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <User size={12} />
                                     {log.uid}
                                 </div>
-                                <div style={{ color: 'var(--text-secondary)', fontSize: '12px', fontWeight: 600 }}>
+                                <div style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>
                                     {service}
                                 </div>
                                 <div>
                                     <span style={{
-                                        padding: '2px 8px',
-                                        borderRadius: '4px',
-                                        fontSize: '12px',
-                                        fontWeight: 600,
+                                        padding: 'var(--space-1) var(--space-4)',
+                                        borderRadius: 'var(--radius-1)',
+                                        fontSize: 'var(--text-2)',
+                                        fontWeight: 'var(--weight-semibold)',
                                         background: actionBg,
                                         color: actionColor
                                     }}>
@@ -258,7 +256,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 </div>
                                 <div style={{ textAlign: 'right' }}>
                                     <span style={{
-                                        fontSize: '12px',
+                                        fontSize: 'var(--text-2)',
                                         color: log.status === 0 ? 'var(--success)' : 'var(--danger)'
                                     }}>
                                         ● {log.status === 0 ? 'OK' : `ERR(${log.status})`}

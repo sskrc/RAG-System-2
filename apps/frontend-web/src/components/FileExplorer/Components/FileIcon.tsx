@@ -42,7 +42,7 @@ const FileIconInner: React.FC<FileIconProps> = ({ file, size = 18 }) => {
                     width: size,
                     height: size,
                     objectFit: 'contain',
-                    borderRadius: '4px'
+                    borderRadius: 'var(--radius-1)'
                 }}
             />
         );

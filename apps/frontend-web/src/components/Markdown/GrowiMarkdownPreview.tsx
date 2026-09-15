@@ -294,6 +294,7 @@ const MERMAID_THEME_VARIABLES: Record<MarkdownVariant, Record<string, string | b
         darkMode: true,
         background: 'transparent',
         fontFamily: MERMAID_FONT_FAMILY,
+        // off-scale: mermaid reads this in JS to lay the diagram out; a var() arrives as NaN.
         fontSize: '14px',
         primaryColor: '#312e81',
         primaryTextColor: '#e2e8f0',
@@ -314,6 +315,7 @@ const MERMAID_THEME_VARIABLES: Record<MarkdownVariant, Record<string, string | b
         darkMode: false,
         background: 'transparent',
         fontFamily: MERMAID_FONT_FAMILY,
+        // off-scale: mermaid reads this in JS to lay the diagram out; a var() arrives as NaN.
         fontSize: '14px',
         primaryColor: '#eef2ff',
         primaryTextColor: '#1f2937',

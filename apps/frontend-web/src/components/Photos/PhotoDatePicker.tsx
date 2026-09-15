@@ -119,7 +119,7 @@ const PhotoDatePicker: React.FC<{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px',
+          gap: 'var(--space-4)',
           textAlign: 'left',
           cursor: 'pointer',
           color: selectedDate ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -137,23 +137,23 @@ const PhotoDatePicker: React.FC<{
             right: 0,
             zIndex: 120,
             width: 'min(280px, calc(100vw - 32px))',
-            borderRadius: '8px',
+            borderRadius: 'var(--radius-2)',
             border: '1px solid var(--border-color)',
             background: 'rgba(11, 13, 22, 0.97)',
             boxShadow: '0 20px 46px rgba(0,0,0,0.42)',
             backdropFilter: 'blur(18px)',
-            padding: '8px',
+            padding: 'var(--space-4)',
             color: 'var(--text-primary)',
           }}
         >
-          <div style={{ display: 'grid', gridTemplateColumns: '34px 1fr 34px', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '34px 1fr 34px', alignItems: 'center', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
             <button
               type="button"
               onClick={() => stepView(-1)}
               className="glass"
               aria-label={t('photos.calendar.previous', 'Previous')}
               title={t('photos.calendar.previous', 'Previous')}
-              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronLeft size={16} />
             </button>
@@ -168,13 +168,13 @@ const PhotoDatePicker: React.FC<{
                 border: 'none',
                 background: 'transparent',
                 textAlign: 'center',
-                fontSize: '14px',
-                fontWeight: 700,
+                fontSize: 'var(--text-3)',
+                fontWeight: 'var(--weight-bold)',
                 color: 'var(--text-primary)',
                 minWidth: 0,
                 cursor: viewMode === 'years' ? 'default' : 'pointer',
-                padding: '6px 2px',
-                borderRadius: '8px',
+                padding: 'var(--space-3) var(--space-1)',
+                borderRadius: 'var(--radius-2)',
               }}
             >
               {headerLabel}
@@ -185,7 +185,7 @@ const PhotoDatePicker: React.FC<{
               className="glass"
               aria-label={t('photos.calendar.next', 'Next')}
               title={t('photos.calendar.next', 'Next')}
-              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+              style={{ height: '32px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
             >
               <ChevronRight size={16} />
             </button>
@@ -193,15 +193,15 @@ const PhotoDatePicker: React.FC<{
 
           {viewMode === 'days' && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', marginBottom: '4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
                 {weekdayLabels.map((label, index) => (
-                  <div key={`${label}-${index}`} style={{ height: '22px', display: 'grid', placeItems: 'center', color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700 }}>
+                  <div key={`${label}-${index}`} style={{ height: '22px', display: 'grid', placeItems: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                     {label}
                   </div>
                 ))}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 'var(--space-2)' }}>
                 {days.map(({ date, key, inMonth }) => {
                   const selected = key === selectedKey;
                   const today = key === todayKey;
@@ -221,12 +221,12 @@ const PhotoDatePicker: React.FC<{
                           : today
                             ? '1px solid var(--border-strong)'
                             : '1px solid transparent',
-                        borderRadius: '8px',
+                        borderRadius: 'var(--radius-2)',
                         background: selected ? 'var(--accent-soft)' : 'transparent',
                         color: disabled ? 'var(--text-muted)' : inMonth ? 'var(--text-primary)' : 'var(--text-muted)',
                         cursor: disabled ? 'not-allowed' : 'pointer',
-                        fontSize: '12px',
-                        fontWeight: selected ? 700 : 600,
+                        fontSize: 'var(--text-2)',
+                        fontWeight: selected ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                       }}
                     >
                       {date.getDate()}
@@ -238,7 +238,7 @@ const PhotoDatePicker: React.FC<{
           )}
 
           {viewMode === 'months' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-2)' }}>
               {monthOptions.map(({ month, label }) => {
                 const current = viewDate.getMonth() === month;
                 const selectedMonth = selectedDate
@@ -259,12 +259,12 @@ const PhotoDatePicker: React.FC<{
                         : current
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-2)',
                       background: selectedMonth ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
-                      fontSize: '12px',
-                      fontWeight: selectedMonth ? 700 : 600,
+                      fontSize: 'var(--text-2)',
+                      fontWeight: selectedMonth ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                     }}
                   >
                     {label}
@@ -275,7 +275,7 @@ const PhotoDatePicker: React.FC<{
           )}
 
           {viewMode === 'years' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-2)' }}>
               {yearOptions.map((year) => {
                 const current = viewDate.getFullYear() === year;
                 const selectedYear = selectedDate?.getFullYear() === year;
@@ -294,12 +294,12 @@ const PhotoDatePicker: React.FC<{
                         : current
                           ? '1px solid var(--border-strong)'
                           : '1px solid transparent',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-2)',
                       background: selectedYear ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
-                      fontSize: '12px',
-                      fontWeight: selectedYear ? 700 : 600,
+                      fontSize: 'var(--text-2)',
+                      fontWeight: selectedYear ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                     }}
                   >
                     {year}
@@ -309,13 +309,13 @@ const PhotoDatePicker: React.FC<{
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginTop: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
             <button
               type="button"
               onClick={() => selectDate(todayKey)}
               disabled={todayDisabled}
               className="ui-secondary-action"
-              style={{ minHeight: '32px', padding: '6px 8px', fontSize: '12px', opacity: todayDisabled ? 0.45 : 1 }}
+              style={{ minHeight: '32px', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', opacity: todayDisabled ? 0.45 : 1 }}
             >
               {t('photos.calendar.today', 'Today')}
             </button>
@@ -327,7 +327,7 @@ const PhotoDatePicker: React.FC<{
                   setOpen(false);
                 }}
                 className="ui-secondary-action"
-                style={{ minHeight: '32px', padding: '6px 8px', fontSize: '12px' }}
+                style={{ minHeight: '32px', padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)' }}
               >
                 <X size={13} />
                 {t('common.clear', 'Clear')}

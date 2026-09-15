@@ -82,7 +82,7 @@ const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareTo
                 <a
                     href={buildContentUrl(fileUuid, shareToken)}
                     download={filename}
-                    style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: '6px', textDecoration: 'none', marginTop: '8px' }}
+                    style={{ color: 'var(--accent-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', textDecoration: 'none', marginTop: 'var(--space-4)' }}
                 >
                     <Download size={14} />
                     {t('preview.downloadFile', 'ダウンロード')}

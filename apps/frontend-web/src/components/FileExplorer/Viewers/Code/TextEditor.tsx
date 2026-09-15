@@ -615,7 +615,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             padding: 'clamp(16px, 4vw, 32px)',
             background: '#fff',
             color: '#333',
-            lineHeight: 1.5
+            lineHeight: 'var(--leading-normal)'
         }}>
             <div style={{ maxWidth: '800px', margin: '0 auto' }}>
                 <GrowiMarkdownPreview content={value} variant="light" />
@@ -652,13 +652,13 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             </div>
         </div>
     ) : isCsv ? (
-        <div style={{ height: '100%', overflow: 'auto', background: '#fff', padding: '16px' }}>
-            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px', color: '#333' }}>
+        <div style={{ height: '100%', overflow: 'auto', background: '#fff', padding: 'var(--space-6)' }}>
+            <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)', color: '#333' }}>
                 <tbody>
                     {csvData.map((row, i) => (
                         <tr key={i} style={{ borderBottom: '1px solid #eee' }}>
                             {row.map((cell, j) => (
-                                <td key={j} style={{ padding: '8px 12px', border: '1px solid #ddd', minWidth: '100px', whiteSpace: 'nowrap' }}>
+                                <td key={j} style={{ padding: 'var(--space-4) var(--space-5)', border: '1px solid #ddd', minWidth: '100px', whiteSpace: 'nowrap' }}>
                                     {cell}
                                 </td>
                             ))}
@@ -694,11 +694,11 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             shareSubPath={shareSubPath}
         />
     ) : structuredData !== null && structuredData !== undefined ? (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#252526', color: '#ccc', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
+        <div style={{ height: '100%', overflowY: 'auto', background: '#252526', color: '#ccc', padding: 'var(--space-6)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)' }}>
             <JsonNode data={structuredData} label="root" isRoot={true} />
         </div>
     ) : (
-        <div style={{ color: '#f44', padding: '20px' }}>{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</div>
+        <div style={{ color: '#f44', padding: 'var(--space-7)' }}>{t('preview.invalidDataStructure', { defaultValue: 'Invalid data structure' })}</div>
     );
 
     // The editor pane stays mounted in every view mode (edit / preview /
@@ -813,7 +813,7 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
 
     if (!isObject) {
         return (
-            <div style={{ display: 'flex', gap: '8px', paddingLeft: '16px', margin: '2px 0' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
                 <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
@@ -823,19 +823,19 @@ const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot
     }
 
     return (
-        <div style={{ margin: '2px 0' }}>
+        <div style={{ margin: 'var(--space-1) 0' }}>
             <div
                 onClick={() => setExpanded(!expanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#569cd6' }}
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', color: '#569cd6' }}
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: '12px' }}>
+                <span style={{ color: '#888', fontSize: 'var(--text-2)' }}>
                     {isArray ? `Array(${data.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
                     {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

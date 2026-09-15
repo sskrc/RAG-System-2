@@ -94,19 +94,19 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
                 className="modal-content"
-                style={{ width: '90%', maxWidth: '600px', display: 'flex', flexDirection: 'column', gap: '20px' }}
+                style={{ width: '90%', maxWidth: '600px', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}
             >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h3 style={{ fontSize: '20px', fontWeight: 600 }}>{t('acl.title')}</h3>
+                    <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('acl.title')}</h3>
                     <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
                         <X size={24} />
                     </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                     {isDir && (
                         <>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', fontSize: 'var(--text-3)' }}>
                                 <label htmlFor="inherit-acl" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.inherit')}</label>
                                 <label className="switch">
                                     <input
@@ -119,10 +119,10 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                 </label>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', fontSize: 'var(--text-3)' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                                     <label htmlFor="inherit-owner" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.inheritOwner')}</label>
-                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{t('acl.inheritOwnerHelp')}</span>
+                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{t('acl.inheritOwnerHelp')}</span>
                                 </div>
                                 <label className="switch">
                                     <input
@@ -134,10 +134,10 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                     <span className="slider round"></span>
                                 </label>
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', fontSize: 'var(--text-3)' }}>
                                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                                     <label htmlFor="recursive-acl" style={{ color: 'var(--text-secondary)', cursor: 'pointer' }}>{t('acl.recursive')}</label>
-                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{t('acl.recursiveHelp')}</span>
+                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{t('acl.recursiveHelp')}</span>
                                 </div>
                                 <label className="switch">
                                     <input
@@ -153,56 +153,56 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     )}
 
                     {isAdmin && (
-                        <div style={{ display: 'flex', gap: '12px', padding: '12px', borderRadius: '8px', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-5)', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', background: 'var(--surface-color)', border: '1px solid var(--border-color)' }}>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerUid')}</label>
+                                <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('acl.ownerUid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerUid}
                                     onChange={e => setNewOwnerUid(e.target.value)}
                                     className="glass-input"
-                                    style={{ padding: '6px 8px', fontSize: '14px' }}
+                                    style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-3)' }}
                                 />
                             </div>
                             <div style={{ flex: 1 }}>
-                                <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('acl.ownerGid')}</label>
+                                <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('acl.ownerGid')}</label>
                                 <input
                                     type="text"
                                     value={newOwnerGid}
                                     onChange={e => setNewOwnerGid(e.target.value)}
                                     className="glass-input"
-                                    style={{ padding: '6px 8px', fontSize: '14px' }}
+                                    style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-3)' }}
                                 />
                             </div>
                         </div>
                     )}
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', maxHeight: '400px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ flex: 1, overflowY: 'auto', maxHeight: '400px', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                     {entries.map(entry => (
                         <div key={entry.uid} style={{
-                            padding: '12px', borderRadius: '8px',
+                            padding: 'var(--space-5)', borderRadius: 'var(--radius-2)',
                             background: 'var(--surface-color)', border: '1px solid var(--border-color)'
                         }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', alignItems: 'center' }}>
-                                <span style={{ fontWeight: 600, color: 'var(--accent-primary)', fontSize: '14px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-4)', alignItems: 'center' }}>
+                                <span style={{ fontWeight: 'var(--weight-semibold)', color: 'var(--accent-primary)', fontSize: 'var(--text-3)' }}>
                                     {entry.uid === '*' ? t('acl.everyone') : t('acl.uid', { uid: entry.uid })}
                                 </span>
                                 <button
                                     onClick={() => removeEntry(entry.uid)}
-                                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4 }}
+                                    style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 'var(--space-2)' }}
                                     title={t('acl.removeUser')}
                                 >
                                     <Trash2 size={16} />
                                 </button>
                             </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                                 {ALL_PERMISSIONS.map(perm => (
                                     <label key={perm} style={{
-                                        display: 'flex', alignItems: 'center', gap: '6px',
-                                        fontSize: '12px', color: 'var(--text-secondary)',
+                                        display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                                        fontSize: 'var(--text-2)', color: 'var(--text-secondary)',
                                         background: entry.permissions.includes(perm) ? 'var(--accent-soft)' : 'transparent',
-                                        padding: '4px 8px', borderRadius: '4px',
+                                        padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
                                         border: entry.permissions.includes(perm) ? '1px solid var(--accent-border)' : '1px solid var(--border-color)',
                                         cursor: 'pointer', transition: 'all 0.2s'
                                     }}>
@@ -219,23 +219,23 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         </div>
                     ))}
                     {entries.length === 0 && (
-                        <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '14px' }}>
+                        <div style={{ textAlign: 'center', padding: 'var(--space-7)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                             {t('acl.noEntries')}
                         </div>
                     )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+                <div style={{ display: 'flex', gap: 'var(--space-5)', alignItems: 'flex-start' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1 }}>
                         <input
                             type="text"
                             placeholder={t('acl.placeholder')}
                             value={newUid}
                             onChange={e => setNewUid(e.target.value)}
                             className="glass-input"
-                            style={{ fontSize: '14px' }}
+                            style={{ fontSize: 'var(--text-3)' }}
                         />
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{t('acl.helpText')}</span>
+                        <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{t('acl.helpText')}</span>
                     </div>
                     <button
                         onClick={addEntry}
@@ -246,11 +246,11 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     </button>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', marginTop: 'var(--space-5)' }}>
                     <button
                         onClick={onClose}
                         style={{
-                            padding: '8px 24px', borderRadius: '8px',
+                            padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)',
                             background: 'transparent', border: '1px solid var(--border-color)',
                             color: 'var(--text-secondary)', cursor: 'pointer'
                         }}
@@ -261,10 +261,10 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         onClick={handleSave}
                         disabled={loading}
                         style={{
-                            padding: '8px 24px', borderRadius: '8px',
+                            padding: 'var(--space-4) var(--space-8)', borderRadius: 'var(--radius-2)',
                             background: 'var(--accent-primary)', border: 'none',
                             color: 'var(--text-on-accent)', cursor: loading ? 'not-allowed' : 'pointer',
-                            display: 'flex', alignItems: 'center', gap: '8px'
+                            display: 'flex', alignItems: 'center', gap: 'var(--space-4)'
                         }}
                     >
                         {loading ? t('common.processing') : <><Save size={18} /> {t('acl.saveChanges')}</>}

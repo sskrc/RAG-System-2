@@ -109,9 +109,9 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     }
 
     const headerBlock = (title: string, headers?: HarHeader[]) => headers && headers.length > 0 ? (
-        <div style={{ marginTop: '8px' }}>
-            <div style={{ color: '#fff', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>{title}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: '2px 12px', fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
+        <div style={{ marginTop: 'var(--space-4)' }}>
+            <div style={{ color: '#fff', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{title}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, auto) 1fr', gap: 'var(--space-1) var(--space-5)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)' }}>
                 {headers.map((header, i) => (
                     <React.Fragment key={i}>
                         <span style={{ color: '#9cdcfe', wordBreak: 'break-all' }}>{header.name}</span>
@@ -124,15 +124,15 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
                 <Activity size={16} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: '14px', flexShrink: 0 }}>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
                     {t('preview.har.requestCount', '{{count}} リクエスト', { count: entries.length })}
                 </span>
             </div>
             <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-2)' }}>
                     <thead>
                         <tr style={{ position: 'sticky', top: 0, background: '#252533', zIndex: 1 }}>
                             {[
@@ -144,7 +144,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 t('preview.har.time', '時間'),
                                 t('preview.har.waterfall', 'ウォーターフォール'),
                             ].map((label, i) => (
-                                <th key={i} style={{ textAlign: 'left', padding: '8px 12px', color: 'var(--text-muted)', fontWeight: 600, borderBottom: '1px solid rgba(255,255,255,0.1)', whiteSpace: 'nowrap' }}>
+                                <th key={i} style={{ textAlign: 'left', padding: 'var(--space-4) var(--space-5)', color: 'var(--text-muted)', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid rgba(255,255,255,0.1)', whiteSpace: 'nowrap' }}>
                                     {label}
                                 </th>
                             ))}
@@ -168,30 +168,30 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                             '--row-hover': 'rgba(255,255,255,0.03)',
                                         }}
                                     >
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', maxWidth: '340px' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', maxWidth: '340px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                 {expanded ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
                                                 <span className="ui-text-ellipsis" style={{ color: '#eee' }} title={entry.request.url}>{path}</span>
                                             </div>
-                                            {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '12px', paddingLeft: '16px' }}>{host}</div>}
+                                            {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', paddingLeft: 'var(--space-6)' }}>{host}</div>}
                                         </td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
                                             {entry.response.status || '—'}
                                         </td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
-                                        <td style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', minWidth: '160px' }}>
-                                            <div style={{ position: 'relative', height: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
-                                                <div style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, background: statusColor(entry.response.status), borderRadius: '4px', opacity: 0.85 }} />
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', minWidth: '160px' }}>
+                                            <div style={{ position: 'relative', height: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+                                                <div style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, background: statusColor(entry.response.status), borderRadius: 'var(--radius-1)', opacity: 0.85 }} />
                                             </div>
                                         </td>
                                     </tr>
                                     {expanded && (
                                         <tr>
-                                            <td colSpan={7} style={{ padding: '8px 24px 16px', borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.2)' }}>
-                                                <div style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: '#ccc', wordBreak: 'break-all', marginBottom: '4px' }}>
+                                            <td colSpan={7} style={{ padding: 'var(--space-4) var(--space-8) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.2)' }}>
+                                                <div style={{ fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', color: '#ccc', wordBreak: 'break-all', marginBottom: 'var(--space-2)' }}>
                                                     {entry.request.url}
                                                 </div>
                                                 {headerBlock(t('preview.har.requestHeaders', 'リクエストヘッダー'), entry.request.headers)}
@@ -204,7 +204,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                         })}
                         {entries.length === 0 && (
                             <tr>
-                                <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                <td colSpan={7} style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
                                     {t('preview.har.empty', 'エントリがありません')}
                                 </td>
                             </tr>

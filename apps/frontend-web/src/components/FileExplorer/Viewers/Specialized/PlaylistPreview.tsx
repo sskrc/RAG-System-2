@@ -141,7 +141,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
 
     if (error) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '14px', padding: '12px 16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-5) var(--space-6)', background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{error}</span>
             </div>
@@ -153,7 +153,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
             ref={videoRef}
             controls
             playsInline
-            style={{ width: '100%', aspectRatio: '16/9', background: '#000', borderRadius: '12px' }}
+            style={{ width: '100%', aspectRatio: '16/9', background: '#000', borderRadius: 'var(--radius-3)' }}
         />
     );
 };
@@ -436,11 +436,11 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     if (isHls) {
         return (
             <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <ListMusic size={18} />
-                        <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px', flexShrink: 0 }}>
+                        <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
                             {t('preview.playlist.hlsStream', 'HLS ストリーム')}
                         </span>
                     </div>
@@ -449,7 +449,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         resolveLocation={resolveLocation}
                         fetchLocationText={fetchLocationText}
                     />
-                    <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '12px' }}>
+                    <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', marginTop: 'var(--space-5)' }}>
                         {t('preview.playlist.hlsSegments', 'セグメント参照 {{count}} 件(同じフォルダ内のファイルを解決して再生します)', { count: playlist.entries.length })}
                     </div>
                 </div>
@@ -460,17 +460,17 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
             <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? '12px' : '24px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+                <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <ListMusic size={18} />
-                        <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>
+                        <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>
                             {playlist.cueTitle || filename}
                         </span>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px', flexShrink: 0 }}>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
                             {t('preview.playlist.stats', '{{count}} トラック ({{playable}} 再生可能)', { count: playlist.entries.length, playable: playableCount })}
                         </span>
                     </div>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
                         {playlist.entries.map((entry, index) => {
                             const playable = Boolean(resolvedUrls[index]);
                             const isActive = activeIndex === index;
@@ -480,7 +480,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                     onClick={() => playable && togglePlayback(index)}
                                     className={`ui-dark-row${playable ? '' : ' is-inert'}`}
                                     style={{
-                                        display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
+                                        display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-4) var(--space-6)',
                                         borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',
                                         cursor: playable ? 'pointer' : 'default',
                                         '--row-base': isActive ? 'rgba(255,255,255,0.06)' : 'transparent',
@@ -492,20 +492,20 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                         {isActive && playing ? <Pause size={16} /> : (playable ? <Play size={16} /> : <Music size={14} />)}
                                     </div>
                                     <div style={{ flex: 1, minWidth: 0 }}>
-                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : '#eee', fontSize: '14px' }}>
+                                        <div className="ui-text-ellipsis" style={{ color: isActive ? 'var(--accent-primary)' : '#eee', fontSize: 'var(--text-3)' }}>
                                             {entry.title}
                                         </div>
-                                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                                        <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                                             {[entry.performer, entry.location].filter(Boolean).join(' · ')}
                                         </div>
                                     </div>
                                     {entry.startSeconds != null && (
-                                        <span style={{ color: 'var(--text-muted)', fontSize: '12px', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
                                             {formatMediaTime(entry.startSeconds)}
                                         </span>
                                     )}
                                     {entry.duration != null && (
-                                        <span style={{ color: 'var(--text-muted)', fontSize: '12px', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                                        <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
                                             {formatMediaTime(entry.duration)}
                                         </span>
                                     )}
@@ -524,14 +524,14 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             );
                         })}
                         {playlist.entries.length === 0 && (
-                            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>
                                 {t('preview.playlist.empty', 'トラックが見つかりませんでした')}
                             </div>
                         )}
                     </div>
                 </div>
             </div>
-            <div style={{ flexShrink: 0, padding: '8px 16px', borderTop: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+            <div style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
                 <audio
                     ref={audioRef}
                     controls

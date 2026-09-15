@@ -219,7 +219,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
         return (
             <div className="status-pane status-pane--filled">
                 <div style={{ textAlign: 'center' }}>
-                    <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ marginBottom: 12 }}>
+                    <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ marginBottom: 'var(--space-5)' }}>
                         <Play size={32} color="var(--accent-primary)" />
                     </motion.div>
                     <p>{t('preview.loadingGerber', "ガーバーデータを解析中...")}</p>
@@ -230,7 +230,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
     if (error) {
         return (
-            <div className="status-pane status-pane--filled status-pane--error" style={{ padding: 20 }}>
+            <div className="status-pane status-pane--filled status-pane--error" style={{ padding: 'var(--space-7)' }}>
                 <p>{error}</p>
             </div>
         );
@@ -239,7 +239,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0a0a0f', overflow: 'hidden', position: 'relative' }}>
             {/* Main Viewer Area */}
-            <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px' }}>
+            <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-10)' }}>
                 <div style={{
                     width: '100%',
                     height: '100%',
@@ -285,25 +285,25 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                 flexDirection: 'column',
                 backdropFilter: 'blur(20px)'
             }}>
-                <div style={{ padding: '24px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ padding: 'var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                     <Layers size={20} color="var(--accent-primary)" />
-                    <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>{t('preview.layers', "基板レイヤー")}</h4>
+                    <h4 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.layers', "基板レイヤー")}</h4>
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+                <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
                     {layers.map((layer, idx) => (
                         <div
                             key={idx}
                             onClick={() => toggleLayer(layer.id)}
                             className="ui-dark-row"
                             style={{
-                                padding: '12px 16px',
-                                borderRadius: '8px',
-                                marginBottom: '6px',
+                                padding: 'var(--space-5) var(--space-6)',
+                                borderRadius: 'var(--radius-2)',
+                                marginBottom: 'var(--space-3)',
                                 cursor: 'pointer',
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: '12px',
+                                gap: 'var(--space-5)',
                                 '--row-base': layer.visible ? 'rgba(255,255,255,0.06)' : 'transparent',
                                 transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                                 border: '1px solid',
@@ -314,7 +314,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                             <div style={{
                                 width: '14px',
                                 height: '14px',
-                                borderRadius: '4px',
+                                borderRadius: 'var(--radius-1)',
                                 background: layer.color,
                                 boxShadow: `0 0 10px ${layer.color}88`
                             }} />
@@ -322,18 +322,18 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
                                 flex: 1,
 
-                                fontSize: '14px',
+                                fontSize: 'var(--text-3)',
 
                                 color: layer.visible ? '#fff' : 'var(--text-muted)',
-                                fontWeight: layer.visible ? 500 : 400,
+                                fontWeight: layer.visible ? 'var(--weight-medium)' : 'var(--weight-normal)',
 }}>{layer.name}</span>
                             {layer.visible ? <Eye size={16} color="var(--accent-primary)" /> : <EyeOff size={16} color="var(--text-muted)" />}
                         </div>
                     ))}
                 </div>
 
-                <div style={{ padding: '24px', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.7 }}>
+                <div style={{ padding: 'var(--space-8)', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', opacity: 0.7 }}>
                         <Settings2 size={12} />
                         <span>{t('preview.renderingEngine')}: gerber-to-svg</span>
                     </div>

@@ -136,17 +136,17 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
         return (
             <div className="status-pane status-pane--filled">
                 <div className="loading-spinner" />
-                <span style={{ marginLeft: 12 }}>{t('preview.specialized.musicXmlLoading')}</span>
+                <span style={{ marginLeft: 'var(--space-5)' }}>{t('preview.specialized.musicXmlLoading')}</span>
             </div>
         );
     }
 
     if (error) {
         return (
-            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ gap: 12, padding: 24 }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ gap: 'var(--space-5)', padding: 'var(--space-8)' }}>
                 <AlertCircle size={36} />
                 <strong>{t('preview.musicXmlLoadFailed', 'MusicXMLを読み込めませんでした')}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: 14 }}>{error}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{error}</span>
             </div>
         );
     }
@@ -159,8 +159,8 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
                 borderBottom: '1px solid #333',
                 display: 'flex',
                 alignItems: 'center',
-                padding: '0 16px',
-                gap: '8px',
+                padding: '0 var(--space-6)',
+                gap: 'var(--space-4)',
                 background: '#252526',
                 flexShrink: 0
             }}>

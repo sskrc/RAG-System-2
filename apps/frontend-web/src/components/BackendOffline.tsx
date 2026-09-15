@@ -23,11 +23,11 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
             left: 0,
             backgroundColor: 'var(--bg-color)',
             zIndex: 'var(--z-overlay-backdrop)',
-            padding: '24px'
+            padding: 'var(--space-8)'
         }}>
             <div className="glass" style={{
-                padding: '40px',
-                borderRadius: '16px',
+                padding: 'var(--space-10)',
+                borderRadius: 'var(--radius-4)',
                 maxWidth: '500px',
                 width: '100%',
                 textAlign: 'center',
@@ -36,29 +36,29 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                 boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(12px)'
             }}>
-                <div style={{ color: 'var(--accent-primary)', marginBottom: '24px' }}>
+                <div style={{ color: 'var(--accent-primary)', marginBottom: 'var(--space-8)' }}>
                     <RefreshCw size={64} className={loading ? 'animate-spin' : ''} style={{ margin: '0 auto', opacity: 0.8 }} />
                 </div>
-                <h2 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '16px', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
+                <h2 style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-6)', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
                     {t('setup.errorUserTitle')}
                 </h2>
-                <p style={{ color: 'var(--text-secondary)', marginBottom: '12px', lineHeight: 1.5, fontSize: '16px' }}>
+                <p style={{ color: 'var(--text-secondary)', marginBottom: 'var(--space-5)', lineHeight: 'var(--leading-normal)', fontSize: 'var(--text-4)' }}>
                     {t('setup.errorUserDesc')}
                 </p>
-                <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontSize: '14px' }}>
+                <p style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-9)', fontSize: 'var(--text-3)' }}>
                     {t('setup.errorContactAdmin')}
                 </p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                     <button
                         onClick={onRetry}
                         disabled={loading}
                         className="ui-primary-action"
                         style={{
-                            padding: '12px 40px',
-                            borderRadius: '12px',
+                            padding: 'var(--space-5) var(--space-10)',
+                            borderRadius: 'var(--radius-3)',
                             margin: '0 auto',
-                            fontSize: '16px',
+                            fontSize: 'var(--text-4)',
                         }}
                     >
                         {!loading && <RefreshCw size={18} />}
@@ -66,10 +66,10 @@ const BackendOffline: React.FC<BackendOfflineProps> = ({ onRetry, loading }) => 
                     </button>
 
                     <div style={{
-                        marginTop: '16px',
-                        paddingTop: '24px',
+                        marginTop: 'var(--space-6)',
+                        paddingTop: 'var(--space-8)',
                         borderTop: '1px solid var(--border-color)',
-                        fontSize: '12px',
+                        fontSize: 'var(--text-2)',
                         color: 'var(--text-muted)',
                         textAlign: 'center'
                     }}>

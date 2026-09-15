@@ -52,7 +52,7 @@ const DuplicateDeleteModal: React.FC<{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '16px',
+              padding: 'var(--space-6)',
               pointerEvents: 'none',
             }}
           >
@@ -67,7 +67,7 @@ const DuplicateDeleteModal: React.FC<{
                 maxWidth: '1040px',
                 maxHeight: '90vh',
                 background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-                borderRadius: '16px',
+                borderRadius: 'var(--radius-4)',
                 border: '1px solid var(--border-color)',
                 boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
                 overflow: 'hidden',
@@ -77,19 +77,19 @@ const DuplicateDeleteModal: React.FC<{
             >
               <div
                 style={{
-                  padding: isMobile ? '16px' : '16px 20px',
+                  padding: isMobile ? 'var(--space-6)' : 'var(--space-6) var(--space-7)',
                   borderBottom: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: '12px',
+                  gap: 'var(--space-5)',
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
                     {t('photos.duplicates.title', '重複削除')}
                   </h3>
-                  <div style={{ marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
+                  <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
                     {t('photos.duplicates.subtitle', { count: items.length, defaultValue: '{{count}}枚のうち残す画像を選択' })}
                   </div>
                 </div>
@@ -101,7 +101,7 @@ const DuplicateDeleteModal: React.FC<{
                     border: 'none',
                     color: 'var(--text-secondary)',
                     cursor: deleting ? 'wait' : 'pointer',
-                    padding: '4px',
+                    padding: 'var(--space-2)',
                     flex: '0 0 auto',
                   }}
                   aria-label={t('common.close', 'Close')}
@@ -111,8 +111,8 @@ const DuplicateDeleteModal: React.FC<{
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: isMobile ? '12px' : '16px 20px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: '12px' }}>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: isMobile ? 'var(--space-5)' : 'var(--space-6) var(--space-7)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: 'var(--space-5)' }}>
                   {items.map((item) => {
                     const asset = item.asset;
                     const selected = keepSet.has(asset.id);
@@ -125,20 +125,20 @@ const DuplicateDeleteModal: React.FC<{
                         style={{
                           border: selected ? '1px solid var(--info-border)' : '1px solid var(--border-color)',
                           background: selected ? 'var(--info-soft)' : 'var(--surface-hover)',
-                          borderRadius: '8px',
-                          padding: '8px',
+                          borderRadius: 'var(--radius-2)',
+                          padding: 'var(--space-4)',
                           color: 'var(--text-primary)',
                           cursor: deleting ? 'wait' : 'pointer',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: '8px',
+                          gap: 'var(--space-4)',
                           textAlign: 'left',
                           minWidth: 0,
                         }}
                         aria-pressed={selected}
                         title={asset.filename}
                       >
-                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: '4px', overflow: 'hidden', background: 'rgba(0,0,0,0.28)' }}>
+                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 'var(--radius-1)', overflow: 'hidden', background: 'rgba(0,0,0,0.28)' }}>
                           <SmartThumbnailImage
                             src={galleryThumbnailUrl(asset)}
                             alt=""
@@ -157,7 +157,7 @@ const DuplicateDeleteModal: React.FC<{
                               left: 8,
                               width: 22,
                               height: 22,
-                              borderRadius: '4px',
+                              borderRadius: 'var(--radius-1)',
                               border: selected ? '1px solid rgba(147,197,253,0.95)' : '1px solid var(--border-strong)',
                               background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.52)',
                               display: 'flex',
@@ -169,10 +169,10 @@ const DuplicateDeleteModal: React.FC<{
                           </span>
                         </div>
                         <div style={{ minWidth: 0 }}>
-                          <div className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 700 }}>
+                          <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                             {asset.filename}
                           </div>
-                          <div style={{ marginTop: '2px', color: 'var(--text-secondary)', fontSize: '12px' }}>
+                          <div style={{ marginTop: 'var(--space-1)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
                             {selected ? t('photos.duplicates.keep', '保持') : t('photos.duplicates.delete', '削除')}
                           </div>
                         </div>
@@ -184,19 +184,19 @@ const DuplicateDeleteModal: React.FC<{
 
               <div
                 style={{
-                  padding: isMobile ? '12px' : '16px 20px',
+                  padding: isMobile ? 'var(--space-5)' : 'var(--space-6) var(--space-7)',
                   borderTop: '1px solid var(--border-color)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: '8px',
+                  gap: 'var(--space-4)',
                   flexWrap: 'wrap',
                 }}
               >
-                <span style={{ color: 'var(--text-secondary)', fontSize: '12px' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
                   {t('photos.duplicates.deleteCount', { count: deleteCount, defaultValue: '{{count}}枚を削除' })}
                 </span>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
                   <button onClick={onClose} disabled={deleting} className="ui-secondary-action">
                     <X size={15} /> {t('common.cancel', 'Cancel')}
                   </button>

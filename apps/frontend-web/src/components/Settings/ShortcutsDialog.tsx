@@ -106,15 +106,15 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 alignItems: 'center',
                 minWidth: '24px',
                 justifyContent: 'center',
-                padding: '2px 6px',
-                borderRadius: '4px',
+                padding: 'var(--space-1) var(--space-3)',
+                borderRadius: 'var(--radius-1)',
                 border: '1px solid var(--border-color)',
                 background: 'var(--surface-hover)',
                 boxShadow: 'inset 0 -1px 0 rgba(0, 0, 0, 0.25)',
-                fontSize: '12px',
+                fontSize: 'var(--text-2)',
                 fontFamily: 'inherit',
-                fontWeight: 600,
-                lineHeight: 1.5,
+                fontWeight: 'var(--weight-semibold)',
+                lineHeight: 'var(--leading-normal)',
                 whiteSpace: 'nowrap',
                 color: 'var(--text-primary)',
             }}
@@ -124,13 +124,13 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
     );
 
     const separator = (label: string, key: string) => (
-        <span key={key} style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '0 2px' }}>{label}</span>
+        <span key={key} style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', padding: '0 var(--space-1)' }}>{label}</span>
     );
 
     return (
         <div
             className="modal-backdrop modal-backdrop--center"
-            style={{ zIndex: 'var(--z-overlay-stacked)', padding: isMobile ? '12px' : '24px' }}
+            style={{ zIndex: 'var(--z-overlay-stacked)', padding: 'var(--pad-section)' }}
             onMouseDown={(event) => {
                 if (event.target === event.currentTarget) onClose();
             }}
@@ -143,7 +143,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 style={{
                     width: 'min(760px, 100%)',
                     maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-2)',
                 }}
             >
                 <div
@@ -152,14 +152,14 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: '12px',
-                        padding: '0 12px',
+                        gap: 'var(--space-5)',
+                        padding: '0 var(--space-5)',
                         borderBottom: '1px solid var(--border-color)',
                         background: 'var(--surface-hover)',
                         flexShrink: 0,
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, fontWeight: 'var(--weight-bold)' }}>
                         <Keyboard size={18} />
                         <span className="ui-text-ellipsis" >
                             {t('settings.shortcuts.title', 'Keyboard shortcuts')}
@@ -176,8 +176,8 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     </button>
                 </div>
 
-                <div style={{ padding: isMobile ? '12px' : '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                <div style={{ padding: isMobile ? 'var(--space-5)' : 'var(--space-7)', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
+                    <p style={{ margin: 0, fontSize: 'var(--text-3)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
                         {t(
                             'settings.shortcuts.description',
                             'The player keys follow YouTube and are active while the player has focus. Click the player, or just open a video or audio file, to arm them.',
@@ -185,12 +185,12 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                     </p>
 
                     {groups.map((group) => (
-                        <section key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <section key={group.title} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                             <h4
                                 style={{
-                                    margin: '0 0 8px',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
+                                    margin: '0 0 var(--space-4)',
+                                    fontSize: 'var(--text-2)',
+                                    fontWeight: 'var(--weight-bold)',
                                     letterSpacing: '0.06em',
                                     textTransform: 'uppercase',
                                     color: 'var(--accent-primary)',
@@ -205,13 +205,13 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                         display: 'flex',
                                         alignItems: 'baseline',
                                         justifyContent: 'space-between',
-                                        gap: '16px',
-                                        padding: '6px 0',
+                                        gap: 'var(--space-6)',
+                                        padding: 'var(--space-3) 0',
                                         borderTop: index === 0 ? 'none' : '1px solid var(--border-color)',
                                         flexDirection: isMobile ? 'column' : 'row',
                                     }}
                                 >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap', flexShrink: 0 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap', flexShrink: 0 }}>
                                         {shortcut.keys.map((combo, comboIndex) => (
                                             <React.Fragment key={comboIndex}>
                                                 {comboIndex > 0 && separator('/', `alt-${comboIndex}`)}
@@ -224,7 +224,7 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                                             </React.Fragment>
                                         ))}
                                     </div>
-                                    <div style={{ fontSize: '14px', color: 'var(--text-muted)', textAlign: isMobile ? 'left' : 'right', minWidth: 0 }}>
+                                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', textAlign: isMobile ? 'left' : 'right', minWidth: 0 }}>
                                         {shortcut.action}
                                     </div>
                                 </div>

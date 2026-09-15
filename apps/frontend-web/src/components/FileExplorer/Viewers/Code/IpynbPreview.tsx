@@ -68,7 +68,7 @@ const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, share
 
     return (
         <div className="h-full overflow-auto" style={{ background: '#fff', color: '#313131' }}>
-            <div className="max-w-4xl mx-auto" style={{ padding: '40px 20px' }}>
+            <div className="max-w-4xl mx-auto" style={{ padding: 'var(--space-10) var(--space-7)' }}>
                 {data.cells.map((cell, idx) => (
                     <NotebookCell key={idx} cell={cell} />
                 ))}
@@ -82,7 +82,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 
     if (cell.cell_type === 'markdown') {
         return (
-            <div className="mb-6" style={{ padding: '8px 48px' }}>
+            <div className="mb-6" style={{ padding: 'var(--space-4) var(--space-11)' }}>
                 <GrowiMarkdownPreview content={source} variant="light" />
             </div>
         );
@@ -90,12 +90,12 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
 
     if (cell.cell_type === 'code') {
         return (
-            <div style={{ marginBottom: '24px' }}>
+            <div style={{ marginBottom: 'var(--space-8)' }}>
                 <div className="flex gap-2">
-                    <div className="text-muted" style={{ width: '40px', fontSize: '12px', textAlign: 'right', paddingTop: '8px', fontFamily: 'monospace' }}>
+                    <div className="text-muted" style={{ width: '40px', fontSize: 'var(--text-2)', textAlign: 'right', paddingTop: 'var(--space-4)', fontFamily: 'monospace' }}>
                         In [{cell.execution_count || ' '}]
                     </div>
-                    <div style={{ flex: 1, borderRadius: '4px', overflow: 'hidden', border: '1px solid #ddd', background: '#f8f8f8' }}>
+                    <div style={{ flex: 1, borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid #ddd', background: '#f8f8f8' }}>
                         <Editor
                             height={`${Math.max(1, source.split('\n').length) * 20 + 20}px`}
                             language="python"
@@ -119,7 +119,7 @@ const NotebookCell: React.FC<{ cell: IpynbCell }> = ({ cell }) => {
                     </div>
                 </div>
                 {cell.outputs && cell.outputs.length > 0 && (
-                    <div style={{ marginLeft: '48px', marginTop: '8px' }}>
+                    <div style={{ marginLeft: 'var(--space-11)', marginTop: 'var(--space-4)' }}>
                         {cell.outputs.map((output, oidx) => (
                             <NotebookOutput key={oidx} output={output} />
                         ))}
@@ -157,7 +157,7 @@ const SafeHtmlOutput: React.FC<{ html: string }> = ({ html }) => {
             sandbox="allow-same-origin"
             srcDoc={srcDoc}
             onLoad={handleLoad}
-            style={{ width: '100%', height: height ? `${height + 4}px` : '60px', border: 'none', margin: '8px 0', background: '#fff' }}
+            style={{ width: '100%', height: height ? `${height + 4}px` : '60px', border: 'none', margin: 'var(--space-4) 0', background: '#fff' }}
         />
     );
 };
@@ -168,7 +168,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
     if (outputType === 'stream') {
         const text = Array.isArray(output.text) ? output.text.join('') : output.text;
         return (
-            <pre style={{ margin: 0, padding: '8px', background: '#f0f0f0', fontSize: '12px', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #ddd' }}>
+            <pre style={{ margin: 0, padding: 'var(--space-4)', background: '#f0f0f0', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #ddd' }}>
                 {text}
             </pre>
         );
@@ -184,18 +184,18 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
 
         if (data['image/png']) {
             const src = `data:image/png;base64,${data['image/png']}`;
-            return <img src={src} style={{ maxWidth: '100%', margin: '8px 0' }} alt="output" />;
+            return <img src={src} style={{ maxWidth: '100%', margin: 'var(--space-4) 0' }} alt="output" />;
         }
 
         if (data['image/jpeg']) {
             const src = `data:image/jpeg;base64,${data['image/jpeg']}`;
-            return <img src={src} style={{ maxWidth: '100%', margin: '8px 0' }} alt="output" />;
+            return <img src={src} style={{ maxWidth: '100%', margin: 'var(--space-4) 0' }} alt="output" />;
         }
 
         if (data['text/plain']) {
             const text = Array.isArray(data['text/plain']) ? data['text/plain'].join('') : data['text/plain'];
             return (
-                <pre style={{ margin: 0, padding: '8px', fontSize: '12px', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                <pre style={{ margin: 0, padding: 'var(--space-4)', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
                     {text}
                 </pre>
             );
@@ -205,7 +205,7 @@ const NotebookOutput: React.FC<{ output: any }> = ({ output }) => {
     if (outputType === 'error') {
         const traceback = output.traceback ? output.traceback.join('\n') : '';
         return (
-            <pre style={{ margin: 0, padding: '8px', background: '#fff5f5', color: '#c53030', fontSize: '12px', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #fc8181' }}>
+            <pre style={{ margin: 0, padding: 'var(--space-4)', background: '#fff5f5', color: '#c53030', fontSize: 'var(--text-2)', fontFamily: 'monospace', whiteSpace: 'pre-wrap', borderLeft: '3px solid #fc8181' }}>
                 {traceback}
             </pre>
         );

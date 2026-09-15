@@ -231,39 +231,39 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
     const now = new Date();
 
     const infoRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: '12px', fontSize: '14px', lineHeight: 1.7 }}>
+        <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-loose)' }}>
             <span style={{ color: 'var(--text-muted)', width: '130px', flexShrink: 0 }}>{label}</span>
-            <span style={{ color: '#ddd', wordBreak: 'break-all', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{content}</span>
+            <span style={{ color: '#ddd', wordBreak: 'break-all', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>{content}</span>
         </div>
     ) : null;
 
     return (
         <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-            <div style={{ maxWidth: '760px', margin: '0 auto', padding: compact ? '12px' : '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ maxWidth: '760px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;
                     const notYetValid = item.notBefore ? item.notBefore > now : false;
                     const valid = item.kind === 'certificate' ? !expired && !notYetValid : null;
                     return (
-                        <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                        <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-3)', padding: 'var(--space-6)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
                                 {item.kind === 'other'
                                     ? <KeyRound size={20} style={{ color: '#f59e0b' }} />
                                     : valid === false
                                         ? <ShieldX size={20} style={{ color: '#ef4444' }} />
                                         : <ShieldCheck size={20} style={{ color: '#22c55e' }} />}
-                                <span style={{ color: '#fff', fontWeight: 600 }}>{item.label}</span>
+                                <span style={{ color: '#fff', fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
                                 {item.isCa && (
-                                    <span style={{ fontSize: '12px', color: '#a78bfa', border: '1px solid #a78bfa', borderRadius: '8px', padding: '0 8px' }}>CA</span>
+                                    <span style={{ fontSize: 'var(--text-2)', color: '#a78bfa', border: '1px solid #a78bfa', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>CA</span>
                                 )}
                                 {valid === false && (
-                                    <span style={{ fontSize: '12px', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '8px', padding: '0 8px' }}>
+                                    <span style={{ fontSize: 'var(--text-2)', color: '#ef4444', border: '1px solid #ef4444', borderRadius: 'var(--radius-2)', padding: '0 var(--space-4)' }}>
                                         {expired ? t('preview.certificate.expired', '期限切れ') : t('preview.certificate.notYetValid', '有効期間前')}
                                     </span>
                                 )}
                             </div>
                             {item.kind !== 'other' && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                                     {infoRow(t('preview.certificate.subject', 'サブジェクト'), item.subject.join(', '))}
                                     {infoRow(t('preview.certificate.issuer', '発行者'), item.issuer.join(', '))}
                                     {infoRow(t('preview.certificate.serial', 'シリアル番号'), item.serialNumber)}

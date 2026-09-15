@@ -311,14 +311,14 @@ const transcriptPanelBaseStyle = (
 ): React.CSSProperties => {
     if (placement === 'right') {
         return {
-            padding: compact ? '8px 12px 12px' : '12px',
+            padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5)',
             borderLeft: '1px solid rgba(255,255,255,0.08)',
             background: variant === 'video' ? 'rgba(6, 8, 14, 0.88)' : 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
             backdropFilter: 'blur(12px)',
             boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '8px',
+            gap: 'var(--space-4)',
             color: 'var(--text-primary)',
             minHeight: 0,
             // Callers position this panel with explicit top/bottom offsets.
@@ -334,28 +334,28 @@ const transcriptPanelBaseStyle = (
 
     if (variant === 'video') {
         return {
-            marginTop: '12px',
-            padding: '12px',
-            borderRadius: '16px',
+            marginTop: 'var(--space-5)',
+            padding: 'var(--space-5)',
+            borderRadius: 'var(--radius-4)',
             border: '1px solid rgba(255,255,255,0.08)',
             background: 'rgba(6, 8, 14, 0.82)',
             backdropFilter: 'blur(12px)',
             boxShadow: '0 18px 40px rgba(0,0,0,0.25)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '8px',
+            gap: 'var(--space-4)',
             color: 'var(--text-primary)',
             minHeight: 0,
         };
     }
 
     return {
-        padding: compact ? '8px 12px 12px' : '12px 16px 16px',
+        padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5) var(--space-6) var(--space-6)',
         borderTop: '1px solid rgba(255,255,255,0.06)',
         background: 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
         display: 'flex',
         flexDirection: 'column',
-        gap: '8px',
+        gap: 'var(--space-4)',
         color: 'var(--text-primary)',
         minHeight: 0,
     };
@@ -486,20 +486,20 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     right: 0,
                     display: 'flex',
                     justifyContent: 'center',
-                    padding: '0 16px',
+                    padding: '0 var(--space-6)',
                     pointerEvents: 'none',
                     ...subtitleStyle,
                 }}
             >
                 <div style={{
                     maxWidth: 'min(760px, 100%)',
-                    padding: compact ? '6px 12px' : '8px 16px',
-                    borderRadius: '8px',
+                    padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-4) var(--space-6)',
+                    borderRadius: 'var(--radius-2)',
                     background: 'rgba(0, 0, 0, 0.62)',
                     color: '#fff',
-                    fontSize: compact ? '14px' : '16px',
-                    fontWeight: 600,
-                    lineHeight: 1.5,
+                    fontSize: compact ? 'var(--text-3)' : 'var(--text-4)',
+                    fontWeight: 'var(--weight-semibold)',
+                    lineHeight: 'var(--leading-normal)',
                     textAlign: 'center',
                     textShadow: '0 1px 2px rgba(0,0,0,0.8)',
                     whiteSpace: 'pre-wrap',
@@ -517,7 +517,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     const headerButtonStyle: React.CSSProperties = {
         width: '28px',
         height: '28px',
-        borderRadius: '999px',
+        borderRadius: 'var(--radius-pill)',
         border: '1px solid rgba(255,255,255,0.12)',
         background: 'rgba(255,255,255,0.04)',
         color: 'var(--text-muted)',
@@ -536,29 +536,29 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: '12px',
+                gap: 'var(--space-5)',
             }}>
                 <div style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '8px',
+                    gap: 'var(--space-4)',
                     minWidth: 0,
                     color: 'var(--text-primary)',
-                    fontSize: '14px',
-                    fontWeight: 700,
+                    fontSize: 'var(--text-3)',
+                    fontWeight: 'var(--weight-bold)',
                 }}>
                     <FileText size={14} />
                     <span>{t('preview.transcript', 'Transcript')}</span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     <div style={{
-                        padding: '4px 8px',
-                        borderRadius: '999px',
+                        padding: 'var(--space-2) var(--space-4)',
+                        borderRadius: 'var(--radius-pill)',
                         background: 'rgba(255,255,255,0.05)',
                         border: '1px solid rgba(255,255,255,0.08)',
                         color: 'var(--text-muted)',
-                        fontSize: '10px',
-                        fontWeight: 700,
+                        fontSize: 'var(--text-1)',
+                        fontWeight: 'var(--weight-bold)',
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
                     }}>
@@ -602,8 +602,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
-                paddingRight: '2px',
+                gap: 'var(--space-4)',
+                paddingRight: 'var(--space-1)',
             }} ref={transcriptScrollRef}>
                 {loading && (
                     <div style={{
@@ -612,7 +612,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         justifyContent: 'center',
                         minHeight: '88px',
                         color: 'var(--text-muted)',
-                        gap: '8px',
+                        gap: 'var(--space-4)',
                     }}>
                         <Loader2 size={15} className="animate-spin" />
                         <span>{t('preview.transcriptLoading', 'Loading transcript...')}</span>
@@ -627,10 +627,10 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         justifyContent: 'center',
                         textAlign: 'center',
                         color: 'var(--text-muted)',
-                        fontSize: '12px',
-                        lineHeight: 1.5,
-                        padding: '12px',
-                        borderRadius: '12px',
+                        fontSize: 'var(--text-2)',
+                        lineHeight: 'var(--leading-normal)',
+                        padding: 'var(--space-5)',
+                        borderRadius: 'var(--radius-3)',
                         background: 'rgba(255,255,255,0.03)',
                         border: '1px solid rgba(255,255,255,0.06)',
                     }}>
@@ -646,10 +646,10 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         justifyContent: 'center',
                         textAlign: 'center',
                         color: 'var(--text-muted)',
-                        fontSize: '12px',
-                        lineHeight: 1.5,
-                        padding: '12px',
-                        borderRadius: '12px',
+                        fontSize: 'var(--text-2)',
+                        lineHeight: 'var(--leading-normal)',
+                        padding: 'var(--space-5)',
+                        borderRadius: 'var(--radius-3)',
                         background: 'rgba(255,255,255,0.03)',
                         border: '1px solid rgba(255,255,255,0.06)',
                     }}>
@@ -675,13 +675,13 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                                 borderColor: isActive ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.08)',
                                 background: isActive ? 'rgba(99,102,241,0.16)' : 'rgba(255,255,255,0.03)',
                                 color: 'inherit',
-                                borderRadius: '12px',
-                                padding: '8px 12px',
+                                borderRadius: 'var(--radius-3)',
+                                padding: 'var(--space-4) var(--space-5)',
                                 textAlign: 'left',
                                 cursor: onSeek ? 'pointer' : 'default',
                                 display: 'flex',
                                 alignItems: 'flex-start',
-                                gap: '12px',
+                                gap: 'var(--space-5)',
                                 minWidth: 0,
                                 transition: 'background 0.18s ease, border-color 0.18s ease, transform 0.18s ease',
                             }}
@@ -689,13 +689,13 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         >
                             <div style={{
                                 minWidth: '54px',
-                                padding: '4px 8px',
-                                borderRadius: '999px',
+                                padding: 'var(--space-2) var(--space-4)',
+                                borderRadius: 'var(--radius-pill)',
                                 background: isActive ? 'rgba(99,102,241,0.24)' : 'rgba(255,255,255,0.05)',
                                 border: '1px solid rgba(255,255,255,0.08)',
                                 color: isActive ? '#c7d2fe' : 'var(--text-muted)',
-                                fontSize: '12px',
-                                fontWeight: 700,
+                                fontSize: 'var(--text-2)',
+                                fontWeight: 'var(--weight-bold)',
                                 textAlign: 'center',
                                 flexShrink: 0,
                             }}>
@@ -704,8 +704,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             <div style={{
                                 minWidth: 0,
                                 color: 'var(--text-primary)',
-                                fontSize: '12px',
-                                lineHeight: 1.7,
+                                fontSize: 'var(--text-2)',
+                                lineHeight: 'var(--leading-loose)',
                                 whiteSpace: 'pre-wrap',
                                 wordBreak: 'break-word',
                                 opacity: isActive ? 1 : 0.92,

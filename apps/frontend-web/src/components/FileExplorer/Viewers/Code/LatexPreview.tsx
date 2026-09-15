@@ -173,11 +173,11 @@ const LatexPreview: React.FC<LatexPreviewProps> = ({ value }) => {
         <div style={{
             height: '100%',
             overflowY: 'auto',
-            padding: '32px 64px',
+            padding: 'var(--space-9) var(--space-12)',
             background: '#fff',
             color: '#333',
-            lineHeight: 1.5,
-            fontSize: '16px'
+            lineHeight: 'var(--leading-normal)',
+            fontSize: 'var(--text-4)'
         }}>
             <div
                 ref={containerRef}

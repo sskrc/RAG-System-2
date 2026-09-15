@@ -555,8 +555,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                 </div>
                 {!fallback.binary && (
                     <pre style={{
-                        flex: 1, margin: 0, padding: '12px 16px', overflow: 'auto',
-                        fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.5, color: TEXT_DIM, whiteSpace: 'pre',
+                        flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto',
+                        fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM, whiteSpace: 'pre',
                     }}>{fallback.text}</pre>
                 )}
             </div>
@@ -566,7 +566,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     const header = (
         <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
             <CircuitBoard size={15} color="#4fc3f7" />
-            <span className="ui-text-ellipsis" style={{ fontWeight: 600, minWidth: 0 }}>
+            <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>
                 {sch ? sch.name : filename}
             </span>
             {!narrow && kind && (
@@ -629,7 +629,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         }}
                     />
                     {!isCanvasKind && (
-                        <div style={{ padding: narrow ? '8px' : '16px' }}>
+                        <div style={{ padding: narrow ? 'var(--space-4)' : 'var(--space-6)' }}>
                             {netlist && <NetlistTables doc={netlist} tab={netTab} t={t} />}
                             {project && <ProjectInfo summary={project} t={t} />}
                         </div>
@@ -664,8 +664,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
                             {sel && (
                                 <>
-                                    <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.kicad.selection')}</div>
-                                    <div style={{ ...hintTextStyle, color: TEXT_MAIN, fontWeight: 600 }}>{sel.title}</div>
+                                    <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.kicad.selection')}</div>
+                                    <div style={{ ...hintTextStyle, color: TEXT_MAIN, fontWeight: 'var(--weight-semibold)' }}>{sel.title}</div>
                                     <KV rows={sel.rows} />
                                 </>
                             )}
@@ -675,8 +675,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     <div style={sectionTitleStyle}>
                                         {t('preview.kicad.layers')}
                                         <span style={{ flex: 1 }} />
-                                        <button onClick={() => setAllLayers(true)} style={{ ...smallButtonStyle, padding: '2px 6px', fontSize: '10px' }}>{t('preview.ic.showAll')}</button>
-                                        <button onClick={() => setAllLayers(false)} style={{ ...smallButtonStyle, padding: '2px 6px', fontSize: '10px' }}>{t('preview.ic.hideAll')}</button>
+                                        <button onClick={() => setAllLayers(true)} style={{ ...smallButtonStyle, padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }}>{t('preview.ic.showAll')}</button>
+                                        <button onClick={() => setAllLayers(false)} style={{ ...smallButtonStyle, padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-1)' }}>{t('preview.ic.hideAll')}</button>
                                     </div>
                                     {layers.map(l => {
                                         const on = visRef.current.get(l.name) !== false;
@@ -721,7 +721,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                         onChange={e => setNetQuery(e.target.value)}
                                     />
                                     {hlNet > 0 && (
-                                        <button onClick={() => setHlNet(0)} style={{ ...smallButtonStyle, margin: '2px 0 4px' }}>
+                                        <button onClick={() => setHlNet(0)} style={{ ...smallButtonStyle, margin: 'var(--space-1) 0 var(--space-2)' }}>
                                             {t('preview.kicad.clearHighlight')}
                                         </button>
                                     )}
@@ -844,7 +844,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                             <div style={sectionTitleStyle}>{t('preview.kicad.missingSymbols')}</div>
                                             <div style={hintTextStyle}>
                                                 {t('preview.kicad.missingSymbolsNote')}
-                                                <div style={{ color: '#ffb74d', marginTop: '4px' }}>
+                                                <div style={{ color: '#ffb74d', marginTop: 'var(--space-2)' }}>
                                                     {missing.slice(0, 40).map(m => <div key={m}>{m}</div>)}
                                                 </div>
                                             </div>
@@ -858,7 +858,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 
                             {kind === 'symlib' && (
                                 <>
-                                    <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>
+                                    <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>
                                         {t('preview.kicad.symbols')}<span style={{ flex: 1 }} /><span>{symbols.length}</span>
                                     </div>
                                     <input
@@ -880,7 +880,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                                     {libSel?.kind === 'sym' && libSel.sym.units > 1 && (
                                         <>
                                             <div style={sectionTitleStyle}>{t('preview.kicad.unit')}</div>
-                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', padding: '0 4px' }}>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', padding: '0 var(--space-2)' }}>
                                                 {Array.from({ length: libSel.sym.units }, (_, i) => i + 1).map(u => (
                                                     <button
                                                         key={u}
@@ -928,7 +928,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 
                             {netlist && (
                                 <>
-                                    <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.ic.info')}</div>
+                                    <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.info')}</div>
                                     <KV
                                         rows={[
                                             [t('preview.kicad.source'), netlist.design.source || '-'],
@@ -951,7 +951,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 /* -------------------------------------------------------------- panel fragments */
 
 const KV: React.FC<{ rows: Array<[string, string]> }> = ({ rows }) => (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 8px', padding: '2px 6px', fontSize: '12px' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 'var(--space-1) var(--space-4)', padding: 'var(--space-1) var(--space-3)', fontSize: 'var(--text-2)' }}>
         {rows.filter(r => r[1] !== '' && r[1] != null).map(([k, v], i) => (
             <React.Fragment key={`${k}-${i}`}>
                 <div style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>{k}</div>
@@ -1090,12 +1090,12 @@ function symbolInfoRows(s: KiSymbol, t: TFn): Array<[string, string]> {
     ];
 }
 
-const tableStyle: React.CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: '12px' };
+const tableStyle: React.CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: 'var(--text-2)' };
 const thStyle: React.CSSProperties = {
-    textAlign: 'left', padding: '4px 8px', position: 'sticky', top: 0,
-    background: 'rgba(0,0,0,0.6)', color: TEXT_DIM, fontWeight: 600, whiteSpace: 'nowrap',
+    textAlign: 'left', padding: 'var(--space-2) var(--space-4)', position: 'sticky', top: 0,
+    background: 'rgba(0,0,0,0.6)', color: TEXT_DIM, fontWeight: 'var(--weight-semibold)', whiteSpace: 'nowrap',
 };
-const tdStyle: React.CSSProperties = { padding: '4px 8px', borderTop: '1px solid rgba(255,255,255,0.06)', verticalAlign: 'top' };
+const tdStyle: React.CSSProperties = { padding: 'var(--space-2) var(--space-4)', borderTop: '1px solid rgba(255,255,255,0.06)', verticalAlign: 'top' };
 
 const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }> = ({ doc, tab, t }) => {
     if (tab === 'comps') {
@@ -1153,7 +1153,7 @@ const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }
 };
 
 const ProjectInfo: React.FC<{ summary: ProjectSummary; t: TFn }> = ({ summary, t }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '760px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: '760px' }}>
         {Object.keys(summary.meta).length > 0 && (
             <section>
                 <div style={sectionTitleStyle}>{t('preview.ic.info')}</div>

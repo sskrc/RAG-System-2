@@ -64,7 +64,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         return (
             <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
-                {!compact && <span style={{ marginLeft: '12px' }}>{t('common.loading')}</span>}
+                {!compact && <span style={{ marginLeft: 'var(--space-5)' }}>{t('common.loading')}</span>}
             </div>
         );
     }
@@ -73,7 +73,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <AlertCircle size={compact ? 24 : 48} />
-                {!compact && <p style={{ marginTop: '12px' }}>{error}</p>}
+                {!compact && <p style={{ marginTop: 'var(--space-5)' }}>{error}</p>}
             </div>
         );
     }
@@ -86,23 +86,23 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: compact ? '8px' : '20px',
+            padding: compact ? 'var(--space-4)' : 'var(--space-7)',
             textAlign: 'center',
             overflow: 'auto'
         }}>
             <div className="glass" style={{
-                padding: compact ? '16px' : '32px',
-                borderRadius: '16px',
+                padding: compact ? 'var(--space-6)' : 'var(--space-9)',
+                borderRadius: 'var(--radius-4)',
                 maxWidth: '600px',
                 width: '100%',
                 background: 'rgba(255,255,255,0.03)',
                 border: '1px solid rgba(255,255,255,0.1)'
             }}>
-                <div style={{ marginBottom: compact ? '12px' : '24px', color: 'var(--accent-primary)' }}>
+                <div style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)', color: 'var(--accent-primary)' }}>
                     <ExternalLink size={compact ? 32 : 64} style={{ margin: '0 auto' }} />
                 </div>
 
-                <h3 style={{ fontSize: compact ? '14px' : '20px', fontWeight: 600, marginBottom: '8px', wordBreak: 'break-all' }}>
+                <h3 style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', wordBreak: 'break-all' }}>
                     {filename}
                 </h3>
 
@@ -110,13 +110,13 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                     <>
                         {!compact && (
                             <p style={{
-                                fontSize: '14px',
+                                fontSize: 'var(--text-3)',
                                 color: 'var(--text-muted)',
                                 wordBreak: 'break-all',
-                                marginBottom: '24px',
-                                padding: '12px',
+                                marginBottom: 'var(--space-8)',
+                                padding: 'var(--space-5)',
                                 background: 'rgba(0,0,0,0.2)',
-                                borderRadius: '8px'
+                                borderRadius: 'var(--radius-2)'
                             }}>
                                 {url}
                             </p>
@@ -128,12 +128,12 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                             style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '8px',
-                                padding: compact ? '6px 12px' : '12px 24px',
-                                borderRadius: '8px',
-                                fontSize: compact ? '12px' : '16px',
+                                gap: 'var(--space-4)',
+                                padding: compact ? 'var(--space-3) var(--space-5)' : 'var(--space-5) var(--space-8)',
+                                borderRadius: 'var(--radius-2)',
+                                fontSize: compact ? 'var(--text-2)' : 'var(--text-4)',
                                 textDecoration: 'none',
-                                fontWeight: 500,
+                                fontWeight: 'var(--weight-medium)',
                                 background: 'var(--accent-primary)',
                                 color: 'white',
                                 transition: 'all 0.2s',
@@ -147,8 +147,8 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                         </a>
                     </>
                 ) : (
-                    <div style={{ textAlign: 'left', marginTop: '16px' }}>
-                        <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                    <div style={{ textAlign: 'left', marginTop: 'var(--space-6)' }}>
+                        <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
                             {t('preview.urlNotFound') || 'URLが見つかりませんでした。'}
                         </p>
                     </div>
@@ -156,16 +156,16 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
             </div>
 
             {!compact && rawContent && (
-                <div style={{ marginTop: '24px', textAlign: 'left', width: '100%', maxWidth: '600px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                <div style={{ marginTop: 'var(--space-8)', textAlign: 'left', width: '100%', maxWidth: '600px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
                         <FileText size={14} />
-                        <span style={{ fontSize: '12px' }}>{t('preview.rawContent') || 'ファイルの内容'}</span>
+                        <span style={{ fontSize: 'var(--text-2)' }}>{t('preview.rawContent') || 'ファイルの内容'}</span>
                     </div>
                     <pre style={{
-                        fontSize: '12px',
+                        fontSize: 'var(--text-2)',
                         background: 'rgba(0,0,0,0.2)',
-                        padding: '12px',
-                        borderRadius: '8px',
+                        padding: 'var(--space-5)',
+                        borderRadius: 'var(--radius-2)',
                         overflow: 'auto',
                         color: 'rgba(255,255,255,0.5)',
                         maxHeight: '200px'

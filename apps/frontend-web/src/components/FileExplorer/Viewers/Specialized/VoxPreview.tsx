@@ -254,19 +254,19 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
     return (
         <div style={{ width: '100%', height: '100%', position: 'relative', background: '#1e1e2e' }}>
             {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', zIndex: 1 }}>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
                 </div>
             )}
             {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', zIndex: 1, padding: '24px', textAlign: 'center' }}>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1, padding: 'var(--space-8)', textAlign: 'center' }}>
                     <AlertCircle size={32} />
                     <span>{error}</span>
                 </div>
             )}
             {!compact && stats && (
-                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: '12px', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: '4px', padding: '4px 8px' }}>
+                <div style={{ position: 'absolute', top: '10px', left: '12px', color: 'var(--text-muted)', fontSize: 'var(--text-2)', zIndex: 1, background: 'rgba(0,0,0,0.4)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2) var(--space-4)' }}>
                     {filename} · {t('preview.vox.stats', '{{voxels}} ボクセル / {{models}} モデル', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
                 </div>
             )}

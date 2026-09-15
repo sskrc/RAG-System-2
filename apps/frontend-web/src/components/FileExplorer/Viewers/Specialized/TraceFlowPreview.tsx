@@ -41,12 +41,12 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#0f0f0f', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
-            <div style={{ padding: '12px 16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', background: '#1a1a1a' }}>
+            <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', background: '#1a1a1a' }}>
                 <Activity size={16} style={{ color: '#60a5fa' }} /> {t('preview.specialized.traceFlowTitle')}
-                <span style={{ opacity: 0.5, marginLeft: '8px' }}>{events.length} events</span>
+                <span style={{ opacity: 0.5, marginLeft: 'var(--space-4)' }}>{events.length} events</span>
             </div>
 
-            <div style={{ flex: 1, overflowY: 'auto', padding: '40px' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-10)' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0' }}>
                     {events.slice(0, 100).map((ev, i) => {
                         const isBegin = ev.ph === 'B' || ev.ph === 'X';
@@ -66,38 +66,38 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     minWidth: '280px',
                                     background: isBegin ? '#1e293b' : isEnd ? '#334155' : '#1e1b4b',
                                     border: `1px solid ${isBegin ? '#3b82f6' : '#475569'}`,
-                                    borderRadius: '8px',
-                                    padding: '12px 16px',
+                                    borderRadius: 'var(--radius-2)',
+                                    padding: 'var(--space-5) var(--space-6)',
                                     boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    gap: '6px',
+                                    gap: 'var(--space-3)',
                                     position: 'relative',
-                                    margin: '4px 0'
+                                    margin: 'var(--space-2) 0'
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                        <span style={{ fontWeight: 600, color: '#f8fafc', fontSize: '14px' }}>{ev.name}</span>
-                                        <span style={{ fontSize: '10px', opacity: 0.6, background: '#0004', padding: '2px 6px', borderRadius: '4px' }}>
+                                        <span style={{ fontWeight: 'var(--weight-semibold)', color: '#f8fafc', fontSize: 'var(--text-3)' }}>{ev.name}</span>
+                                        <span style={{ fontSize: 'var(--text-1)', opacity: 0.6, background: '#0004', padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
                                             {ev.ph}
                                         </span>
                                     </div>
 
-                                    <div style={{ display: 'flex', gap: '12px', fontSize: '12px', opacity: 0.7 }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                    <div style={{ display: 'flex', gap: 'var(--space-5)', fontSize: 'var(--text-2)', opacity: 0.7 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             <Clock size={12} /> {ev.ts.toLocaleString()}µs
                                         </div>
                                         {ev.dur && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#93c5fd' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', color: '#93c5fd' }}>
                                                 <ArrowRight size={12} /> {ev.dur.toLocaleString()}µs
                                             </div>
                                         )}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             <Box size={12} /> T:{ev.tid}
                                         </div>
                                     </div>
 
                                     {ev.args && Object.keys(ev.args).length > 0 && (
-                                        <div style={{ marginTop: '4px', padding: '4px', background: '#0003', borderRadius: '4px', fontSize: '10px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                        <div style={{ marginTop: 'var(--space-2)', padding: 'var(--space-2)', background: '#0003', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                             {JSON.stringify(ev.args)}
                                         </div>
                                     )}
@@ -107,7 +107,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                     })}
 
                     {events.length > 100 && (
-                        <div style={{ padding: '20px', opacity: 0.5, fontSize: '12px' }}>
+                        <div style={{ padding: 'var(--space-7)', opacity: 0.5, fontSize: 'var(--text-2)' }}>
                             {t('preview.specialized.moreEvents', { count: events.length - 100 })}
                         </div>
                     )}

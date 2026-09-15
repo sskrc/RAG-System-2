@@ -63,14 +63,14 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
+                        gap: 'var(--space-4)',
+                        padding: 'var(--space-4) var(--space-5)',
+                        borderRadius: 'var(--radius-2)',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
                         background: selectedIno === dir.id ? 'var(--accent-soft)' : undefined,
                         color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-primary)',
-                        marginBottom: '2px'
+                        marginBottom: 'var(--space-1)'
                     }}
                 >
                     {directoriesByParent.has(dir.id) ? (
@@ -81,7 +81,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                         <div style={{ width: 14 }} />
                     )}
                     <Folder size={16} style={{ color: selectedIno === dir.id ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                    <span className="ui-text-ellipsis" style={{ fontSize: '14px', fontWeight: selectedIno === dir.id ? 600 : 400 }}>
+                    <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: selectedIno === dir.id ? 'var(--weight-semibold)' : 'var(--weight-normal)' }}>
                         {dir.name}
                     </span>
                 </div>
@@ -101,17 +101,17 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                 style={{
                     maxHeight: '400px',
                     overflowY: 'auto',
-                    padding: '12px',
-                    borderRadius: '12px',
+                    padding: 'var(--space-5)',
+                    borderRadius: 'var(--radius-3)',
                     background: 'rgba(0,0,0,0.2)',
                     border: '1px solid var(--border-color)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '2px'
+                    gap: 'var(--space-1)'
                 }}
             >
                 {loading && directories.length === 0 ? (
-                    <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
+                    <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                         {t('moveModal.loading')}
                     </div>
                 ) : (
@@ -125,30 +125,30 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                             style={{
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: '8px',
-                                padding: '8px 12px',
-                                borderRadius: '8px',
+                                gap: 'var(--space-4)',
+                                padding: 'var(--space-4) var(--space-5)',
+                                borderRadius: 'var(--radius-2)',
                                 cursor: 'pointer',
                                 transition: 'all 0.2s ease',
                                 background: selectedIno === 1 ? 'var(--accent-soft)' : undefined,
                                 color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-primary)',
-                                marginBottom: '2px'
+                                marginBottom: 'var(--space-1)'
                             }}
                         >
                             <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />
                             <Folder size={16} style={{ color: selectedIno === 1 ? 'var(--accent-primary)' : 'var(--text-muted)' }} />
-                            <span style={{ fontSize: '14px', fontWeight: 600 }}>{t('moveModal.root')}</span>
+                            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{t('moveModal.root')}</span>
                         </div>
                         {expanded[1] && renderTree(1, 1)}
                     </>
                 )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', paddingTop: '8px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', paddingTop: 'var(--space-4)' }}>
                 <button
                     onClick={onClose}
                     className="ui-secondary-action"
-                    style={{ padding: '8px 20px' }}
+                    style={{ padding: 'var(--space-4) var(--space-7)' }}
                 >
                     {t('common.cancel')}
                 </button>
@@ -156,7 +156,7 @@ export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMov
                     disabled={selectedIno === null}
                     onClick={() => selectedIno !== null && onMove(selectedIno)}
                     className="ui-primary-action"
-                    style={{ padding: '8px 24px' }}
+                    style={{ padding: 'var(--space-4) var(--space-8)' }}
                 >
                     {t('moveModal.submit')}
                 </button>

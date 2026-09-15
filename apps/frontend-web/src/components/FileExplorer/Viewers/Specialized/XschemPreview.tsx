@@ -161,7 +161,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 <div style={{ ...headerBarStyle, color: '#ffb74d' }}>
                     <AlertCircle size={15} /> {t('preview.ic.notXschem')}
                 </div>
-                <pre style={{ flex: 1, margin: 0, padding: '12px 16px', overflow: 'auto', fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.5, color: TEXT_DIM, whiteSpace: 'pre' }}>{notXschem}</pre>
+                <pre style={{ flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM, whiteSpace: 'pre' }}>{notXschem}</pre>
             </div>
         );
     }
@@ -171,7 +171,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             {!compact && (
                 <div style={narrow ? { ...headerBarStyle, ...narrowHeaderStyle } : headerBarStyle}>
                     <CircuitBoard size={15} color="#4fe07a" />
-                    <span className="ui-text-ellipsis" style={{ fontWeight: 600, minWidth: 0 }}>{filename}</span>
+                    <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', minWidth: 0 }}>{filename}</span>
                     {loaded && !narrow && <span style={{ color: TEXT_DIM, whiteSpace: 'nowrap' }}>xschem {loaded.doc.version}</span>}
                     <div style={{ flex: 1 }} />
                     <div style={headerActionsStyle}>
@@ -209,7 +209,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     )}
                     {!loading && !error && !narrow && <div style={hintStyle}>{t('preview.ic.panZoomHint')}</div>}
                     {!compact && !loading && !error && (
-                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ position: 'absolute', bottom: '40px', right: '12px', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} style={{ ...smallButtonStyle, width: '30px', height: '30px', justifyContent: 'center', padding: 0, background: 'rgba(0,0,0,0.5)' }}>−</button>
                         </div>
@@ -220,7 +220,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     <>
                     {narrow && <div style={scrimStyle} onClick={panel.close} />}
                     <aside style={narrow ? { ...sidePanelStyle, ...drawerPanelStyle } : sidePanelStyle}>
-                        <div style={{ ...sectionTitleStyle, marginTop: '2px' }}>{t('preview.ic.display')}</div>
+                        <div style={{ ...sectionTitleStyle, marginTop: 'var(--space-1)' }}>{t('preview.ic.display')}</div>
                         <label style={checkLabelStyle}>
                             <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} style={{ accentColor: 'var(--accent-primary)' }} />
                             {t('preview.ic.showNetLabels')}
@@ -254,7 +254,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                                 <div style={sectionTitleStyle}>{t('preview.ic.missingSymbols')}</div>
                                 <div style={hintTextStyle}>
                                     {t('preview.ic.missingSymbolsNote')}
-                                    <div style={{ color: '#ffb74d', marginTop: '4px' }}>
+                                    <div style={{ color: '#ffb74d', marginTop: 'var(--space-2)' }}>
                                         {missing.map(m => <div key={m}>{m}</div>)}
                                     </div>
                                 </div>

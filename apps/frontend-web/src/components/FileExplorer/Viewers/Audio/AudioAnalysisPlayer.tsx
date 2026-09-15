@@ -718,13 +718,13 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         top: 16,
                         left: '50%',
                         transform: 'translateX(-50%)',
-                        padding: '6px 12px',
-                        borderRadius: 999,
+                        padding: 'var(--space-3) var(--space-5)',
+                        borderRadius: 'var(--radius-pill)',
                         background: 'rgba(0, 0, 0, 0.66)',
                         border: '1px solid rgba(255, 255, 255, 0.08)',
                         color: '#fff',
-                        fontSize: 14,
-                        fontWeight: 600,
+                        fontSize: 'var(--text-3)',
+                        fontWeight: 'var(--weight-semibold)',
                         letterSpacing: '0.02em',
                         whiteSpace: 'nowrap',
                         pointerEvents: 'none',
@@ -793,8 +793,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         className="glass"
                         style={{
                             position: 'absolute', top: 16, right: 16,
-                            display: 'flex', gap: '4px', padding: '4px',
-                            borderRadius: '8px', backdropFilter: 'blur(4px)'
+                            display: 'flex', gap: 'var(--space-2)', padding: 'var(--space-2)',
+                            borderRadius: 'var(--radius-2)', backdropFilter: 'blur(4px)'
                         }}
                     >
                         <button
@@ -804,7 +804,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                             style={{
                                 background: visType === 'spectrum' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 4, padding: 6,
+                                border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
                                 cursor: 'pointer',
                                 color: visType === 'spectrum' ? 'var(--accent-primary)' : '#aaa',
                                 width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -820,7 +820,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                             style={{
                                 background: visType === 'scope' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: 'none', borderRadius: 4, padding: 6,
+                                border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
                                 cursor: 'pointer',
                                 color: visType === 'scope' ? 'var(--accent-primary)' : '#aaa',
                                 width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -837,7 +837,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 }}
                                 style={{
                                     background: visType === 'artwork' ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                    border: 'none', borderRadius: 4, padding: 6,
+                                    border: 'none', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)',
                                     cursor: 'pointer',
                                     color: visType === 'artwork' ? 'var(--accent-primary)' : '#aaa',
                                     width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -855,15 +855,15 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             position: 'absolute', inset: 0,
                             background: 'rgba(13, 13, 20, 0.85)',
                             backdropFilter: 'blur(10px)',
-                            padding: '24px',
+                            padding: 'var(--space-8)',
                             display: 'flex', flexDirection: 'column',
                             zIndex: 10
                         }}>
                             {/* EQ Controls (Existing code) ... */}
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <span style={{ fontWeight: 700, color: '#fff' }}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12, color: '#ccc' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-6)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                                    <span style={{ fontWeight: 'var(--weight-bold)', color: '#fff' }}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', cursor: 'pointer', fontSize: 'var(--text-2)', color: '#ccc' }}>
                                         <div className="switch">
                                             <input
                                                 type="checkbox"
@@ -877,7 +877,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 </div>
                                 <button onClick={resetEQ} style={{
                                     background: 'transparent', border: '1px solid #444', color: '#ccc',
-                                    borderRadius: 4, padding: '2px 8px', fontSize: 12, cursor: 'pointer'
+                                    borderRadius: 'var(--radius-1)', padding: 'var(--space-1) var(--space-4)', fontSize: 'var(--text-2)', cursor: 'pointer'
                                 }}>{t('preview.reset')}</button>
                             </div>
                             <div style={{
@@ -885,12 +885,12 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'flex-end',
-                                gap: 4
+                                gap: 'var(--space-2)'
                             }}>
                                 {EQ_BANDS.map((band, i) => (
                                     <div key={i} style={{
                                         display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                        gap: 8, height: '100%', flex: 1
+                                        gap: 'var(--space-4)', height: '100%', flex: 1
                                     }}>
 
                                         <div style={{ flex: 1, position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
@@ -910,10 +910,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                                             />
                                         </div>
                                         <div style={{ textAlign: 'center' }}>
-                                            <div style={{ fontSize: 10, color: 'var(--accent-primary)', marginBottom: 2 }}>
+                                            <div style={{ fontSize: 'var(--text-1)', color: 'var(--accent-primary)', marginBottom: 'var(--space-1)' }}>
                                                 {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
                                             </div>
-                                            <div style={{ fontSize: 10, color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
+                                            <div style={{ fontSize: 'var(--text-1)', color: '#666', transform: 'rotate(-45deg)', transformOrigin: 'center', whiteSpace: 'nowrap' }}>
                                                 {band.label}
                                             </div>
                                         </div>
@@ -932,8 +932,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 borderTop: '1px solid rgba(255,255,255,0.05)',
                 display: 'flex',
                 alignItems: 'center',
-                padding: isSlimTransport ? '0 12px' : '0 24px',
-                gap: isSlimTransport ? 12 : 24,
+                padding: isSlimTransport ? '0 var(--space-5)' : '0 var(--space-8)',
+                gap: isSlimTransport ? 'var(--space-5)' : 'var(--space-8)',
                 minWidth: 0
             }}>
                 <canvas
@@ -942,7 +942,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     height={isSlimTransport ? 40 : 50}
                     style={{
                         background: 'rgba(0, 0, 0, 0.25)',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-1)',
                         flexShrink: 0,
                         border: '1px solid rgba(255, 255, 255, 0.05)',
                         display: isSlimTransport ? 'none' : 'block'
@@ -952,7 +952,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 <div style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: isSlimTransport ? 8 : 16,
+                    gap: isSlimTransport ? 'var(--space-4)' : 'var(--space-6)',
                     minWidth: 0,
                     flexShrink: 0
                 }}>
@@ -968,16 +968,16 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     />
 
                     {!isSlimTransport && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}>
                             <div className="ui-text-ellipsis" style={{
-                                fontSize: 14,
-                                fontWeight: 600,
+                                fontSize: 'var(--text-3)',
+                                fontWeight: 'var(--weight-semibold)',
                                 color: '#fff',
                                 maxWidth: 220,
 }}>
                                 {filename}
                             </div>
-                            <div style={{ fontSize: 12, color: '#888', fontFamily: 'monospace' }}>
+                            <div style={{ fontSize: 'var(--text-2)', color: '#888', fontFamily: 'monospace' }}>
                                 {formatTime(currentTime)} / {formatTime(duration)}
                                 {playbackRate !== 1 && (
                                     <span style={{ color: 'var(--accent-primary)' }}>
@@ -998,7 +998,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                     {seekSlider}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     <button
                         onClick={toggleTranscript}
                         aria-label={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
@@ -1006,8 +1006,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         style={{
                             background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
                             border: '1px solid rgba(255,255,255,0.1)',
-                            borderRadius: 4,
-                            padding: isSlimTransport ? 6 : 8,
+                            borderRadius: 'var(--radius-1)',
+                            padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                             cursor: 'pointer',
                             color: showTranscript ? 'var(--accent-primary)' : '#aaa',
                             display: 'flex',
@@ -1020,8 +1020,8 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 </div>
 
                 {!isSlimTransport && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexShrink: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-7)', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                             <button onClick={toggleMute} style={{ background: 'none', border: 'none', color: '#aaa', cursor: 'pointer' }}>
                                 {isMuted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
                             </button>
@@ -1053,17 +1053,17 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             style={{
                                 background: showEq ? 'rgba(255,255,255,0.1)' : 'transparent',
                                 border: '1px solid rgba(255,255,255,0.1)',
-                                borderRadius: 4,
-                                padding: 8,
+                                borderRadius: 'var(--radius-1)',
+                                padding: 'var(--space-4)',
                                 cursor: 'pointer',
                                 color: showEq ? 'var(--accent-primary)' : '#aaa',
                                 display: 'flex',
                                 alignItems: 'center',
-                                gap: 6
+                                gap: 'var(--space-3)'
                             }}
                         >
                             <Settings size={16} />
-                            <span style={{ fontSize: 12, fontWeight: 600 }}>EQ</span>
+                            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>EQ</span>
                         </button>
                     </div>
                 )}

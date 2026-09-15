@@ -33,24 +33,24 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
 
     return (
         <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: 'var(--accent-primary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)', color: 'var(--accent-primary)' }}>
                 <Database size={16} />
-                <h5 style={{ fontSize: '14px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{titleLabel}</h5>
+                <h5 style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{titleLabel}</h5>
             </div>
 
             <div
                 className="glass"
                 style={{
-                    padding: '12px',
+                    padding: 'var(--space-5)',
                     background: 'linear-gradient(180deg, var(--info-soft), var(--success-soft))',
                     border: '1px solid var(--accent-border)',
-                    fontSize: '14px',
-                    lineHeight: '1.5',
+                    fontSize: 'var(--text-3)',
+                    lineHeight: 'var(--leading-normal)',
                     color: 'var(--text-secondary)',
                     userSelect: 'text',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                 }}
             >
                 <button
@@ -61,29 +61,29 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                         appearance: 'none',
                         border: '1px solid var(--border-color)',
                         background: canOpenFullIndex ? 'var(--surface-hover)' : 'var(--surface-color)',
-                        padding: '12px',
-                        borderRadius: '12px',
+                        padding: 'var(--space-5)',
+                        borderRadius: 'var(--radius-3)',
                         color: 'inherit',
                         cursor: canOpenFullIndex ? 'pointer' : 'default',
                         display: 'flex',
                         alignItems: 'flex-start',
                         justifyContent: 'space-between',
-                        gap: '12px',
+                        gap: 'var(--space-5)',
                         textAlign: 'left',
                     }}
                     title={canOpenFullIndex ? (t('sidebar.aiIndexOpenFull') || 'Open full index') : ''}
                 >
                     <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
+                        <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-2)' }}>
                             {status === 'completed' ? 'INDEX STATUS' : 'STATUS'}
                         </div>
-                        <div style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: 600 }}>
+                        <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)' }}>
                             {loading ? t('sidebar.analyzing') : statusLabel}
                         </div>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0, whiteSpace: 'nowrap' }}>
                         {(status === 'queued' || status === 'indexing' || loading) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>
                                 <Loader2 size={10} className="animate-spin" />
                                 {status === 'queued' ? t('sidebar.queued') : t('sidebar.generating')}
                             </div>
@@ -96,12 +96,12 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
 
                 <div
                     style={{
-                        padding: '12px',
-                        borderRadius: '12px',
+                        padding: 'var(--space-5)',
+                        borderRadius: 'var(--radius-3)',
                         background: 'rgba(0,0,0,0.18)',
                         border: '1px solid var(--border-color)',
                         color: 'var(--text-primary)',
-                        lineHeight: 1.7,
+                        lineHeight: 'var(--leading-loose)',
                         whiteSpace: 'pre-wrap',
                         overflow: 'hidden',
                     }}
@@ -109,8 +109,8 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
                     <div
                         style={{
                             color: hasPreviewText ? 'var(--text-primary)' : 'var(--text-muted)',
-                            fontSize: '12px',
-                            lineHeight: 1.7,
+                            fontSize: 'var(--text-2)',
+                            lineHeight: 'var(--leading-loose)',
                             whiteSpace: 'pre-wrap',
                             overflow: 'hidden',
                             wordBreak: 'break-word',

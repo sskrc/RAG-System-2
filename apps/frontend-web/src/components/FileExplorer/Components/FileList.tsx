@@ -140,7 +140,7 @@ const FileListRow = React.memo<FileListRowProps>(({
                     }}
                 />
             )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0, flex: 1 }}>
                 <AnimatePresence initial={false}>
                     {selectionActive && (
                         <motion.div
@@ -197,13 +197,13 @@ const FileListRow = React.memo<FileListRowProps>(({
                         <FileIcon file={file} size={18} />
                     </div>
                 )}
-                <span className="ui-text-ellipsis" style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{file.name}</span>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)' }}>{file.name}</span>
             </div>
-            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{file.kind}</div>
+            <div className="file-list-cell-kind" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{file.kind}</div>
             <div className="file-list-cell-size" style={{ color: 'var(--text-secondary)' }}>
                 {file.kind === 'Directory' && file.storage_mode !== 'Object' ? '--' : formatSize(file.size)}
             </div>
-                <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
+                <div className="file-list-cell-modified" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                     {new Date(file.mtime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                 </div>
             </motion.div>
@@ -422,7 +422,7 @@ const FileListInner: React.FC<FileListProps> = ({
         >
             {/* Header */}
             <div className="file-list-header file-list-grid-header glass ui-list-header" style={{
-                padding: '12px 24px',
+                padding: 'var(--space-5) var(--space-8)',
                 borderBottom: '1px solid var(--border-color)',
                 userSelect: 'none',
                 background: 'var(--bar-sunken)'
@@ -473,14 +473,14 @@ const FileListInner: React.FC<FileListProps> = ({
                             exit={{ opacity: 0, y: -10 }}
                             className="file-list-row file-list-row--draft file-list-grid-row"
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', gridColumn: '1 / -1' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', gridColumn: '1 / -1' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                     {createItemKind === 'file' ? (
                                         <FileText size={18} style={{ color: 'var(--accent-primary)' }} />
                                     ) : (
                                         <Folder size={18} style={{ color: 'var(--accent-primary)' }} />
                                     )}
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                         <input
                                             ref={newFolderInputRef}
                                             type="text"
@@ -493,18 +493,18 @@ const FileListInner: React.FC<FileListProps> = ({
                                             style={{
                                                 background: 'var(--bg-elevated)',
                                                 border: '1px solid var(--accent-primary)',
-                                                borderRadius: '4px',
+                                                borderRadius: 'var(--radius-1)',
                                                 color: 'var(--text-primary)',
-                                                padding: '2px 8px',
-                                                fontSize: '14px',
+                                                padding: 'var(--space-1) var(--space-4)',
+                                                fontSize: 'var(--text-3)',
                                                 // no-outline: the accent border below is this field's focus mark, and it only exists while naming
                                                 outline: 'none'
                                             }}
                                         />
-                                        <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--success)' }}>
+                                        <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--success)' }}>
                                             <Check size={14} />
                                         </button>
-                                        <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--danger)' }}>
+                                        <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--danger)' }}>
                                             <X size={14} />
                                         </button>
                                     </div>
@@ -536,8 +536,8 @@ const FileListInner: React.FC<FileListProps> = ({
                         />
                     ))}
                     {files.length === 0 && !loading && (
-                        <div style={{ padding: '64px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            <div style={{ marginBottom: '12px', opacity: 0.3 }}><HardDrive size={48} style={{ margin: '0 auto' }} /></div>
+                        <div style={{ padding: 'var(--space-12)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            <div style={{ marginBottom: 'var(--space-5)', opacity: 0.3 }}><HardDrive size={48} style={{ margin: '0 auto' }} /></div>
                             {t('explorer.noFiles')}
                         </div>
                     )}

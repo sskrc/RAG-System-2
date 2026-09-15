@@ -135,8 +135,8 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
             <div className="status-pane status-pane--filled status-pane--stacked" style={{ flex: 1, opacity: 0.5 }}>
                 <Database size={48} />
                 <div style={{ textAlign: 'center' }}>
-                    <p style={{ fontWeight: 600 }}>{t('preview.specialized.unityNoObjects')}</p>
-                    <p style={{ fontSize: '12px' }}>{t('preview.specialized.unityInvalid')}</p>
+                    <p style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.unityNoObjects')}</p>
+                    <p style={{ fontSize: 'var(--text-2)' }}>{t('preview.specialized.unityInvalid')}</p>
                 </div>
             </div>
         );
@@ -145,13 +145,13 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
     return (
         <div style={{ display: 'flex', height: '100%', background: '#1e1e1e', color: '#ccc', overflow: 'hidden', width: '100%' }}>
             {/* Sidebar: Hierarchy or Object List */}
-            <div style={{ width: '300px', borderRight: '1px solid #333', overflowY: 'auto', padding: '12px' }}>
+            <div style={{ width: '300px', borderRight: '1px solid #333', overflowY: 'auto', padding: 'var(--space-5)' }}>
                 {hierarchy ? (
                     <>
-                        <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '8px', opacity: 0.8, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', opacity: 0.8, display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                             <TreePalm size={14} /> {t('preview.specialized.hierarchy')}
                         </div>
-                        <div style={{ paddingLeft: '8px' }}>
+                        <div style={{ paddingLeft: 'var(--space-4)' }}>
                             {hierarchy.map((node: any) => (
                                 <HierarchyNode key={node.id} node={node} onSelect={setSelectedId} selectedId={selectedId} depth={0} />
                             ))}
@@ -159,14 +159,14 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
                     </>
                 ) : (
                     <>
-                        <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '8px', opacity: 0.8 }}>{t('preview.specialized.objects')}</div>
+                        <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', opacity: 0.8 }}>{t('preview.specialized.objects')}</div>
                         {parsedData.map((obj: UnityObject) => (
                             <div
                                 key={obj.id}
                                 onClick={() => setSelectedId(obj.id)}
-                                style={{ padding: '4px 8px', cursor: 'pointer', background: selectedId === obj.id ? '#3d3d3d' : 'none', borderRadius: '4px', fontSize: '12px' }}
+                                style={{ padding: 'var(--space-2) var(--space-4)', cursor: 'pointer', background: selectedId === obj.id ? '#3d3d3d' : 'none', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)' }}
                             >
-                                {obj.name} <span style={{ opacity: 0.4, fontSize: '10px' }}>({obj.classId})</span>
+                                {obj.name} <span style={{ opacity: 0.4, fontSize: 'var(--text-1)' }}>({obj.classId})</span>
                             </div>
                         ))}
                     </>
@@ -174,14 +174,14 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
             </div>
 
             {/* Inspector */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '24px', background: '#252526' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-8)', background: '#252526' }}>
                 {selectedObject ? (
                     <div>
-                        <div style={{ marginBottom: '16px', borderBottom: '1px solid #3d3d3d', paddingBottom: '12px' }}>
-                            <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#fff' }}>{selectedObject.name}</h2>
-                            <div style={{ fontSize: '12px', opacity: 0.6 }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
+                        <div style={{ marginBottom: 'var(--space-6)', borderBottom: '1px solid #3d3d3d', paddingBottom: 'var(--space-5)' }}>
+                            <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', color: '#fff' }}>{selectedObject.name}</h2>
+                            <div style={{ fontSize: 'var(--text-2)', opacity: 0.6 }}>{t('preview.specialized.id')}: {selectedObject.id} • {t('preview.specialized.class')}: {UNITY_CLASSES[selectedObject.classId] || t('common.unknown')} ({selectedObject.classId})</div>
                         </div>
-                        <div style={{ fontSize: '12px', background: '#1e1e1e', padding: '16px', borderRadius: '8px', border: '1px solid #333' }}>
+                        <div style={{ fontSize: 'var(--text-2)', background: '#1e1e1e', padding: 'var(--space-6)', borderRadius: 'var(--radius-2)', border: '1px solid #333' }}>
                             <JsonNode data={selectedObject.data} label="data" isRoot={true} />
                         </div>
                     </div>
@@ -201,22 +201,22 @@ const HierarchyNode = ({ node, onSelect, selectedId, depth }: { node: any, onSel
     const isSelected = selectedId === node.id;
 
     return (
-        <div style={{ marginLeft: depth > 0 ? '12px' : 0 }}>
+        <div style={{ marginLeft: depth > 0 ? 'var(--space-5)' : 0 }}>
             <div
                 onClick={() => onSelect(node.id)}
                 style={{
-                    padding: '2px 8px',
+                    padding: 'var(--space-1) var(--space-4)',
                     cursor: 'pointer',
                     background: isSelected ? '#3d3d3d' : 'none',
-                    borderRadius: '4px',
-                    fontSize: '12px',
+                    borderRadius: 'var(--radius-1)',
+                    fontSize: 'var(--text-2)',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '4px'
+                    gap: 'var(--space-2)'
                 }}
             >
                 {node.children.length > 0 && (
-                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} style={{ width: '12px', fontSize: '10px', transition: 'transform 0.2s', transform: expanded ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
+                    <span onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }} style={{ width: '12px', fontSize: 'var(--text-1)', transition: 'transform 0.2s', transform: expanded ? 'rotate(90deg)' : 'none', display: 'inline-block' }}>▶</span>
                 )}
                 {node.children.length === 0 && <span style={{ width: '12px' }} />}
                 <Boxes size={12} style={{ opacity: 0.6 }} />
@@ -256,9 +256,9 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
 
     if (!isObject) {
         return (
-            <div style={{ display: 'flex', gap: '8px', paddingLeft: '16px', margin: '2px 0' }}>
-                <span style={{ color: '#9cdcfe', fontSize: '12px' }}>{label}:</span>
-                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
+                <span style={{ color: '#9cdcfe', fontSize: 'var(--text-2)' }}>{label}:</span>
+                <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', fontSize: 'var(--text-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
                 </span>
             </div>
@@ -266,19 +266,19 @@ const JsonNode: React.FC<{ data: any, label: string, isRoot?: boolean }> = ({ da
     }
 
     return (
-        <div style={{ margin: '2px 0' }}>
+        <div style={{ margin: 'var(--space-1) 0' }}>
             <div
                 onClick={() => setExpanded(!expanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer' }}
             >
                 {expanded ? <ChevronDown size={14} style={{ color: '#888' }} /> : <ChevronRight size={14} style={{ color: '#888' }} />}
-                <span style={{ color: '#9cdcfe', fontSize: '12px' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: '10px' }}>
+                <span style={{ color: '#9cdcfe', fontSize: 'var(--text-2)' }}>{label}:</span>
+                <span style={{ color: '#888', fontSize: 'var(--text-1)' }}>
                     {isArray ? `Array(${displayData.length})` : 'Object'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px', marginTop: '2px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)', marginTop: 'var(--space-1)' }}>
                     {Object.entries(displayData).map(([key, val]) => (
                         <JsonNode key={key} label={key} data={val} />
                     ))}

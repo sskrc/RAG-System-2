@@ -183,10 +183,10 @@ const BenchmarkCard: React.FC<{
         <div
             className="glass"
             style={{
-                padding: isMobile ? '16px' : '24px',
+                padding: 'var(--pad-panel)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: isMobile ? '12px' : '16px',
+                gap: 'var(--gap-section)',
                 minWidth: 0,
                 width: '100%',
                 maxWidth: '100%',
@@ -198,40 +198,40 @@ const BenchmarkCard: React.FC<{
                     flexDirection: isMobile ? 'column' : 'row',
                     alignItems: isMobile ? 'stretch' : 'flex-start',
                     justifyContent: 'space-between',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                     flexWrap: 'wrap',
                 }}
             >
-                <h3 style={{ fontSize: '16px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Activity size={16} />
                     {t('dashboard.benchmarks.title')}
                 </h3>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                     <span style={{
-                        fontSize: '12px',
+                        fontSize: 'var(--text-2)',
                         background: 'var(--surface-hover)',
                         color: 'var(--text-secondary)',
-                        padding: '2px 8px',
-                        borderRadius: '8px',
+                        padding: 'var(--space-1) var(--space-4)',
+                        borderRadius: 'var(--radius-2)',
                         border: '1px solid var(--border-color)',
                     }}>
                         {overallLabel}
                     </span>
                     <span style={{
-                        fontSize: '12px',
+                        fontSize: 'var(--text-2)',
                         background: 'var(--accent-primary)',
                         color: 'var(--text-on-accent)',
-                        padding: '2px 8px',
-                        borderRadius: '8px'
+                        padding: 'var(--space-1) var(--space-4)',
+                        borderRadius: 'var(--radius-2)'
                     }}>
                         {completedCount}/{items.length || 0}
                     </span>
                 </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: '14px', lineHeight: 1.5 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
                 {t('dashboard.benchmarks.subtitle')}
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {items.length > 0 ? items.map((item, idx) => {
                     const palette = getServicePalette(getBenchmarkState(item));
                     const shouldShowDevice = item.key !== 'image_upscale' && !!item.backend;
@@ -244,39 +244,39 @@ const BenchmarkCard: React.FC<{
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
                             style={{
-                                padding: '12px',
-                                borderRadius: '12px',
+                                padding: 'var(--space-5)',
+                                borderRadius: 'var(--radius-3)',
                                 background: 'var(--surface-color)',
                                 border: `1px solid ${palette.border}`,
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: '8px',
+                                gap: 'var(--space-4)',
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                    <span style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.2, wordBreak: 'break-word' }}>
+                                    <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', lineHeight: 'var(--leading-tight)', wordBreak: 'break-word' }}>
                                         {describeBenchmarkLabel(item.key)}
                                     </span>
                                 </div>
                                 <span style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    gap: '6px',
-                                    padding: '4px 8px',
-                                    borderRadius: '999px',
+                                    gap: 'var(--space-3)',
+                                    padding: 'var(--space-2) var(--space-4)',
+                                    borderRadius: 'var(--radius-pill)',
                                     background: palette.background,
                                     border: `1px solid ${palette.border}`,
                                     color: palette.accent,
-                                    fontSize: '12px',
-                                    fontWeight: 700,
+                                    fontSize: 'var(--text-2)',
+                                    fontWeight: 'var(--weight-bold)',
                                     whiteSpace: 'nowrap',
                                     flexShrink: 0,
                                 }}>
                                     <span style={{
                                         width: '7px',
                                         height: '7px',
-                                        borderRadius: '999px',
+                                        borderRadius: 'var(--radius-pill)',
                                         background: palette.accent,
                                     }} />
                                     {describeBenchmarkStatus(item)}
@@ -291,15 +291,15 @@ const BenchmarkCard: React.FC<{
                                         style={{
                                             display: 'inline-flex',
                                             alignItems: 'center',
-                                            gap: '6px',
+                                            gap: 'var(--space-3)',
                                             maxWidth: isMobile ? '100%' : '180px',
-                                            padding: '4px 8px',
-                                            borderRadius: '999px',
+                                            padding: 'var(--space-2) var(--space-4)',
+                                            borderRadius: 'var(--radius-pill)',
                                             background: devicePalette?.background,
                                             border: `1px solid ${devicePalette?.border}`,
                                             color: devicePalette?.accent,
-                                            fontSize: '12px',
-                                            fontWeight: 700,
+                                            fontSize: 'var(--text-2)',
+                                            fontWeight: 'var(--weight-bold)',
                                             letterSpacing: '0.04em',
                                         }}
                                     >
@@ -312,9 +312,9 @@ const BenchmarkCard: React.FC<{
                             )}
                             {item.detail && (
                                 <div style={{
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                     color: 'var(--text-muted)',
-                                    lineHeight: 1.5,
+                                    lineHeight: 'var(--leading-normal)',
                                     wordBreak: 'break-word',
                                 }}>
                                     {item.detail}
@@ -322,9 +322,9 @@ const BenchmarkCard: React.FC<{
                             )}
                             {item.error && (
                                 <div style={{
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                     color: 'var(--danger)',
-                                    lineHeight: 1.5,
+                                    lineHeight: 'var(--leading-normal)',
                                     wordBreak: 'break-word',
                                 }}>
                                     {item.error}
@@ -333,7 +333,7 @@ const BenchmarkCard: React.FC<{
                             <div
                                 style={{
                                     display: 'flex',
-                                    gap: '6px',
+                                    gap: 'var(--space-3)',
                                     flexWrap: 'wrap',
                                     justifyContent: 'flex-end',
                                     width: '100%',
@@ -344,14 +344,14 @@ const BenchmarkCard: React.FC<{
                                         title={item.binary}
                                         className="ui-text-ellipsis"
                                         style={{
-                                            fontSize: '10px',
-                                            fontWeight: 700,
+                                            fontSize: 'var(--text-1)',
+                                            fontWeight: 'var(--weight-bold)',
                                             letterSpacing: '0.04em',
                                             color: 'var(--text-secondary)',
                                             background: 'var(--surface-hover)',
                                             border: '1px solid var(--border-color)',
-                                            borderRadius: '999px',
-                                            padding: '4px 8px',
+                                            borderRadius: 'var(--radius-pill)',
+                                            padding: 'var(--space-2) var(--space-4)',
                                             maxWidth: isMobile ? '100%' : '220px',
                                         }}
                                     >
@@ -360,14 +360,14 @@ const BenchmarkCard: React.FC<{
                                 )}
                                 {typeof item.duration_ms === 'number' && (
                                     <span style={{
-                                        fontSize: '10px',
-                                        fontWeight: 700,
+                                        fontSize: 'var(--text-1)',
+                                        fontWeight: 'var(--weight-bold)',
                                         letterSpacing: '0.04em',
                                         color: 'var(--text-secondary)',
                                         background: 'var(--surface-hover)',
                                         border: '1px solid var(--border-color)',
-                                        borderRadius: '999px',
-                                        padding: '4px 8px',
+                                        borderRadius: 'var(--radius-pill)',
+                                        padding: 'var(--space-2) var(--space-4)',
                                         whiteSpace: 'nowrap',
                                         maxWidth: isMobile ? '100%' : undefined,
                                     }}>
@@ -376,14 +376,14 @@ const BenchmarkCard: React.FC<{
                                 )}
                                 {typeof item.metric_value === 'number' && item.metric_label && (
                                     <span style={{
-                                        fontSize: '10px',
-                                        fontWeight: 700,
+                                        fontSize: 'var(--text-1)',
+                                        fontWeight: 'var(--weight-bold)',
                                         letterSpacing: '0.04em',
                                         color: 'var(--text-secondary)',
                                         background: 'var(--surface-hover)',
                                         border: '1px solid var(--border-color)',
-                                        borderRadius: '999px',
-                                        padding: '4px 8px',
+                                        borderRadius: 'var(--radius-pill)',
+                                        padding: 'var(--space-2) var(--space-4)',
                                         whiteSpace: 'nowrap',
                                         maxWidth: isMobile ? '100%' : undefined,
                                     }}>
@@ -397,7 +397,7 @@ const BenchmarkCard: React.FC<{
                                         style={{
                                             display: 'grid',
                                             gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                                            gap: '4px',
+                                            gap: 'var(--space-2)',
                                             width: '100%',
                                         }}
                                     >
@@ -412,9 +412,9 @@ const BenchmarkCard: React.FC<{
                                                     style={{
                                                         height: '8px',
                                                         borderRadius: tierIdx === 0
-                                                            ? '999px 0 0 999px'
+                                                            ? 'var(--radius-pill) 0 0 var(--radius-pill)'
                                                             : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1
-                                                                ? '0 999px 999px 0'
+                                                                ? '0 var(--radius-pill) var(--radius-pill) 0'
                                                                 : '0',
                                                         cursor: 'help',
                                                         background: active
@@ -433,7 +433,7 @@ const BenchmarkCard: React.FC<{
                         </motion.div>
                     );
                 }) : (
-                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.benchmarks.empty')}</p>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.benchmarks.empty')}</p>
                 )}
             </div>
         </div>

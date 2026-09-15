@@ -97,21 +97,21 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
     const breadcrumbs = currentPath.replace(/\/$/, '').split('/').filter(Boolean);
 
     return (
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: '#1e1e2e', padding: '32px', borderRadius: '12px' }}>
-            <div style={{ paddingBottom: '40px', maxWidth: '1000px', margin: '0 auto' }}>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: '24px', gap: '8px', color: '#fff' }}>
-                    <h2 style={{ fontSize: '20px', fontWeight: 600, margin: 0 }}>{t('preview.archive.title')}</h2>
+        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: '#1e1e2e', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
+            <div style={{ paddingBottom: 'var(--space-10)', maxWidth: '1000px', margin: '0 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)', color: '#fff' }}>
+                    <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', margin: 0 }}>{t('preview.archive.title')}</h2>
                     <span style={{ color: 'var(--text-muted)' }}>|</span>
                     
                     {/* Breadcrumbs */}
-                    <div style={{ display: 'flex', alignItems: 'center', fontSize: '14px', flexWrap: 'wrap', gap: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--text-3)', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                         <button 
                             onClick={() => handleNavigateToBreadcrumb(-1)}
                             className={`ui-dark-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
                             style={{ 
                                 border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
-                                cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: '4px 8px', borderRadius: '4px',
-                                fontWeight: breadcrumbs.length === 0 ? 600 : 400, transition: 'background 0.2s'
+                                cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                                fontWeight: breadcrumbs.length === 0 ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background 0.2s'
                             }}
                         >
                             {t('preview.archive.root')}
@@ -127,8 +127,8 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         className={`ui-dark-row${isLast ? ' is-inert' : ''}`}
                                         style={{ 
                                             border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
-                                            cursor: isLast ? 'default' : 'pointer', padding: '4px 8px', borderRadius: '4px',
-                                            fontWeight: isLast ? 600 : 400, transition: 'background 0.2s'
+                                            cursor: isLast ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
+                                            fontWeight: isLast ? 'var(--weight-semibold)' : 'var(--weight-normal)', transition: 'background 0.2s'
                                         }}
                                     >
                                         {crumb}
@@ -139,16 +139,16 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     </div>
                 </div>
 
-                <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '12px', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
                     {entries.length === 0 ? (
-                        <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyArchive')}</div>
+                        <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyArchive')}</div>
                     ) : (
-                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 'var(--text-3)' }}>
                             <thead>
                                 <tr style={{ background: 'rgba(0,0,0,0.2)', color: 'var(--text-muted)' }}>
-                                    <th style={{ padding: '12px 16px', fontWeight: 500 }}>{t('preview.archive.name')}</th>
-                                    <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>{t('preview.archive.size')}</th>
-                                    <th style={{ padding: '12px 16px', fontWeight: 500, textAlign: 'right' }}>{t('preview.archive.modified')}</th>
+                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)' }}>{t('preview.archive.name')}</th>
+                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.size')}</th>
+                                    <th style={{ padding: 'var(--space-5) var(--space-6)', fontWeight: 'var(--weight-medium)', textAlign: 'right' }}>{t('preview.archive.modified')}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -158,18 +158,18 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         onClick={handleNavigateUp}
                                         style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background 0.2s' }}
                                     >
-                                        <td style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             <CornerLeftUp size={16} />
                                             ..
                                         </td>
-                                        <td style={{ padding: '12px 16px', textAlign: 'right' }}>--</td>
-                                        <td style={{ padding: '12px 16px', textAlign: 'right', color: 'var(--text-muted)' }}>--</td>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right' }}>--</td>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right', color: 'var(--text-muted)' }}>--</td>
                                     </tr>
                                 )}
 
                                 {currentEntries.length === 0 && currentPath !== '' && (
                                     <tr>
-                                        <td colSpan={3} style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyFolder')}</td>
+                                        <td colSpan={3} style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyFolder')}</td>
                                     </tr>
                                 )}
 
@@ -185,12 +185,12 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                             '--row-hover': 'rgba(255,255,255,0.05)',
                                         }}
                                     >
-                                        <td style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             {entry.is_dir ? <Folder size={16} /> : <FileIconLucide size={16} />}
                                             {entry.name}
                                         </td>
-                                        <td style={{ padding: '12px 16px', textAlign: 'right' }}>{entry.is_dir ? '--' : formatSize(entry.size)}</td>
-                                        <td style={{ padding: '12px 16px', textAlign: 'right', color: 'var(--text-muted)' }}>{entry.last_modified}</td>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right' }}>{entry.is_dir ? '--' : formatSize(entry.size)}</td>
+                                        <td style={{ padding: 'var(--space-5) var(--space-6)', textAlign: 'right', color: 'var(--text-muted)' }}>{entry.last_modified}</td>
                                     </tr>
                                 ))}
                             </tbody>

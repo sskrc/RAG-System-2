@@ -24,11 +24,11 @@ const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, file }) => {
             title={t('explorer.shareFile') || 'Share File'}
             scroll="body"
         >
-            <div style={{ marginBottom: '8px' }}>
-                <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+            <div style={{ marginBottom: 'var(--space-4)' }}>
+                <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>
                     {t('explorer.sharingLinkFor') || 'Sharing link for:'}
                 </p>
-                <p style={{ fontSize: '16px', fontWeight: 500, color: 'var(--text-primary)', wordBreak: 'break-all' }}>
+                <p style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', wordBreak: 'break-all' }}>
                     {file.name}
                 </p>
             </div>

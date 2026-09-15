@@ -105,13 +105,13 @@ const SwfPreview: React.FC<SwfPreviewProps> = ({ fileUuid, filename, shareToken 
     return (
         <div style={{ width: '100%', height: '100%', position: 'relative', background: '#000' }}>
             {loading && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', zIndex: 1 }}>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                     <span>{t('preview.loadingPreview')}</span>
                 </div>
             )}
             {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', zIndex: 1, padding: '24px', textAlign: 'center' }}>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1, padding: 'var(--space-8)', textAlign: 'center' }}>
                     <AlertCircle size={32} />
                     <span>{error}</span>
                 </div>

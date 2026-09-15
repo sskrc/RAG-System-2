@@ -65,10 +65,10 @@ if (typeof document !== 'undefined' && !document.getElementById('section-toggle-
 const SectionToggle = React.memo(({ title, checked, onChange, children, warning }: {
     title: string; checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; warning?: boolean;
 }) => (
-    <div style={{ background: 'var(--surface-color)', borderRadius: '8px', overflow: 'hidden', flexShrink: 0 }}>
+    <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-2)', overflow: 'hidden', flexShrink: 0 }}>
         <div
             style={{
-                padding: '12px 16px',
+                padding: 'var(--space-5) var(--space-6)',
                 display: 'flex',
                 alignItems: 'center',
                 cursor: 'pointer',
@@ -81,10 +81,10 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                 width: '40px',
                 height: '24px',
                 background: checked ? 'var(--accent-solid)' : 'var(--surface-active)',
-                borderRadius: '12px',
+                borderRadius: 'var(--radius-3)',
                 position: 'relative',
                 transition: '0.2s',
-                marginRight: '12px'
+                marginRight: 'var(--space-5)'
             }}>
                 <div style={{
                     width: '20px',
@@ -97,12 +97,12 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                     transition: '0.2s'
                 }} />
             </div>
-            <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)', flex: 1 }}>{title}</span>
-            {warning && <AlertTriangle size={16} color="#fbbf24" style={{ marginRight: '8px' }} />}
+            <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', flex: 1 }}>{title}</span>
+            {warning && <AlertTriangle size={16} color="#fbbf24" style={{ marginRight: 'var(--space-4)' }} />}
         </div>
         <div className={`section-toggle-content ${checked ? 'open' : ''}`}>
             <div>
-                <div style={{ padding: '16px', borderTop: '1px solid var(--border-color)' }}>
+                <div style={{ padding: 'var(--space-6)', borderTop: '1px solid var(--border-color)' }}>
                     {children}
                 </div>
             </div>
@@ -298,7 +298,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
             {isOpen && (
                 <>
                     <div className="modal-backdrop"  onClick={onClose} />
-                    <div style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', padding: '16px' }}>
+                    <div style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', padding: 'var(--space-6)' }}>
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -317,7 +317,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 // If height is small, the modal shrinks. 
                                 // Let's ensure padding doesn't eat up everything.
                                 background: 'var(--bg-elevated)',
-                                borderRadius: '16px',
+                                borderRadius: 'var(--radius-4)',
                                 border: '1px solid var(--border-color)',
                                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
                                 overflow: 'hidden',
@@ -326,25 +326,25 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             }}
                         >
                             {/* Header */}
-                            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface-color)' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                    <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'linear-gradient(135deg, var(--info-solid), var(--accent-solid))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-on-accent)' }}>
+                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface-color)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                                    <div style={{ width: '32px', height: '32px', borderRadius: 'var(--radius-2)', background: 'linear-gradient(135deg, var(--info-solid), var(--accent-solid))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-on-accent)' }}>
                                         <Music size={18} />
                                     </div>
                                     <div>
-                                        <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>{t('utaformatix.title')}</h3>
-                                        <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)' }}>{t('utaformatix.poweredBy')}</p>
+                                        <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)' }}>{t('utaformatix.title')}</h3>
+                                        <p style={{ margin: 0, fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>{t('utaformatix.poweredBy')}</p>
                                     </div>
                                 </div>
-                                <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}><X size={20} /></button>
+                                <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: 'var(--space-2)' }}><X size={20} /></button>
                             </div>
 
                             {/* Content */}
-                            <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                            <div style={{ padding: 'var(--space-8)', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
                                 {/* Format Selection */}
                                 <div style={{ flexShrink: 0 }}>
-                                    <label style={{ display: 'block', fontSize: '14px', color: 'var(--text-secondary)', marginBottom: '12px', fontWeight: 500 }}>{t('utaformatix.selectOutput')}</label>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '12px' }}>
+                                    <label style={{ display: 'block', fontSize: 'var(--text-3)', color: 'var(--text-secondary)', marginBottom: 'var(--space-5)', fontWeight: 'var(--weight-medium)' }}>{t('utaformatix.selectOutput')}</label>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 'var(--space-5)' }}>
                                         {availableFormats.map(fmt => (
                                             <div
                                                 key={fmt.value}
@@ -352,50 +352,50 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 style={{
                                                     background: targetFormat === fmt.value ? 'var(--accent-soft)' : 'var(--surface-color)',
                                                     border: targetFormat === fmt.value ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                                                    borderRadius: '12px',
-                                                    padding: '12px',
+                                                    borderRadius: 'var(--radius-3)',
+                                                    padding: 'var(--space-5)',
                                                     cursor: 'pointer',
                                                     display: 'flex',
                                                     flexDirection: 'column',
                                                     alignItems: 'center',
-                                                    gap: '8px',
+                                                    gap: 'var(--space-4)',
                                                     transition: 'all 0.2s',
                                                     textAlign: 'center'
                                                 }}
                                             >
-                                                <div style={{ width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '4px' }}>
+                                                <div style={{ width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'var(--space-2)' }}>
                                                     {fmt.icon ? <img src={fmt.icon} alt={t((fmt as any).labelKey)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <Music size={24} color="rgba(255, 255, 255, 0.3)" />}
                                                 </div>
-                                                <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-primary)' }}>{t((fmt as any).labelKey)}</span>
-                                                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{fmt.ext}</span>
+                                                <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)' }}>{t((fmt as any).labelKey)}</span>
+                                                <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{fmt.ext}</span>
                                             </div>
                                         ))}
                                     </div>
                                 </div>
 
-                                <div style={{ height: '1px', background: 'var(--surface-active)', margin: '0 8px', flexShrink: 0 }}></div>
-                                <h4 style={{ margin: 0, fontSize: '14px', color: 'var(--text-primary)', fontWeight: 600, flexShrink: 0 }}>{t('utaformatix.advancedSettings')}</h4>
+                                <div style={{ height: '1px', background: 'var(--surface-active)', margin: '0 var(--space-4)', flexShrink: 0 }}></div>
+                                <h4 style={{ margin: 0, fontSize: 'var(--text-3)', color: 'var(--text-primary)', fontWeight: 'var(--weight-semibold)', flexShrink: 0 }}>{t('utaformatix.advancedSettings')}</h4>
 
                                 {/* Japanese Conversion */}
                                 <SectionToggle title={t('utaformatix.japaneseConversion')} checked={japaneseConversionEnabled} onChange={setJapaneseConversionEnabled}>
-                                    <div style={{ display: 'grid', gap: '16px' }}>
+                                    <div style={{ display: 'grid', gap: 'var(--space-6)' }}>
                                         <div>
-                                            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>{t('utaformatix.sourceLyrics')}</label>
+                                            <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>{t('utaformatix.sourceLyrics')}</label>
                                             <select
                                                 value={japaneseSourceType}
                                                 onChange={(e) => setJapaneseSourceType(e.target.value as any)}
-                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: '8px', borderRadius: '4px' }}
+                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
                                             >
                                                 <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value="Auto">{t('utaformatix.autoDetect')}</option>
                                                 {JapaneseOptions.map(opt => <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
                                             </select>
                                         </div>
                                         <div>
-                                            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>{t('utaformatix.targetLyrics')}</label>
+                                            <label style={{ display: 'block', fontSize: 'var(--text-2)', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>{t('utaformatix.targetLyrics')}</label>
                                             <select
                                                 value={japaneseTargetType}
                                                 onChange={(e) => setJapaneseTargetType(e.target.value as any)}
-                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: '8px', borderRadius: '4px' }}
+                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
                                             >
                                                 {JapaneseOptions.map(opt => <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
                                             </select>
@@ -405,34 +405,34 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                                 {/* Chinese Conversion */}
                                 <SectionToggle title={t('utaformatix.chineseConversion')} checked={chineseConversion} onChange={setChineseConversion}>
-                                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
+                                    <p style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', margin: 0 }}>
                                         {t('utaformatix.chineseHelp')}
                                     </p>
                                 </SectionToggle>
 
                                 {/* Lyrics Replacement */}
                                 <SectionToggle title={t('utaformatix.lyricsReplacement')} checked={lyricsReplacementEnabled} onChange={setLyricsReplacementEnabled}>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                                         {replacementRules.map((rule, idx) => (
-                                            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 80px 1fr 1fr 30px', gap: '8px', alignItems: 'center' }}>
+                                            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 80px 1fr 1fr 30px', gap: 'var(--space-4)', alignItems: 'center' }}>
                                                 {/* Row content */}
-                                                <select value={rule.filterType} onChange={e => handleUpdateRule(idx, 'filterType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '12px' }}>
+                                                <select value={rule.filterType} onChange={e => handleUpdateRule(idx, 'filterType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)' }}>
                                                     {Object.entries(t('utaformatix.rules', { returnObjects: true })).map(([k, v]) => (
                                                         <option key={k} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value={k}>{v as string}</option>
                                                     ))}
                                                 </select>
-                                                <input type="text" placeholder={t('utaformatix.placeholders.filter')} value={rule.filter} onChange={e => handleUpdateRule(idx, 'filter', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '4px', fontSize: '12px' }} />
-                                                <select value={rule.matchType} onChange={e => handleUpdateRule(idx, 'matchType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', fontSize: '12px' }}>
+                                                <input type="text" placeholder={t('utaformatix.placeholders.filter')} value={rule.filter} onChange={e => handleUpdateRule(idx, 'filter', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2)', fontSize: 'var(--text-2)' }} />
+                                                <select value={rule.matchType} onChange={e => handleUpdateRule(idx, 'matchType', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)' }}>
                                                     {Object.entries(t('utaformatix.rules', { returnObjects: true })).map(([k, v]) => (
                                                         <option key={k} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value={k}>{v as string}</option>
                                                     ))}
                                                 </select>
-                                                <input type="text" placeholder={t('utaformatix.placeholders.from')} value={rule.from} onChange={e => handleUpdateRule(idx, 'from', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '4px', fontSize: '12px' }} />
-                                                <input type="text" placeholder={t('utaformatix.placeholders.to')} value={rule.to} onChange={e => handleUpdateRule(idx, 'to', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '4px', fontSize: '12px' }} />
+                                                <input type="text" placeholder={t('utaformatix.placeholders.from')} value={rule.from} onChange={e => handleUpdateRule(idx, 'from', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2)', fontSize: 'var(--text-2)' }} />
+                                                <input type="text" placeholder={t('utaformatix.placeholders.to')} value={rule.to} onChange={e => handleUpdateRule(idx, 'to', e.target.value)} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-2)', fontSize: 'var(--text-2)' }} />
                                                 <button onClick={() => handleRemoveRule(idx)} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer' }}><Trash size={14} /></button>
                                             </div>
                                         ))}
-                                        <button onClick={handleAddRule} style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--accent-primary)', background: 'transparent', border: 'none', cursor: 'pointer' }}>
+                                        <button onClick={handleAddRule} style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontSize: 'var(--text-2)', color: 'var(--accent-primary)', background: 'transparent', border: 'none', cursor: 'pointer' }}>
                                             <Plus size={14} /> {t('utaformatix.addRule')}
                                         </button>
                                     </div>
@@ -440,63 +440,63 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                                 {/* Lyrics Mapping */}
                                 <SectionToggle title={t('utaformatix.lyricsMapping')} checked={lyricsMappingEnabled} onChange={setLyricsMappingEnabled}>
-                                    <div style={{ display: 'flex', gap: '12px', flexDirection: 'column' }}>
-                                        <div style={{ display: 'flex', gap: '12px' }}>
+                                    <div style={{ display: 'flex', gap: 'var(--space-5)', flexDirection: 'column' }}>
+                                        <div style={{ display: 'flex', gap: 'var(--space-5)' }}>
                                             <select
                                                 value={lyricsMappingPreset}
                                                 onChange={(e) => {
                                                     setLyricsMappingPreset(e.target.value);
                                                     if (e.target.value) loadLyricsMappingPreset(e.target.value);
                                                 }}
-                                                style={{ flex: 1, background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '6px' }}
+                                                style={{ flex: 1, background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)' }}
                                             >
                                                 <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value="">{t('utaformatix.selectPreset')}</option>
                                                 <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value="vxbeta">{t('utaformatix.vxBetaJapaneseMapping')}</option>
                                             </select>
-                                            <button onClick={() => setLyricsMappingText('')} style={{ background: 'var(--surface-active)', border: 'none', borderRadius: '4px', color: 'var(--text-primary)', padding: '0 12px', fontSize: '12px' }}>{t('utaformatix.clear')}</button>
+                                            <button onClick={() => setLyricsMappingText('')} style={{ background: 'var(--surface-active)', border: 'none', borderRadius: 'var(--radius-1)', color: 'var(--text-primary)', padding: '0 var(--space-5)', fontSize: 'var(--text-2)' }}>{t('utaformatix.clear')}</button>
                                         </div>
                                         <textarea
                                             value={lyricsMappingText}
                                             onChange={e => setLyricsMappingText(e.target.value)}
                                             placeholder={t('utaformatix.placeholderMapping')}
-                                            style={{ width: '100%', height: '100px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '8px', fontSize: '12px', fontFamily: 'monospace' }}
+                                            style={{ width: '100%', height: '100px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-4)', fontSize: 'var(--text-2)', fontFamily: 'monospace' }}
                                         />
                                     </div>
                                 </SectionToggle>
 
                                 {/* Phoneme Conversion */}
                                 <SectionToggle title={t('utaformatix.phonemeConversion')} checked={phonemeConversionEnabled} onChange={setPhonemeConversionEnabled}>
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
 
                                         {/* Toggle for Mapping */}
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                             <input type="checkbox" checked={phonemeMappingEnabled} onChange={e => setPhonemeMappingEnabled(e.target.checked)} id="ph_map" style={{ accentColor: '#6366f1' }} />
-                                            <label htmlFor="ph_map" style={{ fontSize: '14px', color: 'var(--text-primary)' }}>{t('utaformatix.phonemeMapping')}</label>
+                                            <label htmlFor="ph_map" style={{ fontSize: 'var(--text-3)', color: 'var(--text-primary)' }}>{t('utaformatix.phonemeMapping')}</label>
                                         </div>
 
                                         {phonemeMappingEnabled && (
-                                            <div style={{ paddingLeft: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                                <div style={{ display: 'flex', gap: '12px' }}>
+                                            <div style={{ paddingLeft: 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                                                <div style={{ display: 'flex', gap: 'var(--space-5)' }}>
                                                     <select
                                                         value={phonemeMappingPreset}
                                                         onChange={(e) => {
                                                             setPhonemeMappingPreset(e.target.value);
                                                             if (e.target.value) loadPhonemeMappingPreset(e.target.value);
                                                         }}
-                                                        style={{ flex: 1, background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '6px' }}
+                                                        style={{ flex: 1, background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)' }}
                                                     >
                                                         <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value="">{t('utaformatix.selectPreset')}</option>
                                                         {PhonemeMappingPresets.map(p => (
                                                             <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} key={p.filename} value={p.filename}>{p.name}</option>
                                                         ))}
                                                     </select>
-                                                    <button onClick={() => setPhonemeMappingText('')} style={{ background: 'var(--surface-active)', border: 'none', borderRadius: '4px', color: 'var(--text-primary)', padding: '0 12px', fontSize: '12px' }}>{t('utaformatix.clear')}</button>
+                                                    <button onClick={() => setPhonemeMappingText('')} style={{ background: 'var(--surface-active)', border: 'none', borderRadius: 'var(--radius-1)', color: 'var(--text-primary)', padding: '0 var(--space-5)', fontSize: 'var(--text-2)' }}>{t('utaformatix.clear')}</button>
                                                 </div>
                                                 <textarea
                                                     value={phonemeMappingText}
                                                     onChange={e => setPhonemeMappingText(e.target.value)}
                                                     placeholder={t('utaformatix.placeholderMapping')}
-                                                    style={{ width: '100%', height: '100px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '8px', fontSize: '12px', fontFamily: 'monospace' }}
+                                                    style={{ width: '100%', height: '100px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-4)', fontSize: 'var(--text-2)', fontFamily: 'monospace' }}
                                                 />
                                             </div>
                                         )}
@@ -505,12 +505,12 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                                 {/* Fill Short Rests */}
                                 <SectionToggle title={t('utaformatix.fillShortRests')} checked={fillShortRests} onChange={setFillShortRests}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                        <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{t('utaformatix.threshold')}</span>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                                        <span style={{ fontSize: 'var(--text-3)', color: 'var(--text-secondary)' }}>{t('utaformatix.threshold')}</span>
                                         <select
                                             value={shortRestThresholdStr}
                                             onChange={(e) => setShortRestThresholdStr(e.target.value)}
-                                            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '6px' }}
+                                            style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-1)', padding: 'var(--space-3)' }}
                                         >
                                             {Object.entries(t('utaformatix.notes', { returnObjects: true })).map(([k, v]) => (
                                                 <option key={k} style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value={k}>{v as string}</option>
@@ -520,7 +520,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 </SectionToggle>
 
                                 {error && (
-                                    <div style={{ padding: '12px', borderRadius: '8px', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', color: 'var(--danger)' }}>
+                                    <div style={{ padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)', fontSize: 'var(--text-3)', color: 'var(--danger)' }}>
                                         <AlertTriangle size={16} />
                                         <span>{error}</span>
                                     </div>
@@ -528,9 +528,9 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             </div>
 
                             {/* Footer */}
-                            <div style={{ padding: '20px 24px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '12px', background: 'rgba(0, 0, 0, 0.2)' }}>
-                                <button onClick={onClose} style={{ padding: '8px 20px', borderRadius: '8px', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '14px', fontWeight: 500, cursor: 'pointer', transition: 'all 0.2s' }}>{t('common.cancel')}</button>
-                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: '14px' }}>
+                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', background: 'rgba(0, 0, 0, 0.2)' }}>
+                                <button onClick={onClose} style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', cursor: 'pointer', transition: 'all 0.2s' }}>{t('common.cancel')}</button>
+                                <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: 'var(--text-3)' }}>
                                     {converting ? t('common.processing') : (<><span>{t('utaformatix.convertDownload')}</span><Download size={16} /></>)}
                                 </button>
                             </div>

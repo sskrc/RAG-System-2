@@ -1102,19 +1102,19 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-4)',
             flexWrap: 'wrap',
         }}>
             <span style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '6px 8px',
-                borderRadius: '999px',
+                gap: 'var(--space-3)',
+                padding: 'var(--space-3) var(--space-4)',
+                borderRadius: 'var(--radius-pill)',
                 background: 'rgba(96,165,250,0.16)',
                 color: '#dbeafe',
-                fontSize: '12px',
-                fontWeight: 700,
+                fontSize: 'var(--text-2)',
+                fontWeight: 'var(--weight-bold)',
                 letterSpacing: '0.04em',
             }}>
                 <Map size={13} />
@@ -1123,13 +1123,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             <span style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '6px 8px',
-                borderRadius: '999px',
+                gap: 'var(--space-3)',
+                padding: 'var(--space-3) var(--space-4)',
+                borderRadius: 'var(--radius-pill)',
                 background: 'rgba(255,255,255,0.08)',
                 color: 'var(--text-primary)',
-                fontSize: '12px',
-                fontWeight: 600,
+                fontSize: 'var(--text-2)',
+                fontWeight: 'var(--weight-semibold)',
             }}>
                 <Route size={13} />
                 {formatCount(documentData?.features.length || 0, t('preview.geoMap.feature', 'feature'), t('preview.geoMap.features', 'features'))}
@@ -1137,13 +1137,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             <span style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '6px 8px',
-                borderRadius: '999px',
+                gap: 'var(--space-3)',
+                padding: 'var(--space-3) var(--space-4)',
+                borderRadius: 'var(--radius-pill)',
                 background: 'rgba(255,255,255,0.08)',
                 color: 'var(--text-primary)',
-                fontSize: '12px',
-                fontWeight: 600,
+                fontSize: 'var(--text-2)',
+                fontWeight: 'var(--weight-semibold)',
             }}>
                 <MapPin size={13} />
                 {formatCount(documentData?.pointCount || 0, t('preview.geoMap.point', 'point'), t('preview.geoMap.points', 'points'))}
@@ -1152,13 +1152,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 <span style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    borderRadius: '999px',
+                    gap: 'var(--space-3)',
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderRadius: 'var(--radius-pill)',
                     background: 'rgba(34,197,94,0.14)',
                     color: '#bbf7d0',
-                    fontSize: '12px',
-                    fontWeight: 600,
+                    fontSize: 'var(--text-2)',
+                    fontWeight: 'var(--weight-semibold)',
                 }}>
                     <Route size={13} />
                     {formatDistance(documentData.distanceMeters)}
@@ -1169,9 +1169,9 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderLoading = () => (
         <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
-                <span style={{ fontSize: '14px' }}>
+                <span style={{ fontSize: 'var(--text-3)' }}>
                     {t('preview.geoMap.loading', 'Loading map preview...')}
                 </span>
             </div>
@@ -1180,11 +1180,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderError = (title: string, details?: string | null) => (
         <div className="status-pane status-pane--filled status-pane--padded status-pane--error" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', maxWidth: '480px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', maxWidth: '480px' }}>
                 <AlertCircle size={compact ? 26 : 36} />
-                <strong style={{ fontSize: compact ? '14px' : '16px' }}>{title}</strong>
+                <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>{title}</strong>
                 {details && (
-                    <span style={{ fontSize: '12px', color: 'rgba(254,202,202,0.8)', lineHeight: 1.5 }}>
+                    <span style={{ fontSize: 'var(--text-2)', color: 'rgba(254,202,202,0.8)', lineHeight: 'var(--leading-normal)' }}>
                         {details}
                     </span>
                 )}
@@ -1194,13 +1194,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const renderNoData = () => (
         <div className="status-pane status-pane--filled status-pane--padded" style={{ minHeight: compact ? '220px' : '320px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', maxWidth: '420px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)', maxWidth: '420px' }}>
                 <Route size={compact ? 24 : 34} />
-                <strong style={{ fontSize: compact ? '14px' : '16px' }}>
+                <strong style={{ fontSize: compact ? 'var(--text-3)' : 'var(--text-4)' }}>
                     {t('preview.geoMap.noCoordinates', 'No coordinates found in this file.')}
                 </strong>
                 {rawText && !compact && (
-                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)', lineHeight: 'var(--leading-normal)' }}>
                         {t('preview.geoMap.noDataHint', 'The raw source is still available in the Raw tab.')}
                     </span>
                 )}
@@ -1287,7 +1287,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     height: '100%',
                     minHeight: compact ? '240px' : '320px',
                     overflow: 'hidden',
-                    borderRadius: compact ? '16px' : '0 0 16px 16px',
+                    borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
                     background: 'linear-gradient(180deg, #09111f, #050914 60%, #03060d)',
                     touchAction: 'none',
                     cursor: dragRef.current ? 'grabbing' : 'grab',
@@ -1383,7 +1383,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
-                                gap: '4px',
+                                gap: 'var(--space-2)',
                                 pointerEvents: 'none',
                                 transition: 'left 90ms linear, top 90ms linear',
                             }}
@@ -1391,7 +1391,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             <div style={{
                                 width: '14px',
                                 height: '14px',
-                                borderRadius: '999px',
+                                borderRadius: 'var(--radius-pill)',
                                 border: '2px solid rgba(255,255,255,0.9)',
                                 background: color,
                                 boxShadow: '0 0 0 6px rgba(0,0,0,0.12), 0 6px 14px rgba(0,0,0,0.25)',
@@ -1411,7 +1411,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: 'var(--space-2)',
                             pointerEvents: 'none',
                             transition: 'left 90ms linear, top 90ms linear',
                         }}
@@ -1419,16 +1419,16 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         <div style={{
                             width: '18px',
                             height: '18px',
-                            borderRadius: '999px',
+                            borderRadius: 'var(--radius-pill)',
                             background: START_COLOR,
                             border: '2px solid rgba(255,255,255,0.9)',
                             boxShadow: '0 0 0 6px rgba(34,197,94,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
                         <span style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '999px',
+                            fontSize: 'var(--text-1)',
+                            fontWeight: 'var(--weight-bold)',
+                            padding: 'var(--space-1) var(--space-3)',
+                            borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.85)',
                             color: 'white',
                             border: '1px solid rgba(255,255,255,0.1)',
@@ -1449,7 +1449,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: 'var(--space-2)',
                             pointerEvents: 'none',
                             transition: 'left 90ms linear, top 90ms linear',
                         }}
@@ -1457,16 +1457,16 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         <div style={{
                             width: '18px',
                             height: '18px',
-                            borderRadius: '999px',
+                            borderRadius: 'var(--radius-pill)',
                             background: END_COLOR,
                             border: '2px solid rgba(255,255,255,0.9)',
                             boxShadow: '0 0 0 6px rgba(239,68,68,0.14), 0 6px 16px rgba(0,0,0,0.3)',
                         }} />
                         <span style={{
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            padding: '2px 6px',
-                            borderRadius: '999px',
+                            fontSize: 'var(--text-1)',
+                            fontWeight: 'var(--weight-bold)',
+                            padding: 'var(--space-1) var(--space-3)',
+                            borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.85)',
                             color: 'white',
                             border: '1px solid rgba(255,255,255,0.1)',
@@ -1483,13 +1483,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'flex-end',
-                    gap: '8px',
+                    gap: 'var(--space-4)',
                     pointerEvents: 'none',
                 }}>
                     <div style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: 'var(--space-3)',
                         pointerEvents: 'auto',
                         position: 'relative',
                         zIndex: 4,
@@ -1560,17 +1560,17 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         pointerEvents: 'none',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '6px',
+                        gap: 'var(--space-3)',
                     }}>
                         <div style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 8px',
-                            borderRadius: '999px',
+                            gap: 'var(--space-3)',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.78)',
                             color: 'rgba(255,255,255,0.82)',
-                            fontSize: '12px',
+                            fontSize: 'var(--text-2)',
                             border: '1px solid rgba(255,255,255,0.08)',
                             backdropFilter: 'blur(8px)',
                         }}>
@@ -1595,12 +1595,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         <div style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 8px',
-                            borderRadius: '999px',
+                            gap: 'var(--space-3)',
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.78)',
                             color: 'rgba(255,255,255,0.82)',
-                            fontSize: '12px',
+                            fontSize: 'var(--text-2)',
                             border: '1px solid rgba(255,255,255,0.08)',
                             backdropFilter: 'blur(8px)',
                         }}>
@@ -1624,15 +1624,15 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 minHeight: compact ? '240px' : '320px',
                 overflow: 'auto',
                 background: 'rgba(2,6,23,0.9)',
-                borderRadius: compact ? '16px' : '0 0 16px 16px',
+                borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
                 border: '1px solid rgba(255,255,255,0.08)',
             }} className="scrollbar-hidden">
                 <pre style={{
                     margin: 0,
-                    padding: compact ? '12px 12px calc(12px + env(safe-area-inset-bottom))' : '16px 16px calc(16px + env(safe-area-inset-bottom))',
+                    padding: compact ? 'var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom))' : 'var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom))',
                     color: 'rgba(226,232,240,0.92)',
-                    fontSize: '12px',
-                    lineHeight: 1.5,
+                    fontSize: 'var(--text-2)',
+                    lineHeight: 'var(--leading-normal)',
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
                     whiteSpace: 'pre-wrap',
                     wordBreak: 'break-word',
@@ -1665,21 +1665,21 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             flexDirection: 'column',
             overflow: 'hidden',
             background: 'linear-gradient(180deg, rgba(5,10,20,0.98), rgba(2,6,14,0.98))',
-            borderRadius: compact ? '16px' : '0 0 16px 16px',
+            borderRadius: compact ? 'var(--radius-4)' : '0 0 var(--radius-4) var(--radius-4)',
         }}>
             <div style={{
-                padding: compact ? '12px 12px 8px' : '12px 16px 12px',
+                padding: compact ? 'var(--space-5) var(--space-5) var(--space-4)' : 'var(--space-5) var(--space-6) var(--space-5)',
                 borderBottom: '1px solid rgba(255,255,255,0.08)',
                 background: 'rgba(0,0,0,0.18)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '8px',
+                gap: 'var(--space-4)',
             }}>
                 <div style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                     flexWrap: 'wrap',
                 }}>
                     {headerChips}

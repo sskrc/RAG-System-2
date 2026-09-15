@@ -77,17 +77,17 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '8px',
-                    padding: compact ? '2px 0' : '4px 0',
+                    gap: 'var(--space-4)',
+                    padding: compact ? 'var(--space-1) 0' : 'var(--space-2) 0',
                     borderBottom: '1px solid var(--border-color)',
                     userSelect: 'none'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', minWidth: 0 }}>
                     <span style={{ display: 'inline-flex', flex: '0 0 auto', width: compact ? 14 : 16, height: compact ? 14 : 16, alignItems: 'center', justifyContent: 'center' }}>
                         {icon}
                     </span>
-                    <span className="ui-text-ellipsis" style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase' }}>{label}</span>
+                    <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase' }}>{label}</span>
                 </div>
                 <div
                     ref={valueWrapRef}
@@ -98,8 +98,8 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                     }}
                     onMouseLeave={stopHoverScroll}
                     style={{
-                        fontSize: '12px',
-                        fontWeight: 500,
+                        fontSize: 'var(--text-2)',
+                        fontWeight: 'var(--weight-medium)',
                         color: 'var(--text-primary)',
                         userSelect: 'text',
                         textAlign: 'left',
@@ -112,7 +112,7 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
                         cursor: canHoverScroll ? 'ew-resize' : 'text'
                     }}
                 >
-                    <span ref={valueInnerRef} style={{ display: 'inline-block', whiteSpace: 'nowrap', paddingRight: canHoverScroll ? 8 : 0 }}>
+                    <span ref={valueInnerRef} style={{ display: 'inline-block', whiteSpace: 'nowrap', paddingRight: canHoverScroll ? 'var(--space-4)' : 0 }}>
                         {normalizedValue}
                     </span>
                 </div>
@@ -124,18 +124,18 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ icon, label, value, compact
         <div
             className="glass"
             style={{
-                padding: compact ? '6px 8px' : '8px',
+                padding: compact ? 'var(--space-3) var(--space-4)' : 'var(--space-4)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: compact ? '2px' : '4px',
+                gap: compact ? 'var(--space-1)' : 'var(--space-2)',
                 userSelect: 'none'
             }}
         >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)' }}>
                 {icon}
-                <span style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase' }}>{label}</span>
+                <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-semibold)', textTransform: 'uppercase' }}>{label}</span>
             </div>
-            <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-primary)', userSelect: 'text' }}>{value}</span>
+            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', userSelect: 'text' }}>{value}</span>
         </div>
     );
 };

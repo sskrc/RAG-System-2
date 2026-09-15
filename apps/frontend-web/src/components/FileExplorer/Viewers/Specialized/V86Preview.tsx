@@ -112,23 +112,23 @@ const V86Preview: React.FC<V86PreviewProps> = ({
         >
             <div
                 style={{
-                    padding: '8px 16px',
+                    padding: 'var(--space-4) var(--space-6)',
                     background: '#1a1a1f',
                     borderBottom: '1px solid rgba(255,255,255,0.05)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                     flexWrap: 'wrap',
                     zIndex: 10,
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0 }}>
                     <div
                         className="ui-text-ellipsis"
                         style={{
-                            fontSize: '12px',
-                            fontWeight: 600,
+                            fontSize: 'var(--text-2)',
+                            fontWeight: 'var(--weight-semibold)',
                             color: '#eee',
                             letterSpacing: '0.02em',
                         }}
@@ -137,29 +137,29 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                     </div>
                     <div
                         style={{
-                            fontSize: '10px',
+                            fontSize: 'var(--text-1)',
                             color: 'rgba(255,255,255,0.3)',
                             textTransform: 'uppercase',
                             background: 'rgba(255,255,255,0.05)',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
+                            padding: 'var(--space-1) var(--space-3)',
+                            borderRadius: 'var(--radius-1)',
                             flexShrink: 0,
                         }}
                     >
                         v86 • {imageType.toUpperCase()}
                     </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     {!isFloppy && (
                         <button
                             type="button"
                             onClick={openDedicatedTab}
                             className="ui-primary-action"
                             style={{
-                                padding: '6px 12px',
-                                fontSize: '12px',
-                                fontWeight: 600,
-                                borderRadius: '8px',
+                                padding: 'var(--space-3) var(--space-5)',
+                                fontSize: 'var(--text-2)',
+                                fontWeight: 'var(--weight-semibold)',
+                                borderRadius: 'var(--radius-2)',
                                 border: 'none',
                                 cursor: 'pointer',
                             }}
@@ -168,7 +168,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         </button>
                     )}
                     {inline && !isFloppy && (
-                        <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)' }}>
+                        <span style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.45)' }}>
                             {t('preview.v86.guestRamHint', { mb: inlineMemMb })}
                         </span>
                     )}
@@ -183,21 +183,21 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        padding: '32px 24px',
-                        gap: '20px',
+                        padding: 'var(--space-9) var(--space-8)',
+                        gap: 'var(--space-7)',
                         textAlign: 'center',
                         color: '#ccc',
                         maxWidth: '520px',
                         margin: '0 auto',
                     }}
                 >
-                    <p style={{ fontSize: '14px', lineHeight: 1.5, margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', margin: 0 }}>
                         {t('preview.v86.dedicatedHint')}
                     </p>
-                    <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
                         {t('preview.v86.dedicatedRamHint', { max: 512 })}
                     </p>
-                    <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', margin: 0 }}>
+                    <p style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)', margin: 0 }}>
                         {t('preview.v86.guestRamHint', { mb: standaloneMemMb })}
                     </p>
                     <button
@@ -205,10 +205,10 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                         onClick={openDedicatedTab}
                         className="ui-primary-action"
                         style={{
-                            padding: '12px 24px',
-                            fontSize: '14px',
-                            fontWeight: 600,
-                            borderRadius: '8px',
+                            padding: 'var(--space-5) var(--space-8)',
+                            fontSize: 'var(--text-3)',
+                            fontWeight: 'var(--weight-semibold)',
+                            borderRadius: 'var(--radius-2)',
                             border: 'none',
                             cursor: 'pointer',
                         }}
@@ -222,7 +222,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                             background: 'transparent',
                             border: 'none',
                             color: 'rgba(255,255,255,0.5)',
-                            fontSize: '12px',
+                            fontSize: 'var(--text-2)',
                             cursor: 'pointer',
                             textDecoration: 'underline',
                         }}

@@ -276,15 +276,15 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 transform: 'translateX(-50%)',
                 background: 'rgba(0,0,0,0.6)',
                 backdropFilter: 'blur(10px)',
-                borderRadius: '8px',
-                padding: '4px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-2)',
                 display: 'flex',
-                gap: '4px',
+                gap: 'var(--space-2)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 zIndex: 10
             }}>
-                <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }} title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
-                <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }} title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
+                <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
+                <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
                 <button
                     onClick={() => setWhiteBg(v => !v)}
                     style={{
@@ -292,10 +292,10 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                         border: 'none',
                         color: '#fff',
                         cursor: 'pointer',
-                        padding: '8px',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                        fontWeight: 600
+                        padding: 'var(--space-4)',
+                        borderRadius: 'var(--radius-1)',
+                        fontSize: 'var(--text-2)',
+                        fontWeight: 'var(--weight-semibold)'
                     }}
                     title={whiteBg ? 'Use checker background' : 'Use white background'}
                 >
@@ -309,8 +309,8 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                         setZoom(scale > 0 ? scale : 1);
                         setOffset({ x: 0, y: 0 });
                     }
-                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }} title={t('preview.fitToScreen')}><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }} title={t('preview.reset')}><RotateCcw size={18} /></button>
+                }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.fitToScreen')}><Maximize size={18} /></button>
+                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.reset')}><RotateCcw size={18} /></button>
             </div>
 
             <div style={{
@@ -319,10 +319,10 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 right: '20px',
                 background: 'rgba(0,0,0,0.6)',
                 backdropFilter: 'blur(10px)',
-                borderRadius: '8px',
-                padding: '8px 12px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-4) var(--space-5)',
                 color: '#fff',
-                fontSize: '12px',
+                fontSize: 'var(--text-2)',
                 border: '1px solid rgba(255,255,255,0.1)',
                 pointerEvents: 'none'
             }}>

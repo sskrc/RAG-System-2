@@ -99,22 +99,22 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
     const navButtonStyle: React.CSSProperties = {
         background: 'rgba(255,255,255,0.06)',
         border: '1px solid rgba(255,255,255,0.12)',
-        borderRadius: '8px',
+        borderRadius: 'var(--radius-2)',
         color: '#ddd',
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
-        padding: '6px 8px',
+        padding: 'var(--space-3) var(--space-4)',
     };
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: compact ? '8px 12px' : '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
                 <BookOpen size={16} style={{ flexShrink: 0 }} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 600, flex: 1 }}>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', flex: 1 }}>
                     {title || filename}
                 </span>
-                {location && <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>{location}</span>}
+                {location && <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>{location}</span>}
                 <button onClick={() => void viewRef.current?.goLeft()} style={navButtonStyle} aria-label={t('preview.ebook.prevPage', '前のページ')}>
                     <ChevronLeft size={16} />
                 </button>

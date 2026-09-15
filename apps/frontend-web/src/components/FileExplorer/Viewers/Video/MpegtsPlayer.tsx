@@ -66,7 +66,7 @@ const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareTo
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <AlertCircle size={32} />
                 <span>{error}</span>
-                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} style={{ color: 'var(--accent-primary)', fontSize: '14px' }}>
+                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-3)' }}>
                     {t('preview.downloadFile')}
                 </a>
             </div>

@@ -143,15 +143,15 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   };
 
   return (
-    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: '12px', borderRadius: '8px', marginBottom: '12px' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: '8px', alignItems: 'center' }}>
+    <section className="glass" style={{ position: 'relative', zIndex: 100, overflow: 'visible', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-5)' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr 1fr 140px 140px 140px', gap: 'var(--space-4)', alignItems: 'center' }}>
         <div style={{ position: 'relative' }}>
           <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
           <input
             value={query}
             onChange={(e) => onChange({ query: e.target.value })}
             className="glass-input"
-            style={{ paddingLeft: '32px', paddingRight: isSharedGallery ? undefined : '64px' }}
+            style={{ paddingLeft: 'var(--space-9)', paddingRight: isSharedGallery ? undefined : 'var(--space-12)' }}
             placeholder={aiSearch
               ? t('photos.searchPlaceholderAi', 'AI search')
               : t('photos.searchPlaceholder', 'Search photos')}
@@ -170,13 +170,13 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               top: '50%',
               transform: 'translateY(-50%)',
               minHeight: '30px',
-              padding: '0 8px',
-              borderRadius: '4px',
+              padding: '0 var(--space-4)',
+              borderRadius: 'var(--radius-1)',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '4px',
-              fontSize: '12px',
-              fontWeight: 700,
+              gap: 'var(--space-2)',
+              fontSize: 'var(--text-2)',
+              fontWeight: 'var(--weight-bold)',
               cursor: 'pointer',
               border: aiSearch ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
               background: aiSearch ? 'var(--accent-soft)' : 'var(--surface-hover)',
@@ -196,10 +196,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             aria-expanded={personPickerOpen}
             style={{
               minHeight: '43px',
-              padding: '6px 32px 6px 8px',
+              padding: 'var(--space-3) var(--space-9) var(--space-3) var(--space-4)',
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
+              gap: 'var(--space-4)',
               cursor: 'pointer',
               textAlign: 'left',
               position: 'relative',
@@ -210,7 +210,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 style={{
                   width: 24,
                   height: 24,
-                  borderRadius: '999px',
+                  borderRadius: 'var(--radius-pill)',
                   flex: '0 0 24px',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -251,8 +251,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 zIndex: 130,
                 maxHeight: '280px',
                 overflowY: 'auto',
-                borderRadius: '8px',
-                padding: '6px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
                 boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
@@ -260,7 +260,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               }}
             >
               {selectedPersonIds.length > 1 && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', padding: '2px 2px 6px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)', padding: 'var(--space-1) var(--space-1) var(--space-3)' }}>
                   {(['any', 'all'] as const).map((mode) => (
                     <button
                       key={mode}
@@ -270,12 +270,12 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       style={{
                         minHeight: '34px',
                         border: personMatch === mode ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-1)',
                         background: personMatch === mode ? 'var(--info-soft)' : 'var(--surface-color)',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
-                        fontSize: '12px',
-                        fontWeight: 700,
+                        fontSize: 'var(--text-2)',
+                        fontWeight: 'var(--weight-bold)',
                       }}
                     >
                       {mode === 'any'
@@ -302,10 +302,10 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       minHeight: '40px',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '8px',
-                      padding: '6px 8px',
+                      gap: 'var(--space-4)',
+                      padding: 'var(--space-3) var(--space-4)',
                       border: 'none',
-                      borderRadius: '4px',
+                      borderRadius: 'var(--radius-1)',
                       background: selected ? 'var(--accent-soft)' : 'transparent',
                       color: 'var(--text-primary)',
                       cursor: 'pointer',
@@ -317,7 +317,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         style={{
                           width: 28,
                           height: 28,
-                          borderRadius: '999px',
+                          borderRadius: 'var(--radius-pill)',
                           flex: '0 0 28px',
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -332,11 +332,11 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                       <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} apiBasePath={apiBasePath} eager />
                     )}
                     <span style={{ minWidth: 0, flex: 1 }}>
-                      <span className="ui-text-ellipsis" style={{ display: 'block', fontSize: '12px', fontWeight: 700 }}>
+                      <span className="ui-text-ellipsis" style={{ display: 'block', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         {option.label}
                       </span>
                       {option.count !== null && (
-                        <span style={{ display: 'block', marginTop: '2px', color: 'var(--text-muted)', fontSize: '12px' }}>
+                        <span style={{ display: 'block', marginTop: 'var(--space-1)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
                           {t('photos.personView.photosCount', { count: option.count, defaultValue: '{{count}} photos' })}
                         </span>
                       )}
@@ -383,8 +383,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 zIndex: 120,
                 maxHeight: 'min(420px, 56vh)',
                 overflowY: 'auto',
-                borderRadius: '8px',
-                padding: '6px',
+                borderRadius: 'var(--radius-2)',
+                padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
                 background: 'rgba(11, 13, 22, 0.96)',
                 boxShadow: '0 18px 40px rgba(0,0,0,0.38)',
@@ -398,9 +398,9 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '12px',
+                    padding: 'var(--space-5)',
                     color: 'var(--text-muted)',
-                    fontSize: '12px',
+                    fontSize: 'var(--text-2)',
                   }}
                 >
                   {t('photos.empty.noCameraMatches', 'No matching cameras')}
@@ -422,17 +422,17 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         minHeight: '44px',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px',
-                        padding: '8px',
+                        gap: 'var(--space-4)',
+                        padding: 'var(--space-4)',
                         border: 'none',
-                        borderRadius: '8px',
+                        borderRadius: 'var(--radius-2)',
                         background: 'transparent',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
                         textAlign: 'left',
                       }}
                     >
-                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: '14px', fontWeight: 700 }}>
+                      <span className="ui-text-ellipsis" style={{ minWidth: 0, flex: 1, fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
                         {option.label}
                       </span>
                     </button>
@@ -455,7 +455,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             minWidth: 0,
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
+            gap: 'var(--space-4)',
             cursor: 'pointer',
             textAlign: 'left',
             border: gpsBounds ? '1px solid var(--accent-primary)' : undefined,
@@ -471,7 +471,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
           </span>
         </button>
         <PhotoDatePicker value={dateFrom} onChange={(value) => onChange({ dateFrom: value })} max={dateTo || undefined} placeholder={t('photos.dateFromPlaceholder', 'From')} ariaLabel={t('photos.dateFromPlaceholder', 'From')} />
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
           <PhotoDatePicker value={dateTo} onChange={(value) => onChange({ dateTo: value })} min={dateFrom || undefined} placeholder={t('photos.dateToPlaceholder', 'To')} ariaLabel={t('photos.dateToPlaceholder', 'To')} />
           {(query || camera || gpsBounds || dateFrom || dateTo || selectedPersonIds.length > 0 || selectedClusterId) && (
             <button
@@ -488,7 +488,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               className="glass"
               aria-label={t('photos.buttons.clearFilters', 'Clear filters')}
               title={t('photos.buttons.clearFilters', 'Clear filters')}
-              style={{ width: '42px', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-primary)', cursor: 'pointer' }}
+              style={{ width: '42px', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', color: 'var(--text-primary)', cursor: 'pointer' }}
             >
               <X size={16} />
             </button>

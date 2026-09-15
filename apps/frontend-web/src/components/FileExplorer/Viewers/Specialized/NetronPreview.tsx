@@ -87,9 +87,9 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                         borderTopColor: 'var(--accent-primary)',
                         borderRadius: '50%',
                         animation: 'spin 1s linear infinite',
-                        marginBottom: '16px'
+                        marginBottom: 'var(--space-6)'
                     }} />
-                    <div style={{ fontSize: '14px', fontWeight: 500, color: 'rgba(255,255,255,0.5)' }}>{t('preview.specialized.netronLoading')}</div>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', color: 'rgba(255,255,255,0.5)' }}>{t('preview.specialized.netronLoading')}</div>
                 </div>
             )}
 
@@ -109,14 +109,14 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                 />
             ) : (
                 <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded" style={{ color: '#d1d5db' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{t('preview.specialized.netronTooLarge')}</div>
-                    <div style={{ fontSize: '12px', color: '#9ca3af' }}>
+                    <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.specialized.netronTooLarge')}</div>
+                    <div style={{ fontSize: 'var(--text-2)', color: '#9ca3af' }}>
                         {t('preview.specialized.fileSize')}: {formatBytes(fileSizeBytes || 0)} ({t('preview.specialized.limit')}: {formatBytes(MAX_BROWSER_NETRON_BYTES)})
                     </div>
                     <a
                         href={modelUrl}
                         download={resolvedIdentifier}
-                        style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontSize: '14px' }}
+                        style={{ color: 'var(--accent-primary)', textDecoration: 'none', fontSize: 'var(--text-3)' }}
                     >
                         {t('preview.specialized.downloadModel')}
                     </a>

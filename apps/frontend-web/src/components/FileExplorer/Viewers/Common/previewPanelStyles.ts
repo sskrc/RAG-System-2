@@ -15,26 +15,26 @@ export const headerBarStyle: CSSProperties = {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '4px 8px',
-    padding: '0 12px',
+    gap: 'var(--space-2) var(--space-4)',
+    padding: '0 var(--space-5)',
     borderBottom: PANEL_BORDER,
     background: 'rgba(0,0,0,0.35)',
     color: TEXT_MAIN,
-    fontSize: '12px',
+    fontSize: 'var(--text-2)',
     minWidth: 0,
 };
 
 // Header on narrow containers: wraps, tabs drop to their own full-width row.
 export const narrowHeaderStyle: CSSProperties = {
-    padding: '6px 8px',
-    gap: '6px',
+    padding: 'var(--space-3) var(--space-4)',
+    gap: 'var(--space-3)',
 };
 
 // Header action buttons move as one group when the header wraps.
 export const headerActionsStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
+    gap: 'var(--space-3)',
     flexShrink: 0,
     marginLeft: 'auto',
 };
@@ -78,28 +78,28 @@ export const sidePanelStyle: CSSProperties = {
     borderLeft: PANEL_BORDER,
     background: 'rgba(0,0,0,0.35)',
     overflowY: 'auto',
-    padding: '8px',
-    fontSize: '12px',
+    padding: 'var(--space-4)',
+    fontSize: 'var(--text-2)',
     color: TEXT_MAIN,
 };
 
 export const sectionTitleStyle: CSSProperties = {
-    margin: '12px 0 6px',
-    fontSize: '10px',
+    margin: 'var(--space-5) 0 var(--space-3)',
+    fontSize: 'var(--text-1)',
     letterSpacing: '0.08em',
     textTransform: 'uppercase',
     color: TEXT_DIM,
     display: 'flex',
     alignItems: 'center',
-    gap: '8px',
+    gap: 'var(--space-4)',
 };
 
 export const rowStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
-    padding: '2px 6px',
-    borderRadius: '4px',
+    gap: 'var(--space-3)',
+    padding: 'var(--space-1) var(--space-3)',
+    borderRadius: 'var(--radius-1)',
     cursor: 'pointer',
     minWidth: 0,
 };
@@ -118,21 +118,21 @@ export const rowNameStyle: CSSProperties = {
 
 export const rowCountStyle: CSSProperties = {
     color: TEXT_DIM,
-    fontSize: '12px',
+    fontSize: 'var(--text-2)',
     fontVariantNumeric: 'tabular-nums',
 };
 
 export const smallButtonStyle: CSSProperties = {
     background: 'rgba(255,255,255,0.06)',
     border: PANEL_BORDER,
-    borderRadius: '4px',
-    padding: '4px 8px',
+    borderRadius: 'var(--radius-1)',
+    padding: 'var(--space-2) var(--space-4)',
     color: TEXT_MAIN,
     cursor: 'pointer',
-    fontSize: '12px',
+    fontSize: 'var(--text-2)',
     display: 'inline-flex',
     alignItems: 'center',
-    gap: '4px',
+    gap: 'var(--space-2)',
     whiteSpace: 'nowrap',
 };
 
@@ -147,12 +147,12 @@ export const overlayBadgeStyle: CSSProperties = {
     background: 'rgba(0,0,0,0.5)',
     backdropFilter: 'blur(8px)',
     border: '1px solid rgba(255,255,255,0.08)',
-    borderRadius: '8px',
-    padding: '6px 12px',
-    fontSize: '12px',
+    borderRadius: 'var(--radius-2)',
+    padding: 'var(--space-3) var(--space-5)',
+    fontSize: 'var(--text-2)',
     color: 'rgba(255,255,255,0.55)',
     display: 'flex',
-    gap: '12px',
+    gap: 'var(--space-5)',
     pointerEvents: 'none',
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
@@ -163,18 +163,18 @@ export const hintStyle: CSSProperties = {
     bottom: '12px',
     right: '12px',
     background: 'rgba(0,0,0,0.4)',
-    borderRadius: '4px',
-    padding: '4px 8px',
-    fontSize: '10px',
+    borderRadius: 'var(--radius-1)',
+    padding: 'var(--space-2) var(--space-4)',
+    fontSize: 'var(--text-1)',
     color: 'rgba(255,255,255,0.35)',
     pointerEvents: 'none',
 };
 
 export const hintTextStyle: CSSProperties = {
     color: TEXT_DIM,
-    fontSize: '12px',
-    lineHeight: 1.5,
-    padding: '0 4px',
+    fontSize: 'var(--text-2)',
+    lineHeight: 'var(--leading-normal)',
+    padding: '0 var(--space-2)',
 };
 
 export const numberInputStyle: CSSProperties = {
@@ -182,9 +182,9 @@ export const numberInputStyle: CSSProperties = {
     background: 'rgba(0,0,0,0.35)',
     color: TEXT_MAIN,
     border: PANEL_BORDER,
-    borderRadius: '4px',
-    padding: '2px 4px',
-    fontSize: '12px',
+    borderRadius: 'var(--radius-1)',
+    padding: 'var(--space-1) var(--space-2)',
+    fontSize: 'var(--text-2)',
     textAlign: 'right',
     fontVariantNumeric: 'tabular-nums',
 };
@@ -192,11 +192,11 @@ export const numberInputStyle: CSSProperties = {
 export const checkLabelStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
-    padding: '2px 6px',
+    gap: 'var(--space-3)',
+    padding: 'var(--space-1) var(--space-3)',
     cursor: 'pointer',
     color: TEXT_DIM,
-    fontSize: '12px',
+    fontSize: 'var(--text-2)',
 };
 
 export const searchInputStyle: CSSProperties = {
@@ -204,17 +204,17 @@ export const searchInputStyle: CSSProperties = {
     background: 'rgba(0,0,0,0.35)',
     color: TEXT_MAIN,
     border: PANEL_BORDER,
-    borderRadius: '4px',
-    padding: '4px 8px',
-    fontSize: '12px',
-    marginBottom: '4px',
+    borderRadius: 'var(--radius-1)',
+    padding: 'var(--space-2) var(--space-4)',
+    fontSize: 'var(--text-2)',
+    marginBottom: 'var(--space-2)',
     boxSizing: 'border-box',
 };
 
 export const swatchStyle = (color: string, on = true): CSSProperties => ({
     width: '12px',
     height: '12px',
-    borderRadius: '4px',
+    borderRadius: 'var(--radius-1)',
     flex: '0 0 auto',
     background: color,
     border: '1px solid rgba(255,255,255,0.28)',
@@ -228,8 +228,8 @@ export const centerMessageStyle: CSSProperties = {
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '8px',
-    padding: '24px',
+    gap: 'var(--space-4)',
+    padding: 'var(--space-8)',
     textAlign: 'center',
-    fontSize: '14px',
+    fontSize: 'var(--text-3)',
 };

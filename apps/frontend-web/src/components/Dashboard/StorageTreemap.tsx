@@ -187,11 +187,11 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
 
     if (!data || !currentNode) {
         return (
-            <div className="glass" style={{ height: '400px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
+            <div className="glass" style={{ height: '400px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)' }}>
                 <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} style={{ color: 'var(--accent-primary)' }}>
                     <AlertCircle size={32} />
                 </motion.div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('dashboard.storageTreemap.loading')}</div>
+                <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('dashboard.storageTreemap.loading')}</div>
             </div>
         );
     }
@@ -206,10 +206,10 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
 
     return (
         <div className="glass" style={{
-            padding: isMobile ? '16px' : '24px',
+            padding: 'var(--pad-panel)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '20px',
+            gap: 'var(--space-7)',
             minHeight: isMobile ? '500px' : '700px',
             background: 'rgba(10, 10, 15, 0.95)',
             color: '#eee',
@@ -217,7 +217,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
             width: '100%',
             maxWidth: '100%'
         }}>
-            <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(0,0,0,0.4)', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.05)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(0,0,0,0.4)', borderRadius: 'var(--radius-1)', border: '1px solid rgba(255,255,255,0.05)' }}>
                 {([data, ...viewStack]).map((node, i) => {
                     if (!node) return null;
                     const isLast = i === viewStack.length;
@@ -230,32 +230,32 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 display: 'flex',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                padding: '6px 16px',
+                                padding: 'var(--space-3) var(--space-6)',
                                 cursor: 'pointer',
                                 '--row-base': isLast ? 'rgba(255,255,255,0.05)' : 'transparent',
                                 borderBottom: i < viewStack.length ? '1px solid rgba(255,255,255,0.02)' : 'none',
                                 transition: 'all 0.2s',
-                                fontSize: '14px'
+                                fontSize: 'var(--text-3)'
                             }}
 
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                                 <Folder size={14} style={{ color: '#fbbf24', opacity: 0.8 }} />
                                 <span className="ui-text-ellipsis" style={{
-                                    fontWeight: isLast ? 700 : 400,
+                                    fontWeight: isLast ? 'var(--weight-bold)' : 'var(--weight-normal)',
                                     maxWidth: isMobile ? '180px' : 'none',
 }}>{i === 0 ? "/" : node.name}</span>
                             </div>
-                            <span style={{ fontFamily: 'monospace', color: 'rgba(255,255,255,0.5)', fontSize: '12px' }}>({formatBytes(node.size)})</span>
+                            <span style={{ fontFamily: 'monospace', color: 'rgba(255,255,255,0.5)', fontSize: 'var(--text-2)' }}>({formatBytes(node.size)})</span>
                         </div>
                     );
                 })}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'rgba(255,255,255,0.5)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t('dashboard.storageTreemap.title')}</h3>
+                <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)', color: 'rgba(255,255,255,0.5)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{t('dashboard.storageTreemap.title')}</h3>
                 {viewStack.length > 0 && (
-                    <button onClick={handleNavigateOut} style={{ background: 'transparent', border: 'none', color: '#3b82f6', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button onClick={handleNavigateOut} style={{ background: 'transparent', border: 'none', color: '#3b82f6', fontSize: 'var(--text-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         ↑ {t('dashboard.storageTreemap.upOneLevel')}
                     </button>
                 )}
@@ -264,7 +264,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
             {/* isolation: the rect depth z-indexes and the 1000 of the hover tooltip
                 below are ordering within this box only; isolating keeps them from
                 competing with the app's drawer / overlay layers. */}
-            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: '4px', overflow: 'hidden', border: '1px solid #333', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }}>
+            <div style={{ position: 'relative', isolation: 'isolate', flex: 1, minHeight: isMobile ? '300px' : '500px', background: '#000', borderRadius: 'var(--radius-1)', overflow: 'hidden', border: '1px solid #333', boxShadow: '0 0 40px rgba(0,0,0,0.5)' }}>
                 <AnimatePresence mode="wait">
                     <motion.div key={currentNode.name + viewStack.length} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.02 }} transition={{ duration: 0.3, ease: 'easeOut' }} style={{ position: 'absolute', inset: 0 }}>
                         {layoutRects.map((rect, i) => {
@@ -307,7 +307,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                         flexDirection: 'column',
                                         alignItems: 'stretch',
                                         justifyContent: 'flex-start',
-                                        borderRadius: '4px',
+                                        borderRadius: 'var(--radius-1)',
                                         opacity: isDir ? 0.4 + rect.depth * 0.05 : 0.95
                                     }}
                                     whileHover={{
@@ -319,21 +319,21 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 >
                                     {rect.w > 2 && rect.h > 1 && (
                                         <div style={{
-                                            padding: '2px',
+                                            padding: 'var(--space-1)',
                                             textAlign: 'left',
                                             pointerEvents: 'none',
                                             flexShrink: 0,
                                             background: isDir ? 'rgba(255,255,255,0.03)' : 'transparent',
                                             borderBottom: isDir ? '1px solid rgba(255,255,255,0.03)' : 'none',
-                                            lineHeight: 1
+                                            lineHeight: 'var(--leading-none)'
                                         }}>
                                             <div className="ui-text-ellipsis" style={{
-                                                fontSize: '10px',
-                                                fontWeight: isDir ? 600 : 700,
+                                                fontSize: 'var(--text-1)',
+                                                fontWeight: isDir ? 'var(--weight-semibold)' : 'var(--weight-bold)',
                                                 color: '#fff',
                                                 textShadow: '0 1px 1px rgba(0,0,0,0.8)',
 }}>
-                                                {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span style={{ opacity: 0.6, fontWeight: 400, fontSize: '10px' }}>({formatBytes(rect.data.size)})</span>
+                                                {rect.data.name.startsWith('__grouped:') ? t('dashboard.storageTreemap.groupedItems', { count: Number(rect.data.name.split(':')[1]) || 0 }) : rect.data.name} <span style={{ opacity: 0.6, fontWeight: 'var(--weight-normal)', fontSize: 'var(--text-1)' }}>({formatBytes(rect.data.size)})</span>
                                             </div>
                                         </div>
                                     )}
@@ -355,8 +355,8 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 left: '20px',
                                 background: 'rgba(0, 0, 0, 0.9)',
                                 border: '1px solid rgba(255,255,255,0.2)',
-                                borderRadius: '4px',
-                                padding: '12px 16px',
+                                borderRadius: 'var(--radius-1)',
+                                padding: 'var(--space-5) var(--space-6)',
                                 zIndex: 1000,
                                 boxShadow: '0 10px 30px rgba(0,0,0,0.8)',
                                 pointerEvents: 'none',
@@ -364,18 +364,18 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                                 maxWidth: '400px'
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                 <div style={{ color: hoveredNode.data.kind === 'directory' ? '#fbbf24' : '#818cf8' }}>
                                     {hoveredNode.data.kind === 'directory' ? <Folder size={20} /> : <File size={20} />}
                                 </div>
                                 <div style={{ overflow: 'hidden' }}>
-                                    <div className="ui-text-ellipsis" style={{ fontSize: '16px', fontWeight: 700, color: '#fff' }}>{hoveredNode.data.name}</div>
-                                    <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginTop: '2px' }}>
+                                    <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: '#fff' }}>{hoveredNode.data.name}</div>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)', marginTop: 'var(--space-1)' }}>
                                         <b style={{ color: '#fff' }}>{formatBytes(hoveredNode.data.actualSize || hoveredNode.data.size)}</b> ({t('dashboard.storageTreemap.percentOfCurrent', { percent: Math.round(((hoveredNode.data.actualSize || hoveredNode.data.size) / currentNode.size) * 1000) / 10 })})
                                     </div>
                                 </div>
                             </div>
-                            <div style={{ marginTop: '8px', padding: '6px', background: '#111', borderRadius: '4px', fontSize: '12px', color: '#888', wordBreak: 'break-all', fontFamily: 'monospace' }}>
+                            <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', background: '#111', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', color: '#888', wordBreak: 'break-all', fontFamily: 'monospace' }}>
                                 {t('dashboard.storageTreemap.path')}: {hoveredNode.path || '/'}
                             </div>
                         </motion.div>
@@ -384,32 +384,32 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
             </div>
 
             <div style={{
-                fontSize: '12px',
+                fontSize: 'var(--text-2)',
                 color: 'rgba(255,255,255,0.4)',
                 display: 'flex',
                 flexDirection: isMobile ? 'column' : 'row',
                 justifyContent: 'space-between',
                 alignItems: isMobile ? 'stretch' : 'center',
-                gap: isMobile ? '12px' : '16px',
-                padding: '0 4px'
+                gap: 'var(--gap-section)',
+                padding: '0 var(--space-2)'
             }}>
                 <div style={{
                     display: 'flex',
                     flexDirection: isMobile ? 'column' : 'row',
-                    gap: isMobile ? '6px' : '16px',
+                    gap: isMobile ? 'var(--space-3)' : 'var(--space-6)',
                     alignItems: isMobile ? 'flex-start' : 'center'
                 }}>
-                    <span style={{ fontWeight: 600 }}>{t('dashboard.storageTreemap.description')}</span>
+                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.storageTreemap.description')}</span>
                     {!isMobile && <span style={{ width: '4px', height: '4px', borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }} />}
                     <span>{t('dashboard.storageTreemap.totalVisible')}: <b style={{ color: '#fff' }}>{formatBytes(currentNode.size)}</b></span>
                 </div>
                 <div style={{
                     display: 'flex',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                     flexWrap: 'wrap',
                     background: 'rgba(0,0,0,0.2)',
-                    padding: '8px 12px',
-                    borderRadius: '4px',
+                    padding: 'var(--space-4) var(--space-5)',
+                    borderRadius: 'var(--radius-1)',
                     justifyContent: isMobile ? 'flex-start' : 'center'
                 }}>
                     {[
@@ -419,9 +419,9 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         { label: t('dashboard.storageTreemap.legend.code'), color: '#10b981' },
                         { label: t('dashboard.storageTreemap.legend.folder'), color: 'rgba(30, 41, 59, 1)' }
                     ].map(item => (
-                        <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <div style={{ width: 10, height: 10, background: item.color, borderRadius: '4px' }} />
-                            <span style={{ fontSize: 12, fontWeight: 600 }}>{item.label}</span>
+                        <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                            <div style={{ width: 10, height: 10, background: item.color, borderRadius: 'var(--radius-1)' }} />
+                            <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}>{item.label}</span>
                         </div>
                     ))}
                 </div>

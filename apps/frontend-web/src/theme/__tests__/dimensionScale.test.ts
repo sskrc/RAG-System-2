@@ -38,6 +38,8 @@ export const LINE_HEIGHTS = [1, 1.2, 1.5, 1.7];
 
 /** A radius at or above this is the pill idiom, not a measurement. */
 const PILL = 100;
+/** ...and `--radius-pill` is what it is declared as. */
+const PILL_VALUE = 999;
 
 const SCALES: Record<string, number[]> = {
     fontSize: FONT_SIZES,
@@ -63,23 +65,29 @@ const kebab = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowe
 const CSS_SCALES = new Map(Object.entries(SCALES).map(([k, v]) => [kebab(k), v]));
 
 /**
- * Whether one space-separated value sits on `steps`.
+ * Whether one space-separated value is written in the scale.
  *
- * Anything that is not a plain number of pixels is someone else's unit --
- * `auto`, a percentage, `calc()`, `env()`, a negative offset -- and is left
- * alone rather than forced onto a pixel grid.
+ * Every step has a token, so a size, radius or spacing that survives as a raw
+ * number is a call site the scale cannot reach: the point of the tokens is
+ * that this block of index.css is the only place the proportions live.
+ *
+ * `0` stays a bare `0` (`--space-0` reads worse than the thing it names), and
+ * anything in someone else's unit -- `auto`, a percentage, `calc()`, `env()`,
+ * a negative offset -- is left alone rather than forced onto a pixel grid.
  */
 const onScale = (value: string, steps: number[], property: string): boolean =>
     value
         .trim()
         .split(/\s+/)
         .every((part) => {
+            if (part.startsWith('var(--')) return true;
             const match = /^(-?\d*\.?\d+)(px)?$/.exec(part);
             if (!match) return true;
             const n = Number(match[1]);
-            if (n < 0) return true;
-            if (property === 'borderRadius' && n >= PILL) return true;
-            return steps.some((step) => Math.round(step * 100) === Math.round(n * 100));
+            if (n <= 0) return true;
+            if (property === 'borderRadius' && n >= PILL) return false;
+            void steps;
+            return false;
         });
 
 /**
@@ -109,6 +117,7 @@ const chosenLiterals = (node: ts.Expression): (ts.StringLiteralLike | ts.Numeric
 };
 
 const srcDir = fileURLToPath(new URL('../..', import.meta.url));
+const indexCss = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
 
 const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -133,8 +142,8 @@ for (const path of walk(srcDir)) {
             const [, , property, value] = match;
             const steps = CSS_SCALES.get(property);
             if (!steps) continue;
-            if (/var\(|calc\(|env\(|%|auto|inherit/.test(value)) continue;
             cssChecked += 1;
+            if (/calc\(|env\(|clamp\(|%|auto|inherit/.test(value)) continue;
             const before = text.slice(Math.max(0, match.index - 200), match.index);
             if (/off-scale:[^\n]*\n[^\n]*$/.test(before)) continue;
             const camel = property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -189,11 +198,44 @@ describe('dimension scale', () => {
         }
     });
 
-    it('puts every inline size, radius and spacing on a step', () => {
+    it('writes every inline size, radius and spacing as a token', () => {
         expect(format(inline)).toEqual([]);
     });
 
-    it('puts every stylesheet size, radius and spacing on a step', () => {
+    it('writes every stylesheet size, radius and spacing as a token', () => {
         expect(format(stylesheet)).toEqual([]);
+    });
+
+    it('declares a token for every step, and nothing else', () => {
+        // The scales above are the spec; index.css has to say the same thing.
+        // A step with no token cannot be written at a call site, and a token
+        // with no step is a size that escaped the scale.
+        const root = indexCss.slice(indexCss.indexOf('--space-0'), indexCss.indexOf('--z-floating-toolbar'));
+        // Steps only: the semantic roles below the scale are named, not numbered,
+        // and `--radius-pill` is spelled out because it is an idiom.
+        const declared = (prefix: string, tail: string[] = []): string[] =>
+            [...root.matchAll(new RegExp(`(--${prefix}-(?:\\d+|${tail.join('|') || '\\u0000'}))\\s*:\\s*([^;]+);`, 'g'))].map((m) => m[2].trim());
+        const px = (steps: number[]) => steps.filter((s) => s > 0).map((s) => `${s}px`);
+        expect(declared('space')).toEqual(['0', ...px(SPACES)]);
+        expect(declared('text')).toEqual(px(FONT_SIZES));
+        expect(declared('radius', ['pill'])).toEqual(['0', ...px(RADII), `${PILL_VALUE}px`]);
+        expect(declared('weight', ['normal', 'medium', 'semibold', 'bold'])).toEqual(FONT_WEIGHTS.map(String));
+        expect(declared('leading', ['none', 'tight', 'normal', 'loose'])).toEqual(LINE_HEIGHTS.map(String));
+    });
+
+    it('resolves every responsive role to a step, in both breakpoints', () => {
+        // The roles are the only dimensions that move with the viewport, and
+        // they move by pointing at a different step -- never at a raw size, or
+        // the scale stops being the single source of the proportions.
+        // Named, not pattern-matched: `--text-muted` is a colour, and a regex
+        // over `--text-*` happily swept those in. Adding a role here is a
+        // decision, the way the iframe exceptions are.
+        const ROLES = ['--pad-section', '--pad-panel', '--pad-card', '--gap-section',
+            '--radius-card', '--text-page-title', '--text-title', '--text-label'];
+        const declarations = ROLES.flatMap((role) =>
+            [...indexCss.matchAll(new RegExp(`${role}:\\s*([^;]+);`, 'g'))].map((m) => `${role} = ${m[1].trim()}`));
+        // Each role is declared twice: the base and the narrow override.
+        expect(declarations.length).toBe(ROLES.length * 2);
+        expect(declarations.filter((d) => !/= var\(--(space|text|radius)-\d+\)$/.test(d))).toEqual([]);
     });
 });

@@ -42,8 +42,8 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                 overflow: 'auto',
                 background: '#111827',
                 fontFamily: 'var(--font-mono)',
-                fontSize: '14px',
-                lineHeight: 1.5,
+                fontSize: 'var(--text-3)',
+                lineHeight: 'var(--leading-normal)',
             }}
         >
             {lines.map((line, i) => {
@@ -65,7 +65,7 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                                 color: 'rgba(255,255,255,0.6)',
                                 borderRight: '1px solid rgba(255,255,255,0.06)',
                                 userSelect: 'none',
-                                padding: '2px 0',
+                                padding: 'var(--space-1) 0',
                             }}
                         >
                             {marker}
@@ -73,7 +73,7 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                         <pre
                             style={{
                                 margin: 0,
-                                padding: '2px 8px',
+                                padding: 'var(--space-1) var(--space-4)',
                                 whiteSpace: 'pre-wrap',
                                 wordBreak: 'break-word',
                             }}

@@ -201,7 +201,7 @@ const MapAreaPicker: React.FC<{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '16px',
+          padding: 'var(--space-6)',
           pointerEvents: 'none',
         }}
       >
@@ -212,7 +212,7 @@ const MapAreaPicker: React.FC<{
             maxWidth: '880px',
             maxHeight: '90vh',
             background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
-            borderRadius: '16px',
+            borderRadius: 'var(--radius-4)',
             border: '1px solid var(--border-color)',
             boxShadow: '0 30px 60px rgba(0, 0, 0, 0.45)',
             overflow: 'hidden',
@@ -223,20 +223,20 @@ const MapAreaPicker: React.FC<{
           <style>{MAP_PICKER_STYLES}</style>
           <div
             style={{
-              padding: isMobile ? '12px 16px' : '16px 20px',
+              padding: isMobile ? 'var(--space-5) var(--space-6)' : 'var(--space-6) var(--space-7)',
               borderBottom: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '12px',
+              gap: 'var(--space-5)',
             }}
           >
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <MapPin size={16} />
                 {t('photos.mapFilter.title', 'Select map area')}
               </h3>
-              <div style={{ marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
+              <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-secondary)', fontSize: 'var(--text-2)' }}>
                 {t('photos.mapFilter.hint', 'Pan and zoom the map, then apply the visible area.')}
               </div>
             </div>
@@ -247,7 +247,7 @@ const MapAreaPicker: React.FC<{
                 border: 'none',
                 color: 'var(--text-secondary)',
                 cursor: 'pointer',
-                padding: '4px',
+                padding: 'var(--space-2)',
                 flex: '0 0 auto',
               }}
               aria-label={t('common.close', 'Close')}
@@ -271,19 +271,19 @@ const MapAreaPicker: React.FC<{
                   top: 10,
                   right: 10,
                   zIndex: 1000,
-                  padding: '6px 12px',
-                  borderRadius: '999px',
+                  padding: 'var(--space-3) var(--space-5)',
+                  borderRadius: 'var(--radius-pill)',
                   // A dark pill floating over the map tiles, not over a themed
                   // surface, so its colors stay fixed in both themes.
                   background: 'rgba(11,13,22,0.85)',
                   border: '1px solid rgba(255,255,255,0.16)',
                   color: '#fff',
-                  fontSize: '12px',
-                  fontWeight: 700,
+                  fontSize: 'var(--text-2)',
+                  fontWeight: 'var(--weight-bold)',
                   pointerEvents: 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: 'var(--space-2)',
                 }}
               >
                 <MapPin size={12} />
@@ -294,12 +294,12 @@ const MapAreaPicker: React.FC<{
 
           <div
             style={{
-              padding: isMobile ? '12px 16px' : '12px 20px',
+              padding: isMobile ? 'var(--space-5) var(--space-6)' : 'var(--space-5) var(--space-7)',
               borderTop: '1px solid var(--border-color)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: '8px',
+              gap: 'var(--space-4)',
               flexWrap: 'wrap',
             }}
           >
@@ -310,7 +310,7 @@ const MapAreaPicker: React.FC<{
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
               <button onClick={onClose} className="ui-secondary-action">
                 <X size={15} /> {t('common.cancel', 'Cancel')}
               </button>

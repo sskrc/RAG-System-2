@@ -85,7 +85,7 @@ export function LayerTree<T>({
                         className="preview-layer-tree-name"
                         style={{
                             color: hidden ? 'var(--text-muted)' : 'var(--text-primary)',
-                            fontWeight: meta.fontWeight ?? 400,
+                            fontWeight: meta.fontWeight ?? 'var(--weight-normal)',
                             fontStyle: meta.fontStyle ?? 'normal',
                             opacity: meta.opacity ?? 1,
                         }}

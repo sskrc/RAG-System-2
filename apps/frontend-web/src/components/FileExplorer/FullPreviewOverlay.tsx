@@ -1348,8 +1348,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 position: 'fixed', top: 0, left: 0, right: 0,
                 height: 'var(--app-viewport-height)', maxHeight: 'var(--app-viewport-height)',
                 background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)',
-                zIndex: 'var(--z-viewer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 24px',
-                gap: '24px'
+                zIndex: 'var(--z-viewer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-10) var(--space-8)',
+                gap: 'var(--space-8)'
             }}>
             <CloseConfirmModal
                 isOpen={isCloseModalOpen}
@@ -1370,7 +1370,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                 onTouchStart={hasInlineMediaPage ? undefined : handlePreviewTouchStart}
                 onTouchEnd={hasInlineMediaPage ? undefined : handlePreviewTouchEnd}
                 onTouchCancel={hasInlineMediaPage ? undefined : () => { swipeStartRef.current = null; }}
-                style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden', borderRadius: '12px' }}
+                style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden', borderRadius: 'var(--radius-3)' }}
             >
                 <AnimatePresence initial={false} custom={direction}>
                     <motion.div
@@ -1392,17 +1392,17 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             overflow: 'hidden', userSelect: 'none'
                         }}
                     >
-                        <div className="full-preview-header" style={{ padding: '24px 32px', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '16px', background: 'rgba(0,0,0,0.2)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
+                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: 'rgba(0,0,0,0.2)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
                                 </div>
                                 <div className="full-preview-file-info" style={{ minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
-                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: '20px', fontWeight: 600 }}>{actualFilename}</h3>
-                                    <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
+                                    <h3 className="full-preview-title ui-text-ellipsis" title={actualFilename} style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{actualFilename}</h3>
+                                    <p className="full-preview-meta ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(metadata.size)} • {metadata.mime}</p>
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', gap: '12px', flexShrink: 0, alignItems: 'center', marginLeft: 'auto' }}>
+                            <div style={{ display: 'flex', gap: 'var(--space-5)', flexShrink: 0, alignItems: 'center', marginLeft: 'auto' }}>
                                 {(isTextFile(actualFilename) || actualFilename.toLowerCase().endsWith('.drawio')) && !isShareMode && onSave && (
                                     <button
                                         onClick={handleSaveWrapper}
@@ -1411,7 +1411,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         style={{
                                             '--action-bg': saveLoading ? 'var(--surface-color)' : (isDirty ? 'var(--accent-primary)' : 'var(--surface-active)'),
                                             color: saveLoading ? 'var(--text-muted)' : 'var(--on-solid)',
-                                            padding: '8px 16px', fontSize: '14px', fontWeight: 500,
+                                            padding: 'var(--space-4) var(--space-6)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)',
                                             cursor: saveLoading ? 'not-allowed' : (isDirty ? 'pointer' : 'default'),
                                             boxShadow: isDirty ? '0 0 15px var(--accent-border)' : 'none',
                                             opacity: saveLoading || isDirty ? 1 : 0.78,
@@ -1420,7 +1420,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     >
                                         {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
                                         {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved', t('conversion.widget.saved')))}
-                                        {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ff4b2b', marginLeft: 4 }} />}
+                                        {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ff4b2b', marginLeft: 'var(--space-2)' }} />}
                                     </button>
                                 )}
                                 {hasInlineMediaPage && canShowMediaInfo && (
@@ -1437,14 +1437,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             ? t('preview.mediaInfo.backToImage', 'Back to image')
                                             : t('preview.mediaInfo.title', 'Info')}
                                         className="ui-secondary-action"
-                                        style={{ padding: '8px', flexShrink: 0 }}
+                                        style={{ padding: 'var(--space-4)', flexShrink: 0 }}
                                     >
                                         {previewSection === 'info' ? <ImageIcon size={18} /> : <Info size={18} />}
                                     </button>
                                 )}
                                 {canDownloadContent && (
                                     isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: '8px 20px', fontSize: '14px', fontWeight: 600, borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
+                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: 'var(--space-4) var(--space-7)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
                                             <Download size={18} />
                                             {downloadLabel}
                                         </a>
@@ -1459,7 +1459,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 width: '36px',
                                                 height: '36px',
                                                 padding: '0',
-                                                borderRadius: '8px',
+                                                borderRadius: 'var(--radius-2)',
                                                 textDecoration: 'none',
                                                 boxShadow: 'none',
                                                 flexShrink: 0,
@@ -1517,7 +1517,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             scrollSnapStop: 'always',
                                             display: 'flex',
                                             flexDirection: 'column',
-                                            gap: '12px',
+                                            gap: 'var(--space-5)',
                                             padding: '0',
                                             boxSizing: 'border-box',
                                         }}
@@ -1603,7 +1603,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     right: '16px',
                                                     zIndex: 5,
                                                     display: 'flex',
-                                                    gap: '8px',
+                                                    gap: 'var(--space-4)',
                                                 }}>
                                                     <button
                                                         type="button"
@@ -1619,7 +1619,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: '8px',
+                                                            borderRadius: 'var(--radius-2)',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',
@@ -1647,7 +1647,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                             width: '36px',
                                                             height: '36px',
                                                             padding: '0',
-                                                            borderRadius: '8px',
+                                                            borderRadius: 'var(--radius-2)',
                                                             flexShrink: 0,
                                                             opacity: isRotating ? 0.6 : 1,
                                                             cursor: isRotating ? 'not-allowed' : 'pointer',
@@ -1764,8 +1764,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                                 borderBottom: '1px solid #333',
                                                                 display: 'flex',
                                                                 alignItems: 'center',
-                                                                padding: '0 16px',
-                                                                gap: '8px',
+                                                                padding: '0 var(--space-6)',
+                                                                gap: 'var(--space-4)',
                                                                 background: '#252526'
                                                             }}>
                                                                 <ViewModeTabs
@@ -1885,15 +1885,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     // show codec details (MediaInfo) instead of a black player.
                                                     return (
                                                         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-                                                            <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: '24px', alignItems: 'center', padding: '32px 16px' }}>
-                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', background: '#000' }}>
+                                                            <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', alignItems: 'center', padding: 'var(--space-9) var(--space-6)' }}>
+                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)', background: '#000' }}>
                                                                     <Thumbnail file={previewFile} size="100%" />
                                                                 </div>
-                                                                <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
-                                                                    <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
-                                                                    <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
-                                                                    <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '12px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
-                                                                    <div style={{ marginTop: '20px' }}>
+                                                                <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
+                                                                    <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', marginBottom: 'var(--space-4)', wordBreak: 'break-all' }}>{actualFilename}</h3>
+                                                                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
+                                                                    <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: 'var(--space-5)', display: 'inline-block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)' }}>{t('preview.downloadFile')}</a>
+                                                                    <div style={{ marginTop: 'var(--space-7)' }}>
                                                                         <React.Suspense fallback={null}>
                                                                             <MediaInfoPanel
                                                                                 fileUuid={actualFileUuid}
@@ -1927,15 +1927,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             if (isAudioFile(actualFilename)) {
                                                 return (
                                                     <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-                                                        <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '32px', alignItems: 'center', padding: '32px 16px' }}>
-                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)' }}>
+                                                        <div style={{ width: '100%', maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: 'var(--space-9)', alignItems: 'center', padding: 'var(--space-9) var(--space-6)' }}>
+                                                            <div style={{ width: '100%', aspectRatio: '1/1', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', border: '1px solid var(--border-color)' }}>
                                                                 <Thumbnail file={previewFile} size="100%" />
                                                             </div>
-                                                            <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: '24px', borderRadius: '16px', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
-                                                                <h3 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px', wordBreak: 'break-all' }}>{actualFilename}</h3>
-                                                                <p style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
-                                                                <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: '20px', display: 'inline-block', fontSize: '14px', fontWeight: 500 }}>{t('preview.downloadFile')}</a>
-                                                                <div style={{ marginTop: '20px' }}>
+                                                            <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
+                                                                <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', marginBottom: 'var(--space-4)', wordBreak: 'break-all' }}>{actualFilename}</h3>
+                                                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('sidebar.previewNotAvailable')} ({t('sidebar.convertMedia')})</p>
+                                                                <a href={resolveUrl('content')} download={actualFilename} style={{ color: 'var(--accent-primary)', marginTop: 'var(--space-7)', display: 'inline-block', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)' }}>{t('preview.downloadFile')}</a>
+                                                                <div style={{ marginTop: 'var(--space-7)' }}>
                                                                     <React.Suspense fallback={null}>
                                                                         <MediaInfoPanel
                                                                             fileUuid={actualFileUuid}
@@ -1989,7 +1989,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             right: '24px',
                             bottom: '24px',
                             width: 'min(460px, calc(100vw - 64px))',
-                            borderRadius: '16px',
+                            borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
                             background: 'rgba(6, 10, 18, 0.96)',
                             boxShadow: '0 24px 70px rgba(0,0,0,0.45)',
@@ -2012,7 +2012,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         >
                             <X size={16} />
                         </button>
-                        <div style={{ flex: 1, minHeight: 0, padding: '12px' }}>
+                        <div style={{ flex: 1, minHeight: 0, padding: 'var(--space-5)' }}>
                             <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>}>
                                 <AIChat selectedFileUuid={aiChatFileUuid} autoFocus />
                             </React.Suspense>

@@ -114,7 +114,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '0 12px', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: '14px' }}>
+                <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: '0 var(--space-5)', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: 'var(--text-3)' }}>
                     <Table2 size={16} />
                     <span className="ui-text-ellipsis" >{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
@@ -123,19 +123,19 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
                     </span>
                     <div style={{ flex: 1 }} />
                     {totalPages > 1 && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                             <button
                                 onClick={() => setPage(p => Math.max(0, p - 1))}
                                 disabled={page === 0}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page === 0 ? 'default' : 'pointer', padding: '2px 8px', opacity: page === 0 ? 0.4 : 1 }}
+                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 'var(--radius-1)', color: '#ccc', cursor: page === 0 ? 'default' : 'pointer', padding: 'var(--space-1) var(--space-4)', opacity: page === 0 ? 0.4 : 1 }}
                             >
                                 ←
                             </button>
-                            <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{page + 1} / {totalPages}</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>{page + 1} / {totalPages}</span>
                             <button
                                 onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
                                 disabled={page >= totalPages - 1}
-                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '4px', color: '#ccc', cursor: page >= totalPages - 1 ? 'default' : 'pointer', padding: '2px 8px', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
+                                style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: 'var(--radius-1)', color: '#ccc', cursor: page >= totalPages - 1 ? 'default' : 'pointer', padding: 'var(--space-1) var(--space-4)', opacity: page >= totalPages - 1 ? 0.4 : 1 }}
                             >
                                 →
                             </button>
@@ -145,27 +145,27 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
             )}
             <div style={{ flex: 1, overflow: 'auto', minHeight: 0, position: 'relative' }}>
                 {loading && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: 'rgba(30,30,46,0.7)', zIndex: 1 }}>
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', background: 'rgba(30,30,46,0.7)', zIndex: 1 }}>
                         <Loader2 size={24} className="animate-spin" />
                     </div>
                 )}
-                <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: '14px', color: '#ddd' }}>
+                <table style={{ borderCollapse: 'collapse', minWidth: '100%', fontSize: 'var(--text-3)', color: '#ddd' }}>
                     <thead>
                         <tr style={{ position: 'sticky', top: 0, background: '#2d2d3a', zIndex: 1 }}>
-                            <th style={{ padding: '8px 12px', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 500, borderBottom: '1px solid #444' }}>#</th>
+                            <th style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontWeight: 'var(--weight-medium)', borderBottom: '1px solid #444' }}>#</th>
                             {columns.map(col => (
-                                <th key={col} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 600, borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
+                                <th key={col} style={{ padding: 'var(--space-4) var(--space-5)', textAlign: 'left', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid #444', whiteSpace: 'nowrap' }}>{col}</th>
                             ))}
                         </tr>
                     </thead>
                     <tbody>
                         {rows.map((row, i) => (
                             <tr key={i} style={{ background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
-                                <td style={{ padding: '6px 12px', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
+                                <td style={{ padding: 'var(--space-3) var(--space-5)', textAlign: 'right', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)' }}>
                                     {page * PAGE_SIZE + i + 1}
                                 </td>
                                 {row.map((cell, j) => (
-                                    <td key={j} className="ui-text-ellipsis" style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
+                                    <td key={j} className="ui-text-ellipsis" style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.04)', maxWidth: '400px' }}>
                                         {formatCell(cell)}
                                     </td>
                                 ))}

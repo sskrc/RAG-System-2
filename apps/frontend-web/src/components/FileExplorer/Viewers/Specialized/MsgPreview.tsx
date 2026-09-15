@@ -130,7 +130,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
         : null;
 
     const headerRow = (label: string, content: React.ReactNode) => content ? (
-        <div style={{ display: 'flex', gap: '8px', fontSize: '14px', lineHeight: 1.5 }}>
+        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
             <span style={{ color: 'var(--text-muted)', width: '64px', flexShrink: 0 }}>{label}</span>
             <span style={{ color: '#ddd', wordBreak: 'break-word' }}>{content}</span>
         </div>
@@ -138,8 +138,8 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, padding: compact ? '12px' : '16px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
-                <h2 style={{ margin: '0 0 8px', fontSize: compact ? '16px' : '20px', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+                <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', color: '#fff', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
                     {msg.subject || t('preview.email.noSubject', '(件名なし)')}
                 </h2>
@@ -148,13 +148,13 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                 {headerRow(t('preview.email.cc', 'CC'), msg.cc)}
                 {headerRow(t('preview.email.date', '日時'), msg.date ? new Date(msg.date).toLocaleString() : null)}
                 {msg.attachments.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
                         {msg.attachments.map((attachment, index) => (
                             <a
                                 key={index}
                                 href={attachment.url || undefined}
                                 download={attachment.name}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '16px', padding: '4px 12px', color: '#ddd', fontSize: '12px', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.name}
@@ -173,7 +173,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                         style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
                     />
                 ) : (
-                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: '24px', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: '14px', lineHeight: 1.5, fontFamily: 'inherit', boxSizing: 'border-box' }}>
+                    <pre style={{ margin: 0, height: '100%', overflowY: 'auto', padding: 'var(--space-8)', whiteSpace: 'pre-wrap', color: '#ddd', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)', fontFamily: 'inherit', boxSizing: 'border-box' }}>
                         {msg.bodyText || t('preview.email.emptyBody', '(本文なし)')}
                     </pre>
                 )}

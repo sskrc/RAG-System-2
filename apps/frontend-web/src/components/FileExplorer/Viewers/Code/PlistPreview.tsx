@@ -192,7 +192,7 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
 
     if (!isObject) {
         return (
-            <div style={{ display: 'flex', gap: '8px', paddingLeft: '16px', margin: '2px 0' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-4)', paddingLeft: 'var(--space-6)', margin: 'var(--space-1) 0' }}>
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
                 <span style={{ color: typeof data === 'string' ? '#ce9178' : '#b5cea8', wordBreak: 'break-all' }}>
                     {typeof data === 'string' ? `"${data}"` : String(data)}
@@ -203,19 +203,19 @@ const PlistNode: React.FC<{ data: PlistValue; label: string; isRoot?: boolean }>
 
     const isArray = Array.isArray(data);
     return (
-        <div style={{ margin: '2px 0' }}>
+        <div style={{ margin: 'var(--space-1) 0' }}>
             <div
                 onClick={() => setExpanded(!expanded)}
-                style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', color: '#569cd6' }}
+                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', cursor: 'pointer', color: '#569cd6' }}
             >
                 {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 <span style={{ color: '#9cdcfe' }}>{label}:</span>
-                <span style={{ color: '#888', fontSize: '12px' }}>
+                <span style={{ color: '#888', fontSize: 'var(--text-2)' }}>
                     {isArray ? `Array(${(data as PlistValue[]).length})` : 'Dict'}
                 </span>
             </div>
             {expanded && (
-                <div style={{ borderLeft: '1px solid #444', marginLeft: '6px', paddingLeft: '8px' }}>
+                <div style={{ borderLeft: '1px solid #444', marginLeft: 'var(--space-3)', paddingLeft: 'var(--space-4)' }}>
                     {Object.entries(data as Record<string, PlistValue>).map(([key, value]) => (
                         <PlistNode key={key} label={key} data={value} />
                     ))}
@@ -276,16 +276,16 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#252526' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
                 <ListTree size={16} />
-                <span className="ui-text-ellipsis" style={{ fontWeight: 600 }}>{filename}</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: '12px', flexShrink: 0 }}>
+                <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>
                     {format === 'binary'
                         ? t('preview.plist.binaryFormat', 'バイナリ形式')
                         : t('preview.plist.xmlFormat', 'XML 形式')}
                 </span>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '16px', fontFamily: 'var(--font-mono)', fontSize: '14px', color: '#ccc' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-6)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-3)', color: '#ccc' }}>
                 <PlistNode data={data} label="root" isRoot />
             </div>
         </div>

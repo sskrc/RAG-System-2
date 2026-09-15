@@ -516,23 +516,23 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
             {loading && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', zIndex: 10 }}>
                     <Loader2 size={48} className="animate-spin" color="#6366f1" />
-                    <p style={{ marginTop: '16px', color: '#fff' }}>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
+                    <p style={{ marginTop: 'var(--space-6)', color: '#fff' }}>{t('preview.specialized.loadingMmd')} {loadingProgress}%</p>
                 </div>
             )}
 
             {error && (
-                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', zIndex: 10, color: '#ff4444', padding: '20px', textAlign: 'center' }}>
-                    <p style={{ fontSize: '20px', fontWeight: 600 }}>{t('common.error')}</p>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', zIndex: 10, color: '#ff4444', padding: 'var(--space-7)', textAlign: 'center' }}>
+                    <p style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)' }}>{t('common.error')}</p>
                     <p>{error}</p>
-                    <button onClick={() => window.location.reload()} style={{ marginTop: '20px', padding: '8px 16px', borderRadius: '8px', background: '#333', color: '#fff', border: 'none', cursor: 'pointer' }}>{t('preview.specialized.retry')}</button>
+                    <button onClick={() => window.location.reload()} style={{ marginTop: 'var(--space-7)', padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-2)', background: '#333', color: '#fff', border: 'none', cursor: 'pointer' }}>{t('preview.specialized.retry')}</button>
                 </div>
             )}
 
             {!loading && !error && (
-                <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '20px', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', pointerEvents: 'none' }}>
+                <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 'var(--space-7)', background: 'linear-gradient(transparent, rgba(0,0,0,0.8))', pointerEvents: 'none' }}>
                     <div style={{ maxWidth: '800px', margin: '0 auto', pointerEvents: 'auto' }}>
                         {/* Progress Bar (Seek Bar) */}
-                        <div style={{ marginBottom: '16px', position: 'relative' }}>
+                        <div style={{ marginBottom: 'var(--space-6)', position: 'relative' }}>
                             <input
                                 type="range"
                                 min="0"
@@ -545,7 +545,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     height: '4px',
                                     appearance: 'none',
                                     background: `linear-gradient(to right, #6366f1 ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.2) ${(currentTime / (duration || 1)) * 100}%)`,
-                                    borderRadius: '4px',
+                                    borderRadius: 'var(--radius-1)',
                                     cursor: 'pointer',
                                     // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
                                     outline: 'none'
@@ -554,20 +554,20 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                                <button onClick={togglePlay} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
+                                <button onClick={togglePlay} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-2)' }}>
                                     {isPlaying ? <Pause size={24} /> : <Play size={24} fill="#fff" />}
                                 </button>
-                                <button onClick={handleStop} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 4 }}>
+                                <button onClick={handleStop} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-2)' }}>
                                     <Square size={20} fill="#fff" />
                                 </button>
-                                <span style={{ color: '#fff', fontSize: '14px', fontFamily: 'monospace' }}>
+                                <span style={{ color: '#fff', fontSize: 'var(--text-3)', fontFamily: 'monospace' }}>
                                     {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
                                 </span>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-8)' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                     {volume === 0 ? <VolumeX size={18} color="#999" /> : <Volume2 size={18} color="#fff" />}
                                     <input
                                         type="range"
@@ -582,7 +582,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     onClick={() => setPhysicsEnabled(!physicsEnabled)}
                                     style={{
                                         background: physicsEnabled ? '#6366f1' : '#333',
-                                        color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer'
+                                        color: '#fff', border: 'none', padding: 'var(--space-2) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', cursor: 'pointer'
                                     }}
                                 >
                                     {t('preview.specialized.physics')}: {physicsEnabled ? 'ON' : 'OFF'}
@@ -592,7 +592,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     onClick={() => setLoop(!loop)}
                                     style={{
                                         background: loop ? '#6366f1' : '#333',
-                                        color: '#fff', border: 'none', padding: '4px 12px', borderRadius: '4px', fontSize: '12px', cursor: 'pointer'
+                                        color: '#fff', border: 'none', padding: 'var(--space-2) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', cursor: 'pointer'
                                     }}
                                 >
                                     {t('preview.specialized.loop')}: {loop ? 'ON' : 'OFF'}
@@ -603,7 +603,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                 </div>
             )}
 
-            <div style={{ position: 'absolute', top: '20px', left: '20px', color: 'rgba(255,255,255,0.4)', fontSize: '12px', pointerEvents: 'none' }}>
+            <div style={{ position: 'absolute', top: '20px', left: '20px', color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', pointerEvents: 'none' }}>
                 <p>{t('preview.specialized.mmdPreview')}: {filename}</p>
                 <p>{t('preview.specialized.mmdDropHint')}</p>
             </div>

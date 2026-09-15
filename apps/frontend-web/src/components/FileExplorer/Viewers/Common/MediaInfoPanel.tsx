@@ -157,7 +157,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)', fontSize: '14px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-6)' }}>
                 <Loader2 size={16} className="animate-spin" />
                 <span>{t('preview.mediaInfoPanel.analyzing', 'メディア情報を解析中…')}</span>
             </div>
@@ -171,20 +171,20 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
     return (
         <div style={{ width: '100%', textAlign: 'left' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#fff', fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: '#fff', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)' }}>
                 <Info size={14} />
                 {t('preview.mediaInfoPanel.title2', 'メディア情報')}
                 {typeof fileSizeBytes === 'number' && fileSizeBytes > 0 && (
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({formatSize(fileSizeBytes)})</span>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 'var(--weight-normal)' }}>({formatSize(fileSizeBytes)})</span>
                 )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {tracks.map((track, index) => (
-                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '8px 12px' }}>
-                        <div style={{ color: 'var(--accent-primary)', fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px' }}>
+                    <div key={index} style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4) var(--space-5)' }}>
+                        <div style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 'var(--space-3)' }}>
                             {track.type}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: '2px 12px', fontSize: '12px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, auto) 1fr', gap: 'var(--space-1) var(--space-5)', fontSize: 'var(--text-2)' }}>
                             {track.rows.map(([label, value], rowIndex) => (
                                 <React.Fragment key={rowIndex}>
                                     <span style={{ color: 'var(--text-muted)' }}>{label}</span>

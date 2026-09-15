@@ -28,7 +28,7 @@ const PlaybackToggleButton: React.FC<PlaybackToggleButtonProps> = ({
         >
             {isPlaying
                 ? <Pause size={iconSize} fill="#fff" />
-                : <Play size={iconSize} fill="#fff" style={{ marginLeft: 2 }} />}
+                : <Play size={iconSize} fill="#fff" style={{ marginLeft: 'var(--space-1)' }} />}
         </button>
     );
 };

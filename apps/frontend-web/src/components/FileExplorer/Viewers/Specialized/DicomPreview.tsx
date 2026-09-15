@@ -191,7 +191,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             {loading && (
                 <div className="dwv-dicom-stateOverlay">
                     <div style={{ textAlign: 'center' }}>
-                        <Loader2 className="animate-spin" size={32} style={{ margin: '0 auto 12px' }} />
+                        <Loader2 className="animate-spin" size={32} style={{ margin: '0 auto var(--space-5)' }} />
                         <p>{t('preview.loadingPreview')}</p>
                     </div>
                 </div>
@@ -200,7 +200,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             {error && (
                 <div className="dwv-dicom-stateOverlay error">
                     <div>
-                        <AlertCircle size={48} style={{ margin: '0 auto 16px' }} />
+                        <AlertCircle size={48} style={{ margin: '0 auto var(--space-6)' }} />
                         <p>{error}</p>
                     </div>
                 </div>

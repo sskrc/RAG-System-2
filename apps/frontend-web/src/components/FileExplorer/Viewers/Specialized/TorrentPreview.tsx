@@ -175,18 +175,18 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: '40px', background: '#0b0b10' }}>
-            <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '32px' }}>
+        <div style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-10)', background: '#0b0b10' }}>
+            <div style={{ maxWidth: '900px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-9)' }}>
                 {/* Header Card */}
-                <div className="glass" style={{ padding: '32px', borderRadius: '24px', position: 'relative', overflow: 'hidden' }}>
-                    <div style={{ position: 'absolute', top: 0, right: 0, padding: '24px', opacity: 0.1 }}>
+                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)', position: 'relative', overflow: 'hidden' }}>
+                    <div style={{ position: 'absolute', top: 0, right: 0, padding: 'var(--space-8)', opacity: 0.1 }}>
                         <MagnetIcon size={80} />
                     </div>
 
-                    <h2 style={{ fontSize: '32px', fontWeight: 700, marginBottom: '8px', color: '#fff' }}>{metadata.name}</h2>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '14px', marginBottom: '24px', fontFamily: 'monospace' }}>HASH: {metadata.infoHash}</p>
+                    <h2 style={{ fontSize: 'var(--text-7)', fontWeight: 'var(--weight-bold)', marginBottom: 'var(--space-4)', color: '#fff' }}>{metadata.name}</h2>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', marginBottom: 'var(--space-8)', fontFamily: 'monospace' }}>HASH: {metadata.infoHash}</p>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-6)' }}>
                         <StatItem icon={<Files size={16} />} label={t('torrent.totalSize')} value={formatSize(metadata.length)} />
                         <StatItem icon={<Server size={16} />} label={t('torrent.peers')} value={status.numPeers.toString()} />
                         <StatItem icon={<Activity size={16} />} label={t('torrent.downloaded')} value={formatSize(status.downloaded)} />
@@ -195,36 +195,36 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                 </div>
 
                 {/* Progress Card */}
-                <div className="glass" style={{ padding: '32px', borderRadius: '24px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                        <span style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}>
+                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-6)' }}>
+                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: '#fff' }}>
                             {status.progress === 1 ? t('torrent.completed') : (isDownloading ? t('torrent.downloading') : t('torrent.ready'))}
                         </span>
-                        <span style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
+                        <span style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
                     </div>
 
-                    <div style={{ height: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden', marginBottom: '32px' }}>
+                    <div style={{ height: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-9)' }}>
                         <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${status.progress * 100}%` }}
-                            style={{ height: '100%', background: 'linear-gradient(90deg, #6366f1, #a855f7)', borderRadius: '4px' }}
+                            style={{ height: '100%', background: 'linear-gradient(90deg, #6366f1, #a855f7)', borderRadius: 'var(--radius-1)' }}
                         />
                     </div>
 
-                    <div style={{ display: 'flex', gap: '16px' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-6)' }}>
                         <button
                             onClick={toggleDownload}
                             disabled={status.progress === 1}
                             className={isDownloading ? "ui-secondary-action" : "ui-primary-action"}
-                            style={{ flex: 1, padding: '16px', borderRadius: '12px', fontSize: '16px', fontWeight: 600 }}
+                            style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
                         >
                             {status.progress === 1 ? (
-                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><CheckCircle2 size={20} /> {t('torrent.completed')}</span>
+                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><CheckCircle2 size={20} /> {t('torrent.completed')}</span>
                             ) : (
                                 isDownloading ? (
-                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><Pause size={20} /> {t('torrent.pause')}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Pause size={20} /> {t('torrent.pause')}</span>
                                 ) : (
-                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><Play size={20} /> {t('torrent.start')}</span>
+                                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Play size={20} /> {t('torrent.start')}</span>
                                 )
                             )}
                         </button>
@@ -233,32 +233,32 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                             <button
                                 onClick={handleSaveAll}
                                 className="ui-primary-action"
-                                style={{ flex: 1, padding: '16px', borderRadius: '12px', fontSize: '16px', fontWeight: 600 }}
+                                style={{ flex: 1, padding: 'var(--space-6)', borderRadius: 'var(--radius-3)', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}
                             >
-                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><Download size={20} /> {t('torrent.downloadToPC')}</span>
+                                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)' }}><Download size={20} /> {t('torrent.downloadToPC')}</span>
                             </button>
                         )}
                     </div>
                 </div>
 
                 {/* File List */}
-                <div className="glass" style={{ padding: '32px', borderRadius: '24px' }}>
-                    <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div className="glass" style={{ padding: 'var(--space-9)', borderRadius: 'var(--radius-5)' }}>
+                    <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                         <Files size={20} /> {t('torrent.files')}
                     </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', background: 'rgba(255,255,255,0.05)', borderRadius: '12px', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
                         {torrent?.files.map((f: any, i: number) => (
-                            <div key={i} style={{ padding: '16px 20px', background: '#1e1e2e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: '#1e1e2e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                     <Files size={16} style={{ color: 'var(--text-muted)' }} />
-                                    <span style={{ fontSize: '14px', color: '#d1d5db' }}>{f.name}</span>
+                                    <span style={{ fontSize: 'var(--text-3)', color: '#d1d5db' }}>{f.name}</span>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{formatSize(f.length)}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-7)' }}>
+                                    <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{formatSize(f.length)}</span>
                                     {status.progress === 1 && (
                                         <button
                                             onClick={() => handleSaveFile(f)}
-                                            style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', padding: '4px' }}
+                                            style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', cursor: 'pointer', padding: 'var(--space-2)' }}
                                             title={t('common.download')}
                                         >
                                             <Download size={18} />
@@ -275,11 +275,11 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 };
 
 const StatItem: React.FC<{ icon: React.ReactNode, label: string, value: string }> = ({ icon, label, value }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)' }}>
             {icon} {label}
         </div>
-        <div style={{ color: '#fff', fontSize: '16px', fontWeight: 600 }}>{value}</div>
+        <div style={{ color: '#fff', fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{value}</div>
     </div>
 );
 

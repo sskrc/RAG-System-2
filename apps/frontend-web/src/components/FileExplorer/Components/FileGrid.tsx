@@ -85,7 +85,7 @@ const FileGridCard = React.memo<FileGridCardProps>(({
                             left: 0,
                             zIndex: 2,
                             // Generous hit area for tap-toggle and sweep starts.
-                            padding: '12px',
+                            padding: 'var(--space-5)',
                             display: 'flex'
                         }}
                     >
@@ -349,7 +349,7 @@ const FileGridInner: React.FC<FileGridProps> = ({
                     <div className={`file-grid-preview ${createItemKind === 'file' ? 'is-file' : 'is-directory'}`}>
                         {createItemKind === 'file' ? <FileText size={40} /> : <FolderPlus size={40} />}
                     </div>
-                    <div className="file-grid-info" style={{ gap: '8px' }}>
+                    <div className="file-grid-info" style={{ gap: 'var(--space-4)' }}>
                         <input
                             ref={newFolderInputRef}
                             type="text"
@@ -362,17 +362,17 @@ const FileGridInner: React.FC<FileGridProps> = ({
                             className="glass-input"
                             style={{
                                 width: '100%',
-                                borderRadius: '4px',
-                                padding: '6px 8px',
-                                fontSize: '12px',
+                                borderRadius: 'var(--radius-1)',
+                                padding: 'var(--space-3) var(--space-4)',
+                                fontSize: 'var(--text-2)',
                                 textAlign: 'center'
                             }}
                         />
-                        <div style={{ display: 'flex', justifyContent: 'center', gap: '6px' }}>
-                            <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--success)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-3)' }}>
+                            <button onClick={() => onConfirmCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--success)' }}>
                                 <Check size={14} />
                             </button>
-                            <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 4, borderRadius: 4, cursor: 'pointer', color: 'var(--danger)' }}>
+                            <button onClick={() => onCancelCreateFolder?.()} className="glass" style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-1)', cursor: 'pointer', color: 'var(--danger)' }}>
                                 <X size={14} />
                             </button>
                         </div>

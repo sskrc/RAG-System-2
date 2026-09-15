@@ -121,10 +121,10 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
 
     return (
         <div style={{ width: '100%', height: '100%', background: '#1a1a1a', overflow: 'hidden', position: 'relative' }}>
-            <div style={{ padding: '16px', borderBottom: '1px solid #333', display: 'flex', gap: '8px', alignItems: 'center', color: '#888', fontSize: '12px' }}>
+            <div style={{ padding: 'var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: '#888', fontSize: 'var(--text-2)' }}>
                 <Share2 size={14} /> {t('preview.specialized.structuralGraphView')}
             </div>
-            <div style={{ width: '100%', height: 'calc(100% - 48px)', overflow: 'auto', padding: '40px' }}>
+            <div style={{ width: '100%', height: 'calc(100% - 48px)', overflow: 'auto', padding: 'var(--space-10)' }}>
                 <div style={{ position: 'relative', width: '1200px', height: '800px' }}>
                     <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
                         <defs>
@@ -153,21 +153,21 @@ export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ valu
                                 width: '180px',
                                 background: '#252526',
                                 border: '1px solid #444',
-                                borderRadius: '8px',
-                                padding: '12px',
+                                borderRadius: 'var(--radius-2)',
+                                padding: 'var(--space-5)',
                                 boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
                                 color: '#ccc',
                                 userSelect: 'none'
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', borderBottom: '1px solid #333', paddingBottom: '6px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-4)', borderBottom: '1px solid #333', paddingBottom: 'var(--space-3)' }}>
                                 {node.type === 'shader' && <Box size={14} color="#4fc1ff" />}
                                 {node.type === 'properties' && <Settings size={14} color="#d4d4d4" />}
                                 {node.type === 'subshader' && <Layers size={14} color="#4ec9b0" />}
                                 {node.type === 'pass' && <Code size={14} color="#ce9178" />}
-                                <span style={{ fontSize: '12px', fontWeight: 600, color: '#aaa', textTransform: 'uppercase' }}>{node.type}</span>
+                                <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', color: '#aaa', textTransform: 'uppercase' }}>{node.type}</span>
                             </div>
-                            <div style={{ fontSize: '14px', color: '#fff', wordBreak: 'break-all' }}>{node.label}</div>
+                            <div style={{ fontSize: 'var(--text-3)', color: '#fff', wordBreak: 'break-all' }}>{node.label}</div>
                         </div>
                     ))}
                 </div>

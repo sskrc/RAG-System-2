@@ -1507,7 +1507,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const renderAttachments = (items: ChatAttachment[] = [], compact = false) => {
         if (items.length === 0) return null;
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: compact ? 0 : '12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: compact ? 0 : 'var(--space-5)' }}>
                 {items.map((attachment) => {
                     if (attachment.kind === 'image') {
                         const previewSource = attachment.previewUrl || attachment.dataUrl;
@@ -1515,7 +1515,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             <div
                                 key={attachment.id}
                                 style={{
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     overflow: 'hidden',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--surface-color)',
@@ -1538,19 +1538,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             alignItems: 'center',
                                             justifyContent: 'center',
                                             flexDirection: 'column',
-                                            gap: '6px',
+                                            gap: 'var(--space-3)',
                                             background: 'var(--surface-color)',
                                             color: 'var(--text-muted)',
                                         }}
                                     >
                                         <ImageIcon size={20} />
-                                        <span style={{ fontSize: '12px', textAlign: 'center', padding: '0 8px', overflowWrap: 'anywhere' }}>
+                                        <span style={{ fontSize: 'var(--text-2)', textAlign: 'center', padding: '0 var(--space-4)', overflowWrap: 'anywhere' }}>
                                             {attachment.name}
                                         </span>
                                     </div>
                                 )}
                                 {!compact && (
-                                    <div style={{ padding: '6px 8px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    <div style={{ padding: 'var(--space-3) var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
                                         {attachment.name} · {formatBytes(attachment.size)}
                                     </div>
                                 )}
@@ -1565,27 +1565,27 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <div
                             key={attachment.id}
                             style={{
-                                borderRadius: '8px',
+                                borderRadius: 'var(--radius-2)',
                                 border: '1px solid var(--border-color)',
                                 background: 'var(--surface-color)',
-                                padding: '8px',
+                                padding: 'var(--space-4)',
                                 display: 'flex',
-                                gap: '8px',
+                                gap: 'var(--space-4)',
                                 alignItems: 'flex-start',
                                 minWidth: 0,
                             }}
                         >
-                            <FileText size={14} style={{ flexShrink: 0, marginTop: '2px', color: 'var(--text-muted)' }} />
-                            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                <div style={{ fontSize: '12px', fontWeight: 700, overflowWrap: 'anywhere' }}>
+                            <FileText size={14} style={{ flexShrink: 0, marginTop: 'var(--space-1)', color: 'var(--text-muted)' }} />
+                            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                                <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', overflowWrap: 'anywhere' }}>
                                     {attachment.name}
                                 </div>
-                                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
                                     {formatBytes(attachment.size)}{attachment.truncated ? ` · ${t('chat.attachments.truncated')}` : ''}
                                     {attachment.kind === 'document' ? ` · ${t('chat.attachments.document')}` : ''}
                                 </div>
                                 {!compact && preview && (
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                                         {preview}
                                     </div>
                                 )}
@@ -1622,10 +1622,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     color: 'var(--text-primary)',
                     background: 'var(--surface-hover)',
                     border: '1px solid var(--border-color)',
-                    borderRadius: '4px',
-                    padding: '6px 8px',
-                    fontSize: '12px',
-                    lineHeight: 1.5,
+                    borderRadius: 'var(--radius-1)',
+                    padding: 'var(--space-3) var(--space-4)',
+                    fontSize: 'var(--text-2)',
+                    lineHeight: 'var(--leading-normal)',
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                     cursor: 'pointer',
                     height: expanded ? undefined : 'calc(1.45em + 12px)',
@@ -1647,11 +1647,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const renderPresentedFiles = (items: PresentedFileItem[] = []) => {
         if (items.length === 0) return null;
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
-                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-4)' }}>
+                <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-muted)' }}>
                     {t('chat.presentedFiles.title')}
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                     {items.map((file) => {
                         const canOpen = Boolean(file.uuid?.trim());
                         const canPreview = canOpen && !file.is_dir;
@@ -1664,13 +1664,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     minWidth: '220px',
                                     maxWidth: '100%',
                                     border: '1px solid var(--border-color)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     background: 'var(--surface-color)',
-                                    padding: '8px 12px',
+                                    padding: 'var(--space-4) var(--space-5)',
                                     display: 'flex',
                                     alignItems: 'flex-start',
                                     justifyContent: 'space-between',
-                                    gap: '8px',
+                                    gap: 'var(--space-4)',
                                 }}
                             >
                                 <button
@@ -1687,7 +1687,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         textAlign: 'left',
                                         cursor: canPreview ? 'pointer' : 'default',
                                         display: 'flex',
-                                        gap: '8px',
+                                        gap: 'var(--space-4)',
                                         alignItems: 'flex-start',
                                     }}
                                 >
@@ -1696,7 +1696,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             width: '44px',
                                             height: '44px',
                                             flexShrink: 0,
-                                            borderRadius: '4px',
+                                            borderRadius: 'var(--radius-1)',
                                             overflow: 'hidden',
                                             background: 'var(--surface-hover)',
                                             border: '1px solid var(--border-color)',
@@ -1707,15 +1707,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     >
                                         <Thumbnail file={presentedFileToInode(file)} size={44} />
                                     </span>
-                                    <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                        <span style={{ fontSize: '14px', fontWeight: 700, overflowWrap: 'anywhere' }}>
+                                    <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                                        <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', overflowWrap: 'anywhere' }}>
                                             {file.filename || file.path}
                                         </span>
-                                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                        <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                                             {file.path}
                                         </span>
                                         {file.note && (
-                                            <span style={{ fontSize: '12px', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                            <span style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                                                 {file.note}
                                             </span>
                                         )}
@@ -1733,7 +1733,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         border: 'none',
                                         background: 'transparent',
                                         color: canOpen ? 'var(--accent-primary)' : 'var(--text-muted)',
-                                        padding: '2px',
+                                        padding: 'var(--space-1)',
                                         cursor: canOpen ? 'pointer' : 'not-allowed',
                                     }}
                                 >
@@ -1750,20 +1750,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const renderAttachmentComposer = () => {
         if (attachments.length === 0 && !attachmentNotice) return null;
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
                 {attachmentNotice && (
                     <div
                         role="status"
                         style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '8px',
+                            gap: 'var(--space-4)',
                             border: '1px solid var(--warning-border)',
                             background: 'var(--warning-soft)',
                             color: '#fde68a',
-                            borderRadius: '8px',
-                            padding: '8px',
-                            fontSize: '12px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
+                            fontSize: 'var(--text-2)',
                         }}
                     >
                         <AlertTriangle size={14} />
@@ -1771,18 +1771,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
                 {attachments.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                         {attachments.map((attachment) => (
                             <div
                                 key={attachment.id}
                                 style={{
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '8px',
+                                    gap: 'var(--space-4)',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--surface-color)',
-                                    borderRadius: '8px',
-                                    padding: attachment.kind === 'image' ? '6px 40px 6px 6px' : '8px 40px 8px 8px',
+                                    borderRadius: 'var(--radius-2)',
+                                    padding: attachment.kind === 'image' ? 'var(--space-3) var(--space-10) var(--space-3) var(--space-3)' : 'var(--space-4) var(--space-10) var(--space-4) var(--space-4)',
                                     maxWidth: '280px',
                                     position: 'relative',
                                     overflow: 'hidden',
@@ -1792,16 +1792,16 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <img
                                         src={attachment.previewUrl || attachment.dataUrl}
                                         alt={attachment.name}
-                                        style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '4px' }}
+                                        style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: 'var(--radius-1)' }}
                                     />
                                 ) : (
                                     <FileText size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                                 )}
                                 <div style={{ minWidth: 0, flex: 1 }}>
-                                    <div className="ui-text-ellipsis" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
+                                    <div className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)' }}>
                                         {attachment.name}
                                     </div>
-                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
                                         {attachment.kind === 'image'
                                             ? t('chat.attachments.image')
                                             : attachment.kind === 'document'
@@ -1828,7 +1828,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         width: '28px',
                                         height: '28px',
                                         border: '1px solid var(--border-color)',
-                                        borderRadius: '999px',
+                                        borderRadius: 'var(--radius-pill)',
                                         background: 'rgba(15, 23, 42, 0.72)',
                                         color: 'var(--text-primary)',
                                         cursor: 'pointer',
@@ -1872,21 +1872,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 style={{
                     border: '1px solid var(--border-color)',
                     background: 'var(--surface-color)',
-                    borderRadius: '8px',
-                    padding: '12px',
+                    borderRadius: 'var(--radius-2)',
+                    padding: 'var(--space-5)',
                     display: 'grid',
                     gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
-                    gap: '12px',
+                    gap: 'var(--space-5)',
                 }}
             >
                 {visibleSections.map((section) => (
-                    <div key={section.title} style={{ display: 'flex', gap: '8px', alignItems: 'flex-start', minWidth: 0 }}>
-                        <Sparkles size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: '2px' }} />
+                    <div key={section.title} style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start', minWidth: 0 }}>
+                        <Sparkles size={14} style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: 'var(--space-1)' }} />
                         <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '2px' }}>
+                            <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', marginBottom: 'var(--space-1)' }}>
                                 {section.title}
                             </div>
-                            <div style={{ fontSize: '12px', lineHeight: 1.5, color: 'var(--text-muted)' }}>
+                            <div style={{ fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--text-muted)' }}>
                                 {section.body}
                             </div>
                         </div>
@@ -1931,10 +1931,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         color: 'var(--text-primary)',
                         background: 'var(--surface-hover)',
                         border: '1px solid var(--border-color)',
-                        borderRadius: '8px',
-                        padding: '6px 8px',
-                        fontSize: '12px',
-                        lineHeight: 1.5,
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-3) var(--space-4)',
+                        fontSize: 'var(--text-2)',
+                        lineHeight: 'var(--leading-normal)',
                         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                         cursor: 'pointer',
                         maxHeight: expanded ? '180px' : 'calc(1.45em + 12px)',
@@ -1946,7 +1946,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         transition: 'opacity 120ms ease, border-color 120ms ease, background 120ms ease',
                     }}
                 >
-                    <span style={{ color: 'rgba(203, 213, 225, 0.72)', fontWeight: 700, marginRight: '8px' }}>
+                    <span style={{ color: 'rgba(203, 213, 225, 0.72)', fontWeight: 'var(--weight-bold)', marginRight: 'var(--space-4)' }}>
                         {t('chat.thinking')}
                     </span>
                     {displayText}
@@ -1961,13 +1961,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 <div
                     key={`assistant-text-${trace.step ?? 'x'}-${traceIndex}`}
                     style={{
-                        borderRadius: '12px',
+                        borderRadius: 'var(--radius-3)',
                         border: '1px solid var(--border-color)',
                         background: 'var(--surface-color)',
-                        padding: '8px',
+                        padding: 'var(--space-4)',
                         color: 'var(--text-primary)',
-                        fontSize: '14px',
-                        lineHeight: 1.5,
+                        fontSize: 'var(--text-3)',
+                        lineHeight: 'var(--leading-normal)',
                     }}
                 >
                     <GrowiMarkdownPreview content={content} normalizeMathDelimiters />
@@ -2020,19 +2020,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         ? t('chat.progress.failed')
                         : t('chat.progress.completed'));
             return (
-                <div style={{ marginTop: '8px' }}>
+                <div style={{ marginTop: 'var(--space-4)' }}>
                     <div className="ai-tool-progress-track">
                         <div
                             className={isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''}
                             style={{
                                 width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%`,
                                 height: '100%',
-                                borderRadius: '999px',
+                                borderRadius: 'var(--radius-pill)',
                                 background: isError ? 'var(--danger-solid)' : isCompleted ? 'var(--success-solid)' : 'var(--info-solid)',
                             }}
                         />
                     </div>
-                    <div style={{ marginTop: '4px', color: 'var(--text-muted)' }}>
+                    <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-muted)' }}>
                         {imageUpscaleTool && trackedImageUpscaleDetail
                             ? trackedImageUpscaleDetail
                             : progressLabel}
@@ -2044,7 +2044,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const renderFfmpegJobs = (trace: ToolTraceItem) => {
             if (!trace.jobs || trace.jobs.length === 0) return null;
             return (
-                <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', minWidth: 0 }}>
+                <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', width: '100%', minWidth: 0 }}>
                     {trace.jobs.map((job) => {
                         const jobId = String(job.job_id || job.id || '');
                         const tracked = conversionJobs.find((item) => item.id === jobId);
@@ -2055,13 +2055,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         return (
                             <div
                                 key={jobId || `${job.source_path || job.source_label}-${job.target_format}`}
-                                style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}
+                                style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', minWidth: 0 }}
                             >
                                 <div
                                     style={{
                                         display: 'flex',
                                         justifyContent: 'space-between',
-                                        gap: '8px',
+                                        gap: 'var(--space-4)',
                                         color: 'var(--text-muted)',
                                         width: '100%',
                                         minWidth: 0,
@@ -2080,7 +2080,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         style={{
                                             width: `${complete ? 100 : progress}%`,
                                             height: '100%',
-                                            borderRadius: '999px',
+                                            borderRadius: 'var(--radius-pill)',
                                             background: failed ? 'var(--danger-solid)' : complete ? 'var(--success-solid)' : 'var(--info-solid)',
                                             transition: 'width 0.2s ease',
                                         }}
@@ -2108,18 +2108,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return (
                 <div
                     style={{
-                        marginTop: '8px',
-                        borderRadius: '8px',
+                        marginTop: 'var(--space-4)',
+                        borderRadius: 'var(--radius-2)',
                         border: '1px solid var(--warning-border)',
                         background: 'var(--warning-soft)',
-                        padding: '8px',
+                        padding: 'var(--space-4)',
                         color: 'var(--text-primary)',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: '6px',
+                        gap: 'var(--space-3)',
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontWeight: 'var(--weight-bold)' }}>
                         {busy ? <Loader2 size={13} className="animate-spin" /> : executed ? <Check size={13} /> : <AlertTriangle size={13} />}
                         <span>
                             {executed
@@ -2153,21 +2153,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         </div>
                     )}
                     {operation && status === 'pending' && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)' }}>
                             <button
                                 type="button"
                                 onClick={() => executePendingOperation(messageIndex, traceIndex, operation)}
                                 style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    gap: '6px',
+                                    gap: 'var(--space-3)',
                                     border: '1px solid var(--success-border)',
                                     background: 'var(--success-soft)',
                                     color: '#bbf7d0',
-                                    borderRadius: '8px',
-                                    padding: '6px 8px',
+                                    borderRadius: 'var(--radius-2)',
+                                    padding: 'var(--space-3) var(--space-4)',
                                     cursor: 'pointer',
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                 }}
                             >
                                 <Check size={13} />
@@ -2179,14 +2179,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    gap: '6px',
+                                    gap: 'var(--space-3)',
                                     border: '1px solid var(--border-color)',
                                     background: 'var(--surface-color)',
                                     color: 'var(--text-muted)',
-                                    borderRadius: '8px',
-                                    padding: '6px 8px',
+                                    borderRadius: 'var(--radius-2)',
+                                    padding: 'var(--space-3) var(--space-4)',
                                     cursor: 'pointer',
-                                    fontSize: '12px',
+                                    fontSize: 'var(--text-2)',
                                 }}
                             >
                                 <X size={13} />
@@ -2201,12 +2201,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         const renderSearchImages = (trace: ToolTraceItem) => {
             if (!trace.images || trace.images.length === 0) return null;
             return (
-                <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: isMobile ? '6px' : '8px', width: '100%', minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '12px', fontWeight: 700 }}>
+                <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: isMobile ? 'var(--space-3)' : 'var(--space-4)', width: '100%', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--text-muted)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         <ImageIcon size={13} />
                         <span>{t('chat.toolTrace.images')}</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: searchImageGridColumns, gap: isMobile ? '2px' : '8px', width: '100%', minWidth: 0 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: searchImageGridColumns, gap: isMobile ? 'var(--space-1)' : 'var(--space-4)', width: '100%', minWidth: 0 }}>
                         {trace.images.map((image, imageIndex) => {
                             const previewSource = image.thumbnail_url || image.image_url;
                             const targetUrl = image.page_url || image.image_url;
@@ -2224,7 +2224,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         textDecoration: 'none',
                                         color: 'inherit',
                                         border: '1px solid var(--border-strong)',
-                                        borderRadius: '8px',
+                                        borderRadius: 'var(--radius-2)',
                                         background: 'var(--surface-hover)',
                                         overflow: 'hidden',
                                         minWidth: 0,
@@ -2263,8 +2263,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                                     display: 'inline-flex',
                                                     alignItems: 'center',
                                                     justifyContent: 'center',
-                                                    borderRadius: '999px',
-                                                    padding: '4px',
+                                                    borderRadius: 'var(--radius-pill)',
+                                                    padding: 'var(--space-2)',
                                                     background: 'rgba(15, 23, 42, 0.72)',
                                                     color: 'var(--on-solid)',
                                                 }}
@@ -2274,12 +2274,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         )}
                                     </div>
                                     {!isMobile && (
-                                        <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                                            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                        <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: 0 }}>
+                                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                                                 {title}
                                             </div>
                                             {(image.engine || image.category) && (
-                                                <div style={{ fontSize: '12px', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
+                                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                                                     {[image.engine, image.category].filter(Boolean).join(' · ')}
                                                 </div>
                                             )}
@@ -2294,7 +2294,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         };
 
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px', width: '100%', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)', width: '100%', minWidth: 0 }}>
                 {traces.map((trace, traceIndex) => {
                     if (trace.type === 'thinking') {
                         return renderTraceThinking(trace, traceIndex);
@@ -2326,18 +2326,18 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             style={{
                                 width: '100%',
                                 minWidth: 0,
-                                borderRadius: '8px',
+                                borderRadius: 'var(--radius-2)',
                                 border: `1px solid ${tone.border}`,
                                 background: tone.background,
-                                padding: '8px',
+                                padding: 'var(--space-4)',
                                 color: tone.color,
-                                fontSize: '12px',
-                                lineHeight: 1.5,
+                                fontSize: 'var(--text-2)',
+                                lineHeight: 'var(--leading-normal)',
                             }}
                         >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center', width: '100%', minWidth: 0, flexWrap: 'wrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: '1 1 0' }}>
-                                    <span style={{ fontWeight: 700 }}>{trace.label || trace.tool}</span>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-4)', alignItems: 'center', width: '100%', minWidth: 0, flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, flex: '1 1 0' }}>
+                                    <span style={{ fontWeight: 'var(--weight-bold)' }}>{trace.label || trace.tool}</span>
                                     {trace.detail && (
                                         <span style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere', minWidth: 0 }}>{trace.detail}</span>
                                     )}
@@ -2347,25 +2347,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 )}
                             </div>
                             {trace.summary && (
-                                <div style={{ marginTop: '4px', color: 'var(--text-primary)' }}>{trace.summary}</div>
+                                <div style={{ marginTop: 'var(--space-2)', color: 'var(--text-primary)' }}>{trace.summary}</div>
                             )}
                             {trace.error && (
-                                <div style={{ marginTop: '4px', color: 'var(--danger)' }}>{trace.error}</div>
+                                <div style={{ marginTop: 'var(--space-2)', color: 'var(--danger)' }}>{trace.error}</div>
                             )}
                             {renderSearchImages(trace)}
                             {renderInlineProgress(trace)}
                             {renderFfmpegJobs(trace)}
                             {renderPendingOperation(trace, traceIndex)}
                             {trace.tool.startsWith('yt_dlp_download') && trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
-                                <div style={{ marginTop: '6px', color: 'var(--text-muted)' }}>
+                                <div style={{ marginTop: 'var(--space-3)', color: 'var(--text-muted)' }}>
                                     {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
                                 </div>
                             )}
                             {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
-                                <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '2px', color: 'var(--text-muted)' }}>
+                                <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', color: 'var(--text-muted)' }}>
                                     {trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
+                                            <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)' }}>
                                                 {t('chat.progress.imageUpscaleJob')}
                                             </div>
                                             {trace.job_id && (
@@ -2399,7 +2399,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             style={{
                                                 display: 'inline-flex',
                                                 alignItems: 'center',
-                                                gap: '4px',
+                                                gap: 'var(--space-2)',
                                                 color: 'var(--text-primary)',
                                                 textDecoration: 'none',
                                                 width: 'fit-content',
@@ -2422,7 +2422,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         if (message.role !== 'assistant') return null;
         const expanded = expandedDetails.has(index);
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-start' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', alignItems: 'flex-start' }}>
                 <button
                     type="button"
                     onClick={() => toggleDetails(index)}
@@ -2430,14 +2430,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     style={{
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: 'var(--space-3)',
                         border: '1px solid var(--border-color)',
                         background: 'var(--surface-color)',
                         color: 'var(--text-muted)',
-                        borderRadius: '8px',
-                        padding: '6px 8px',
-                        fontSize: '12px',
-                        lineHeight: 1,
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-3) var(--space-4)',
+                        fontSize: 'var(--text-2)',
+                        lineHeight: 'var(--leading-none)',
                         cursor: 'pointer',
                     }}
                 >
@@ -2453,13 +2453,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             maxHeight: '360px',
                             overflow: 'auto',
                             margin: 0,
-                            padding: '12px',
-                            borderRadius: '8px',
+                            padding: 'var(--space-5)',
+                            borderRadius: 'var(--radius-2)',
                             border: '1px solid var(--border-color)',
                             background: 'rgba(0,0,0,0.24)',
                             color: 'var(--text-primary)',
-                            fontSize: '12px',
-                            lineHeight: 1.5,
+                            fontSize: 'var(--text-2)',
+                            lineHeight: 'var(--leading-normal)',
                             whiteSpace: 'pre-wrap',
                             overflowWrap: 'anywhere',
                             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
@@ -2483,20 +2483,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             border: '1px solid var(--border-color)',
             background: 'var(--surface-color)',
             color: 'var(--text-muted)',
-            borderRadius: '999px',
+            borderRadius: 'var(--radius-pill)',
             padding: '0',
             width: '32px',
             height: '32px',
             minWidth: '32px',
             cursor: 'pointer',
-            fontSize: '12px',
-            lineHeight: 1,
+            fontSize: 'var(--text-2)',
+            lineHeight: 'var(--leading-none)',
             whiteSpace: 'nowrap',
             transition: 'color 0.15s ease, border-color 0.15s ease, background 0.15s ease',
         };
 
         return (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
                 <button
                     type="button"
                     onClick={() => void handleCopyMessage(message)}
@@ -2559,23 +2559,23 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                 minHeight: 0,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '16px',
+                gap: 'var(--space-6)',
                 maxWidth: '100%',
                 margin: '0',
                 width: '100%',
                 overflow: 'hidden',
             }}
         >
-            <header style={{ padding: '0 8px', display: 'flex', alignItems: 'center', gap: '16px', justifyContent: 'space-between' }}>
+            <header style={{ padding: '0 var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', justifyContent: 'space-between' }}>
                 {onMenuClick && (
                     <button
                         onClick={onMenuClick}
                         className="mobile-only-flex glass"
                         style={{
-                            padding: '8px',
+                            padding: 'var(--space-4)',
                             border: 'none',
                             color: 'var(--text-primary)',
-                            borderRadius: '12px',
+                            borderRadius: 'var(--radius-3)',
                             cursor: 'pointer',
                             alignItems: 'center',
                             justifyContent: 'center'
@@ -2584,14 +2584,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <Menu size={20} />
                     </button>
                 )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                    <h2 style={{ fontSize: isMobile ? '16px' : '20px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', minWidth: 0, flex: 1 }}>
+                    <h2 style={{ fontSize: 'var(--text-title)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         <Sparkles size={20} className="gradient-text" style={{ fill: 'currentColor', flexShrink: 0 }} />
                         <span style={{ whiteSpace: 'nowrap' }}>{t('chat.title')}</span>
-                        <span className="ui-text-ellipsis" style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>{subtitle}</span>
+                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-normal)', color: 'var(--text-muted)', marginLeft: 'var(--space-4)' }}>{subtitle}</span>
                     </h2>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
                     <button
                         type="button"
                         onClick={() => setGuideOpen((value) => !value)}
@@ -2599,13 +2599,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
+                            gap: 'var(--space-3)',
                             border: '1px solid var(--border-color)',
                             background: guideOpen ? 'var(--accent-soft)' : 'var(--surface-color)',
                             color: 'var(--text-primary)',
-                            borderRadius: '8px',
-                            padding: '8px',
-                            fontSize: '12px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
+                            fontSize: 'var(--text-2)',
                             cursor: 'pointer',
                             whiteSpace: 'nowrap',
                         }}
@@ -2621,13 +2621,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
+                            gap: 'var(--space-3)',
                             border: '1px solid var(--danger-border)',
                             background: 'var(--danger-soft)',
                             color: 'var(--danger)',
-                            borderRadius: '8px',
-                            padding: '8px',
-                            fontSize: '12px',
+                            borderRadius: 'var(--radius-2)',
+                            padding: 'var(--space-4)',
+                            fontSize: 'var(--text-2)',
                             cursor: 'pointer',
                             whiteSpace: 'nowrap',
                         }}
@@ -2647,13 +2647,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             inset: '12px',
                             border: '1px dashed var(--accent-primary)',
                             background: 'var(--accent-soft)',
-                            borderRadius: '12px',
+                            borderRadius: 'var(--radius-3)',
                             zIndex: 5,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             color: 'var(--text-primary)',
-                            fontSize: '14px',
+                            fontSize: 'var(--text-3)',
                             pointerEvents: 'none',
                         }}
                     >
@@ -2661,9 +2661,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     </div>
                 )}
                 {messages.length === 0 && (
-                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '12px', opacity: 0.5 }}>
+                    <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 'var(--space-5)', opacity: 0.5 }}>
                         <Bot size={48} strokeWidth={1} />
-                        <p style={{ fontSize: '14px' }}>{t('chat.empty')}</p>
+                        <p style={{ fontSize: 'var(--text-3)' }}>{t('chat.empty')}</p>
                     </div>
                 )}
 
@@ -2677,7 +2677,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         padding: chatMessagePadding,
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: isMobile ? '16px' : '20px',
+                        gap: isMobile ? 'var(--space-6)' : 'var(--space-7)',
                         overscrollBehaviorY: 'contain',
                         WebkitOverflowScrolling: 'touch',
                     }}
@@ -2697,7 +2697,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             <div style={{
                                 width: chatMessageAvatarSize,
                                 height: chatMessageAvatarSize,
-                                borderRadius: '8px',
+                                borderRadius: 'var(--radius-2)',
                                 background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-primary)',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -2723,7 +2723,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     width: 'fit-content',
                                     display: 'flex',
                                     flexDirection: 'column',
-                                    gap: '8px',
+                                    gap: 'var(--space-4)',
                                     alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
                                 }}
                             >
@@ -2734,17 +2734,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         width: 'fit-content',
                                         maxWidth: '100%',
                                         padding: chatMessageBubblePadding,
-                                        borderRadius: isMobile ? '12px' : '16px',
+                                        borderRadius: isMobile ? 'var(--radius-3)' : 'var(--radius-4)',
                                         background: msg.role === 'assistant' ? 'var(--surface-color)' : 'var(--accent-soft)',
                                         border: '1px solid var(--border-color)',
-                                        fontSize: '14px',
-                                        lineHeight: 1.5,
+                                        fontSize: 'var(--text-3)',
+                                        lineHeight: 'var(--leading-normal)',
                                         minWidth: 0,
                                     }}
                                 >
                                     {msg.attachments && renderAttachments(msg.attachments)}
                                     {!msg.attachments && msg.image && (
-                                        <div style={{ marginBottom: '12px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
+                                        <div style={{ marginBottom: 'var(--space-5)', borderRadius: 'var(--radius-2)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                                             <img src={msg.image} alt={t('chat.attachments.userUploadAlt')} style={{ maxWidth: '100%', maxHeight: '300px', display: 'block' }} />
                                         </div>
                                     )}
@@ -2753,7 +2753,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     <GrowiMarkdownPreview content={msg.content} normalizeMathDelimiters />
                                     {msg.role === 'assistant' && renderPresentedFiles(msg.presentedFiles || [])}
                                     {msg.role === 'assistant' && msg.isStreaming && !messageHasTimelineActivity(msg) && (
-                                        <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontStyle: 'italic' }}>
+                                        <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', fontStyle: 'italic' }}>
                                             {msg.statusStage === 'queue_wait'
                                                 ? t('chat.stageQueueWait', 'Waiting for the GPU queue...')
                                                 : msg.statusStage === 'model_loading'
@@ -2783,7 +2783,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         )}
                     </AnimatePresence>
 
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
+                    <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)' }}>
                         <input
                             type="file"
                             ref={fileInputRef}
@@ -2795,10 +2795,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         <button
                             onClick={() => fileInputRef.current?.click()}
                             style={{
-                                padding: '12px',
+                                padding: 'var(--space-5)',
                                 background: 'var(--surface-color)',
                                 border: '1px solid var(--border-color)',
-                                borderRadius: '12px',
+                                borderRadius: 'var(--radius-3)',
                                 color: 'var(--text-muted)',
                                 cursor: 'pointer',
                                 transition: 'all 0.2s',
@@ -2825,12 +2825,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             rows={1}
                             style={{
                                 width: '100%',
-                                padding: '12px 48px 12px 20px',
-                                borderRadius: '12px',
-                                fontSize: '14px',
+                                padding: 'var(--space-5) var(--space-11) var(--space-5) var(--space-7)',
+                                borderRadius: 'var(--radius-3)',
+                                fontSize: 'var(--text-3)',
                                 transition: 'border-color 0.2s',
                                 resize: 'none',
-                                lineHeight: '1.5',
+                                lineHeight: 'var(--leading-normal)',
                                 minHeight: '46px'
                             }}
                         />
@@ -2844,8 +2844,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                 bottom: '8px',
                                 background: loading ? 'var(--danger-solid)' : 'var(--accent-primary)',
                                 border: 'none',
-                                borderRadius: '8px',
-                                padding: '8px',
+                                borderRadius: 'var(--radius-2)',
+                                padding: 'var(--space-4)',
                                 cursor: loading || input.trim() || attachments.length > 0 ? 'pointer' : 'not-allowed',
                                 display: 'flex',
                                 color: 'var(--text-on-accent)',

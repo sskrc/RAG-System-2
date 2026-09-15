@@ -54,11 +54,11 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             width="420px"
             showClose={false}
         >
-            <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
                 {t('settings.smb.modal_description', 'ログインパスワードを確認するとSMB共有に同じユーザー名とパスワードでアクセスできるようになります。')}
             </p>
 
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                 <input
                     className="glass-input"
                     type="text"
@@ -67,9 +67,9 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     autoComplete="username"
                     style={{
                         width: '100%',
-                        borderRadius: '8px',
-                        padding: '12px 16px',
-                        fontSize: '14px',
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-5) var(--space-6)',
+                        fontSize: 'var(--text-3)',
                         opacity: 0.6,
                     }}
                 />
@@ -86,22 +86,22 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                     }}
                     style={{
                         width: '100%',
-                        borderRadius: '8px',
-                        padding: '12px 16px',
-                        fontSize: '14px',
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-5) var(--space-6)',
+                        fontSize: 'var(--text-3)',
                     }}
                 />
 
                 {error && (
-                    <div style={{ fontSize: '14px', color: 'var(--danger)' }}>{error}</div>
+                    <div style={{ fontSize: 'var(--text-3)', color: 'var(--danger)' }}>{error}</div>
                 )}
 
-                <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
+                <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-2)' }}>
                     <button
                         type="button"
                         onClick={onClose}
                         className="ui-secondary-action"
-                        style={{ flex: 1, padding: '8px' }}
+                        style={{ flex: 1, padding: 'var(--space-4)' }}
                     >
                         {t('common.cancel')}
                     </button>
@@ -109,7 +109,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
                         type="submit"
                         className="ui-primary-action"
                         disabled={!password || submitting}
-                        style={{ flex: 1, padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', opacity: !password || submitting ? 0.6 : 1 }}
+                        style={{ flex: 1, padding: 'var(--space-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', opacity: !password || submitting ? 0.6 : 1 }}
                     >
                         {submitting && <Loader2 size={16} className="animate-spin" />}
                         {t('settings.smb.enable_confirm', '有効化')}

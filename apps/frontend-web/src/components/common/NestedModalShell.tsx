@@ -130,20 +130,20 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                             display: 'flex',
                             alignItems: subtitle ? 'flex-start' : 'center',
                             justifyContent: 'space-between',
-                            gap: '16px',
+                            gap: 'var(--space-6)',
                             flexShrink: 0,
                         }}>
                             <div style={{
                                 display: 'flex',
                                 alignItems: subtitle ? 'flex-start' : 'center',
-                                gap: '12px',
+                                gap: 'var(--space-5)',
                                 minWidth: 0,
                             }}>
                                 {icon && (
                                     <div style={{
                                         width: `${badgeSize}px`,
                                         height: `${badgeSize}px`,
-                                        borderRadius: emphasis === 'large' ? '12px' : '8px',
+                                        borderRadius: emphasis === 'large' ? 'var(--radius-3)' : 'var(--radius-2)',
                                         background: 'var(--accent-soft)',
                                         display: 'flex',
                                         alignItems: 'center',
@@ -156,8 +156,8 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                                 )}
                                 <div style={{ minWidth: 0 }}>
                                     <h3 style={{
-                                        fontSize: '20px',
-                                        fontWeight: emphasis === 'large' ? 700 : 600,
+                                        fontSize: 'var(--text-5)',
+                                        fontWeight: emphasis === 'large' ? 'var(--weight-bold)' : 'var(--weight-semibold)',
                                         color: 'var(--text-primary)',
                                         margin: 0,
                                     }}>
@@ -183,10 +183,10 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
                             style={{
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: '16px',
+                                gap: 'var(--space-6)',
                                 minHeight: 0,
                                 ...(scroll === 'body'
-                                    ? { flex: 1, overflowY: 'auto', paddingRight: 2, WebkitOverflowScrolling: 'touch' }
+                                    ? { flex: 1, overflowY: 'auto', paddingRight: 'var(--space-1)', WebkitOverflowScrolling: 'touch' }
                                     : null),
                                 ...bodyStyle,
                             }}

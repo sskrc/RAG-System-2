@@ -137,32 +137,32 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
 
     return (
         <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
-            <div style={{ maxWidth: '820px', margin: '0 auto', padding: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#fff' }}>
+            <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                     <Captions size={18} />
-                    <span style={{ fontWeight: 600 }}>{t('preview.subtitle.title', '字幕 / 歌詞')}</span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>
+                    <span style={{ fontWeight: 'var(--weight-semibold)' }}>{t('preview.subtitle.title', '字幕 / 歌詞')}</span>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                         {t('preview.subtitle.stats', '{{count}} キュー / {{duration}}', {
                             count: cues.length,
                             duration: formatMediaTime(totalDuration),
                         })}
                     </span>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                     {cues.map((cue, index) => (
                         <div
                             key={index}
                             style={{
-                                display: 'flex', gap: '16px', padding: '8px 12px', borderRadius: '8px',
+                                display: 'flex', gap: 'var(--space-6)', padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)',
                                 background: index % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent',
                             }}
                         >
-                            <div style={{ flexShrink: 0, width: '110px', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '12px', paddingTop: '2px' }}>
+                            <div style={{ flexShrink: 0, width: '110px', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', paddingTop: 'var(--space-1)' }}>
                                 {cue.start != null ? formatMediaTime(cue.start) : '--'}
                                 {cue.end != null && <span style={{ color: 'var(--text-muted)' }}> → {formatMediaTime(cue.end)}</span>}
                             </div>
-                            <div style={{ whiteSpace: 'pre-wrap', fontSize: '14px', lineHeight: 1.5 }}>
-                                {cue.speaker && <span style={{ color: '#f59e0b', fontWeight: 600, marginRight: '8px' }}>{cue.speaker}:</span>}
+                            <div style={{ whiteSpace: 'pre-wrap', fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
+                                {cue.speaker && <span style={{ color: '#f59e0b', fontWeight: 'var(--weight-semibold)', marginRight: 'var(--space-4)' }}>{cue.speaker}:</span>}
                                 {cue.text}
                             </div>
                         </div>

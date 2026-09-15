@@ -63,8 +63,8 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
             showClose={false}
             busy={isSubmitting}
         >
-            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 <input
                     className="glass-input"
                     autoFocus
@@ -80,9 +80,9 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     aria-invalid={Boolean(errorState)}
                     style={{
                         width: '100%',
-                        borderRadius: '8px',
-                        padding: '12px 16px',
-                        fontSize: '14px',
+                        borderRadius: 'var(--radius-2)',
+                        padding: 'var(--space-5) var(--space-6)',
+                        fontSize: 'var(--text-3)',
                         borderColor: errorState ? 'var(--danger-border)' : undefined,
                         boxShadow: errorState ? '0 0 0 1px rgba(248, 113, 113, 0.16)' : undefined,
                     }}
@@ -108,9 +108,9 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             aria-live="polite"
                             style={{
                                 display: 'flex',
-                                gap: '12px',
-                                padding: '12px',
-                                borderRadius: '12px',
+                                gap: 'var(--space-5)',
+                                padding: 'var(--space-5)',
+                                borderRadius: 'var(--radius-3)',
                                 border: '1px solid var(--danger-border)',
                                 background: 'rgba(127, 29, 29, 0.18)',
                                 color: 'var(--danger)',
@@ -119,7 +119,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                             <div style={{
                                 width: '28px',
                                 height: '28px',
-                                borderRadius: '999px',
+                                borderRadius: 'var(--radius-pill)',
                                 background: 'var(--danger-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -130,16 +130,16 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                 <AlertTriangle size={16} />
                             </div>
                             <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '4px' }}>
+                                <div style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)', color: 'var(--text-primary)', marginBottom: 'var(--space-2)' }}>
                                     {errorState.kind === 'conflict'
                                         ? t('shared.actions.renameConflict.title', { defaultValue: t('common.error') })
                                         : t('common.error')}
                                 </div>
-                                <div style={{ fontSize: '14px', lineHeight: 1.5 }}>
+                                <div style={{ fontSize: 'var(--text-3)', lineHeight: 'var(--leading-normal)' }}>
                                     {errorState.message}
                                 </div>
                                 {errorState.kind === 'conflict' && (
-                                    <div style={{ marginTop: '6px', fontSize: '12px', lineHeight: 1.5, color: 'var(--danger)' }}>
+                                    <div style={{ marginTop: 'var(--space-3)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: 'var(--danger)' }}>
                                         {t('shared.actions.renameConflict.hint', {
                                             defaultValue: 'Choose a different name and try again.',
                                         })}
@@ -151,13 +151,13 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                 </AnimatePresence>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-2)' }}>
                 <button
                     type="button"
                     onClick={onClose}
                     disabled={isSubmitting}
                     className="ui-secondary-action"
-                    style={{ flex: 1, padding: '8px' }}
+                    style={{ flex: 1, padding: 'var(--space-4)' }}
                 >
                     {t('common.cancel')}
                 </button>
@@ -165,10 +165,10 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                     type="submit"
                     disabled={!canSubmit}
                     className="ui-primary-action"
-                    style={{ flex: 1, padding: '8px' }}
+                    style={{ flex: 1, padding: 'var(--space-4)' }}
                 >
                     {isSubmitting ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                             <Loader2 size={16} className="animate-spin" />
                             {t('common.processing')}
                         </span>

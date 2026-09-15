@@ -123,7 +123,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
         };
     }, [fileUuid, shareToken, readOnly, i18n.language]);
 
-    if (!iframeUrl) return <div style={{ padding: '20px', textAlign: 'center' }}>{t('preview.specialized.officeInitializing')}</div>;
+    if (!iframeUrl) return <div style={{ padding: 'var(--space-7)', textAlign: 'center' }}>{t('preview.specialized.officeInitializing')}</div>;
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#f3f4f6' }}>

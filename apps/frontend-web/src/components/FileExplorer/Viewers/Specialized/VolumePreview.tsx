@@ -33,7 +33,7 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
     const [currentSlice, setCurrentSlice] = useState(0);
 
     if (!header) {
-        return <div style={{ padding: '20px', color: '#ff5555' }}>{t('preview.specialized.volumeHeaderError')}</div>;
+        return <div style={{ padding: 'var(--space-7)', color: '#ff5555' }}>{t('preview.specialized.volumeHeaderError')}</div>;
     }
 
     const { nx, ny, nz } = header;
@@ -41,15 +41,15 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
     return (
         <div style={{ width: '100%', height: '100%', background: '#1a1a1a', color: '#ccc', display: 'flex' }}>
             {/* Sidebar Controls */}
-            <div style={{ width: '280px', borderRight: '1px solid #333', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ width: '280px', borderRight: '1px solid #333', padding: 'var(--space-7)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                 <div>
-                    <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>{header.title}</div>
-                    <div style={{ fontSize: '10px', opacity: 0.5 }}>{header.comment}</div>
+                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{header.title}</div>
+                    <div style={{ fontSize: 'var(--text-1)', opacity: 0.5 }}>{header.comment}</div>
                 </div>
 
-                <div style={{ background: '#252526', padding: '12px', borderRadius: '8px', border: '1px solid #333' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: '#888' }}>{t('preview.specialized.gridInfo')}</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+                <div style={{ background: '#252526', padding: 'var(--space-5)', borderRadius: 'var(--radius-2)', border: '1px solid #333' }}>
+                    <div style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-4)', color: '#888' }}>{t('preview.specialized.gridInfo')}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', fontSize: 'var(--text-2)' }}>
                         <div>{t('preview.specialized.grid')}: {nx} × {ny} × {nz}</div>
                         <div>{t('preview.specialized.atoms')}: {header.natoms}</div>
                         <div>{t('preview.specialized.file')}: {filename}</div>
@@ -57,8 +57,8 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
                 </div>
 
                 <div>
-                    <div style={{ fontSize: '12px', display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><Layers size={14} /> {t('preview.specialized.slice')}</span>
+                    <div style={{ fontSize: 'var(--text-2)', display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}><Layers size={14} /> {t('preview.specialized.slice')}</span>
                         <span style={{ opacity: 0.7 }}>{currentSlice} / {nx - 1}</span>
                     </div>
                     <input
@@ -71,7 +71,7 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
                     />
                 </div>
 
-                <div style={{ marginTop: 'auto', fontSize: '12px', opacity: 0.4, display: 'flex', gap: '6px' }}>
+                <div style={{ marginTop: 'auto', fontSize: 'var(--text-2)', opacity: 0.4, display: 'flex', gap: 'var(--space-3)' }}>
                     <MousePointer2 size={12} />
                     {t('preview.specialized.volumeHint')}
                 </div>
@@ -101,7 +101,7 @@ export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename })
                         ))}
                     </div>
 
-                    <div style={{ position: 'absolute', bottom: '12px', right: '12px', fontSize: '10px', color: '#4fc1ff', fontWeight: 600 }}>
+                    <div style={{ position: 'absolute', bottom: '12px', right: '12px', fontSize: 'var(--text-1)', color: '#4fc1ff', fontWeight: 'var(--weight-semibold)' }}>
                         {t('preview.specialized.volumeSliceView')}
                     </div>
                 </div>

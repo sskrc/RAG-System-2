@@ -1358,7 +1358,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     border: `1.5px solid ${isSelected ? '#fff' : kindStyle.border}`,
                                     background: isSelected ? 'var(--surface-active)' : 'transparent',
                                     boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px rgba(0,0,0,0.15)` : 'none',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     padding: 0,
                                     margin: 0,
                                     cursor: 'pointer',
@@ -1383,23 +1383,23 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         zIndex: 4,
                         minWidth: 'min(560px, calc(100% - 24px))',
                         maxWidth: 'calc(100% - 24px)',
-                        borderRadius: '16px',
+                        borderRadius: 'var(--radius-4)',
                         border: '1px solid var(--border-color)',
                         background: 'rgba(7, 12, 24, 0.94)',
                         boxShadow: '0 18px 44px rgba(0,0,0,0.42)',
                         color: '#fff',
-                        padding: '12px',
+                        padding: 'var(--space-5)',
                         backdropFilter: 'blur(14px)',
                         pointerEvents: 'auto',
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
                         <div style={{
                             minWidth: 0,
                             flex: 1,
-                            fontSize: '14px',
-                            lineHeight: 1.5,
-                            fontWeight: 600,
+                            fontSize: 'var(--text-3)',
+                            lineHeight: 'var(--leading-normal)',
+                            fontWeight: 'var(--weight-semibold)',
                             color: selectedRegion?.kind === 'figure' || selectedRegionText ? '#fff' : 'var(--text-secondary)',
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
@@ -1421,7 +1421,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             <X size={16} />
                         </button>
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', alignItems: 'center' }}>
                         {selectedRegion && (
                             <button
                                 type="button"
@@ -1433,14 +1433,14 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 }}
                                 className="no-preview-zoom"
                                 style={{
-                                    padding: '8px 12px',
-                                    borderRadius: '999px',
+                                    padding: 'var(--space-4) var(--space-5)',
+                                    borderRadius: 'var(--radius-pill)',
                                     border: '1px solid var(--border-color)',
                                     background: canCopySelectedRegion ? 'var(--surface-active)' : 'var(--surface-color)',
                                     color: canCopySelectedRegion ? 'white' : 'var(--text-muted)',
                                     cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
-                                    fontSize: '14px',
-                                    fontWeight: 600,
+                                    fontSize: 'var(--text-3)',
+                                    fontWeight: 'var(--weight-semibold)',
                                 }}
                             >
                                 {selectedRegionActionLabel}
@@ -1448,7 +1448,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         )}
                         <div style={{
                             marginLeft: 'auto',
-                            fontSize: '12px',
+                            fontSize: 'var(--text-2)',
                             color: copyState === 'failed' ? 'var(--danger)' : 'var(--text-secondary)',
                             minHeight: '18px',
                         }}>

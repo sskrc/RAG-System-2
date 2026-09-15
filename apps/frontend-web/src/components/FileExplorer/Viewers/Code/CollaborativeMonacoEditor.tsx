@@ -510,29 +510,29 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'flex-end',
-                    gap: 6,
+                    gap: 'var(--space-3)',
                     pointerEvents: 'none',
                 }}>
                     {statusLabel && (
                         <div style={{
-                            padding: '6px 8px',
-                            borderRadius: 4,
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-1)',
                             background: 'rgba(15, 23, 42, 0.9)',
                             border: '1px solid rgba(251, 191, 36, 0.6)',
                             color: '#fde68a',
-                            fontSize: 12,
+                            fontSize: 'var(--text-2)',
                         }}>
                             {statusLabel}
                         </div>
                     )}
                     {errorMessage && (
                         <div style={{
-                            padding: '6px 8px',
-                            borderRadius: 4,
+                            padding: 'var(--space-3) var(--space-4)',
+                            borderRadius: 'var(--radius-1)',
                             background: 'rgba(15, 23, 42, 0.9)',
                             border: '1px solid rgba(248, 113, 113, 0.65)',
                             color: '#fecaca',
-                            fontSize: 12,
+                            fontSize: 'var(--text-2)',
                         }}>
                             {errorMessage}
                         </div>

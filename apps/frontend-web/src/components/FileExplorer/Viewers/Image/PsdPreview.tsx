@@ -366,7 +366,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', overflow: 'hidden' }}>
+            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}
@@ -377,9 +377,9 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     }}
                 />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                 <RefreshCw size={18} className="animate-spin" style={{ color: 'var(--accent-primary)' }} />
-                <span style={{ fontSize: '14px', fontWeight: 500, letterSpacing: '0.05em' }}>
+                <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.05em' }}>
                     {t('preview.loadingPreview')} ({loadProgress}%)
                 </span>
             </div>
@@ -427,18 +427,18 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     left: '50%',
                     transform: 'translateX(-50%)',
                     display: 'flex',
-                    gap: '8px',
-                    padding: '8px',
-                    borderRadius: '12px',
+                    gap: 'var(--space-4)',
+                    padding: 'var(--space-4)',
+                    borderRadius: 'var(--radius-3)',
                     background: 'rgba(0,0,0,0.6)',
                     backdropFilter: 'blur(8px)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     zIndex: 10
                 }}>
-                    <button onClick={() => handleZoomAction(1.2)} className="glass-button" style={{ padding: '8px' }}><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} className="glass-button" style={{ padding: '8px' }}><ZoomOut size={18} /></button>
-                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="glass-button" style={{ padding: '8px', fontSize: '12px' }}>1:1</button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '12px', display: 'flex', alignItems: 'center', padding: '0 8px', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
+                    <button onClick={() => handleZoomAction(1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
+                    <button onClick={() => handleZoomAction(1 / 1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
+                    <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="glass-button" style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)' }}>1:1</button>
+                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
                         {filename}
                     </span>
                 </div>
@@ -454,7 +454,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                 zIndex: 20
             }}>
                 <div style={{
-                    padding: '20px 24px',
+                    padding: 'var(--space-7) var(--space-8)',
                     borderBottom: '1px solid rgba(255,255,255,0.05)',
                     display: 'flex',
                     alignItems: 'center',
@@ -462,9 +462,9 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     background: 'rgba(255,255,255,0.02)',
                     position: 'relative'
                 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                         <Layers size={18} style={{ color: 'var(--accent-primary)' }} />
-                        <span style={{ fontWeight: 700, letterSpacing: '0.05em', fontSize: '14px', textTransform: 'uppercase' }}>{t('preview.layers')}</span>
+                        <span style={{ fontWeight: 'var(--weight-bold)', letterSpacing: '0.05em', fontSize: 'var(--text-3)', textTransform: 'uppercase' }}>{t('preview.layers')}</span>
                     </div>
 
                     <div
@@ -494,21 +494,21 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                                     top: '50%',
                                     transform: 'translateY(-50%)',
                                     width: '240px',
-                                    padding: '12px',
+                                    padding: 'var(--space-5)',
                                     background: 'rgba(20, 20, 25, 0.95)',
                                     backdropFilter: 'blur(12px)',
                                     border: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderRadius: '8px',
+                                    borderRadius: 'var(--radius-2)',
                                     boxShadow: '0 10px 25px rgba(0,0,0,0.4)',
                                     zIndex: 100,
                                     pointerEvents: 'none',
                                     textAlign: 'left'
                                 }}
                             >
-                                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                <div style={{ fontSize: 'var(--text-2)', color: 'rgba(255,255,255,0.5)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     {t('preview.psdToolCompliant')}
                                 </div>
-                                <div style={{ fontSize: '12px', color: 'var(--text-primary)', lineHeight: 1.5, whiteSpace: 'pre-line' }}>
+                                <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-primary)', lineHeight: 'var(--leading-normal)', whiteSpace: 'pre-line' }}>
                                     {t('preview.psdToolCompliantDescription')}
                                 </div>
                                 <div style={{
@@ -527,7 +527,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     </AnimatePresence>
                 </div>
 
-                <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
+                <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-5)' }}>
                     <LayerTree
                         nodes={layerTree}
                         expandedNodes={expandedNodes}
@@ -541,6 +541,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                             return {
                                 label,
                                 badge: node.clipping ? '(clipping)' : null,
+                                // off-scale: LayerTreeNameMeta.fontWeight is a typed number in a data structure, not a style object.
                                 fontWeight: psdToolCompliant && node.isRadio ? 600 : 400,
                                 fontStyle: node.clipping ? 'italic' : 'normal',
                             };
@@ -552,7 +553,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     />
                 </div>
 
-                <div style={{ padding: '20px', borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.2)' }}>
+                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.2)' }}>
                     <button
                         onClick={() => {
                             const link = document.createElement('a');

@@ -96,13 +96,13 @@ export const CadPreview: React.FC<CadPreviewProps> = ({ value, filename }) => {
             )}
             <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-            <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', gap: '8px', zIndex: 5 }}>
-                <div style={{ background: '#252526', border: '1px solid #333', padding: '6px 12px', borderRadius: '4px', fontSize: '12px', color: '#ccc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', gap: 'var(--space-4)', zIndex: 5 }}>
+                <div style={{ background: '#252526', border: '1px solid #333', padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-1)', fontSize: 'var(--text-2)', color: '#ccc', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <Compass size={14} /> {t('preview.specialized.cadView')}: {filename}
                 </div>
             </div>
 
-            <div style={{ position: 'absolute', bottom: '16px', left: '16px', fontSize: '10px', color: '#666', maxWidth: '200px' }}>
+            <div style={{ position: 'absolute', bottom: '16px', left: '16px', fontSize: 'var(--text-1)', color: '#666', maxWidth: '200px' }}>
                 {t('preview.specialized.cadNote')}
             </div>
         </div>

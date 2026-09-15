@@ -81,7 +81,7 @@ const PhotoRuleCheckbox: React.FC<{
           width: '22px',
           height: '22px',
           flexShrink: 0,
-          borderRadius: '4px',
+          borderRadius: 'var(--radius-1)',
           border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
           background: selected ? activeBackground : 'rgba(255,255,255,0.04)',
           color: selected ? activeColor : 'transparent',
@@ -348,29 +348,29 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
   const rootAclSection = user?.is_admin ? (
     <div style={{
-      marginTop: '20px',
+      marginTop: 'var(--space-7)',
       borderTop: '1px solid var(--border-color)',
-      paddingTop: '16px',
+      paddingTop: 'var(--space-6)',
       display: 'flex',
       flexDirection: isMobile ? 'column' : 'row',
       alignItems: isMobile ? 'stretch' : 'center',
       justifyContent: 'space-between',
-      gap: '16px'
+      gap: 'var(--space-6)'
     }}>
       <div>
-        <div style={{ fontWeight: 600 }}>{t('settings.root_acl_title', 'Root ACL (/)')}</div>
-        <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc', 'Manage ACL entries for the root directory.')}</div>
+        <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.root_acl_title', 'Root ACL (/)')}</div>
+        <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.root_acl_desc', 'Manage ACL entries for the root directory.')}</div>
       </div>
       <div style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '8px',
+        gap: 'var(--space-4)',
         alignItems: isMobile ? 'stretch' : 'flex-end'
       }}>
         <button onClick={openRootAclEditor} disabled={rootAclLoading} className="ui-secondary-action" style={{ width: isMobile ? '100%' : 'auto' }}>
           {rootAclLoading ? t('common.loading', 'Loading...') : t('settings.edit_root_acl', 'Edit Root ACL')}
         </button>
-        {isPhysicalRoot && <div style={{ fontSize: '12px', color: 'var(--accent-primary)', textAlign: isMobile ? 'left' : 'right', maxWidth: isMobile ? 'none' : '200px' }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
+        {isPhysicalRoot && <div style={{ fontSize: 'var(--text-2)', color: 'var(--accent-primary)', textAlign: isMobile ? 'left' : 'right', maxWidth: isMobile ? 'none' : '200px' }}>{t('settings.physical_root_notice', 'This storage uses OS permissions. DB ACL is disabled.')}</div>}
       </div>
     </div>
   ) : null;
@@ -380,31 +380,31 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
 
   return (
     <div style={{ maxWidth: '100%', margin: 0, width: '100%', height: '100%', minHeight: 0, overflowX: 'hidden', overflowY: 'auto', flex: 1 }}>
-      <div style={{ marginBottom: stackGap, display: 'flex', alignItems: 'center', gap: '16px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+      <div style={{ marginBottom: stackGap, display: 'flex', alignItems: 'center', gap: 'var(--space-6)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexShrink: 0 }}>
           {onMenuClick && (
-            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: '8px', border: 'none', color: 'var(--text-primary)', borderRadius: '12px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={onMenuClick} className="mobile-only-flex glass" style={{ padding: 'var(--space-4)', border: 'none', color: 'var(--text-primary)', borderRadius: 'var(--radius-3)', cursor: 'pointer', alignItems: 'center', justifyContent: 'center' }}>
               <Menu size={20} />
             </button>
           )}
           {onNavigate && !isMobile && (
-            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: '8px', borderRadius: '12px', border: '1px solid var(--border-color)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button onClick={() => onNavigate('explorer')} className="glass" style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', background: 'var(--surface-hover)', cursor: 'pointer', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <ArrowLeft size={20} />
             </button>
           )}
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <h2 style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: 600, marginBottom: '4px' }}>{t('sidebar.menu.settings')}</h2>
+          <h2 style={{ fontSize: 'var(--text-page-title)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-2)' }}>{t('sidebar.menu.settings')}</h2>
           <p style={{ color: 'var(--text-muted)' }}>{t('settings.description', 'Manage individual and system configuration.')}</p>
         </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: stackGap }}>
-        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
-          <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Palette size={20} /> {t('settings.appearance.title', 'Appearance')}
           </h3>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '16px' }}>
+          <p style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-6)' }}>
             {t('settings.appearance.desc', 'Choose the app theme. "System" follows your OS appearance setting.')}
           </p>
           <div className="ui-tab-group is-stretch" role="radiogroup" aria-label={t('settings.appearance.title', 'Appearance')}>
@@ -426,33 +426,33 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             })}
           </div>
           {preference === 'system' && (
-            <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
+            <div style={{ marginTop: 'var(--space-4)', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>
               {t('settings.appearance.systemResolved', 'Currently following your system: {{theme}}', {
                 theme: t(`settings.appearance.${theme}`, THEME_FALLBACK_LABELS[theme]),
               })}
             </div>
           )}
-          <div style={{ marginTop: '16px', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+          <div style={{ marginTop: 'var(--space-6)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', lineHeight: 'var(--leading-normal)' }}>
             {t('settings.appearance.viewerNote', 'File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground.')}
           </div>
         </section>
 
-        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
-          <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Languages size={20} /> {t('settings.personal_lang', 'Personal Language')}
           </h3>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
-            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: '8px 20px', borderRadius: '12px', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
-            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: '8px 20px', borderRadius: '12px', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
+          <div style={{ display: 'flex', gap: 'var(--space-5)', flexWrap: isMobile ? 'wrap' : 'nowrap' }}>
+            <button onClick={() => handleLanguageChange('ja')} className="glass" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'ja' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'ja' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.ja')}</button>
+            <button onClick={() => handleLanguageChange('en')} className="glass" style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-3)', border: personalLang === 'en' ? '2px solid var(--accent-primary)' : '1px solid var(--border-color)', cursor: 'pointer', background: personalLang === 'en' ? 'var(--accent-soft)' : 'transparent', color: 'var(--text-primary)', flex: isMobile ? '1 1 calc(50% - 6px)' : '0 0 auto' }}>{t('settings.languageOptions.en')}</button>
           </div>
-          <div style={{ marginTop: '24px', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between', gap: '12px', flexDirection: isMobile ? 'column' : 'row' }}>
+          <div style={{ marginTop: 'var(--space-8)', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between', gap: 'var(--space-5)', flexDirection: isMobile ? 'column' : 'row' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>{t('settings.show_hidden', 'Show Hidden Files')}</div>
-              <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc', 'Show files and folders starting with a dot.')}</div>
+              <div style={{ fontWeight: 'var(--weight-semibold)' }}>{t('settings.show_hidden', 'Show Hidden Files')}</div>
+              <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.show_hidden_desc', 'Show files and folders starting with a dot.')}</div>
             </div>
             <label className="switch"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /><span className="slider round"></span></label>
           </div>
-          <div style={{ marginTop: '16px', display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
+          <div style={{ marginTop: 'var(--space-6)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-4)', justifyContent: isMobile ? 'stretch' : 'flex-start' }}>
             {config.photo_explorer_enabled && (
               <button
                 type="button"
@@ -480,35 +480,35 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           className="glass"
           style={{
             padding: cardPadding,
-            borderRadius: '16px',
+            borderRadius: 'var(--radius-4)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexDirection: isMobile ? 'column' : 'row' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                 <Link2 size={20} /> {t('settings.webdav.title', 'WebDAV / DAV')}
               </h3>
-              <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
+              <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
                 {t('settings.webdav.description', 'Use the same account as the web frontend in any DAV-compatible app to sync and edit files.')}
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: 'var(--space-5)' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '12px', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
+              <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                 {t('settings.webdav.url_label', 'URL')}
               </div>
               <div
                 style={{
-                  padding: '12px',
-                  borderRadius: '12px',
+                  padding: 'var(--space-5)',
+                  borderRadius: 'var(--radius-3)',
                   border: '1px solid var(--border-color)',
                   background: 'var(--surface-hover)',
                   color: 'var(--text-primary)',
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '14px',
-                  lineHeight: 1.5,
+                  fontSize: 'var(--text-3)',
+                  lineHeight: 'var(--leading-normal)',
                   wordBreak: 'break-all',
                   userSelect: 'all',
                 }}
@@ -529,13 +529,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
         </section>
 
         {smbStatus?.enabled && (
-          <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', marginBottom: '16px', flexDirection: isMobile ? 'column' : 'row' }}>
+          <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-6)', marginBottom: 'var(--space-6)', flexDirection: isMobile ? 'column' : 'row' }}>
               <div style={{ minWidth: 0 }}>
-                <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                   <HardDrive size={20} /> {t('settings.smb.title', 'SMB / ネットワーク共有')}
                 </h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0, lineHeight: 1.5 }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', margin: 0, lineHeight: 'var(--leading-normal)' }}>
                   {smbStatus.provisioned
                     ? t('settings.smb.description_ready', 'Webフロントと同じユーザー名・パスワードでSMB共有にアクセスできます。Authentikでパスワードを変更した場合は再同期してください。')
                     : t('settings.smb.description', 'ログインパスワードを一度確認すると、同じユーザー名・パスワードでSMB共有にアクセスできるようになります。')}
@@ -543,21 +543,21 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: '12px' }}>
+            <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'flex-end', gap: 'var(--space-5)' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: '12px', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                <div style={{ fontSize: 'var(--text-2)', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
                   {t('settings.smb.address_label', '共有パス')}
                 </div>
                 <div
                   style={{
-                    padding: '12px',
-                    borderRadius: '12px',
+                    padding: 'var(--space-5)',
+                    borderRadius: 'var(--radius-3)',
                     border: '1px solid var(--border-color)',
                     background: 'var(--surface-hover)',
                     color: 'var(--text-primary)',
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                    fontSize: '14px',
-                    lineHeight: 1.5,
+                    fontSize: 'var(--text-3)',
+                    lineHeight: 'var(--leading-normal)',
                     wordBreak: 'break-all',
                     userSelect: 'all',
                   }}
@@ -589,29 +589,29 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           </section>
         )}
 
-        <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
-          <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
+          <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
             <Wifi size={20} /> {t('settings.network_status', 'Network Status')}
           </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div style={{ display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', flexDirection: isMobile ? 'column' : 'row', gap: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+            <div style={{ display: 'flex', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between', flexDirection: isMobile ? 'column' : 'row', gap: 'var(--space-5)' }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '4px' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
-                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
+                <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>{t('settings.download_speed', 'Measured Download Speed')}</div>
+                <div style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{networkSpeed !== null ? `${networkSpeed} Mbps` : t('common.testing', 'Testing...')}</div>
               </div>
-              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: '8px 16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
+              <button onClick={async () => { setTestingSpeed(true); await runSpeedTest(); setTestingSpeed(false); }} disabled={testingSpeed} className="glass" style={{ padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', cursor: 'pointer', background: 'var(--surface-hover)', color: 'var(--text-primary)', opacity: testingSpeed ? 0.5 : 1, width: isMobile ? '100%' : 'auto' }}>
                 <RefreshCw size={16} className={testingSpeed ? 'animate-spin' : ''} />
                 {testingSpeed ? t('common.testing', 'Testing...') : t('settings.retest', 'Test again')}
               </button>
             </div>
-            <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{t('settings.save_data', 'Data Saver (Save-Data)')}: {saveData === null ? t('common.unknown', 'Unknown') : saveData ? t('common.enabled', 'Enabled') : t('common.disabled', 'Disabled')}</div>
-            <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{t('settings.effective_type', 'Effective Type')}: {effectiveType ?? t('common.unknown', 'Unknown')}</div>
-            <div style={{ fontSize: '14px', color: 'var(--text-muted)' }}>{t('settings.connection_type', 'Connection Type')}: {connectionType ?? t('common.unknown', 'Unknown')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.save_data', 'Data Saver (Save-Data)')}: {saveData === null ? t('common.unknown', 'Unknown') : saveData ? t('common.enabled', 'Enabled') : t('common.disabled', 'Disabled')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.effective_type', 'Effective Type')}: {effectiveType ?? t('common.unknown', 'Unknown')}</div>
+            <div style={{ fontSize: 'var(--text-3)', color: 'var(--text-muted)' }}>{t('settings.connection_type', 'Connection Type')}: {connectionType ?? t('common.unknown', 'Unknown')}</div>
           </div>
         </section>
 
         {user?.is_admin && (
-          <section className="glass" style={{ padding: cardPadding, borderRadius: '16px' }}>
+          <section className="glass" style={{ padding: cardPadding, borderRadius: 'var(--radius-4)' }}>
             <UnifiedConfigForm
               mode="runtime"
               config={config as UnifiedConfig}
@@ -624,7 +624,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             />
 
             {status?.type === 'success' && (
-              <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: 'var(--success)' }}>
+              <div style={{ marginTop: 'var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', color: 'var(--success)' }}>
                 <CheckCircle size={16} />
                 {status.message}
               </div>
@@ -638,7 +638,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       {photoSettingsOpen && (
         <div
           className="modal-backdrop modal-backdrop--center"
-          style={{ padding: isMobile ? '12px' : '24px' }}
+          style={{ padding: 'var(--pad-section)' }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setPhotoSettingsOpen(false);
           }}
@@ -651,7 +651,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
             style={{
               width: 'min(920px, 100%)',
               maxHeight: 'min(760px, calc(var(--app-viewport-height) - 32px))',
-              borderRadius: '8px',
+              borderRadius: 'var(--radius-2)',
             }}
           >
             <div
@@ -660,13 +660,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: '12px',
-                padding: '0 12px',
+                gap: 'var(--space-5)',
+                padding: '0 var(--space-5)',
                 borderBottom: '1px solid var(--border-color)',
                 background: 'var(--surface-hover)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, fontWeight: 700 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0, fontWeight: 'var(--weight-bold)' }}>
                 <SlidersHorizontal size={18} />
                 <span className="ui-text-ellipsis" >
                   {t('settings.photo_index.title', 'Image settings')}
@@ -683,16 +683,16 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               </button>
             </div>
 
-            <div style={{ padding: isMobile ? '12px' : '16px', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ padding: 'var(--pad-card)', overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
               {photoSettingsLoading ? (
-                <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', color: 'var(--text-muted)' }}>
+                <div style={{ minHeight: '260px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)' }}>
                   <Loader2 size={18} className="animate-spin" />
                   {t('common.loading', 'Loading...')}
                 </div>
               ) : photoSettings ? (
                 <>
-                  <section style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '8px', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: '6px', padding: '4px', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--surface-color)' }}>
+                  <section style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 'var(--space-4)', alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'inline-grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', padding: 'var(--space-2)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', background: 'var(--surface-color)' }}>
                       {(['blacklist', 'whitelist'] as PhotoIndexMode[]).map((mode) => (
                         <button
                           key={mode}
@@ -722,23 +722,23 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                   </section>
 
                   <section>
-                    <h4 style={{ margin: '0 0 8px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                       <FileType size={16} /> {t('settings.photo_index.extensions', '拡張子')}
                     </h4>
                     {photoSettings.extensions.length > 0 ? (
-                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(150px, 1fr))', gap: 'var(--space-4)' }}>
                         {photoSettings.extensions.map((item) => (
                           <label
                             key={item.extension}
                             className="glass"
                             style={{
                               minHeight: '42px',
-                              borderRadius: '8px',
+                              borderRadius: 'var(--radius-2)',
                               border: '1px solid var(--border-color)',
-                              padding: '8px',
+                              padding: 'var(--space-4)',
                               display: 'flex',
                               alignItems: 'center',
-                              gap: '8px',
+                              gap: 'var(--space-4)',
                               cursor: 'pointer',
                             }}
                           >
@@ -747,21 +747,21 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                               enabled={item.enabled}
                               onEnabledChange={(enabled) => togglePhotoExtension(item.extension, enabled)}
                             />
-                            <span style={{ fontWeight: 700 }}>.{item.extension}</span>
-                            <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{item.asset_count}</span>
+                            <span style={{ fontWeight: 'var(--weight-bold)' }}>.{item.extension}</span>
+                            <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{item.asset_count}</span>
                           </label>
                         ))}
                       </div>
                     ) : (
-                      <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>{t('settings.photo_index.no_extensions', '拡張子がありません')}</div>
+                      <div style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>{t('settings.photo_index.no_extensions', '拡張子がありません')}</div>
                     )}
                   </section>
 
                   <section>
-                    <h4 style={{ margin: '0 0 8px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <h4 style={{ margin: '0 0 var(--space-4)', fontSize: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                       <FolderTree size={16} /> {t('settings.photo_index.directories', 'ディレクトリ')}
                     </h4>
-                    <div style={{ maxHeight: isMobile ? '300px' : '360px', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+                    <div style={{ maxHeight: isMobile ? '300px' : '360px', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)' }}>
                       {photoSettings.directories.map((dir) => (
                         <label
                           key={dir.path}
@@ -769,8 +769,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                             minHeight: '34px',
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '8px',
-                            padding: '6px 8px',
+                            gap: 'var(--space-4)',
+                            padding: 'var(--space-3) var(--space-4)',
                             paddingLeft: `${10 + dir.depth * 18}px`,
                             borderBottom: '1px solid var(--border-color)',
                             cursor: 'pointer',
@@ -786,11 +786,11 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
                           <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
                             {dir.path === '/' ? '/' : dir.name}
                           </span>
-                          <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)' }}>{dir.asset_count}</span>
+                          <span style={{ marginLeft: 'auto', fontSize: 'var(--text-2)', color: 'var(--text-muted)' }}>{dir.asset_count}</span>
                         </label>
                       ))}
                       {photoSettings.directories.length === 0 && (
-                        <div style={{ padding: '16px', color: 'var(--text-muted)', fontSize: '14px' }}>
+                        <div style={{ padding: 'var(--space-6)', color: 'var(--text-muted)', fontSize: 'var(--text-3)' }}>
                           {t('settings.photo_index.no_directories', '画像のあるディレクトリがありません')}
                         </div>
                       )}
@@ -800,13 +800,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
               ) : null}
 
               {photoSettingsError && (
-                <div style={{ padding: '8px 12px', borderRadius: '8px', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
+                <div style={{ padding: 'var(--space-4) var(--space-5)', borderRadius: 'var(--radius-2)', color: 'var(--danger)', background: 'var(--danger-soft)', border: '1px solid var(--danger-border)' }}>
                   {photoSettingsError}
                 </div>
               )}
             </div>
 
-            <div style={{ padding: '12px', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: '8px', background: 'var(--surface-color)' }}>
+            <div style={{ padding: 'var(--space-5)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-4)', background: 'var(--surface-color)' }}>
               <button
                 type="button"
                 onClick={() => setPhotoSettingsOpen(false)}
@@ -857,7 +857,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       />
 
       {status?.type === 'error' && !user?.is_admin && (
-        <div style={{ marginTop: '24px', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--danger)' }}>
+        <div style={{ marginTop: 'var(--space-8)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--danger)' }}>
           <AlertCircle size={16} />
           {status.message}
         </div>

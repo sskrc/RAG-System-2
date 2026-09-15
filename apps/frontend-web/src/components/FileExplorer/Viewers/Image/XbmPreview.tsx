@@ -218,16 +218,16 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                     left: '50%',
                     transform: 'translateX(-50%)',
                     display: 'flex',
-                    gap: '8px',
-                    padding: '8px',
-                    borderRadius: '12px',
+                    gap: 'var(--space-4)',
+                    padding: 'var(--space-4)',
+                    borderRadius: 'var(--radius-3)',
                     background: 'rgba(0,0,0,0.6)',
                     backdropFilter: 'blur(8px)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     zIndex: 10
                 }}>
-                    <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><ZoomIn size={18} /></button>
-                    <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><ZoomOut size={18} /></button>
+                    <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
+                    <button onClick={() => handleZoomAction(1 / 1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
                     <button
                         onClick={() => setWhiteBg(v => !v)}
                         style={{
@@ -235,10 +235,10 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                             border: 'none',
                             color: '#fff',
                             cursor: 'pointer',
-                            padding: '8px',
-                            borderRadius: '4px',
-                            fontSize: '12px',
-                            fontWeight: 600
+                            padding: 'var(--space-4)',
+                            borderRadius: 'var(--radius-1)',
+                            fontSize: 'var(--text-2)',
+                            fontWeight: 'var(--weight-semibold)'
                         }}
                         title={whiteBg ? 'Use checker background' : 'Use white background'}
                     >
@@ -251,8 +251,8 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                             const scale = computeAutoZoom(cw, ch, dimensions.width, dimensions.height);
                             setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
                         }
-                    }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: '8px' }}><Maximize2 size={18} /></button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '12px', display: 'flex', alignItems: 'center', padding: '0 8px', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
+                    }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><Maximize2 size={18} /></button>
+                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
                         {dimensions.width} x {dimensions.height}
                     </span>
                 </div>

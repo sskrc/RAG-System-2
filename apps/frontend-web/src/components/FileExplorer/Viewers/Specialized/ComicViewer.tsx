@@ -175,7 +175,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#111' }}>
             {!compact && (
-                <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 12px', gap: '8px', color: '#ccc', fontSize: '14px' }}>
+                <div style={{ height: '40px', flexShrink: 0, borderBottom: '1px solid #333', background: '#252526', display: 'flex', alignItems: 'center', padding: '0 var(--space-5)', gap: 'var(--space-4)', color: '#ccc', fontSize: 'var(--text-3)' }}>
                     <BookOpen size={16} />
                     <span className="ui-text-ellipsis" style={{ maxWidth: '30%' }}>{filename}</span>
                     <span style={{ color: 'var(--text-muted)' }}>
@@ -185,14 +185,14 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                     <button
                         onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
                         title={t('preview.comic.toggleSpread', '見開き切替')}
-                        style={{ background: 'transparent', border: 'none', color: layout === 'spread' ? 'var(--accent-primary)' : '#ccc', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        style={{ background: 'transparent', border: 'none', color: layout === 'spread' ? 'var(--accent-primary)' : '#ccc', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
                     >
                         {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
                     </button>
                     <button
                         onClick={() => setRightToLeft(v => !v)}
                         title={t('preview.comic.readingDirection', '読む方向 (右→左 / 左→右)')}
-                        style={{ background: 'transparent', border: 'none', color: '#ccc', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                        style={{ background: 'transparent', border: 'none', color: '#ccc', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)' }}
                     >
                         {rightToLeft ? '←' : '→'}
                     </button>
@@ -208,7 +208,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
             <div style={{ flex: 1, position: 'relative', overflow: 'hidden', minHeight: 0 }}>
                 {showThumbnails && !compact ? (
-                    <div style={{ height: '100%', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '8px', padding: '12px' }}>
+                    <div style={{ height: '100%', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 'var(--space-4)', padding: 'var(--space-5)' }}>
                         {pages.map((name, i) => (
                             <ThumbnailCell
                                 key={name}
@@ -254,7 +254,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                             ))}
                         </div>
                         {!compact && pages.length > 1 && (
-                            <div style={{ position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(0,0,0,0.6)', borderRadius: '16px', padding: '4px 12px', zIndex: 3 }}>
+                            <div style={{ position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)', background: 'rgba(0,0,0,0.6)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', zIndex: 3 }}>
                                 <button onClick={rightToLeft ? goForward : goBack} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex' }}>
                                     <ChevronLeft size={18} />
                                 </button>
@@ -307,7 +307,7 @@ const ThumbnailCell: React.FC<{
             ref={ref}
             onClick={onClick}
             style={{
-                cursor: 'pointer', borderRadius: '4px', overflow: 'hidden', aspectRatio: '3/4',
+                cursor: 'pointer', borderRadius: 'var(--radius-1)', overflow: 'hidden', aspectRatio: '3/4',
                 border: active ? '2px solid var(--accent-primary)' : '1px solid rgba(255,255,255,0.1)',
                 background: '#1a1a1a', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
             }}
@@ -317,7 +317,7 @@ const ThumbnailCell: React.FC<{
             ) : (
                 <Loader2 size={16} className="animate-spin" style={{ color: 'var(--text-muted)' }} />
             )}
-            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: '12px', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', padding: '0 4px' }}>
+            <span style={{ position: 'absolute', bottom: '2px', right: '4px', fontSize: 'var(--text-2)', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: 'var(--radius-1)', padding: '0 var(--space-2)' }}>
                 {index + 1}
             </span>
         </div>

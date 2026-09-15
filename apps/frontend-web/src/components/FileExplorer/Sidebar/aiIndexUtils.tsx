@@ -46,8 +46,8 @@ export const UNIT_THEMES: Record<string, UnitTheme> = {
 export const FIELD_MONO_STYLE: React.CSSProperties = {
     whiteSpace: 'pre-wrap',
     fontFamily: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace',
-    fontSize: '12px',
-    lineHeight: 1.5,
+    fontSize: 'var(--text-2)',
+    lineHeight: 'var(--leading-normal)',
     color: 'var(--text-primary)',
 };
 

@@ -112,8 +112,8 @@ const EdaSchematicPreview: React.FC<EdaSchematicPreviewProps> = (props) => {
                 </div>
                 {!verdict.binary && (
                     <pre style={{
-                        flex: 1, margin: 0, padding: '12px 16px', overflow: 'auto',
-                        fontFamily: 'var(--font-mono)', fontSize: '12px', lineHeight: 1.5, color: TEXT_DIM, whiteSpace: 'pre',
+                        flex: 1, margin: 0, padding: 'var(--space-5) var(--space-6)', overflow: 'auto',
+                        fontFamily: 'var(--font-mono)', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)', color: TEXT_DIM, whiteSpace: 'pre',
                     }}>{verdict.text}</pre>
                 )}
             </div>
