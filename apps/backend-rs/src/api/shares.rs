@@ -1166,24 +1166,151 @@ fn resolve_shared_inode_by_uuid(
     Err((StatusCode::NOT_FOUND, "File not found".to_string()))
 }
 
-fn resolve_public_share_inode(
-    state: &Arc<ApiState>,
-    root_inode: Arc<crate::common::inode::Inode>,
-    uid: u32,
-    query_uuid: Option<&String>,
-    query_path: Option<&String>,
-) -> Result<Arc<crate::common::inode::Inode>, (StatusCode, String)> {
-    if let Some(uuid) = query_uuid.filter(|uuid| !uuid.trim().is_empty()) {
-        resolve_shared_inode_by_uuid(state, root_inode, uuid, uid)
-    } else {
-        resolve_shared_inode(
-            state,
-            root_inode,
-            query_path.filter(|path| !path.trim().is_empty()),
-            uid,
+/// Everything that can act as a share's owner.
+///
+/// A public-share endpoint runs unauthenticated but calls internal handlers as
+/// the share's *creator*, so the entire permission boundary is "was the target
+/// checked against the share's scope first". Each handler used to synthesise
+/// the owner's headers itself after its own preamble, and one handler
+/// forgetting a check would have let a share visitor reach the creator's whole
+/// tree (remaining.md W-15).
+///
+/// Those headers now exist only inside [`ScopedShare`], whose fields are
+/// private to this module: the parent module cannot build one, and every
+/// function here that hands one out performs the check its name describes.
+/// Forgetting the check is a compile error rather than a silent hole.
+mod share_scope {
+    use super::{ApiState, PhotoAsset, SharePhotoScope};
+    use axum::http::{HeaderMap, StatusCode};
+    use std::sync::Arc;
+
+    type Inode = Arc<crate::common::inode::Inode>;
+    type Failure = (StatusCode, String);
+
+    /// Proof that a public-share request was narrowed to something the share
+    /// covers, and the only source of owner-impersonating headers.
+    pub(super) struct ScopedShare {
+        owner_uid: u32,
+        owner_headers: HeaderMap,
+    }
+
+    impl ScopedShare {
+        /// Private on purpose: the checked constructors below are the only
+        /// callers, which is what makes holding a `ScopedShare` mean something.
+        fn mint(visitor_headers: &HeaderMap, owner_uid: u32) -> Self {
+            let mut owner_headers = HeaderMap::new();
+            if let Ok(uid_header) = axum::http::HeaderValue::from_str(&owner_uid.to_string()) {
+                owner_headers.insert("X-User-ID", uid_header);
+            }
+            // `Range` is the visitor's own and is the only header carried
+            // across; nothing else from an unauthenticated request is trusted.
+            if let Some(range) = visitor_headers.get("Range") {
+                owner_headers.insert("Range", range.clone());
+            }
+            Self {
+                owner_uid,
+                owner_headers,
+            }
+        }
+
+        /// The share's creator: public callers act with that user's visibility.
+        pub(super) fn owner_uid(&self) -> u32 {
+            self.owner_uid
+        }
+
+        /// Headers for calling an internal handler on the owner's behalf.
+        pub(super) fn owner_headers(self) -> HeaderMap {
+            self.owner_headers
+        }
+    }
+
+    /// Resolve `uuid` / `path` to an inode that actually lives under the
+    /// share's root — the check every file-tree endpoint depends on.
+    pub(super) fn resolve_inode(
+        state: &Arc<ApiState>,
+        visitor_headers: &HeaderMap,
+        root_inode: Inode,
+        owner_uid: u32,
+        query_uuid: Option<&String>,
+        query_path: Option<&String>,
+    ) -> Result<(Inode, ScopedShare), Failure> {
+        let inode = if let Some(uuid) = query_uuid.filter(|uuid| !uuid.trim().is_empty()) {
+            super::resolve_shared_inode_by_uuid(state, root_inode, uuid, owner_uid)?
+        } else {
+            super::resolve_shared_inode(
+                state,
+                root_inode,
+                query_path.filter(|path| !path.trim().is_empty()),
+                owner_uid,
+            )?
+        };
+        Ok((inode, ScopedShare::mint(visitor_headers, owner_uid)))
+    }
+
+    /// Whether the share's scope covers `asset` and its owner can see it.
+    /// Exposed as a plain predicate for the listing filters; the endpoints that
+    /// go on to call an internal handler use [`scope_photo_asset`] instead, so
+    /// that both answers come from this one implementation.
+    pub(super) fn photo_asset_visible_for_share(
+        state: &ApiState,
+        root: &SharePhotoScope,
+        asset: &PhotoAsset,
+        uid: u32,
+    ) -> bool {
+        if !root.contains(asset) {
+            return false;
+        }
+        let inode = match state.metadata.get_inode(asset.ino) {
+            Ok(Some(inode)) => inode,
+            _ => return false,
+        };
+        crate::api::util::check_visible(state, &inode, uid)
+            && state
+                .photo_store
+                .asset_index_visible_for_user(uid, asset)
+                .unwrap_or(true)
+    }
+
+    /// [`photo_asset_visible_for_share`], as the permission to act for the
+    /// owner on that one asset.
+    pub(super) fn scope_photo_asset(
+        state: &ApiState,
+        visitor_headers: &HeaderMap,
+        root: &SharePhotoScope,
+        asset: &PhotoAsset,
+        owner_uid: u32,
+    ) -> Option<ScopedShare> {
+        photo_asset_visible_for_share(state, root, asset, owner_uid)
+            .then(|| ScopedShare::mint(visitor_headers, owner_uid))
+    }
+
+    /// The face behind a thumbnail request, resolved to one the share covers.
+    pub(super) fn scope_photo_face(
+        state: &ApiState,
+        visitor_headers: &HeaderMap,
+        root: &SharePhotoScope,
+        face_ref_id: i64,
+        owner_uid: u32,
+    ) -> Result<Option<(i64, ScopedShare)>, Failure> {
+        Ok(
+            super::resolve_public_photo_face_thumbnail_id(state, root, face_ref_id, owner_uid)?
+                .map(|face_id| (face_id, ScopedShare::mint(visitor_headers, owner_uid))),
         )
     }
+
+    /// The photo event stream is scoped by directory prefix rather than by one
+    /// asset, so the check is that the share is a directory share at all.
+    pub(super) fn scope_photo_directory(
+        visitor_headers: &HeaderMap,
+        root: &SharePhotoScope,
+        owner_uid: u32,
+    ) -> Option<(String, ScopedShare)> {
+        root.directory_path()
+            .map(|path| (path.to_string(), ScopedShare::mint(visitor_headers, owner_uid)))
+    }
 }
+
+use share_scope::{photo_asset_visible_for_share, ScopedShare};
 
 /// Which query key carries the path within the share for a given endpoint.
 ///
@@ -1209,11 +1336,8 @@ impl SharePathKey {
 /// and unexpired, the password cookie checked, and the requested `uuid`/`path`
 /// resolved to a file that actually lives under the shared root.
 ///
-/// `owner_headers` is the only sanctioned way to call an authenticated handler
-/// on behalf of the share owner. Keeping it inside the resolved target — rather
-/// than leaving each handler to remember `make_fake_user_headers` after its own
-/// five-step preamble — is the point: a forgotten call there would hand the
-/// internal handler the *visitor's* headers and drop the share's authorisation.
+/// `owner_headers` comes from a [`share_scope::ScopedShare`], so it can only
+/// exist for a target the share was checked to cover.
 pub(crate) struct PublicShareTarget {
     pub uuid: String,
     /// The share's creator: public callers act with that user's visibility.
@@ -1223,9 +1347,8 @@ pub(crate) struct PublicShareTarget {
 
 /// The single entry point for "resolve a public-share token + query to a file".
 ///
-/// Replaces the copy of `load_public_share` -> `resolve_public_share_inode` ->
-/// `file_uuid.ok_or` -> `make_fake_user_headers` that each delegating handler
-/// used to carry.
+/// Replaces the copy of `load_public_share` -> resolve -> `file_uuid.ok_or` ->
+/// owner headers that each delegating handler used to carry.
 pub(crate) fn resolve_public_share_target(
     state: &Arc<ApiState>,
     token: &str,
@@ -1234,8 +1357,9 @@ pub(crate) fn resolve_public_share_target(
     path_key: SharePathKey,
 ) -> Result<PublicShareTarget, (StatusCode, String)> {
     let (share, root_inode) = load_public_share(state, token, Some(headers))?;
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         state,
+        headers,
         root_inode,
         share.created_by,
         query.get("uuid"),
@@ -1247,20 +1371,9 @@ pub(crate) fn resolve_public_share_target(
     ))?;
     Ok(PublicShareTarget {
         uuid,
-        owner_uid: share.created_by,
-        owner_headers: make_fake_user_headers(headers, share.created_by),
+        owner_uid: scope.owner_uid(),
+        owner_headers: scope.owner_headers(),
     })
-}
-
-fn make_fake_user_headers(headers: &axum::http::HeaderMap, uid: u32) -> axum::http::HeaderMap {
-    let mut fake_headers = axum::http::HeaderMap::new();
-    if let Ok(uid_header) = axum::http::HeaderValue::from_str(&uid.to_string()) {
-        fake_headers.insert("X-User-ID", uid_header);
-    }
-    if let Some(range) = headers.get("Range") {
-        fake_headers.insert("Range", range.clone());
-    }
-    fake_headers
 }
 
 #[derive(Clone)]
@@ -1629,7 +1742,7 @@ fn ensure_share_writable_dir(
     headers: &axum::http::HeaderMap,
     uuid: Option<&String>,
     path: Option<&String>,
-) -> Result<(Share, Arc<crate::common::inode::Inode>), (StatusCode, String)> {
+) -> Result<(Share, Arc<crate::common::inode::Inode>, ScopedShare), (StatusCode, String)> {
     let (share, root_inode) = load_public_share(state, token, Some(headers))?;
     if !share.allow_write {
         return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
@@ -1640,7 +1753,8 @@ fn ensure_share_writable_dir(
             "Writable shares require a directory".to_string(),
         ));
     }
-    let inode = resolve_public_share_inode(state, root_inode, share.created_by, uuid, path)?;
+    let (inode, scope) =
+        share_scope::resolve_inode(state, headers, root_inode, share.created_by, uuid, path)?;
     if inode.kind != crate::common::inode::FileKind::Directory {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -1650,7 +1764,7 @@ fn ensure_share_writable_dir(
     if !crate::api::util::check_writable(state, &inode, share.created_by) {
         return Err((StatusCode::FORBIDDEN, "Write access denied".to_string()));
     }
-    Ok((share, inode))
+    Ok((share, inode, scope))
 }
 
 fn ensure_safe_child_name(name: &str) -> Result<(), (StatusCode, String)> {
@@ -1664,16 +1778,15 @@ pub async fn create_public_share_directory(
     Json(payload): Json<PublicCreateDirectoryRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     ensure_safe_child_name(&payload.name)?;
-    let (share, parent) = ensure_share_writable_dir(
+    let (_share, parent, scope) = ensure_share_writable_dir(
         &state,
         &token,
         &headers,
         payload.parent_uuid.as_ref(),
         payload.path.as_ref(),
     )?;
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(crate::api::files::create_directory(
-        fake_headers,
+        scope.owner_headers(),
         State(state),
         Json(crate::api::files::CreateDirectoryRequest {
             parent_id: parent.id,
@@ -1695,8 +1808,9 @@ pub async fn delete_public_share_path(
     if !share.allow_write {
         return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
     }
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         &state,
+        &headers,
         root_inode,
         share.created_by,
         query.get("uuid"),
@@ -1708,9 +1822,8 @@ pub async fn delete_public_share_path(
             "Cannot delete shared root".to_string(),
         ));
     }
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(
-        crate::api::files::delete_file(fake_headers, Path(inode.id), State(state))
+        crate::api::files::delete_file(scope.owner_headers(), Path(inode.id), State(state))
             .await
             .into_response(),
     )
@@ -1727,8 +1840,9 @@ pub async fn rename_public_share_path(
     if !share.allow_write {
         return Err((StatusCode::FORBIDDEN, "Share is read-only".to_string()));
     }
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         &state,
+        &headers,
         root_inode,
         share.created_by,
         payload.uuid.as_ref(),
@@ -1740,9 +1854,8 @@ pub async fn rename_public_share_path(
             "Cannot rename shared root".to_string(),
         ));
     }
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(crate::api::files::rename_file(
-        fake_headers,
+        scope.owner_headers(),
         Path(inode.id),
         State(state),
         Json(crate::api::files::RenameFileRequest {
@@ -1789,13 +1902,17 @@ pub async fn upload_public_share_file(
 
         let filename = field.file_name().unwrap_or("uploaded_file").to_string();
         ensure_safe_child_name(&filename)?;
-        let (share, parent) = ensure_share_writable_dir(
+        // This one imports the file itself instead of delegating to an
+        // internal handler, so it wants the owner's uid rather than headers —
+        // but it still has to come from the scope check.
+        let (_share, parent, scope) = ensure_share_writable_dir(
             &state,
             &token,
             &headers,
             target_uuid.as_ref(),
             target_path.as_ref(),
         )?;
+        let owner = scope.owner_uid();
 
         if let Err((status, message)) =
             crate::api::upload::delete_existing_if_needed(&state, &parent, &filename, overwrite)
@@ -1852,10 +1969,10 @@ pub async fn upload_public_share_file(
         let _ = tokio::io::AsyncWriteExt::flush(&mut out).await;
         drop(out);
 
-        let user_default_gid = crate::api::upload::resolve_user_default_gid(share.created_by);
+        let user_default_gid = crate::api::upload::resolve_user_default_gid(owner);
         let acl = crate::api::upload::inherited_acl(&parent);
         let (owner_uid, owner_gid) =
-            crate::api::upload::resolve_owner(&parent, share.created_by, user_default_gid);
+            crate::api::upload::resolve_owner(&parent, owner, user_default_gid);
         let rich_metadata =
             crate::common::metadata_extractor::extract_inode_rich_metadata(&temp_file, &filename).await;
         let new_inode = state
@@ -1880,7 +1997,7 @@ pub async fn upload_public_share_file(
         crate::api::upload::cleanup_temp_dir(&temp_dir).await;
         crate::api::upload::finalize_uploaded_file(
             &state,
-            share.created_by,
+            owner,
             owner_gid,
             &new_inode,
             parent.id,
@@ -2103,26 +2220,6 @@ fn public_photo_asset_response(
         share_path,
         asset,
     }
-}
-
-fn photo_asset_visible_for_share(
-    state: &ApiState,
-    root: &SharePhotoScope,
-    asset: &PhotoAsset,
-    uid: u32,
-) -> bool {
-    if !root.contains(asset) {
-        return false;
-    }
-    let inode = match state.metadata.get_inode(asset.ino) {
-        Ok(Some(inode)) => inode,
-        _ => return false,
-    };
-    crate::api::util::check_visible(state, &inode, uid)
-        && state
-            .photo_store
-            .asset_index_visible_for_user(uid, asset)
-            .unwrap_or(true)
 }
 
 fn list_share_photo_assets(
@@ -2694,12 +2791,13 @@ pub async fn preview_public_photo_asset(
         .get_asset(asset_id)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Photo asset not found".to_string()))?;
-    if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
+    let Some(scope) =
+        share_scope::scope_photo_asset(&state, &headers, &root, &asset, share.created_by)
+    else {
         return Err((StatusCode::NOT_FOUND, "Photo asset not found".to_string()));
-    }
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    };
     Ok(
-        crate::api::photos::preview_asset(fake_headers, Path(asset_id), State(state))
+        crate::api::photos::preview_asset(scope.owner_headers(), Path(asset_id), State(state))
             .await
             .into_response(),
     )
@@ -2716,12 +2814,13 @@ pub async fn high_quality_public_photo_asset(
         .get_asset(asset_id)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
         .ok_or((StatusCode::NOT_FOUND, "Photo asset not found".to_string()))?;
-    if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
+    let Some(scope) =
+        share_scope::scope_photo_asset(&state, &headers, &root, &asset, share.created_by)
+    else {
         return Err((StatusCode::NOT_FOUND, "Photo asset not found".to_string()));
-    }
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    };
     Ok(
-        crate::api::photos::high_quality_asset(fake_headers, Path(asset_id), State(state))
+        crate::api::photos::high_quality_asset(scope.owner_headers(), Path(asset_id), State(state))
             .await
             .into_response(),
     )
@@ -2733,17 +2832,18 @@ pub async fn get_public_photo_face_thumbnail(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let Some(resolved_face_id) =
-        resolve_public_photo_face_thumbnail_id(&state, &root, face_id, share.created_by)?
+    let Some((resolved_face_id, scope)) =
+        share_scope::scope_photo_face(&state, &headers, &root, face_id, share.created_by)?
     else {
         return Err((StatusCode::NOT_FOUND, "Face not found".to_string()));
     };
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
-    Ok(
-        crate::api::photos::get_face_thumbnail(fake_headers, Path(resolved_face_id), State(state))
-            .await
-            .into_response(),
+    Ok(crate::api::photos::get_face_thumbnail(
+        scope.owner_headers(),
+        Path(resolved_face_id),
+        State(state),
     )
+    .await
+    .into_response())
 }
 
 pub async fn list_public_photo_people(
@@ -2975,11 +3075,12 @@ pub async fn stream_public_photo_events(
     Query(mut query): Query<crate::api::photos::PhotoEventsQuery>,
 ) -> Result<axum::response::Response, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    if let Some(directory_path) = root.directory_path() {
-        query.dir_prefix = Some(directory_path.to_string());
-        let fake_headers = make_fake_user_headers(&headers, share.created_by);
+    if let Some((directory_path, scope)) =
+        share_scope::scope_photo_directory(&headers, &root, share.created_by)
+    {
+        query.dir_prefix = Some(directory_path);
         return Ok(crate::api::photos::stream_photo_events(
-            fake_headers,
+            scope.owner_headers(),
             State(state),
             Query(query),
         )
@@ -3082,8 +3183,9 @@ pub async fn get_public_share_content(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         &state,
+        &headers,
         root_inode,
         share.created_by,
         query.get("uuid"),
@@ -3143,9 +3245,8 @@ pub async fn get_public_share_content(
             StatusCode::INTERNAL_SERVER_ERROR,
             "File UUID missing".to_string(),
         ))?;
-        let fake_headers = make_fake_user_headers(&headers, share.created_by);
         Ok(
-            crate::api::files::get_file_content_impl(fake_headers, uuid, state)
+            crate::api::files::get_file_content_impl(scope.owner_headers(), uuid, state)
                 .await
                 .into_response(),
         )
@@ -3163,8 +3264,9 @@ pub async fn get_public_share_preview(
         .filter(|uuid| !uuid.trim().is_empty())
         .ok_or((StatusCode::BAD_REQUEST, "UUID is required".to_string()))?;
     let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         &state,
+        &headers,
         root_inode,
         share.created_by,
         Some(requested_uuid),
@@ -3207,9 +3309,8 @@ pub async fn get_public_share_preview(
             "Photo preview not available".to_string(),
         ))?;
 
-    let fake_headers = make_fake_user_headers(&headers, share.created_by);
     Ok(
-        crate::api::photos::preview_asset(fake_headers, Path(asset.id), State(state))
+        crate::api::photos::preview_asset(scope.owner_headers(), Path(asset.id), State(state))
             .await
             .into_response(),
     )
@@ -3222,8 +3323,9 @@ pub async fn get_public_share_download(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let inode = resolve_public_share_inode(
+    let (inode, scope) = share_scope::resolve_inode(
         &state,
+        &headers,
         root_inode.clone(),
         share.created_by,
         query.get("uuid"),
@@ -3236,10 +3338,10 @@ pub async fn get_public_share_download(
             StatusCode::INTERNAL_SERVER_ERROR,
             "File UUID missing".to_string(),
         ))?;
-        let fake_headers = make_fake_user_headers(&headers, share.created_by);
-        let mut response = crate::api::files::get_file_content_impl(fake_headers, uuid, state)
-            .await
-            .into_response();
+        let mut response =
+            crate::api::files::get_file_content_impl(scope.owner_headers(), uuid, state)
+                .await
+                .into_response();
 
         // Add Content-Disposition as attachment
         let content_disposition = attachment_disposition(&inode.name);
@@ -3938,26 +4040,29 @@ mod public_share_access_tests {
     }
 
     #[test]
-    fn resolve_public_share_inode_prefers_uuid_and_still_confines_it() {
+    fn share_scope_resolve_prefers_uuid_and_still_confines_it() {
         let state = test_state();
         seed_tree(&state);
         let root = shared_root(&state);
 
         // uuid wins over path when both are present...
-        let got = resolve_public_share_inode(
+        let got = share_scope::resolve_inode(
             &state,
+            &axum::http::HeaderMap::new(),
             root.clone(),
             1000,
             Some(&"uuid-3".to_string()),
             Some(&"inside.txt".to_string()),
         )
+        .map(|(inode, _scope)| inode)
         .unwrap();
         assert_eq!(got.id, 3);
 
         // ...but the uuid branch is confined to the share just the same, so
         // passing an outside uuid cannot be used to bypass the path check.
-        let err = resolve_public_share_inode(
+        let err = share_scope::resolve_inode(
             &state,
+            &axum::http::HeaderMap::new(),
             root.clone(),
             1000,
             Some(&"uuid-4".to_string()),
@@ -3969,14 +4074,74 @@ mod public_share_access_tests {
 
         // A blank uuid falls through to the path branch rather than resolving
         // the share root by accident.
-        let got = resolve_public_share_inode(
+        let got = share_scope::resolve_inode(
             &state,
+            &axum::http::HeaderMap::new(),
             root,
             1000,
             Some(&"   ".to_string()),
             Some(&"inside.txt".to_string()),
         )
+        .map(|(inode, _scope)| inode)
         .unwrap();
         assert_eq!(got.id, 3);
+    }
+
+    /// Public-share handlers run unauthenticated but call internal handlers as
+    /// the share's creator, so the whole permission boundary is "was the target
+    /// checked against the share's scope first" (remaining.md W-15). The
+    /// headers that carry that impersonation live only inside `ScopedShare`,
+    /// whose fields and constructor are private to `share_scope` — the
+    /// compiler refuses `ScopedShare { .. }` and `ScopedShare::mint(..)` from
+    /// out here, which is what makes holding one mean the check ran.
+    ///
+    /// This pins the two halves that privacy cannot express: that no handler
+    /// builds owner headers by hand, and that every `ScopedShare` handed out
+    /// by `share_scope` comes from a function that checks something.
+    #[test]
+    fn owner_impersonation_only_comes_from_a_scope_check() {
+        let source = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/shares.rs"),
+        )
+        .unwrap();
+        let module_start = source
+            .find("mod share_scope {")
+            .expect("the share_scope module moved");
+        let module_end = source[module_start..]
+            .find("\n}\n")
+            .map(|end| module_start + end)
+            .expect("could not find the end of share_scope");
+        let (outside, module) = (
+            format!("{}{}", &source[..module_start], &source[module_end..]),
+            &source[module_start..module_end],
+        );
+
+        // Built at runtime so this test's own source does not match.
+        let uid_header = format!("\"X-{}-ID\"", "User");
+        assert!(
+            module.contains(&uid_header),
+            "share_scope should be the only place that writes the owner uid header"
+        );
+        for (n, line) in outside.lines().enumerate() {
+            assert!(
+                !line.contains(&uid_header),
+                "line {} synthesises {uid_header} outside share_scope: {}",
+                n + 1,
+                line.trim()
+            );
+        }
+
+        // Every function in share_scope that hands out a ScopedShare has to be
+        // one that checks something, so list them explicitly: adding one is a
+        // deliberate act that shows up here.
+        let minting: Vec<&str> = module
+            .lines()
+            .filter(|line| line.contains("ScopedShare::mint("))
+            .collect();
+        assert_eq!(
+            minting.len(),
+            4,
+            "a new ScopedShare source appeared; confirm it performs a scope check first: {minting:?}"
+        );
     }
 }
