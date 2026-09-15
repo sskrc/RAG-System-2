@@ -19,12 +19,39 @@
 # Requirements: git-filter-repo (apt install git-filter-repo).
 set -Eeuo pipefail
 
+# Paths that no longer exist in HEAD at all: dropping them everywhere is safe.
 PRUNE_PATHS=(
   apps/frontend-web/public/emulatorjs
   apps/frontend-web/public/libs/ruffle
   viwer/dist
+)
+
+# docs/assets/EXIF.gif is different: the file is STILL TRACKED (a 2.9 MB
+# re-encode) and docs/frontend-preview.md embeds it. `--invert-paths --path`
+# would have deleted it from HEAD too and broken that page, so only the old
+# 20 MB blob is stripped, by id. `analyze` prints the ids it would strip.
+PRUNE_BLOB_PATHS=(
   docs/assets/EXIF.gif
 )
+# Blobs at or above this size, under PRUNE_BLOB_PATHS, are stripped. The
+# surviving EXIF.gif is 2.9 MB.
+PRUNE_BLOB_MIN_BYTES=$((8 * 1024 * 1024))
+
+# Print the blob ids to strip: the oversized historical versions of the files
+# in PRUNE_BLOB_PATHS, excluding whatever HEAD points at.
+oversized_blob_ids() {
+  local repo=${1:-.} path keep
+  for path in "${PRUNE_BLOB_PATHS[@]}"; do
+    keep=$(git -C "$repo" rev-parse "HEAD:$path" 2>/dev/null || true)
+    git -C "$repo" rev-list --objects --all -- "$path" \
+      | awk 'NF == 2 { print $1 }' \
+      | while read -r id; do
+          [ "$id" = "$keep" ] && continue
+          [ "$(git -C "$repo" cat-file -t "$id" 2>/dev/null)" = blob ] || continue
+          [ "$(git -C "$repo" cat-file -s "$id")" -ge "$PRUNE_BLOB_MIN_BYTES" ] && echo "$id"
+        done
+  done
+}
 
 usage() { sed -n '2,20p' "$0"; exit 1; }
 
@@ -48,6 +75,13 @@ analyze() {
           printf "%-45s %8.1f MB\n", "total blob bytes in history", total / 1048576
         }'
   echo
+  echo "Oversized blobs to strip by id (path kept in HEAD):"
+  local id bytes
+  for id in $(oversized_blob_ids "$repo"); do
+    bytes=$(git -C "$repo" cat-file -s "$id")
+    awk -v b="$bytes" -v i="$id" 'BEGIN { printf "  %8.1f MB  %s\n", b / 1048576, i }'
+  done
+  echo
   echo ".git on disk: $(du -sh "$repo/.git" | cut -f1)"
 }
 
@@ -62,7 +96,14 @@ execute() {
   echo "Before:"; analyze "$dest"
   local args=()
   for p in "${PRUNE_PATHS[@]}"; do args+=(--path "$p"); done
-  ( cd "$dest" && git filter-repo --invert-paths "${args[@]}" )
+  # Outside $dest: git-filter-repo refuses to run with untracked files around.
+  local strip_list
+  strip_list=$(mktemp)
+  oversized_blob_ids "$dest" > "$strip_list"
+  echo "Stripping $(wc -l < "$strip_list") oversized blob(s) by id:"; cat "$strip_list"
+  ( cd "$dest" && git filter-repo --invert-paths "${args[@]}" \
+      --strip-blobs-with-ids "$strip_list" )
+  rm -f "$strip_list"
   ( cd "$dest" && git reflog expire --expire=now --all && git gc --prune=now --aggressive )
   echo "After:"; analyze "$dest"
   cat <<EOF
