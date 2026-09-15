@@ -253,6 +253,8 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 
 - 方向: 残りはビューアのダーク固定を解除する段階移行 (33) と同時に片付ける。
   長さそのものを目的に着手しない。
+- 決着済みの判断の内側で何ができるかは
+  [frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) に段分けしてある。
 
 ---
 
@@ -347,8 +349,14 @@ vitest はコンテナ内でしか回せないので今回はファイル数の�
     [`MidiDAWPlayer.tsx:1855`](../../apps/frontend-web/src/components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx#L1855)
     (`::-webkit-slider-thumb` まで書く必要がある)
   - ダーク固定由来の `#1e1e2e` 直書きが 31 箇所残り (着手前 55)
-  - ホバー反応が無い `<button>` (全 412 個のうち大半がダーク固定ビューア内)
   - 上の 10 の 140 桁超の行 (長い行の 67% が `style={{`)
+- **ここから切り離した残件** — 2026-09-15 に数え直したところ 33 を待つ必要がなかったもの。
+  段取りは [frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) にある:
+  - ホバー / フォーカスの手当てが無い `<button>` は **412 個中 228 個**で、うち **128 個 (56%) は
+    Viewers/ の外**だった (以前の「大半がダーク固定ビューア内」は誤り)。要素セレクタの
+    `:focus-visible` ルールが 1 本も無いのが原因なので、`index.css` 1 ルールで底上げできる
+  - `.viewer-status` の形をインラインで再現した塊 68 箇所のうち **10 箇所は Viewers/ の外**
+    (`FullPreviewOverlay` 9 / `AIChat` 1)。残り 51 箇所はこの移行に相乗りさせる
 
 ## [-] ⏸ 34. パレット: dark の `--accent-solid` が白文字で 4.19:1
 
