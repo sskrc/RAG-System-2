@@ -507,12 +507,38 @@ mod tests {
     use std::fs;
     use std::sync::Arc;
 
+    /// A temp directory that removes itself when the test ends.
+    ///
+    /// These used to be left behind: `cargo test` accumulated hundreds of
+    /// `test_fs_*` / `test_vfs_prop_*` directories under /tmp, and with the
+    /// storage benchmark running inside them they reached 86 GB.
+    struct TempRoot(std::path::PathBuf);
+
+    impl TempRoot {
+        fn new(prefix: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("{prefix}{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&path).expect("failed to create the test temp dir");
+            Self(path)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
     // Helper to create a dummy VirtualFS for tests
-    fn create_test_vfs() -> VirtualFS {
-        // Use a fixed temp path for testing
-        let temp_path = std::env::temp_dir().join(format!("test_fs_{}", uuid::Uuid::new_v4()));
-        let storage_path = temp_path.join("storage_data");
-        let db_path = temp_path.join("metadata.db");
+    fn create_test_vfs() -> (VirtualFS, TempRoot) {
+        // The returned TempRoot is what deletes this again; a test that drops
+        // it early loses the database underneath the VirtualFS.
+        let temp_root = TempRoot::new("test_fs_");
+        let storage_path = temp_root.path().join("storage_data");
+        let db_path = temp_root.path().join("metadata.db");
 
         // Ensure the storage directory exists
         fs::create_dir_all(&storage_path).expect("Failed to create storage_data dir");
@@ -536,13 +562,14 @@ mod tests {
 
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
-        VirtualFS::new(
+        let vfs = VirtualFS::new(
             routing_store,
             db_path,
             Arc::new(std::sync::RwLock::new(Default::default())),
             event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
-        )
+        );
+        (vfs, temp_root)
     }
 
     fn create_test_inode(uid: u32, acl_map: Option<HashMap<String, Vec<Permission>>>) -> Inode {
@@ -578,7 +605,7 @@ mod tests {
 
     #[test]
     fn test_is_visible_owner() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let inode = create_test_inode(1000, None);
 
         assert!(vfs.is_visible(&inode, 1000, 1000));
@@ -586,7 +613,7 @@ mod tests {
 
     #[test]
     fn test_is_visible_acl_read() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let mut entries = HashMap::new();
         entries.insert("1001".to_string(), vec![Permission::Read]);
         let inode = create_test_inode(1000, Some(entries));
@@ -597,7 +624,7 @@ mod tests {
 
     #[test]
     fn test_check_acl() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let mut entries = HashMap::new();
         entries.insert("1001".to_string(), vec![Permission::Write]);
         let inode = create_test_inode(1000, Some(entries));
@@ -648,7 +675,7 @@ mod tests {
     }
     #[test]
     fn test_wildcard_acl() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let mut entries = HashMap::new();
         entries.insert("*".to_string(), vec![Permission::Read]);
         let inode = create_test_inode(1000, Some(entries));
@@ -694,10 +721,9 @@ mod tests {
 
     #[test]
     fn test_recursive_visibility_propagation() {
-        let temp_dir = std::env::temp_dir().join(format!("test_vfs_prop_{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&temp_dir).unwrap();
-        let metadata_path = temp_dir.join("metadata.db");
-        let storage_path = temp_dir.join("storage");
+        let temp_root = TempRoot::new("test_vfs_prop_");
+        let metadata_path = temp_root.path().join("metadata.db");
+        let storage_path = temp_root.path().join("storage");
         fs::create_dir_all(&storage_path).unwrap();
 
         let store = Arc::new(
@@ -848,7 +874,7 @@ mod tests {
     /// (remaining.md W-1) — these pin the two halves of that resolution.
     #[test]
     fn a_handle_answers_the_inline_pattern_without_touching_the_inode() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let inline = VirtualFS::new_inode(
             10,
             "empty.bin".to_string(),
@@ -920,7 +946,7 @@ mod tests {
 
     #[test]
     fn open_resolves_the_pattern_after_the_backend_may_have_materialized() {
-        let vfs = create_test_vfs();
+        let (vfs, _temp) = create_test_vfs();
         let mut inline = VirtualFS::new_inode(
             12,
             "empty.bin".to_string(),

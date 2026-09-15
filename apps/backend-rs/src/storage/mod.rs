@@ -65,12 +65,21 @@ impl Storage {
             ttl: Duration::from_secs(5),
         };
 
-        // Run benchmark in background
-        let storage_clone = storage.clone();
-        std::thread::spawn(move || {
-            let mut s = storage_clone;
-            s.run_full_benchmarks();
-        });
+        // Run benchmark in background.
+        //
+        // Not under `cargo test`: the benchmark writes a 512 MB file into every
+        // pool, and a unit test's pool is a throwaway directory under /tmp. The
+        // thread outlives the test, so the file was usually still there (and
+        // still growing) when the process exited — 200-odd leftover test
+        // directories had filled /tmp with 86 GB of them.
+        #[cfg(not(test))]
+        {
+            let storage_clone = storage.clone();
+            std::thread::spawn(move || {
+                let mut s = storage_clone;
+                s.run_full_benchmarks();
+            });
+        }
 
         storage
     }
@@ -405,6 +414,9 @@ impl Storage {
 
     /// Benchmark storage pools and sort them by read latency (fastest first).
     /// This optimization ensures that subsequent reads hit the fastest drive.
+    // Its only caller is gated out under `cargo test` (see `new_with_pools`),
+    // which would otherwise make this read as dead code there.
+    #[cfg_attr(test, allow(dead_code))]
     fn run_full_benchmarks(&mut self) {
         tracing::info!("running full storage benchmarks for performance analysis");
         use rand::RngCore;

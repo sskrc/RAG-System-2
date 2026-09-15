@@ -689,7 +689,11 @@ mod tests {
             conn.execute_batch("CREATE TABLE inodes (id INTEGER PRIMARY KEY);")
                 .unwrap();
         }
-        match Database::open(&path) {
+        let opened = Database::open(&path);
+        // Removed before the assertion, so a failure does not leave the
+        // directory behind in /tmp either.
+        let _ = std::fs::remove_dir_all(&dir);
+        match opened {
             Err(DatabaseError::LegacySchema(p)) => assert_eq!(p, path),
             other => panic!("expected LegacySchema, got {other:?}"),
         }
