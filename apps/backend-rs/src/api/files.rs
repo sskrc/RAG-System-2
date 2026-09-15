@@ -2,7 +2,7 @@ use crate::common::inode::Permission;
 
 use axum::body::Body;
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{
         sse::{Event, Sse},
@@ -19,7 +19,7 @@ use tokio::fs::File;
 
 use super::util::{check_visible, check_writable, extract_uid};
 use crate::common::inode::{Acl, FileKind, Inode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio_util::io::ReaderStream;
 use zip::write::SimpleFileOptions;
 
@@ -547,6 +547,40 @@ mod acl_update_tests {
         assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
     }
 
+    /// The JSON and SSE children handlers share one resolve now
+    /// (remaining.md W-17), and the JSON one pages. Paging has to happen
+    /// *after* the visibility filter: slicing the raw children first would
+    /// hand back short pages and skip entries at the boundaries, which is what
+    /// `GET /photos/assets` was deleted for (W-5).
+    #[test]
+    fn children_paging_slices_after_the_visibility_filter() {
+        // The slice arithmetic of `get_children`, over a list that has already
+        // been filtered. Pulled out so the invariant is checked without an
+        // ApiState and a live directory.
+        fn page(total: usize, offset: Option<usize>, limit: Option<usize>) -> (usize, usize, bool) {
+            let offset = offset.unwrap_or(0).min(total);
+            let limit = limit.unwrap_or(DEFAULT_CHILDREN_LIMIT).max(1);
+            let end = offset.saturating_add(limit).min(total);
+            (offset, end, end < total)
+        }
+
+        // Whole list by default, and nothing claims there is more.
+        assert_eq!(page(5, None, None), (0, 5, false));
+        // Every page is full until the last one, so a client can page by
+        // next_offset without losing or repeating an entry.
+        assert_eq!(page(5, Some(0), Some(2)), (0, 2, true));
+        assert_eq!(page(5, Some(2), Some(2)), (2, 4, true));
+        assert_eq!(page(5, Some(4), Some(2)), (4, 5, false));
+        // Past the end is empty, not a panic and not a wrap-around.
+        assert_eq!(page(5, Some(9), Some(2)), (5, 5, false));
+        // A zero or absurd limit must not produce an empty or out-of-range slice.
+        assert_eq!(page(5, Some(0), Some(0)), (0, 1, true));
+        assert_eq!(page(5, Some(0), Some(usize::MAX)), (0, 5, false));
+        // An empty directory pages cleanly.
+        assert_eq!(page(0, None, None), (0, 0, false));
+        assert_eq!(page(0, Some(3), Some(10)), (0, 0, false));
+    }
+
     /// `inode_for_response` sits on every read handler that returns an inode.
     /// It used to mint a directory's URL UUID here, so `GET` took
     /// `Database::writer()` — the same single mutex FUSE writes through — once
@@ -990,33 +1024,85 @@ pub async fn detect_rom_type(
     }
 }
 
+/// The children of `ino` that `uid` may see.
+///
+/// The JSON and SSE handlers below used to carry a copy of this each —
+/// directory lookup, visibility check on the directory, child load, visibility
+/// filter — so fixing one left the other behind (remaining.md W-17).
+///
+/// Returns the inodes unshaped: `inode_for_response` is applied per item by the
+/// caller, so the SSE version can shape lazily as it streams instead of
+/// building the whole list first.
+fn resolve_visible_children(
+    state: &Arc<super::ApiState>,
+    ino: u64,
+    uid: u32,
+) -> Result<Vec<Arc<Inode>>, axum::response::Response> {
+    let not_found = || (StatusCode::NOT_FOUND, "Directory not found").into_response();
+    let inode = match state.metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
+        Ok(None) => return Err(not_found()),
+        Err(e) => return Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    };
+    if !check_visible(state, &inode, uid) {
+        return Err(not_found());
+    }
+    match state.metadata.get_children_metadata(ino) {
+        Ok(children) => Ok(children
+            .into_iter()
+            .filter(|child| check_visible(state, child, uid))
+            .collect()),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ListChildrenQuery {
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
+/// Children returned in one JSON response. A directory with 100k entries used
+/// to serialize all of them — and `inode_for_response` runs a recursive size
+/// query per subdirectory, so the cost was per entry, not per byte
+/// (remaining.md W-17). The cap is generous because this endpoint is only the
+/// fallback for the SSE stream and the client virtualizes the list anyway.
+const DEFAULT_CHILDREN_LIMIT: usize = 10_000;
+
 pub async fn get_children(
     headers: axum::http::HeaderMap,
     Path(ino): Path<u64>,
+    Query(query): Query<ListChildrenQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    match state.metadata.get_inode(ino) {
-        Ok(Some(inode)) => {
-            if !check_visible(&state, &inode, uid) {
-                return (StatusCode::NOT_FOUND, "Directory not found").into_response();
-            }
+    let visible = match resolve_visible_children(&state, ino, uid) {
+        Ok(visible) => visible,
+        Err(response) => return response,
+    };
 
-            match state.metadata.get_children_metadata(ino) {
-                Ok(children_arcs) => {
-                    let children: Vec<_> = children_arcs
-                        .into_iter()
-                        .filter(|child| check_visible(&state, child, uid))
-                        .map(|child_arc| inode_for_response(&state, &child_arc))
-                        .collect();
-                    (StatusCode::OK, Json(children)).into_response()
-                }
-                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-            }
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "Directory not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
+    // Paged after the visibility filter, never before: slicing first would
+    // hand back short pages and skip entries at the boundaries, which is the
+    // mistake `GET /photos/assets` was deleted for.
+    let total = visible.len();
+    let offset = query.offset.unwrap_or(0).min(total);
+    let limit = query.limit.unwrap_or(DEFAULT_CHILDREN_LIMIT).max(1);
+    let end = offset.saturating_add(limit).min(total);
+    let children: Vec<_> = visible[offset..end]
+        .iter()
+        .map(|child| inode_for_response(&state, child))
+        .collect();
+
+    (
+        StatusCode::OK,
+        [
+            ("X-Total-Count", total.to_string()),
+            ("X-Has-More", (end < total).to_string()),
+            ("X-Next-Offset", end.to_string()),
+        ],
+        Json(children),
+    )
+        .into_response()
 }
 
 pub async fn get_children_stream(
@@ -1025,39 +1111,21 @@ pub async fn get_children_stream(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    match state.metadata.get_inode(ino) {
-        Ok(Some(inode)) => {
-            if !check_visible(&state, &inode, uid) {
-                return (StatusCode::NOT_FOUND, "Directory not found").into_response();
-            }
-
-            match state.metadata.get_children_metadata(ino) {
-                Ok(children_arcs) => {
-                    let stream = stream::iter(children_arcs)
-                        .filter_map(move |child_arc| {
-                            let state_inner = state.clone();
-                            async move {
-                                if check_visible(&state_inner, &child_arc, uid) {
-                                    let child = inode_for_response(&state_inner, &child_arc);
-                                    Some(Ok::<Event, Infallible>(
-                                        Event::default().json_data(child).unwrap(),
-                                    ))
-                                } else {
-                                    None
-                                }
-                            }
-                        })
-                        .chain(stream::once(async {
-                            Ok::<Event, Infallible>(Event::default().event("end").data("done"))
-                        }));
-                    Sse::new(stream).into_response()
-                }
-                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-            }
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "Directory not found").into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
+    let visible = match resolve_visible_children(&state, ino, uid) {
+        Ok(visible) => visible,
+        Err(response) => return response,
+    };
+    // Unpaged on purpose: the point of the stream is that the client starts
+    // rendering before the last entry is shaped.
+    let stream = stream::iter(visible)
+        .map(move |child_arc| {
+            let child = inode_for_response(&state, &child_arc);
+            Ok::<Event, Infallible>(Event::default().json_data(child).unwrap())
+        })
+        .chain(stream::once(async {
+            Ok::<Event, Infallible>(Event::default().event("end").data("done"))
+        }));
+    Sse::new(stream).into_response()
 }
 
 pub async fn get_metadata_by_uuid(
