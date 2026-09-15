@@ -21,7 +21,7 @@ pub const INFERENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 /// `FS_INTERNAL_API_TOKEN` from the environment, trimmed; `None` when unset
 /// or blank.
 pub fn internal_api_token_from_env() -> Option<String> {
-    trimmed_env("FS_INTERNAL_API_TOKEN")
+    crate::common::env::env_optional_string("FS_INTERNAL_API_TOKEN")
 }
 
 /// Credential shared with AI nodes, from `FS_AI_INTERNAL_API_TOKEN`.
@@ -35,14 +35,8 @@ pub fn internal_api_token_from_env() -> Option<String> {
 /// Falls back to the shared token when unset so an existing deployment keeps
 /// working; the separation only takes effect once the two differ.
 pub fn ai_internal_api_token_from_env() -> Option<String> {
-    trimmed_env("FS_AI_INTERNAL_API_TOKEN").or_else(internal_api_token_from_env)
-}
-
-fn trimmed_env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    crate::common::env::env_optional_string("FS_AI_INTERNAL_API_TOKEN")
+        .or_else(internal_api_token_from_env)
 }
 
 /// Default headers carrying the internal token (empty when no token).

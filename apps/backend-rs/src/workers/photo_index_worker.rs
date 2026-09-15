@@ -389,21 +389,7 @@ impl PhotoIndexAiClient {
     }
 }
 
-fn env_string(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
-}
-
-fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
+use crate::common::env::{env_positive_usize as env_usize, env_string};
 
 fn photo_index_queue_name() -> String {
     env_string(PHOTO_INDEX_QUEUE_NAME_ENV, DEFAULT_PHOTO_INDEX_QUEUE_NAME)

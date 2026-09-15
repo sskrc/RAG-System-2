@@ -18,7 +18,7 @@ use std::time::Duration;
 pub fn ttl() -> Duration {
     static TTL: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
     *TTL.get_or_init(|| {
-        let secs = parse_ttl_seconds(std::env::var("FS_ATTR_TTL_SECONDS").ok().as_deref());
+        let secs = parse_ttl_seconds(crate::common::env::env_raw("FS_ATTR_TTL_SECONDS").as_deref());
         if secs != DEFAULT_ATTR_TTL_SECONDS {
             tracing::info!(seconds = secs, "FUSE attribute/entry TTL overridden");
         }

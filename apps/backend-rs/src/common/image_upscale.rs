@@ -84,7 +84,7 @@ pub fn image_upscale_native_model_name(model_id: &str) -> Option<&'static str> {
 }
 
 pub fn default_image_upscale_model_id() -> &'static str {
-    if let Ok(value) = std::env::var("AI_IMAGE_UPSCALE_MODEL_ID") {
+    if let Some(value) = crate::common::env::env_optional_string("AI_IMAGE_UPSCALE_MODEL_ID") {
         if let Some(spec) = image_upscale_model_spec(&value) {
             return spec.id;
         }

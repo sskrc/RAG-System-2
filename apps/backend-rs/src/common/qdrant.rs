@@ -7,6 +7,7 @@
 //! the drift `scripts/check-settings-registry.sh` exists to catch — so they
 //! live here now and `rag_search` uses them too.
 
+use crate::common::env::{env_optional_string, env_url};
 use serde_json::json;
 use std::time::Duration;
 
@@ -15,26 +16,15 @@ use std::time::Duration;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn url() -> String {
-    std::env::var("QDRANT_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:6333".to_string())
+    env_url("QDRANT_URL", "http://127.0.0.1:6333")
 }
 
 pub fn collection_name() -> String {
-    std::env::var("RAG_COLLECTION_NAME")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "rag_units_v3".to_string())
+    env_optional_string("RAG_COLLECTION_NAME").unwrap_or_else(|| "rag_units_v3".to_string())
 }
 
 pub fn api_key() -> Option<String> {
-    std::env::var("QDRANT_API_KEY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    env_optional_string("QDRANT_API_KEY")
 }
 
 /// Does the collection hold any vector for this file?

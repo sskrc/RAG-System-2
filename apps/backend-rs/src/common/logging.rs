@@ -49,7 +49,7 @@ static INIT: Once = Once::new();
 const LOG_FORMAT_ENV: &str = "FS_LOG_FORMAT";
 
 fn json_requested() -> bool {
-    std::env::var(LOG_FORMAT_ENV)
+    crate::common::env::env_raw(LOG_FORMAT_ENV)
         .map(|value| value.trim().eq_ignore_ascii_case("json"))
         .unwrap_or(false)
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::env_optional_string;
 use crate::common::native_binaries;
 use std::sync::Mutex;
 
@@ -988,10 +989,7 @@ fn embedding_native_model(state: &Arc<ApiState>) -> String {
         return local_model.display().to_string();
     }
 
-    std::env::var("AI_EMBEDDING_NATIVE_MODEL")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
         .or_else(|| {
             state
                 .config_store
@@ -1000,14 +998,11 @@ fn embedding_native_model(state: &Arc<ApiState>) -> String {
                 .flatten()
                 .and_then(|cfg| cfg.ai_embedding_model)
         })
-        .or_else(|| std::env::var("AI_EMBEDDING_MODEL").ok())
+        .or_else(|| env_optional_string("AI_EMBEDDING_MODEL"))
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
 }
-
-
-
 
 /// uuid → (current filename, current path) for content the caller may see;
 /// `None` records "gone or ACL-hidden". One search_rag call resolves each
@@ -1995,12 +1990,7 @@ fn value_usize(value: Option<&Value>, default: usize) -> usize {
         .unwrap_or(default)
 }
 
-fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(default)
-}
+use crate::common::env::env_usize;
 
 fn round4(value: f64) -> f64 {
     (value * 10_000.0).round() / 10_000.0

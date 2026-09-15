@@ -291,9 +291,7 @@ fn unix_now_secs() -> u64 {
 /// How long an unfinished chunked upload session (or any stray upload temp
 /// dir) is kept before the cleanup task deletes it. `FS_UPLOAD_SESSION_TTL_SECONDS`.
 pub(crate) fn upload_session_ttl() -> std::time::Duration {
-    let secs = std::env::var("FS_UPLOAD_SESSION_TTL_SECONDS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
+    let secs = crate::common::env::env_optional_u64("FS_UPLOAD_SESSION_TTL_SECONDS")
         .filter(|v| *v >= 60)
         .unwrap_or(24 * 60 * 60);
     std::time::Duration::from_secs(secs)
@@ -301,11 +299,7 @@ pub(crate) fn upload_session_ttl() -> std::time::Duration {
 
 /// Largest single chunk accepted (`FS_UPLOAD_MAX_CHUNK_BYTES`, default 256 MiB).
 fn upload_max_chunk_bytes() -> usize {
-    std::env::var("FS_UPLOAD_MAX_CHUNK_BYTES")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(256 * 1024 * 1024)
+    crate::common::env::env_positive_usize("FS_UPLOAD_MAX_CHUNK_BYTES", 256 * 1024 * 1024)
 }
 
 async fn write_upload_manifest(
@@ -870,13 +864,16 @@ fn propagate_visibility(state: &Arc<super::ApiState>, parent_id: u64, inode: &Ar
         return;
     }
 
-    crate::vfs::def::propagate_visibility_and_notify(state.metadata.as_ref(), &state.event_tx, parent_id);
+    crate::vfs::def::propagate_visibility_and_notify(
+        state.metadata.as_ref(),
+        &state.event_tx,
+        parent_id,
+    );
 }
 
 pub(crate) fn upload_temp_root() -> PathBuf {
-    std::env::var("FS_UPLOAD_TEMP_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir().join("rag-system-uploads"))
+    crate::common::env::env_path("FS_UPLOAD_TEMP_DIR")
+        .unwrap_or_else(|| std::env::temp_dir().join("rag-system-uploads"))
 }
 
 pub(crate) fn upload_temp_dir(upload_id: &str) -> PathBuf {

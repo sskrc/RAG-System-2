@@ -217,8 +217,8 @@ pub fn is_thumbnail_supported_ext(ext: &str) -> bool {
 }
 
 fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
-    let raw = std::env::var("FS_THUMBNAIL_FFMPEG_HWACCEL").unwrap_or_else(|_| "auto".to_string());
-    let value = raw.trim();
+    let raw = crate::common::env::env_string("FS_THUMBNAIL_FFMPEG_HWACCEL", "auto");
+    let value = raw.as_str();
     if value.is_empty()
         || value.eq_ignore_ascii_case("none")
         || value.eq_ignore_ascii_case("false")
@@ -2079,11 +2079,7 @@ pub(crate) fn stream_zip_response(
 /// preview (`FS_ARCHIVE_EXTRACT_MAX_BYTES`, default 256 MiB). Protects
 /// against "zip bombs": a few KiB of compressed input expanding to gigabytes.
 fn archive_extract_max_bytes() -> u64 {
-    std::env::var("FS_ARCHIVE_EXTRACT_MAX_BYTES")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(256 * 1024 * 1024)
+    crate::common::env::env_positive_u64("FS_ARCHIVE_EXTRACT_MAX_BYTES", 256 * 1024 * 1024)
 }
 
 const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";

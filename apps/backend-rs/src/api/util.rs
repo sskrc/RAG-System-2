@@ -1,4 +1,5 @@
 use super::ApiState;
+use crate::common::env::env_opt_in;
 use crate::common::inode::Permission;
 
 /// Has an `expires_at` (UNIX seconds, `None` = never) passed?
@@ -184,16 +185,7 @@ pub fn is_physical_storage(inode: &crate::common::inode::Inode) -> bool {
 pub(crate) fn physical_storage_acl_bypass_enabled() -> bool {
     use std::sync::OnceLock;
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        matches!(
-            std::env::var("FS_PHYSICAL_STORAGE_ACL_BYPASS")
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase()
-                .as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+    *ENABLED.get_or_init(|| env_opt_in("FS_PHYSICAL_STORAGE_ACL_BYPASS", false))
 }
 
 pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
@@ -361,16 +353,7 @@ fn internal_caller_check_with(
 fn internal_token_allow_proxied() -> bool {
     use std::sync::OnceLock;
     static ALLOW: OnceLock<bool> = OnceLock::new();
-    *ALLOW.get_or_init(|| {
-        matches!(
-            std::env::var("FS_INTERNAL_TOKEN_ALLOW_PROXIED")
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase()
-                .as_str(),
-            "1" | "true" | "yes" | "on"
-        )
-    })
+    *ALLOW.get_or_init(|| env_opt_in("FS_INTERNAL_TOKEN_ALLOW_PROXIED", false))
 }
 
 /// Loopback, RFC 1918, link-local, CGNAT (100.64/10 — what Tailscale hands

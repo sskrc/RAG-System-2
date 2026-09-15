@@ -28,15 +28,10 @@ pub struct LauncherSelection {
 }
 
 pub fn state_dir_from_env(primary: &str, fallback: Option<&str>) -> Option<PathBuf> {
-    for name in [Some(primary), fallback].into_iter().flatten() {
-        if let Ok(value) = std::env::var(name) {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() {
-                return Some(PathBuf::from(trimmed));
-            }
-        }
-    }
-    None
+    use crate::common::env::env_optional_string;
+    env_optional_string(primary)
+        .or_else(|| fallback.and_then(env_optional_string))
+        .map(PathBuf::from)
 }
 
 pub fn selected_backend_label_from_env(primary: &str, fallback: Option<&str>) -> Option<String> {

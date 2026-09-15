@@ -11,8 +11,8 @@ const MAX_PHOTO_PREVIEW_WORKERS: usize = 4;
 const FILE_EVENT_ASSET_LOOKUP_DELAY: Duration = Duration::from_secs(3);
 
 fn photo_preview_worker_count() -> usize {
-    if let Ok(raw) = std::env::var("PHOTO_PREVIEW_WORKERS") {
-        if let Ok(value) = raw.trim().parse::<usize>() {
+    if let Some(raw) = crate::common::env::env_optional_string("PHOTO_PREVIEW_WORKERS") {
+        if let Ok(value) = raw.parse::<usize>() {
             if value > 0 {
                 return value.min(MAX_PHOTO_PREVIEW_WORKERS);
             }

@@ -8,8 +8,8 @@ use tokio::sync::{broadcast, Semaphore};
 const MAX_THUMBNAIL_WORKERS: usize = 20;
 
 fn thumbnail_worker_count() -> usize {
-    if let Ok(raw) = std::env::var("FS_THUMBNAIL_WORKERS") {
-        if let Ok(value) = raw.trim().parse::<usize>() {
+    if let Some(raw) = crate::common::env::env_optional_string("FS_THUMBNAIL_WORKERS") {
+        if let Ok(value) = raw.parse::<usize>() {
             if value > 0 {
                 return value.min(MAX_THUMBNAIL_WORKERS);
             }

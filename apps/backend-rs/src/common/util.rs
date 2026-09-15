@@ -138,11 +138,7 @@ fn cookie_signing_secret() -> &'static [u8] {
     use std::sync::OnceLock;
     static SECRET: OnceLock<Vec<u8>> = OnceLock::new();
     SECRET.get_or_init(|| {
-        if let Some(s) = std::env::var("FS_SHARE_COOKIE_SECRET")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(s) = crate::common::env::env_optional_string("FS_SHARE_COOKIE_SECRET") {
             return format!("share-cookie:{s}").into_bytes();
         }
         tracing::warn!(

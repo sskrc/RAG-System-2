@@ -555,10 +555,10 @@ mod tests {
     #[test]
     #[ignore]
     fn extracts_icons_from_sample_executables() {
-        let Ok(samples) = std::env::var("PE_ICON_SAMPLES") else {
+        let Some(samples) = crate::common::env::env_optional_string("PE_ICON_SAMPLES") else {
             return;
         };
-        let out_dir = std::env::var("PE_ICON_OUT").unwrap_or_else(|_| "/tmp/pe-icon-out".into());
+        let out_dir = crate::common::env::env_string("PE_ICON_OUT", "/tmp/pe-icon-out");
         std::fs::create_dir_all(&out_dir).unwrap();
         for sample in samples.split(':').filter(|s| !s.is_empty()) {
             let path = Path::new(sample);

@@ -727,9 +727,8 @@ fn web_search_result_for_user(content: &str) -> String {
 }
 
 fn agent_max_steps() -> usize {
-    std::env::var("AI_AGENT_MAX_STEPS")
-        .ok()
-        .and_then(|value| value.trim().parse::<isize>().ok())
+    crate::common::env::env_optional_string("AI_AGENT_MAX_STEPS")
+        .and_then(|value| value.parse::<isize>().ok())
         .map(|value| value.max(0) as usize)
         .unwrap_or(DEFAULT_AGENT_MAX_STEPS)
 }
@@ -789,7 +788,7 @@ const CHAT_GPU_PRIORITY_LEASE_SECONDS: u64 = 30;
 const CHAT_GPU_PRIORITY_REFRESH_SECONDS: u64 = 10;
 
 fn chat_gpu_priority_enabled() -> bool {
-    std::env::var("AI_CHAT_GPU_PRIORITY")
+    crate::common::env::env_raw("AI_CHAT_GPU_PRIORITY")
         .map(|value| {
             !matches!(
                 value.trim().to_lowercase().as_str(),
@@ -800,10 +799,7 @@ fn chat_gpu_priority_enabled() -> bool {
 }
 
 fn chat_gpu_priority_linger_seconds() -> u64 {
-    std::env::var("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS")
-        .ok()
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(15)
+    crate::common::env::env_u64("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", 15)
 }
 
 /// Marks the GPU group as interactively busy for the duration of a chat
@@ -879,10 +875,7 @@ impl ChatGpuPriorityGuard {
 }
 
 fn chat_typing_standby_seconds() -> u64 {
-    std::env::var("AI_CHAT_TYPING_STANDBY_SECONDS")
-        .ok()
-        .and_then(|value| value.trim().parse().ok())
-        .unwrap_or(15)
+    crate::common::env::env_u64("AI_CHAT_TYPING_STANDBY_SECONDS", 15)
 }
 
 /// Called by the frontend while the user is typing in the chat box. Raises

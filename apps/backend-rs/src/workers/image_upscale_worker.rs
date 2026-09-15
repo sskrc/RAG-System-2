@@ -1,4 +1,5 @@
 use crate::api::upload::{inherited_acl, resolve_owner};
+use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
     IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
@@ -157,32 +158,7 @@ pub struct ImageUpscaleManager {
     config: ImageUpscaleRuntimeConfig,
 }
 
-fn env_bool(name: &str, default: bool) -> bool {
-    std::env::var(name)
-        .ok()
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(default)
-}
-
-fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(default)
-}
-
-fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
+use crate::common::env::{env_opt_in as env_bool, env_positive_usize as env_usize, env_u64};
 
 fn parse_tile_sizes(raw: &str) -> Vec<u32> {
     let mut sizes = Vec::new();
@@ -216,17 +192,11 @@ fn resolve_image_upscale_model_dir(binary: &str, model_dir: PathBuf) -> PathBuf 
 }
 
 fn build_runtime_config() -> ImageUpscaleRuntimeConfig {
-    let binary = std::env::var("AI_IMAGE_UPSCALE_BINARY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    let binary = env_optional_string("AI_IMAGE_UPSCALE_BINARY")
         .unwrap_or_else(|| "realesrgan-ncnn-vulkan".to_string());
 
-    let model_dir = std::env::var("AI_IMAGE_UPSCALE_MODEL_DIR")
-        .ok()
-        .map(PathBuf::from)
-        .filter(|value| !value.as_os_str().is_empty())
-        .unwrap_or_else(|| {
+    let model_dir =
+        crate::common::env::env_path("AI_IMAGE_UPSCALE_MODEL_DIR").unwrap_or_else(|| {
             Path::new(&binary)
                 .parent()
                 .map(|parent| parent.join("models"))
@@ -234,16 +204,16 @@ fn build_runtime_config() -> ImageUpscaleRuntimeConfig {
         });
     let model_dir = resolve_image_upscale_model_dir(&binary, model_dir);
 
-    let tile_sizes = parse_tile_sizes(
-        &std::env::var("AI_IMAGE_UPSCALE_TILE_SIZES").unwrap_or_else(|_| "128,96,64".to_string()),
-    );
+    let tile_sizes = parse_tile_sizes(&crate::common::env::env_string(
+        "AI_IMAGE_UPSCALE_TILE_SIZES",
+        "128,96,64",
+    ));
 
     ImageUpscaleRuntimeConfig {
         binary,
         model_dir,
         tile_sizes,
-        device_policy: std::env::var("AI_IMAGE_UPSCALE_DEVICE_POLICY")
-            .unwrap_or_else(|_| "auto".to_string()),
+        device_policy: crate::common::env::env_string("AI_IMAGE_UPSCALE_DEVICE_POLICY", "auto"),
         allow_cpu_fallback: env_bool("AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK", false),
         job_retention_seconds: env_u64("AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS", 24 * 60 * 60),
         max_concurrent_jobs: env_usize("AI_IMAGE_UPSCALE_MAX_WORKERS", 1),

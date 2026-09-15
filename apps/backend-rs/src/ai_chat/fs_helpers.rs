@@ -1,15 +1,12 @@
 use super::*;
+use crate::common::env::{env_positive_u64, env_usize};
 use sha2::{Digest, Sha256};
 
 /// Upper bound on how many bytes a read-style AI tool will pull into memory
 /// before truncation. Prevents a (possibly injection-driven) request to read a
 /// multi-gigabyte file from exhausting backend memory.
 pub(super) fn read_tool_max_file_bytes() -> u64 {
-    std::env::var("AI_READ_TOOL_MAX_FILE_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(16 * 1024 * 1024)
+    env_positive_u64("AI_READ_TOOL_MAX_FILE_BYTES", 16 * 1024 * 1024)
 }
 
 pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result<String, String> {
@@ -25,11 +22,7 @@ pub(super) fn read_text_file_blocking(path: &FsPath, max_chars: usize) -> Result
 }
 
 pub(super) fn edit_tool_max_file_bytes() -> u64 {
-    std::env::var("AI_EDIT_TOOL_MAX_FILE_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(2 * 1024 * 1024)
+    env_positive_u64("AI_EDIT_TOOL_MAX_FILE_BYTES", 2 * 1024 * 1024)
 }
 
 pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Result<String, String> {
@@ -920,10 +913,7 @@ fn direct_image_input_enabled() -> bool {
 }
 
 fn direct_image_max_bytes() -> usize {
-    std::env::var("AI_CHAT_DIRECT_IMAGE_MAX_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(20 * 1024 * 1024)
+    env_usize("AI_CHAT_DIRECT_IMAGE_MAX_BYTES", 20 * 1024 * 1024)
 }
 
 pub(super) async fn analyze_original_file(

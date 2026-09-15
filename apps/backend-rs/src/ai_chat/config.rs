@@ -82,11 +82,7 @@ pub(super) fn photo_explorer_enabled(state: &ApiState) -> bool {
 /// is the fallback for when that lookup fails.
 fn ollama_chat_num_ctx() -> (usize, bool) {
     let (min, max) = ollama_chat_num_ctx_bounds();
-    let setting = std::env::var("AI_OLLAMA_NUM_CTX")
-        .ok()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "auto".to_string());
+    let setting = crate::common::env::env_string("AI_OLLAMA_NUM_CTX", "auto").to_ascii_lowercase();
     if matches!(setting.as_str(), "auto" | "default") {
         return (max, true);
     }
@@ -104,15 +100,6 @@ pub(super) fn ollama_chat_num_ctx_bounds() -> (usize, usize) {
     (min, max)
 }
 
-fn env_usize(key: &str) -> Option<usize> {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-}
-
-fn normalized_env_value(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
+use crate::common::env::{
+    env_optional_string as normalized_env_value, env_optional_usize as env_usize,
+};

@@ -67,9 +67,8 @@ fn log_wopi(level: &str, message: String) {
 /// `http://host.docker.internal:28080`. When set, WOPISrc no longer depends
 /// on the public host name the app happens to be served under.
 fn wopi_callback_base() -> Option<String> {
-    std::env::var("FS_WOPI_CALLBACK_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
+    crate::common::env::env_optional_string("FS_WOPI_CALLBACK_URL")
+        .map(|value| value.trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
 }
 
@@ -78,9 +77,7 @@ fn wopi_callback_base() -> Option<String> {
 /// to cover a long working session; 8 hours by default,
 /// `FS_WOPI_TOKEN_TTL_SECONDS` to tune.
 fn wopi_token_ttl_secs() -> usize {
-    std::env::var("FS_WOPI_TOKEN_TTL_SECONDS")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
+    crate::common::env::env_optional_usize("FS_WOPI_TOKEN_TTL_SECONDS")
         .filter(|v| *v >= 60)
         .unwrap_or(DEFAULT_WOPI_TOKEN_TTL_SECS)
 }

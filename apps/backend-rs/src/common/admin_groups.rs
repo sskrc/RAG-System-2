@@ -26,8 +26,7 @@ pub struct GroupAdminResolver {
 
 impl GroupAdminResolver {
     fn from_env() -> Self {
-        let admin_groups = std::env::var("FS_OIDC_ADMIN_ROLES")
-            .ok()
+        let admin_groups = crate::common::env::env_raw("FS_OIDC_ADMIN_ROLES")
             .map(|v| {
                 v.split(',')
                     .map(|s| s.trim().to_ascii_lowercase())

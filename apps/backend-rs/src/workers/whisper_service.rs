@@ -277,10 +277,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024 * 1024))
         .with_state(state);
 
-    let host = std::env::var("WHISPER_SERVICE_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-    let port: u16 = std::env::var("WHISPER_SERVICE_PORT")
-        .ok()
-        .and_then(|value| value.trim().parse().ok())
+    let host = crate::common::env::env_string("WHISPER_SERVICE_HOST", "127.0.0.1");
+    let port: u16 = crate::common::env::env_optional_string("WHISPER_SERVICE_PORT")
+        .and_then(|value| value.parse().ok())
         .unwrap_or(8604);
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     tracing::info!(host, port, "whisper service listening");

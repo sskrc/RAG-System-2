@@ -37,9 +37,8 @@ fn now_secs() -> i64 {
 }
 
 fn audit_log_retention_days() -> i64 {
-    std::env::var("RAG_AUDIT_LOG_RETENTION_DAYS")
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
+    crate::common::env::env_optional_string("RAG_AUDIT_LOG_RETENTION_DAYS")
+        .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(DEFAULT_AUDIT_LOG_RETENTION_DAYS)
 }
 

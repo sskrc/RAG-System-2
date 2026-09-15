@@ -331,9 +331,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
         if local_model.exists() {
             local_model.display().to_string()
         } else {
-            std::env::var("AI_EMBEDDING_NATIVE_MODEL")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
+            crate::common::env::env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
                 .or_else(|| {
                     config
                         .as_ref()
@@ -342,11 +340,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>) -> Value {
                 .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
         }
     };
-    let qdrant_base_url = std::env::var("QDRANT_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_QDRANT_URL.to_string());
+    let qdrant_base_url = crate::common::env::env_url("QDRANT_URL", DEFAULT_QDRANT_URL);
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
     let endpoints = crate::common::config::resolve_ai_endpoints(

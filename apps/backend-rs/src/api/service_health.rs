@@ -165,13 +165,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
     }
 }
 
-fn env_url(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
-}
+use crate::common::env::env_url;
 
 fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
     let mut targets = vec![

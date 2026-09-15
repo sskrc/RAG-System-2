@@ -3,6 +3,7 @@ use super::util::extract_uid;
 use crate::api::upload::resolve_user_default_gid;
 use crate::api::ApiState;
 use crate::common::config::Config;
+use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, is_image_upscale_supported_extension,
 };
@@ -466,26 +467,15 @@ struct QdrantPoint {
 }
 
 fn qdrant_base_url() -> String {
-    std::env::var("QDRANT_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:6333".to_string())
+    crate::common::qdrant::url()
 }
 
 fn qdrant_collection_name() -> String {
-    std::env::var("RAG_COLLECTION_NAME")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "rag_units_v3".to_string())
+    env_optional_string("RAG_COLLECTION_NAME").unwrap_or_else(|| "rag_units_v3".to_string())
 }
 
 fn qdrant_api_key() -> Option<String> {
-    std::env::var("QDRANT_API_KEY")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    env_optional_string("QDRANT_API_KEY")
 }
 
 fn normalize_whitespace(text: &str) -> String {

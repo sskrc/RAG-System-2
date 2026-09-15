@@ -1,3 +1,4 @@
+use crate::common::env::env_optional_string;
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
 use axum::extract::DefaultBodyLimit;
@@ -105,10 +106,7 @@ impl ApiState {
 /// backend restart and multiple instances can share one key. Without it the
 /// key is generated per process, which logs everyone out on every restart.
 fn load_cookie_key() -> Key {
-    let configured = std::env::var("FS_COOKIE_KEY")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
+    let configured = env_optional_string("FS_COOKIE_KEY");
     let Some(encoded) = configured else {
         tracing::warn!(
             source = "API",
@@ -140,13 +138,13 @@ fn load_cookie_key() -> Key {
 fn build_cors_layer() -> tower_http::cors::CorsLayer {
     use tower_http::cors::{Any, CorsLayer};
     let base = CorsLayer::new().allow_methods(Any).allow_headers(Any);
-    let origins: Vec<axum::http::HeaderValue> = std::env::var("FS_CORS_ALLOWED_ORIGINS")
-        .unwrap_or_default()
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .filter_map(|s| s.parse::<axum::http::HeaderValue>().ok())
-        .collect();
+    let origins: Vec<axum::http::HeaderValue> =
+        crate::common::env::env_string("FS_CORS_ALLOWED_ORIGINS", "")
+            .split(',')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<axum::http::HeaderValue>().ok())
+            .collect();
     if origins.is_empty() {
         base
     } else {
@@ -155,9 +153,8 @@ fn build_cors_layer() -> tower_http::cors::CorsLayer {
 }
 
 fn no_auth_uid() -> u32 {
-    std::env::var("FS_NO_AUTH_UID")
-        .ok()
-        .and_then(|v| v.trim().parse::<u32>().ok())
+    crate::common::env::env_optional_string("FS_NO_AUTH_UID")
+        .and_then(|v| v.parse::<u32>().ok())
         .filter(|uid| *uid != 0)
         .unwrap_or(1000)
 }
@@ -218,16 +215,12 @@ pub async fn start_api_server(
     // gateway on a remote node only ever knows that one, so sending the full
     // internal token outward would hand it to the box we are trying to
     // contain (remaining.md 12).
-    let ai_client =
-        crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
+    let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
     // Dedicated signing key for WOPI access tokens. Never falls back to the
     // internal API token: a leaked WOPI token must not double as a worker
     // credential (or vice versa). Without the variable a per-process key is
     // generated, so open Collabora sessions break on restart — hence the ERROR.
-    let wopi_token_secret = std::env::var("FS_WOPI_TOKEN_SECRET")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    let wopi_token_secret = env_optional_string("FS_WOPI_TOKEN_SECRET")
         .unwrap_or_else(|| {
             tracing::error!(
                 source = "API",
@@ -815,11 +808,8 @@ pub async fn start_api_server(
         .layer(axum::middleware::from_fn(webdav_options_middleware))
         .with_state(state);
 
-    let bind_host = std::env::var("FS_API_BIND_HOST")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "127.0.0.1".to_string());
+    let bind_host =
+        env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{}:{}", bind_host, port);
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!(addr, "core API server listening");
@@ -964,16 +954,10 @@ fn ldap_escape_dn_value(value: &str) -> String {
 }
 
 fn authentik_ldap_config() -> Option<(String, String)> {
-    let ldap_uri = std::env::var("SSSD_LDAP_URI")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "ldap://127.0.0.1:389".to_string());
-    let base_dn = std::env::var("AUTHENTIK_LDAP_BASE_DN")
-        .ok()
-        .or_else(|| std::env::var("SSSD_LDAP_SEARCH_BASE").ok())
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
+    let ldap_uri =
+        env_optional_string("SSSD_LDAP_URI").unwrap_or_else(|| "ldap://127.0.0.1:389".to_string());
+    let base_dn = env_optional_string("AUTHENTIK_LDAP_BASE_DN")
+        .or_else(|| env_optional_string("SSSD_LDAP_SEARCH_BASE"))
         .unwrap_or_else(|| "DC=rag,DC=local".to_string());
     Some((ldap_uri, base_dn))
 }
@@ -1009,10 +993,7 @@ fn webdav_auth_cache() -> &'static std::sync::Mutex<
 fn webdav_auth_cache_ttl() -> std::time::Duration {
     static TTL: std::sync::OnceLock<std::time::Duration> = std::sync::OnceLock::new();
     *TTL.get_or_init(|| {
-        let seconds = std::env::var("FS_WEBDAV_AUTH_CACHE_SECONDS")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(60);
+        let seconds = crate::common::env::env_u64("FS_WEBDAV_AUTH_CACHE_SECONDS", 60);
         std::time::Duration::from_secs(seconds)
     })
 }

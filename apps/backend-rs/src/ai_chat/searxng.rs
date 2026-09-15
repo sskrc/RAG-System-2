@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::{env_optional_f64, env_optional_string, env_url};
 
 const SEARXNG_TOOL_NAME: &str = "web_search";
 const SEARXNG_SERVER_NAME: &str = "searxng";
@@ -299,27 +300,18 @@ async fn searxng_search_payload(
 }
 
 fn searxng_base_url() -> String {
-    std::env::var("SEARXNG_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:8080".to_string())
+    env_url("SEARXNG_URL", "http://127.0.0.1:8080")
 }
 
 fn searxng_timeout() -> Duration {
-    let seconds = std::env::var("SEARXNG_TIMEOUT_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<f64>().ok())
+    let seconds = env_optional_f64("SEARXNG_TIMEOUT_SECONDS")
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(20.0);
     Duration::from_secs_f64(seconds)
 }
 
 fn searxng_user_agent() -> String {
-    std::env::var("SEARXNG_USER_AGENT")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    env_optional_string("SEARXNG_USER_AGENT")
         .unwrap_or_else(|| "rag-system-searxng-rust/1.0".to_string())
 }
 

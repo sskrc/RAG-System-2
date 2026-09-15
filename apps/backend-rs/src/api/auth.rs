@@ -1,4 +1,5 @@
 use crate::api::ApiState;
+use crate::common::env::{env_optional_string, env_optional_u64, env_string};
 use axum::extract::FromRef;
 use axum::{
     extract::{Query, State},
@@ -127,9 +128,7 @@ const DEFAULT_ADMIN_SESSION_MAX_AGE_SECS: u64 = 60 * 60;
 const SESSION_FUTURE_SKEW_SECS: u64 = 5 * 60;
 
 pub(crate) fn session_max_age_secs() -> u64 {
-    std::env::var("FS_SESSION_MAX_AGE_SECONDS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
+    env_optional_u64("FS_SESSION_MAX_AGE_SECONDS")
         .filter(|v| *v >= 60)
         .unwrap_or(DEFAULT_SESSION_MAX_AGE_SECS)
 }
@@ -137,18 +136,14 @@ pub(crate) fn session_max_age_secs() -> u64 {
 /// Lifetime of a session that carries the admin flag; never longer than the
 /// ordinary session lifetime.
 pub(crate) fn admin_session_max_age_secs() -> u64 {
-    std::env::var("FS_ADMIN_SESSION_MAX_AGE_SECONDS")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
+    env_optional_u64("FS_ADMIN_SESSION_MAX_AGE_SECONDS")
         .filter(|v| *v >= 60)
         .unwrap_or(DEFAULT_ADMIN_SESSION_MAX_AGE_SECS)
         .min(session_max_age_secs())
 }
 
 fn session_generation() -> String {
-    std::env::var("FS_SESSION_GENERATION")
-        .map(|v| v.trim().replace(':', "_"))
-        .unwrap_or_default()
+    env_string("FS_SESSION_GENERATION", "").replace(':', "_")
 }
 
 fn unix_now_secs() -> u64 {
@@ -249,15 +244,7 @@ fn sanitize_return_to(value: Option<&str>) -> String {
 /// bearer session cookie is never transmitted over plaintext HTTP; set
 /// `FS_COOKIE_SECURE=false` only for local HTTP development.
 pub fn cookie_secure() -> bool {
-    std::env::var("FS_COOKIE_SECURE")
-        .ok()
-        .map(|v| {
-            !matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(true)
+    crate::common::env::env_opt_out("FS_COOKIE_SECURE", true)
 }
 
 fn build_logout_cookie(name: &'static str) -> Cookie<'static> {
@@ -279,8 +266,8 @@ fn clear_auth_cookies(jar: PrivateCookieJar) -> PrivateCookieJar {
 }
 
 fn build_post_logout_redirect_url(state: &AuthState) -> Option<PostLogoutRedirectUrl> {
-    if let Ok(public_url) = std::env::var("APP_PUBLIC_URL") {
-        let trimmed = public_url.trim().trim_end_matches('/');
+    if let Some(public_url) = env_optional_string("APP_PUBLIC_URL") {
+        let trimmed = public_url.trim_end_matches('/');
         if !trimmed.is_empty() {
             let mut public_url = url::Url::parse(trimmed).ok()?;
             public_url.set_path("/");
@@ -383,11 +370,8 @@ fn get_oidc_param(
             }
         }
     }
-    if let Ok(v) = std::env::var(env_key) {
-        let trimmed = v.trim().to_string();
-        if !trimmed.is_empty() {
-            return Ok(trimmed);
-        }
+    if let Some(trimmed) = env_optional_string(env_key) {
+        return Ok(trimmed);
     }
     Err((
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -515,8 +499,7 @@ pub struct AuthCallbackQuery {
 }
 
 fn parse_env_admin_roles() -> Vec<String> {
-    std::env::var(ENV_OIDC_ADMIN_ROLES)
-        .ok()
+    crate::common::env::env_raw(ENV_OIDC_ADMIN_ROLES)
         .map(|v| {
             v.split(',')
                 .map(|s| s.trim().to_ascii_lowercase())
@@ -853,10 +836,10 @@ mod tests {
         let none: RoleClaims = serde_json::from_str(r#"{"sub":"x"}"#).unwrap();
         assert!(none.groups.is_empty() && none.roles.is_empty());
 
-        std::env::set_var(ENV_OIDC_ADMIN_ROLES, "RAG-Admins, ops");
+        crate::common::env::set_for_test(ENV_OIDC_ADMIN_ROLES, Some("RAG-Admins, ops"));
         assert!(has_oidc_admin_role(&many));
         assert!(!has_oidc_admin_role(&none));
-        std::env::remove_var(ENV_OIDC_ADMIN_ROLES);
+        crate::common::env::set_for_test(ENV_OIDC_ADMIN_ROLES, None);
         assert!(!has_oidc_admin_role(&many));
     }
 

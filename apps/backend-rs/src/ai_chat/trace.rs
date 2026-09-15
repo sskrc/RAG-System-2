@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::{env_optional_string, env_u64, env_usize};
 
 const TRACE_TEXT_KEYS: &[&str] = &["content", "text", "prompt", "response", "thinking"];
 
@@ -205,10 +206,7 @@ fn trace_enabled() -> bool {
 
 /// Rotate once the file would pass this; `0` disables rotation.
 fn trace_max_bytes() -> u64 {
-    std::env::var("AI_CHAT_TRACE_MAX_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(16 * 1024 * 1024)
+    env_u64("AI_CHAT_TRACE_MAX_BYTES", 16 * 1024 * 1024)
 }
 
 fn trace_include_text() -> bool {
@@ -216,17 +214,11 @@ fn trace_include_text() -> bool {
 }
 
 fn trace_preview_chars() -> usize {
-    std::env::var("AI_CHAT_TRACE_PREVIEW_CHARS")
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .unwrap_or(240)
+    env_usize("AI_CHAT_TRACE_PREVIEW_CHARS", 240)
 }
 
 fn trace_log_path() -> std::path::PathBuf {
-    std::env::var("AI_CHAT_TRACE_LOG_PATH")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    env_optional_string("AI_CHAT_TRACE_LOG_PATH")
         .map(std::path::PathBuf::from)
         // Absolute, so an unconfigured run cannot drop the file in whatever
         // directory the process happens to have been started from. The
@@ -250,28 +242,25 @@ mod tests {
     fn tracing_is_off_unless_switched_on() {
         let _guard = TEST_GUARD.blocking_lock();
         let previous = std::env::var("AI_CHAT_TRACE_ENABLED").ok();
-        std::env::remove_var("AI_CHAT_TRACE_ENABLED");
+        crate::common::env::set_for_test("AI_CHAT_TRACE_ENABLED", None);
         assert!(!trace_enabled(), "the trace log must default to off");
-        std::env::set_var("AI_CHAT_TRACE_ENABLED", "true");
+        crate::common::env::set_for_test("AI_CHAT_TRACE_ENABLED", Some("true"));
         assert!(trace_enabled());
-        match previous {
-            Some(value) => std::env::set_var("AI_CHAT_TRACE_ENABLED", value),
-            None => std::env::remove_var("AI_CHAT_TRACE_ENABLED"),
-        }
+        crate::common::env::set_for_test("AI_CHAT_TRACE_ENABLED", previous.as_deref());
     }
 
     #[test]
     fn the_default_path_is_absolute() {
         let _guard = TEST_GUARD.blocking_lock();
         let previous = std::env::var("AI_CHAT_TRACE_LOG_PATH").ok();
-        std::env::remove_var("AI_CHAT_TRACE_LOG_PATH");
+        crate::common::env::set_for_test("AI_CHAT_TRACE_LOG_PATH", None);
         let path = trace_log_path();
         assert!(
             path.is_absolute(),
             "an unconfigured trace path must not be relative to the CWD: {path:?}"
         );
         if let Some(value) = previous {
-            std::env::set_var("AI_CHAT_TRACE_LOG_PATH", value);
+            crate::common::env::set_for_test("AI_CHAT_TRACE_LOG_PATH", Some(&value));
         }
     }
 
@@ -282,8 +271,8 @@ mod tests {
         let rotated = rotated_trace_path(&path);
         let previous_path = std::env::var("AI_CHAT_TRACE_LOG_PATH").ok();
         let previous_max = std::env::var("AI_CHAT_TRACE_MAX_BYTES").ok();
-        std::env::set_var("AI_CHAT_TRACE_LOG_PATH", &path);
-        std::env::set_var("AI_CHAT_TRACE_MAX_BYTES", "64");
+        crate::common::env::set_for_test("AI_CHAT_TRACE_LOG_PATH", path.to_str());
+        crate::common::env::set_for_test("AI_CHAT_TRACE_MAX_BYTES", Some("64"));
 
         let line = "x".repeat(31) + "\n"; // 32 bytes
         for _ in 0..10 {
@@ -306,13 +295,7 @@ mod tests {
 
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&rotated);
-        match previous_path {
-            Some(value) => std::env::set_var("AI_CHAT_TRACE_LOG_PATH", value),
-            None => std::env::remove_var("AI_CHAT_TRACE_LOG_PATH"),
-        }
-        match previous_max {
-            Some(value) => std::env::set_var("AI_CHAT_TRACE_MAX_BYTES", value),
-            None => std::env::remove_var("AI_CHAT_TRACE_MAX_BYTES"),
-        }
+        crate::common::env::set_for_test("AI_CHAT_TRACE_LOG_PATH", previous_path.as_deref());
+        crate::common::env::set_for_test("AI_CHAT_TRACE_MAX_BYTES", previous_max.as_deref());
     }
 }

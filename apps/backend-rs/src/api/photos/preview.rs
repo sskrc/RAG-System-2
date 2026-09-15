@@ -386,9 +386,7 @@ pub(crate) fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
 }
 
 pub(crate) fn fallback_photo_preview_base_dir() -> std::path::PathBuf {
-    std::env::var("PHOTO_PREVIEW_CACHE_DIR")
-        .ok()
-        .map(std::path::PathBuf::from)
+    crate::common::env::env_path("PHOTO_PREVIEW_CACHE_DIR")
         .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_previews"))
 }
 
@@ -404,9 +402,7 @@ pub(crate) fn fallback_photo_preview_paths(uuid: &str) -> Vec<std::path::PathBuf
 }
 
 pub(crate) fn fallback_photo_heic_high_quality_base_dir() -> std::path::PathBuf {
-    std::env::var("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
-        .ok()
-        .map(std::path::PathBuf::from)
+    crate::common::env::env_path("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
         .unwrap_or_else(|| std::env::temp_dir().join("rag_photo_heic_high_quality"))
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::env_positive_usize;
 
 pub(super) async fn apply_text_edit(
     state: &Arc<ApiState>,
@@ -471,11 +472,7 @@ fn safe_ytdlp_output_filename(name: &str) -> Result<String, String> {
 }
 
 fn ytdlp_max_file_mb() -> usize {
-    std::env::var("AI_YTDLP_MAX_FILE_MB")
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(2048)
+    env_positive_usize("AI_YTDLP_MAX_FILE_MB", 2048)
 }
 
 pub(super) async fn execute_yt_dlp_operation(

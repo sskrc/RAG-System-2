@@ -4,16 +4,9 @@ pub(super) fn normalize_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub(super) fn env_flag_enabled(name: &str, default: bool) -> bool {
-    std::env::var(name)
-        .map(|value| {
-            !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(default)
-}
+/// These are opt-*out* switches: any set value other than 0/false/no/off
+/// leaves the feature on, so a typo does not silently disable it.
+pub(super) use crate::common::env::env_opt_out as env_flag_enabled;
 
 /// 同じ引数で再試行しても成功しない(権限・仕様上の制約による)エラーかどうか。
 /// retryable=false として LLM に伝え、無駄な再試行ループを防ぐ。

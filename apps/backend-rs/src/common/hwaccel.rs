@@ -57,7 +57,7 @@ fn device_works(init_args: &[&str]) -> bool {
 /// Override with `RAG_FFMPEG_HWACCEL=cuda|vaapi|none` (unset/`auto` probes).
 pub fn ffmpeg_hwaccel() -> Option<FfmpegHwAccel> {
     *PROBE.get_or_init(|| {
-        let requested = std::env::var("RAG_FFMPEG_HWACCEL").unwrap_or_default();
+        let requested = crate::common::env::env_string("RAG_FFMPEG_HWACCEL", "");
         let detected = match requested.trim().to_ascii_lowercase().as_str() {
             "none" | "off" | "false" => None,
             "cuda" => Some(FfmpegHwAccel::Cuda),

@@ -32,7 +32,7 @@ fn cache() -> &'static RwLock<HashMap<String, Option<String>>> {
 ///
 /// A poisoned lock falls through to a direct read rather than panicking: an
 /// unreadable cache must not take down a request path.
-pub fn raw(name: &str) -> Option<String> {
+pub fn env_raw(name: &str) -> Option<String> {
     if let Ok(cached) = cache().read() {
         if let Some(value) = cached.get(name) {
             return value.clone();
@@ -54,36 +54,51 @@ pub fn reset_cache() {
     }
 }
 
+/// Set (`Some`) or clear (`None`) a variable *and* drop the cache, for tests
+/// that exercise env-driven behaviour.
+///
+/// Use this instead of `std::env::set_var` / `remove_var` directly: a bare
+/// `set_var` is invisible to readers that already cached the old value, and
+/// the failure looks like the code under test ignoring its own setting.
+#[cfg(test)]
+pub fn set_for_test(name: &str, value: Option<&str>) {
+    match value {
+        Some(value) => std::env::set_var(name, value),
+        None => std::env::remove_var(name),
+    }
+    reset_cache();
+}
+
 /// Trimmed value, or `None` when unset or blank.
-pub fn optional_string(name: &str) -> Option<String> {
-    raw(name)
+pub fn env_optional_string(name: &str) -> Option<String> {
+    env_raw(name)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
 }
 
 /// Trimmed value, or `default` when unset or blank.
-pub fn string(name: &str, default: &str) -> String {
-    optional_string(name).unwrap_or_else(|| default.to_string())
+pub fn env_string(name: &str, default: &str) -> String {
+    env_optional_string(name).unwrap_or_else(|| default.to_string())
 }
 
 /// Trimmed value with any trailing `/` removed, or `default`.
-pub fn url(name: &str, default: &str) -> String {
-    optional_string(name)
+pub fn env_url(name: &str, default: &str) -> String {
+    env_optional_string(name)
         .map(|value| value.trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| default.to_string())
 }
 
 /// Trimmed value as a path, or `None` when unset or blank.
-pub fn path(name: &str) -> Option<PathBuf> {
-    optional_string(name).map(PathBuf::from)
+pub fn env_path(name: &str) -> Option<PathBuf> {
+    env_optional_string(name).map(PathBuf::from)
 }
 
 /// Opt **in**: true only for `1` / `true` / `yes` / `on`. Any other value —
 /// including a typo — is false. Use for switches that are off by default and
 /// must be turned on deliberately.
-pub fn opt_in(name: &str, default: bool) -> bool {
-    raw(name)
+pub fn env_opt_in(name: &str, default: bool) -> bool {
+    env_raw(name)
         .map(|value| {
             matches!(
                 value.trim().to_ascii_lowercase().as_str(),
@@ -96,8 +111,8 @@ pub fn opt_in(name: &str, default: bool) -> bool {
 /// Opt **out**: false only for `0` / `false` / `no` / `off`; any other set
 /// value is true. Use for switches that are on by default, where a typo
 /// should not silently disable the feature.
-pub fn opt_out(name: &str, default: bool) -> bool {
-    raw(name)
+pub fn env_opt_out(name: &str, default: bool) -> bool {
+    env_raw(name)
         .map(|value| {
             !matches!(
                 value.trim().to_ascii_lowercase().as_str(),
@@ -107,33 +122,46 @@ pub fn opt_out(name: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
-pub fn u64(name: &str, default: u64) -> u64 {
-    optional_string(name)
+pub fn env_u64(name: &str, default: u64) -> u64 {
+    env_optional_string(name)
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(default)
 }
 
-pub fn usize(name: &str, default: usize) -> usize {
-    optional_string(name)
+pub fn env_usize(name: &str, default: usize) -> usize {
+    env_optional_string(name)
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)
 }
 
 /// Like [`usize`] but rejects `0`, for counts where zero would mean "never
 /// do the thing" and the caller has no such mode.
-pub fn positive_usize(name: &str, default: usize) -> usize {
-    optional_string(name)
+pub fn env_positive_usize(name: &str, default: usize) -> usize {
+    env_optional_string(name)
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
         .unwrap_or(default)
 }
 
-pub fn optional_usize(name: &str) -> Option<usize> {
-    optional_string(name).and_then(|value| value.parse::<usize>().ok())
+/// Like [`env_u64`] but rejects `0`, for durations and limits where zero
+/// would mean "immediately" or "never" and the caller has no such mode.
+pub fn env_positive_u64(name: &str, default: u64) -> u64 {
+    env_optional_string(name)
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
 }
 
-pub fn optional_u64(name: &str) -> Option<u64> {
-    optional_string(name).and_then(|value| value.parse::<u64>().ok())
+pub fn env_optional_f64(name: &str) -> Option<f64> {
+    env_optional_string(name).and_then(|value| value.parse::<f64>().ok())
+}
+
+pub fn env_optional_usize(name: &str) -> Option<usize> {
+    env_optional_string(name).and_then(|value| value.parse::<usize>().ok())
+}
+
+pub fn env_optional_u64(name: &str) -> Option<u64> {
+    env_optional_string(name).and_then(|value| value.parse::<u64>().ok())
 }
 
 #[cfg(test)]
@@ -143,73 +171,132 @@ mod tests {
 
     static GUARD: Mutex<()> = Mutex::new(());
 
-    fn with(name: &str, value: Option<&str>, body: impl FnOnce()) {
+    fn with_env_var(name: &str, value: Option<&str>, body: impl FnOnce()) {
         let _lock = GUARD.lock().unwrap_or_else(|error| error.into_inner());
         let previous = std::env::var(name).ok();
-        match value {
-            Some(value) => std::env::set_var(name, value),
-            None => std::env::remove_var(name),
-        }
-        reset_cache();
+        set_for_test(name, value);
         body();
-        match previous {
-            Some(value) => std::env::set_var(name, value),
-            None => std::env::remove_var(name),
-        }
-        reset_cache();
+        set_for_test(name, previous.as_deref());
     }
 
     #[test]
     fn opt_in_and_opt_out_disagree_on_purpose() {
         // The distinction this module exists to make legible: a typo turns an
         // opt-in switch off and leaves an opt-out switch on.
-        with("RAG_TEST_FLAG", Some("ture"), || {
-            assert!(!opt_in("RAG_TEST_FLAG", false));
-            assert!(opt_out("RAG_TEST_FLAG", true));
+        with_env_var("RAG_TEST_FLAG", Some("ture"), || {
+            assert!(!env_opt_in("RAG_TEST_FLAG", false));
+            assert!(env_opt_out("RAG_TEST_FLAG", true));
         });
-        with("RAG_TEST_FLAG", Some("off"), || {
-            assert!(!opt_in("RAG_TEST_FLAG", true));
-            assert!(!opt_out("RAG_TEST_FLAG", true));
+        with_env_var("RAG_TEST_FLAG", Some("off"), || {
+            assert!(!env_opt_in("RAG_TEST_FLAG", true));
+            assert!(!env_opt_out("RAG_TEST_FLAG", true));
         });
-        with("RAG_TEST_FLAG", None, || {
-            assert!(opt_in("RAG_TEST_FLAG", true));
-            assert!(!opt_out("RAG_TEST_FLAG", false));
+        with_env_var("RAG_TEST_FLAG", None, || {
+            assert!(env_opt_in("RAG_TEST_FLAG", true));
+            assert!(!env_opt_out("RAG_TEST_FLAG", false));
         });
     }
 
     #[test]
     fn blank_counts_as_unset_and_values_are_trimmed() {
-        with("RAG_TEST_STR", Some("   "), || {
-            assert_eq!(optional_string("RAG_TEST_STR"), None);
-            assert_eq!(string("RAG_TEST_STR", "fallback"), "fallback");
+        with_env_var("RAG_TEST_STR", Some("   "), || {
+            assert_eq!(env_optional_string("RAG_TEST_STR"), None);
+            assert_eq!(env_string("RAG_TEST_STR", "fallback"), "fallback");
         });
-        with("RAG_TEST_STR", Some("  http://x/  "), || {
-            assert_eq!(url("RAG_TEST_STR", "d"), "http://x");
+        with_env_var("RAG_TEST_STR", Some("  http://x/  "), || {
+            assert_eq!(env_url("RAG_TEST_STR", "d"), "http://x");
         });
     }
 
     #[test]
     fn zero_is_a_value_for_usize_but_not_for_positive_usize() {
-        with("RAG_TEST_NUM", Some("0"), || {
-            assert_eq!(usize("RAG_TEST_NUM", 7), 0);
-            assert_eq!(positive_usize("RAG_TEST_NUM", 7), 7);
+        with_env_var("RAG_TEST_NUM", Some("0"), || {
+            assert_eq!(env_usize("RAG_TEST_NUM", 7), 0);
+            assert_eq!(env_positive_usize("RAG_TEST_NUM", 7), 7);
         });
-        with("RAG_TEST_NUM", Some("not a number"), || {
-            assert_eq!(usize("RAG_TEST_NUM", 7), 7);
-            assert_eq!(u64("RAG_TEST_NUM", 7), 7);
+        with_env_var("RAG_TEST_NUM", Some("not a number"), || {
+            assert_eq!(env_usize("RAG_TEST_NUM", 7), 7);
+            assert_eq!(env_u64("RAG_TEST_NUM", 7), 7);
         });
+    }
+
+    /// The rule this module exists to enforce: nothing reads the environment
+    /// at request/event time. Startup code may (it runs once, before anything
+    /// is cached), and tests may save a value to restore it afterwards.
+    #[test]
+    fn nothing_outside_startup_calls_std_env_var() {
+        // Startup-only: `main`, the bootstrap phase, the separate launcher
+        // binaries, `Config::load_from_env`, and this module itself.
+        const STARTUP: &[&str] = &[
+            "src/main.rs",
+            "src/bootstrap/",
+            "src/bin/",
+            "src/common/config.rs",
+            "src/common/env.rs",
+        ];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut hits = Vec::new();
+        let mut stack = vec![root.join("src")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if STARTUP.iter().any(|prefix| rel.starts_with(prefix)) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                // Built at runtime so this test's own source does not match.
+                let needle = format!("std::env::{}(", "var");
+                let mut in_tests = false;
+                for (n, line) in text.lines().enumerate() {
+                    if line.trim_start().starts_with("#[cfg(test)]") {
+                        in_tests = true;
+                    }
+                    // Tests read the old value only to put it back afterwards;
+                    // they set it through `set_for_test`, which drops the cache.
+                    if in_tests || !line.contains(&needle) {
+                        continue;
+                    }
+                    hits.push(format!("{rel}:{}", n + 1));
+                }
+            }
+        }
+        assert!(
+            hits.is_empty(),
+            "use crate::common::env instead of std::env::var in: {hits:?}"
+        );
     }
 
     #[test]
     fn a_value_is_read_from_the_environment_once() {
-        with("RAG_TEST_CACHED", Some("first"), || {
-            assert_eq!(optional_string("RAG_TEST_CACHED").as_deref(), Some("first"));
+        with_env_var("RAG_TEST_CACHED", Some("first"), || {
+            assert_eq!(
+                env_optional_string("RAG_TEST_CACHED").as_deref(),
+                Some("first")
+            );
             // Changing the variable behind the cache's back is exactly what a
             // running process never does, and what tests must reset for.
             std::env::set_var("RAG_TEST_CACHED", "second");
-            assert_eq!(optional_string("RAG_TEST_CACHED").as_deref(), Some("first"));
+            assert_eq!(
+                env_optional_string("RAG_TEST_CACHED").as_deref(),
+                Some("first")
+            );
             reset_cache();
-            assert_eq!(optional_string("RAG_TEST_CACHED").as_deref(), Some("second"));
+            assert_eq!(
+                env_optional_string("RAG_TEST_CACHED").as_deref(),
+                Some("second")
+            );
         });
     }
 }

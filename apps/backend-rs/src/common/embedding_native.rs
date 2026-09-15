@@ -246,9 +246,7 @@ async fn run_llama_embedding_cli(
     command.arg("--embd-separator").arg(separator);
 
     if let Some(library_path) = llama_runtime_library_path(selection) {
-        let existing = std::env::var("LD_LIBRARY_PATH")
-            .ok()
-            .filter(|value| !value.trim().is_empty());
+        let existing = crate::common::env::env_optional_string("LD_LIBRARY_PATH");
         let ld_library_path = match existing {
             Some(existing) => format!("{library_path}:{existing}"),
             None => library_path,

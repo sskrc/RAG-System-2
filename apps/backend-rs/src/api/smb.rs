@@ -13,33 +13,23 @@
 // stale and SMB logins fail until the user authenticates once via WebDAV or
 // re-runs the enable dialog.
 
+use crate::common::env::env_optional_string;
 use axum::extract::Json;
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
+use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Write as _;
-use parking_lot::Mutex;
 use std::sync::OnceLock;
 
 pub fn smb_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var("FS_SMB_ENABLED")
-            .map(|v| {
-                let v = v.trim().to_ascii_lowercase();
-                v == "true" || v == "1" || v == "yes"
-            })
-            .unwrap_or(false)
-    })
+    *ENABLED.get_or_init(|| crate::common::env::env_opt_in("FS_SMB_ENABLED", false))
 }
 
 fn share_name() -> String {
-    std::env::var("FS_SMB_SHARE_NAME")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "rag".to_string())
+    env_optional_string("FS_SMB_SHARE_NAME").unwrap_or_else(|| "rag".to_string())
 }
 
 fn log_smb(level: &str, message: String) {

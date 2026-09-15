@@ -79,16 +79,7 @@ impl NativeBinarySelection {
     }
 }
 
-fn env_string(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn env_path(name: &str) -> Option<PathBuf> {
-    env_string(name).map(PathBuf::from)
-}
+use crate::common::env::{env_optional_string as env_string, env_path};
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -697,10 +688,7 @@ fn run_probe_command(
 
     if matches!(selection.component.as_str(), "llama.cpp") {
         if let Some(library_path) = llama_runtime_library_path(selection) {
-            let ld_library_path = match std::env::var("LD_LIBRARY_PATH")
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-            {
+            let ld_library_path = match crate::common::env::env_optional_string("LD_LIBRARY_PATH") {
                 Some(existing) => format!("{library_path}:{existing}"),
                 None => library_path,
             };
@@ -969,15 +957,7 @@ fn resolve_component_binary(
 }
 
 fn whisper_force_cpu() -> bool {
-    std::env::var("WHISPER_CPP_NO_GPU")
-        .ok()
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
+    crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU", false)
 }
 
 pub fn resolve_whisper_binary() -> Option<NativeBinarySelection> {
@@ -1067,19 +1047,13 @@ mod tests {
 
         for (key, value) in vars {
             previous.push(((*key).to_string(), std::env::var(key).ok()));
-            match value {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
+            crate::common::env::set_for_test(key, *value);
         }
 
         let result = f();
 
         for (key, old_value) in previous.into_iter().rev() {
-            match old_value {
-                Some(value) => std::env::set_var(key, value),
-                None => std::env::remove_var(key),
-            }
+            crate::common::env::set_for_test(&key, old_value.as_deref());
         }
 
         result

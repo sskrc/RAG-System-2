@@ -1,4 +1,5 @@
 use crate::api::ApiState;
+use crate::common::env::env_opt_in;
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::response::sse::{Event, Sse};
@@ -220,10 +221,8 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
 }
 
 pub async fn get_office_status(State(_state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let office_url = std::env::var("FS_COLLABORA_INTERNAL_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:28080".to_string());
+    let office_url =
+        crate::common::env::env_string("FS_COLLABORA_INTERNAL_URL", "http://127.0.0.1:28080");
     let discovery_url = format!("{}/hosting/discovery", office_url.trim_end_matches('/'));
 
     let client = reqwest::Client::builder()
@@ -258,9 +257,8 @@ pub async fn proxy_collabora_cool_html(
     uri: Uri,
     body: Bytes,
 ) -> impl IntoResponse {
-    let wopi_callback_base = std::env::var("FS_WOPI_CALLBACK_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
+    let wopi_callback_base = crate::common::env::env_optional_string("FS_WOPI_CALLBACK_URL")
+        .map(|value| value.trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty());
     let (upstream_query, ws_origin_override) =
         build_upstream_query(uri.query(), wopi_callback_base.as_deref());
@@ -281,14 +279,7 @@ pub async fn proxy_collabora_cool_html(
     // default. It can be relaxed only when the operator explicitly opts in
     // (e.g. a self-signed cert on a trusted localhost link) via
     // FS_COLLABORA_ACCEPT_INVALID_CERTS=1.
-    let accept_invalid_certs = matches!(
-        std::env::var("FS_COLLABORA_ACCEPT_INVALID_CERTS")
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
-        "1" | "true" | "yes" | "on"
-    );
+    let accept_invalid_certs = env_opt_in("FS_COLLABORA_ACCEPT_INVALID_CERTS", false);
     let client = match reqwest::Client::builder()
         .danger_accept_invalid_certs(accept_invalid_certs)
         .connect_timeout(std::time::Duration::from_secs(3))
@@ -436,11 +427,10 @@ pub async fn proxy_collabora_cool_html(
 }
 
 fn collabora_upstream_candidates() -> Vec<String> {
-    let configured = std::env::var("FS_COLLABORA_UPSTREAM_URL")
-        .ok()
-        .map(|value| value.trim().trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_COLLABORA_UPSTREAM_BASE_URL.to_string());
+    let configured = crate::common::env::env_url(
+        "FS_COLLABORA_UPSTREAM_URL",
+        DEFAULT_COLLABORA_UPSTREAM_BASE_URL,
+    );
     upstream_candidates_from(&configured)
 }
 

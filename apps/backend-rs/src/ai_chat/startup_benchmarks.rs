@@ -191,18 +191,7 @@ fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
 }
 
-fn env_optional_string(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-fn env_usize(name: &str, default: usize) -> usize {
-    env_optional_string(name)
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(default)
-}
+use crate::common::env::{env_optional_string, env_usize};
 
 fn prefer_existing_path(value: Option<String>, fallback: PathBuf) -> Option<String> {
     if let Some(candidate) = value {
@@ -445,9 +434,7 @@ fn resolve_whisper_config() -> WhisperBenchmarkConfig {
         model,
         threads: env_usize("WHISPER_CPP_THREADS", DEFAULT_WHISPER_CPP_THREADS),
         max_len: env_usize("WHISPER_CPP_MAX_LEN", DEFAULT_WHISPER_CPP_MAX_LEN),
-        no_gpu: std::env::var("WHISPER_CPP_NO_GPU")
-            .map(|value| value.trim().eq_ignore_ascii_case("true") || value.trim() == "1")
-            .unwrap_or(false),
+        no_gpu: crate::common::env::env_opt_in("WHISPER_CPP_NO_GPU", false),
         backend_state_dir: {
             let primary = env_optional_string("WHISPER_CPP_BACKEND_STATE_DIR");
             if primary.is_some() {

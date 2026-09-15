@@ -110,47 +110,13 @@ impl Default for RemoteFlags {
     }
 }
 
-pub(super) fn env_string(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_string())
-}
-
-pub(super) fn env_optional_string(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-pub(super) fn env_bool(name: &str, default: bool) -> bool {
-    std::env::var(name)
-        .ok()
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(default)
-}
-
-pub(super) fn env_u64(name: &str, default: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(default)
-}
-
-pub(super) fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
+// Env readers live in `common::env` (remaining.md 26). `env_bool` here was
+// the opt-in spelling and `env_usize` rejected 0, so the aliases keep this
+// module's meaning explicit rather than silently picking a different one.
+pub(super) use crate::common::env::{
+    env_opt_in as env_bool, env_optional_string, env_positive_usize as env_usize, env_string,
+    env_u64,
+};
 
 impl RuntimeConfig {
     pub(super) fn from_env() -> Self {

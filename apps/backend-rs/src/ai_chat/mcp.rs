@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::{env_optional_f64, env_optional_string, env_string};
 use sha1::{Digest, Sha1};
 
 pub(super) async fn mcp_host_status() -> Value {
@@ -377,18 +378,14 @@ fn create_mcp_client(
 }
 
 fn mcp_request_timeout() -> Duration {
-    std::env::var("AI_MCP_TIMEOUT_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<f64>().ok())
+    env_optional_f64("AI_MCP_TIMEOUT_SECONDS")
         .filter(|value| value.is_finite() && *value > 0.0)
         .map(Duration::from_secs_f64)
         .unwrap_or_else(|| Duration::from_secs(20))
 }
 
 fn mcp_cache_ttl() -> Duration {
-    std::env::var("AI_MCP_TOOL_CACHE_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<f64>().ok())
+    env_optional_f64("AI_MCP_TOOL_CACHE_SECONDS")
         .filter(|value| value.is_finite() && *value >= 0.0)
         .map(Duration::from_secs_f64)
         .unwrap_or_else(|| Duration::from_secs(60))
@@ -417,7 +414,7 @@ fn optional_headers(headers: &HashMap<String, String>) -> Option<HashMap<String,
 }
 
 fn load_roots() -> Vec<Value> {
-    let text = std::env::var("AI_MCP_ROOTS_JSON").unwrap_or_default();
+    let text = env_string("AI_MCP_ROOTS_JSON", "");
     let Ok(value) = serde_json::from_str::<Value>(text.trim()) else {
         return Vec::new();
     };
@@ -486,12 +483,12 @@ fn path_to_file_uri(path: &str) -> Option<String> {
 
 fn expand_user_path(path: &str) -> std::path::PathBuf {
     if path == "~" {
-        if let Ok(home) = std::env::var("HOME") {
+        if let Some(home) = env_optional_string("HOME") {
             return std::path::PathBuf::from(home);
         }
     }
     if let Some(rest) = path.strip_prefix("~/") {
-        if let Ok(home) = std::env::var("HOME") {
+        if let Some(home) = env_optional_string("HOME") {
             return std::path::PathBuf::from(home).join(rest);
         }
     }
@@ -652,26 +649,15 @@ impl McpHost {
             return HashMap::new();
         }
         let mut raw = Value::Object(Map::new());
-        if let Ok(path) = std::env::var("AI_MCP_CONFIG_PATH") {
-            let path = path.trim();
-            if !path.is_empty() {
-                if let Ok(text) = std::fs::read_to_string(path) {
-                    if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                        merge_json_values(&mut raw, value);
-                    }
+        if let Some(path) = env_optional_string("AI_MCP_CONFIG_PATH") {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    merge_json_values(&mut raw, value);
                 }
             }
         }
-        let config_text = std::env::var("AI_MCP_CONFIG_JSON")
-            .ok()
-            .map(|text| text.trim().to_string())
-            .filter(|text| !text.is_empty())
-            .or_else(|| {
-                std::env::var("AI_MCP_SERVERS_JSON")
-                    .ok()
-                    .map(|text| text.trim().to_string())
-                    .filter(|text| !text.is_empty())
-            });
+        let config_text = env_optional_string("AI_MCP_CONFIG_JSON")
+            .or_else(|| env_optional_string("AI_MCP_SERVERS_JSON"));
         if let Some(text) = config_text {
             if let Ok(value) = serde_json::from_str::<Value>(&text) {
                 merge_json_values(&mut raw, value);

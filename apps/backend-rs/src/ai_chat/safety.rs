@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::env::{env_optional_string, env_positive_u64, env_positive_usize};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
@@ -25,11 +26,7 @@ fn pending_store() -> &'static Mutex<HashMap<String, PendingRecord>> {
 }
 
 fn pending_operation_ttl() -> Duration {
-    let secs = std::env::var("AI_PENDING_OPERATION_TTL_SECS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(6 * 60 * 60);
+    let secs = env_positive_u64("AI_PENDING_OPERATION_TTL_SECS", 6 * 60 * 60);
     Duration::from_secs(secs)
 }
 
@@ -117,11 +114,7 @@ fn read_store() -> &'static Mutex<HashMap<(u32, String), ReadRecord>> {
 }
 
 fn read_record_ttl() -> Duration {
-    let secs = std::env::var("AI_EDIT_READ_RECORD_TTL_SECS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(6 * 60 * 60);
+    let secs = env_positive_u64("AI_EDIT_READ_RECORD_TTL_SECS", 6 * 60 * 60);
     Duration::from_secs(secs)
 }
 
@@ -234,35 +227,19 @@ pub(super) fn edit_backup_enabled() -> bool {
 }
 
 fn edit_backup_keep() -> usize {
-    std::env::var("AI_EDIT_BACKUP_KEEP")
-        .ok()
-        .and_then(|value| value.trim().parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(5)
+    env_positive_usize("AI_EDIT_BACKUP_KEEP", 5)
 }
 
 fn edit_backup_max_file_bytes() -> u64 {
-    std::env::var("AI_EDIT_BACKUP_MAX_FILE_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(100 * 1024 * 1024)
+    env_positive_u64("AI_EDIT_BACKUP_MAX_FILE_BYTES", 100 * 1024 * 1024)
 }
 
 fn edit_backup_max_total_bytes() -> u64 {
-    std::env::var("AI_EDIT_BACKUP_MAX_TOTAL_BYTES")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(500 * 1024 * 1024)
+    env_positive_u64("AI_EDIT_BACKUP_MAX_TOTAL_BYTES", 500 * 1024 * 1024)
 }
 
 pub(super) fn edit_backup_root(state: &ApiState) -> std::path::PathBuf {
-    if let Some(dir) = std::env::var("AI_EDIT_BACKUP_DIR")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(dir) = env_optional_string("AI_EDIT_BACKUP_DIR") {
         return std::path::PathBuf::from(dir);
     }
     if let Some(pool) = state.storage.get_pools().first() {
