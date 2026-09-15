@@ -221,13 +221,27 @@ impl BackendClient {
         worker_id: &str,
         lease_seconds: u64,
     ) -> Result<Option<Task>, String> {
+        self.claim_task_waiting(queues, worker_id, lease_seconds, 0).await
+    }
+
+    /// `claim_task`, but the server holds the request open for up to
+    /// `wait_seconds` while the queue is empty (remaining.md W-21). The
+    /// request timeout has to outlast that wait.
+    pub(super) async fn claim_task_waiting(
+        &self,
+        queues: &[&str],
+        worker_id: &str,
+        lease_seconds: u64,
+        wait_seconds: u64,
+    ) -> Result<Option<Task>, String> {
         let body = json!({
             "queues": queues,
             "worker_id": worker_id,
             "lease_seconds": lease_seconds,
+            "wait_seconds": wait_seconds,
         });
         match self
-            .post_json_value("tasks/claim", &body, Duration::from_secs(30))
+            .post_json_value("tasks/claim", &body, Duration::from_secs(30 + wait_seconds))
             .await?
         {
             Some(value) => serde_json::from_value::<Task>(value)

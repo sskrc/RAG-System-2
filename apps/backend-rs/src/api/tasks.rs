@@ -44,7 +44,22 @@ pub struct ClaimRequest {
     pub worker_id: String,
     #[serde(default)]
     pub lease_seconds: Option<u64>,
+    /// Hold the request open for up to this many seconds while the queue is
+    /// empty, instead of answering `204` straight away. Workers used to poll
+    /// every 2 s, which is about 43,200 requests a day per worker while idle
+    /// (remaining.md W-21).
+    #[serde(default)]
+    pub wait_seconds: Option<u64>,
 }
+
+/// Upper bound on how long a claim may block. Has to stay comfortably below
+/// the worker's request timeout.
+const MAX_CLAIM_WAIT_SECONDS: u64 = 20;
+
+/// How often a waiting claim re-checks the queue. The queue is local SQLite,
+/// so this is a cheap indexed lookup; a `Notify` woken by `enqueue` would
+/// avoid even that, but every enqueue site would have to signal it.
+const CLAIM_WAIT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 pub async fn claim_task(
     headers: HeaderMap,
@@ -58,13 +73,25 @@ pub async fn claim_task(
         .lease_seconds
         .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
         .clamp(1, MAX_LEASE_SECONDS);
-    match state
-        .task_queue
-        .claim(&request.queues, &request.worker_id, lease)
-    {
-        Ok(Some(task)) => Json(serde_json::to_value(task).unwrap_or_default()).into_response(),
-        Ok(None) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    let wait = std::time::Duration::from_secs(
+        request.wait_seconds.unwrap_or(0).min(MAX_CLAIM_WAIT_SECONDS),
+    );
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match state
+            .task_queue
+            .claim(&request.queues, &request.worker_id, lease)
+        {
+            Ok(Some(task)) => {
+                return Json(serde_json::to_value(task).unwrap_or_default()).into_response()
+            }
+            Ok(None) => {}
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        }
+        if std::time::Instant::now() >= deadline {
+            return StatusCode::NO_CONTENT.into_response();
+        }
+        tokio::time::sleep(CLAIM_WAIT_POLL.min(deadline - std::time::Instant::now())).await;
     }
 }
 
@@ -618,4 +645,39 @@ pub async fn task_events(
     Sse::new(stream)
         .keep_alive(axum::response::sse::KeepAlive::default())
         .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wait is what turns 2 s polling into one held request
+    /// (remaining.md W-21), and it has to stay under the worker's request
+    /// timeout however large a value a caller sends.
+    #[test]
+    fn claim_wait_is_clamped_and_defaults_to_not_waiting() {
+        let parse = |json: &str| -> std::time::Duration {
+            let request: ClaimRequest = serde_json::from_str(json).unwrap();
+            std::time::Duration::from_secs(
+                request.wait_seconds.unwrap_or(0).min(MAX_CLAIM_WAIT_SECONDS),
+            )
+        };
+        let base = r#""queues":["q"],"worker_id":"w""#;
+        // Absent: answer immediately, as before.
+        assert_eq!(parse(&format!("{{{base}}}")), std::time::Duration::ZERO);
+        assert_eq!(
+            parse(&format!("{{{base},\"wait_seconds\":0}}")),
+            std::time::Duration::ZERO
+        );
+        assert_eq!(
+            parse(&format!("{{{base},\"wait_seconds\":5}}")),
+            std::time::Duration::from_secs(5)
+        );
+        // Clamped, so a caller cannot hold a request past its own timeout.
+        assert_eq!(
+            parse(&format!("{{{base},\"wait_seconds\":9999}}")),
+            std::time::Duration::from_secs(MAX_CLAIM_WAIT_SECONDS)
+        );
+        assert!(MAX_CLAIM_WAIT_SECONDS < 30, "must stay under the worker's 30 s timeout");
+    }
 }

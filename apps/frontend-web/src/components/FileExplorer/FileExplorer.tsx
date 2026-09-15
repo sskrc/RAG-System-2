@@ -1829,32 +1829,34 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             filtered = filtered.filter(f => !f.name.startsWith('.'));
         }
 
-        const items = [...filtered].sort((a, b) => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            let aVal: any = a[sortConfig.key as keyof Inode];
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            let bVal: any = b[sortConfig.key as keyof Inode];
-
-            // Special cases
+        // One sort, on a key computed once per file. This used to sort by the
+        // chosen key and then sort again to float directories, which happened
+        // to work because Array#sort is stable but read as if the second pass
+        // undid the first — and it built a Date per comparison for `mtime`,
+        // so an mtime sort allocated O(n log n) of them (remaining.md W-21).
+        const direction = sortConfig.direction === 'asc' ? 1 : -1;
+        const keyed = filtered.map(file => {
+            const raw = file[sortConfig.key as keyof Inode];
+            let value: string | number;
             if (sortConfig.key === 'name') {
-                aVal = (aVal || '').toLowerCase();
-                bVal = (bVal || '').toLowerCase();
+                value = String(raw ?? '').toLowerCase();
             } else if (sortConfig.key === 'mtime') {
-                aVal = new Date(aVal).getTime();
-                bVal = new Date(bVal).getTime();
+                value = new Date(raw as string).getTime();
+            } else {
+                value = raw as string | number;
             }
+            return { file, isDirectory: file.kind === 'Directory', value };
+        });
 
-            if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-            if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+        keyed.sort((a, b) => {
+            // Directories first, whatever the key and direction.
+            if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+            if (a.value < b.value) return -direction;
+            if (a.value > b.value) return direction;
             return 0;
         });
 
-        // Always put directories first
-        return items.sort((a, b) => {
-            if (a.kind === 'Directory' && b.kind !== 'Directory') return -1;
-            if (a.kind !== 'Directory' && b.kind === 'Directory') return 1;
-            return 0;
-        });
+        return keyed.map(entry => entry.file);
     }, [files, search, sortConfig, showHidden]);
 
     useEffect(() => {

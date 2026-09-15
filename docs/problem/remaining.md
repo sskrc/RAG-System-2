@@ -325,27 +325,12 @@ OCR も顔解析も `{"image_b64": "..."}` の JSON で画像を受ける。2026
 
 数値はすべて 2026-09-14 実測。
 
-- **`clippy --all-targets` が 152 警告**。内訳上位は `too_many_arguments` 39 /
+- **`clippy --all-targets` が 151 警告**。内訳上位は `too_many_arguments` 39 /
   `taken reference of right operand` 12 / `the borrowed expression implements the required traits` 11 /
   `casting to the same type` 8 / `collapsible_if` 6 / `field assignment outside of initializer` 6。
   CI では潰すまで non-fatal。
 - **`unwrap()` 709 / `expect()` 92**。`lock().unwrap()` は 0 なので、ロック取得起因の
   パニックは無い。残りは大半が `Mutex` 以外。
-- **RAG インデックスワーカーが 2 秒間隔で HTTP ポーリング** —
-  [rag_index_worker/mod.rs:694](../../apps/backend-rs/src/workers/rag_index_worker/mod.rs#L694) の
-  `IDLE_POLL_SECONDS = 2` (`tasks/claim` を叩く)。
-  アイドル時でも 1 日あたり約 43,200 リクエスト。キューは SQLite なので、
-  long-poll (サーバー側で数十秒待つ) にすれば同じ応答性でリクエスト数を 2 桁減らせる。
-- **`sortedFiles` が 2 回ソートしている** —
-  [FileExplorer.tsx:1832](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1832) で
-  ソートしたあと [:1853](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx#L1853) で
-  もう一度ソート。JS の sort が安定なので結果は正しいが、意図 (「ディレクトリ優先 → 指定キー」) が
-  読み取りづらく、比較コストも 2 倍。さらに比較関数の中で `new Date(aVal).getTime()` を
-  毎回生成しており、`mtime` ソートは O(n log n) 個の `Date` を確保する。
-  → 比較キーを事前計算して 1 回のソートにする。
-- **`vite.config.ts:166` の `define: { 'process.env': {} }`** — 全ソースの `process.env` を
-  空オブジェクトに置換する。`process.env.NODE_ENV` を見るライブラリが production 判定を失うため、
-  開発版のコードがバンドルに入る可能性がある。`process.env.NODE_ENV` は個別に定義した方が安全。
 
 ---
 

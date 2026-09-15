@@ -692,6 +692,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     const TASK_LEASE_SECONDS: u64 = 3600;
     const DELETE_LEASE_SECONDS: u64 = 600;
     const IDLE_POLL_SECONDS: u64 = 2;
+    // How long the server may hold an idle claim open. Bounded by
+    // `api::tasks::MAX_CLAIM_WAIT_SECONDS`.
+    const IDLE_WAIT_SECONDS: u64 = 20;
 
     loop {
         if last_remote_refresh.elapsed()
@@ -1030,7 +1033,42 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
 
         if !progressed {
-            tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+            // Idle: let the server hold one request open instead of polling
+            // every IDLE_POLL_SECONDS. At 2 s that was about 43,200 requests a
+            // day per worker, times the three claims in this loop
+            // (remaining.md W-21).
+            //
+            // The wait covers every queue, so responsiveness is unchanged. A
+            // task that arrives is released straight back rather than handled
+            // here: the loop above dispatches per queue, and duplicating that
+            // is how the two would drift apart. `delay_seconds = 0` makes it
+            // immediately claimable again.
+            match backend
+                .claim_task_waiting(
+                    &[DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME],
+                    &worker_id,
+                    DELETE_LEASE_SECONDS,
+                    IDLE_WAIT_SECONDS,
+                )
+                .await
+            {
+                Ok(Some(task)) => {
+                    if let Err(error) = backend.release_task(&task.id, 0).await {
+                        tracing::error!(
+                            task = task.id,
+                            %error,
+                            "RAG index worker failed to release a task it woke on"
+                        );
+                        // Do not spin if the release keeps failing.
+                        tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::error!(%error, "RAG index worker idle wait failed");
+                    tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                }
+            }
         }
     }
 }
