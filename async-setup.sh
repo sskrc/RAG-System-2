@@ -386,7 +386,8 @@ AUTHENTIK_SECRET_KEY|c|!secret:60|Authentik のアプリ秘密鍵 (自動生成)
 AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動生成)
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
-FS_INTERNAL_API_TOKEN|cba|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)
+FS_INTERNAL_API_TOKEN|cb|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)。uid を自由に選べる万能鍵なので、AI ノードには配らない
+FS_AI_INTERNAL_API_TOKEN|cba|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
 FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
 FS_SHARE_COOKIE_SECRET|cb|!secret:36|共有/公開ページのパスワード Cookie 署名鍵 (自動生成。未設定だと再起動ごとに再入力)
@@ -666,8 +667,16 @@ source_config() {
 
   # AI 専用ノードの共有トークンは自動生成してはいけない: メインノードと同じ
   # 値でなければゲートウェイもサービスも全リクエストを拒否する。
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && -z "${FS_INTERNAL_API_TOKEN:-}" ]]; then
-    die "RAG_NODE_ROLE=ai では FS_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
+  # 配るのは FS_AI_INTERNAL_API_TOKEN だけ。FS_INTERNAL_API_TOKEN は uid を
+  # 自由に選べる万能鍵で、AI ノード 1 台の侵害が全ユーザーのファイルへの
+  # 管理者アクセスになるため、このノードには置かない (remaining.md 12)。
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    if [[ -z "${FS_AI_INTERNAL_API_TOKEN:-}" ]]; then
+      die "RAG_NODE_ROLE=ai では FS_AI_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
+    fi
+    if [[ -n "${FS_INTERNAL_API_TOKEN:-}" ]]; then
+      die "RAG_NODE_ROLE=ai に FS_INTERNAL_API_TOKEN を置かないでください (uid を選べる万能鍵です)。FS_AI_INTERNAL_API_TOKEN だけをコピーしてください"
+    fi
   fi
 
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
@@ -2877,7 +2886,7 @@ http://:${AI_GATEWAY_PORT} {
         @healthz path /healthz
         respond @healthz "ok" 200
 
-        @unauthorized not header X-Internal-Token "${FS_INTERNAL_API_TOKEN}"
+        @unauthorized not header X-Internal-Token "${FS_AI_INTERNAL_API_TOKEN}"
         respond @unauthorized "invalid X-Internal-Token" 403
 ${routes}
 
@@ -3659,7 +3668,7 @@ EOF
 
 Check from the main node:
   curl -fsS $gateway_url/healthz
-  curl -fsS -H "X-Internal-Token: \$FS_INTERNAL_API_TOKEN" $gateway_url/ollama/api/version
+  curl -fsS -H "X-Internal-Token: \$FS_AI_INTERNAL_API_TOKEN" $gateway_url/ollama/api/version
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama rag-yomitoku rag-face rag-clip rag-whisper

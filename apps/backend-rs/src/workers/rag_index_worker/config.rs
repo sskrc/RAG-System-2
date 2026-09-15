@@ -158,7 +158,11 @@ impl RuntimeConfig {
 
         Self {
             internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
-            internal_api_token: env_optional_string("FS_INTERNAL_API_TOKEN"),
+            // Outbound credential for AI endpoints (Ollama / whisper / OCR),
+            // so it is the AI-node token (remaining.md 12). The separate
+            // BackendClient below talks to our own backend and keeps using
+            // the full internal token.
+            internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
             ocr_api_url: env_string("YOMITOKU_SERVICE_URL", DEFAULT_YOMITOKU_SERVICE_URL),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),

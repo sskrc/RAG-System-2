@@ -60,6 +60,11 @@ pub struct ApiState {
     pub editor_collab: Arc<editor_collab::CollabManager>,
     pub cookie_key: Key,
     pub internal_token: Option<String>,
+    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
+    /// [`util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a uid
+    /// (remaining.md 12). Equal to `internal_token` when unsplit, which the
+    /// matcher treats as "not configured".
+    pub ai_internal_token: Option<String>,
     pub wopi_token_secret: String,
     pub branding_assets: Arc<branding::BrandingAssets>,
     pub startup_benchmarks: Arc<RwLock<crate::ai_chat::StartupBenchmarksSnapshot>>,
@@ -206,14 +211,15 @@ pub async fn start_api_server(
         audit_level,
     } = deps;
     let cookie_key = load_cookie_key();
-    let internal_token = std::env::var("FS_INTERNAL_API_TOKEN")
-        .ok()
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty());
+    let internal_token = crate::common::http::internal_api_token_from_env();
+    let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
     // Carries X-Internal-Token by default so every AI call (Ollama included)
-    // passes a remote node's AI gateway unchanged.
+    // passes a remote node's AI gateway unchanged. It is the *AI* token: the
+    // gateway on a remote node only ever knows that one, so sending the full
+    // internal token outward would hand it to the box we are trying to
+    // contain (remaining.md 12).
     let ai_client =
-        crate::common::http::ai_client_builder(internal_token.as_deref()).build()?;
+        crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
     // Dedicated signing key for WOPI access tokens. Never falls back to the
     // internal API token: a leaked WOPI token must not double as a worker
     // credential (or vice versa). Without the variable a per-process key is
@@ -263,6 +269,7 @@ pub async fn start_api_server(
         editor_collab: editor_collab.clone(),
         cookie_key,
         internal_token,
+        ai_internal_token,
         wopi_token_secret,
         branding_assets,
         startup_benchmarks: Arc::new(RwLock::new(
@@ -695,6 +702,10 @@ pub async fn start_api_server(
         .route(
             "/api/v1/internal/config",
             get(config::get_config).patch(config::update_config),
+        )
+        .route(
+            "/api/v1/internal/ai/worker-config",
+            get(config::get_ai_worker_config),
         )
         .route(
             "/api/v1/internal/config/favicon",
@@ -1149,6 +1160,45 @@ pub async fn auth_middleware(
             req.headers_mut()
                 .insert("X-User-ID", axum::http::HeaderValue::from_static("0"));
         }
+        return Ok(next.run(req).await);
+    }
+
+    // AI-node token. Same network-position requirement, but deliberately not
+    // an identity: the header that would choose a uid is stripped rather than
+    // defaulted, and only the allowlisted paths are reachable. A compromised
+    // inference node therefore gets its own config back and nothing else
+    // (remaining.md 12).
+    if util::ai_internal_token_matches(req.headers(), &state) {
+        let peer = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|info| info.0.ip());
+        if let Err(reason) = util::internal_caller_check(req.headers(), peer) {
+            tracing::warn!(
+                source = "API",
+                ?reason,
+                method = %req.method(),
+                path = req.uri().path(),
+                "refused AI X-Internal-Token from untrusted caller"
+            );
+            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+        }
+        let path = req.uri().path().to_string();
+        if !util::ai_token_path_allowed(&path) {
+            tracing::warn!(
+                source = "API",
+                method = %req.method(),
+                path = %path,
+                "refused AI X-Internal-Token outside its allowlist"
+            );
+            return Err(axum::http::StatusCode::FORBIDDEN.into_response());
+        }
+        // Not "set to nobody": removed, so a handler that does look at the
+        // caller falls to `NOBODY_UID` and fails closed instead of inheriting
+        // whatever the AI node asked for.
+        req.headers_mut().remove("X-User-ID");
+        req.headers_mut().remove("X-User-Is-Admin");
+        req.headers_mut().remove("X-Role");
         return Ok(next.run(req).await);
     }
 

@@ -97,7 +97,7 @@ async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
         .get(format!("{}/api/ai/status", base_url))
         .timeout(Duration::from_secs(2));
     if let Some(token) = state
-        .internal_token
+        .ai_internal_token
         .as_deref()
         .filter(|value| !value.trim().is_empty())
     {
@@ -107,7 +107,7 @@ async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
             "status": "disabled",
             "available": false,
             "base_url": base_url,
-            "error": "FS_INTERNAL_API_TOKEN is not configured",
+            "error": "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured",
             "latency_ms": null,
             "monitored_by": "Rust",
             "ocr": {

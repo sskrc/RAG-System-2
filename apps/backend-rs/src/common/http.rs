@@ -21,7 +21,25 @@ pub const INFERENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 /// `FS_INTERNAL_API_TOKEN` from the environment, trimmed; `None` when unset
 /// or blank.
 pub fn internal_api_token_from_env() -> Option<String> {
-    std::env::var("FS_INTERNAL_API_TOKEN")
+    trimmed_env("FS_INTERNAL_API_TOKEN")
+}
+
+/// Credential shared with AI nodes, from `FS_AI_INTERNAL_API_TOKEN`.
+///
+/// Separate from [`internal_api_token_from_env`] because the two grant very
+/// different things (remaining.md 12): the full internal token lets its bearer
+/// pick any `X-User-ID`, so an AI node holding it means one compromised
+/// inference box has admin access to every user's files. The AI token is only
+/// accepted on a small allowlist of endpoints and never selects a uid.
+///
+/// Falls back to the shared token when unset so an existing deployment keeps
+/// working; the separation only takes effect once the two differ.
+pub fn ai_internal_api_token_from_env() -> Option<String> {
+    trimmed_env("FS_AI_INTERNAL_API_TOKEN").or_else(internal_api_token_from_env)
+}
+
+fn trimmed_env(name: &str) -> Option<String> {
+    std::env::var(name)
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())

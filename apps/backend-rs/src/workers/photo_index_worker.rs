@@ -19,7 +19,6 @@ use tokio::time::{sleep, Duration};
 
 const PHOTO_INDEX_QUEUE_NAME_ENV: &str = "AI_PHOTO_INDEX_QUEUE";
 const DEFAULT_PHOTO_INDEX_QUEUE_NAME: &str = "tasks:photo_index";
-const INTERNAL_API_TOKEN_ENV: &str = "FS_INTERNAL_API_TOKEN";
 const PHOTO_VIDEO_MAX_FRAMES_ENV: &str = "PHOTO_VIDEO_MAX_FRAMES";
 const DEFAULT_PHOTO_VIDEO_MAX_FRAMES: usize = 3;
 const PHOTO_ANALYSIS_TIMEOUT_SECS: u64 = 300;
@@ -342,11 +341,11 @@ fn photo_video_max_frames() -> usize {
     env_usize(PHOTO_VIDEO_MAX_FRAMES_ENV, DEFAULT_PHOTO_VIDEO_MAX_FRAMES)
 }
 
+/// Credential for the outbound calls to face / CLIP services. The AI-node
+/// token, not the full internal one: these go *to* the box we are containing
+/// (remaining.md 12).
 fn internal_api_token() -> Option<String> {
-    std::env::var(INTERNAL_API_TOKEN_ENV)
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    crate::common::http::ai_internal_api_token_from_env()
 }
 
 fn index_block_reason(

@@ -182,6 +182,38 @@ pub async fn get_config(
     Json(resolve_app_config(&state)).into_response()
 }
 
+/// The slice of the config an AI worker actually consumes.
+///
+/// The worker used to read the full admin `/config` with the shared internal
+/// token, which is why an AI node needed admin-equivalent credentials at all
+/// (remaining.md 12). These three switches are the only keys its
+/// `DEFAULT_REMOTE_CONFIG` merge ever picks up; the rest of its settings come
+/// from its own environment. Nothing here is user-specific, so the handler
+/// never looks at the caller's uid.
+#[derive(Serialize)]
+pub struct AiWorkerConfigResponse {
+    pub yomitoku_ocr_enabled: bool,
+    pub photo_face_detection_enabled: bool,
+    pub photo_similarity_detection_enabled: bool,
+}
+
+/// GET /api/v1/internal/ai/worker-config — AI feature switches for workers.
+pub async fn get_ai_worker_config(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = crate::api::util::ensure_internal_or_ai_request(&headers, &state) {
+        return response;
+    }
+    let app = resolve_app_config(&state);
+    Json(AiWorkerConfigResponse {
+        yomitoku_ocr_enabled: app.yomitoku_ocr_enabled,
+        photo_face_detection_enabled: app.photo_face_detection_enabled,
+        photo_similarity_detection_enabled: app.photo_similarity_detection_enabled,
+    })
+    .into_response()
+}
+
 #[derive(Serialize)]
 pub struct PublicLanguageResponse {
     pub default_language: String,

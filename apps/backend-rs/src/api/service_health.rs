@@ -93,7 +93,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
         .timeout(PROBE_TIMEOUT);
     if matches!(target.probe, Probe::AiWorkerStatus) {
         match state
-            .internal_token
+            .ai_internal_token
             .as_deref()
             .filter(|value| !value.trim().is_empty())
         {
@@ -102,7 +102,8 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
                 return unavailable(
                     &target,
                     "disabled",
-                    "FS_INTERNAL_API_TOKEN is not configured".to_string(),
+                    "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured"
+                        .to_string(),
                 );
             }
         }

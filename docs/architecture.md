@@ -77,7 +77,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
                      └→ Qdrant / SearXNG
 ```
 
-内部 API (`/api/v1/internal*`, `/api/ai*`) は Caddy が外部アクセスを遮断し、サービス間は `X-Internal-Token` (`FS_INTERNAL_API_TOKEN`) で認証します。
+内部 API (`/api/v1/internal*`, `/api/ai*`) は Caddy が外部アクセスを遮断し、サービス間は `X-Internal-Token` で認証します。トークンは 2 本に分かれていて、`FS_INTERNAL_API_TOKEN` (ワーカー用。`X-User-ID` を自由に選べる) は同一ホスト内にとどめ、分離 AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。後者はバックエンド側では `GET /api/v1/internal/ai/worker-config` にしか通らず uid も選べないので、AI ノードが侵害されても他ユーザーのファイルには届きません。
 
 ## 認証
 

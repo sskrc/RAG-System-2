@@ -3884,6 +3884,7 @@ mod public_share_access_tests {
             editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
             cookie_key: Key::generate(),
             internal_token: None,
+            ai_internal_token: None,
             wopi_token_secret: "test-secret".to_string(),
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(
                 config_dir.join("branding"),

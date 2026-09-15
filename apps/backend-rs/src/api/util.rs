@@ -269,6 +269,44 @@ pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState)
         })
 }
 
+/// Whether the request carries the configured AI-node token *and* that token
+/// is genuinely distinct from the full internal token.
+///
+/// When `FS_AI_INTERNAL_API_TOKEN` is unset it falls back to the shared value
+/// ([`crate::common::http::ai_internal_api_token_from_env`]), and then this
+/// returns `false` for every request: the caller is indistinguishable from a
+/// trusted worker, so it keeps the pre-split behaviour instead of silently
+/// losing access. The restriction only engages once an operator sets a
+/// separate value.
+pub fn ai_internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState) -> bool {
+    let Some(expected) = &state.ai_internal_token else {
+        return false;
+    };
+    if state.internal_token.as_deref() == Some(expected.as_str()) {
+        return false;
+    }
+    headers
+        .get("X-Internal-Token")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|incoming| {
+            crate::common::util::constant_time_eq(incoming.as_bytes(), expected.as_bytes())
+        })
+}
+
+/// Everything an AI node may reach on the backend with its own token.
+///
+/// Deliberately an exact-match list rather than a prefix: `/api/v1/internal/`
+/// is 200-odd routes over every user's files, and a prefix rule would quietly
+/// grant each new one. The AI worker's only inbound call is its config fetch
+/// ([`crate::api::config::get_ai_worker_config`]); everything else an AI node
+/// does is the backend calling *out* to it.
+pub const AI_TOKEN_ALLOWED_PATHS: &[&str] = &["/api/v1/internal/ai/worker-config"];
+
+/// Whether an AI-node token may be used on `path`.
+pub fn ai_token_path_allowed(path: &str) -> bool {
+    AI_TOKEN_ALLOWED_PATHS.contains(&path)
+}
+
 /// Why a request presenting the internal token is nevertheless not trusted.
 #[derive(Debug, PartialEq, Eq)]
 pub enum UntrustedInternalCaller {
@@ -385,6 +423,35 @@ pub fn ensure_internal_request(
     }
 }
 
+/// Guard for endpoints an AI node may call with its own token: accepts either
+/// the full internal token or the AI one, and nothing else.
+///
+/// Handlers behind this must not consult the caller's uid — an AI-token
+/// request has no `X-User-ID` (the middleware strips it), so `extract_uid`
+/// would report [`NOBODY_UID`]. Only return data that is the same for every
+/// user.
+pub fn ensure_internal_or_ai_request(
+    headers: &axum::http::HeaderMap,
+    state: &ApiState,
+) -> Result<(), axum::response::Response> {
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse;
+    if state.internal_token.is_none() && state.ai_internal_token.is_none() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Internal API token is not configured",
+        )
+            .into_response());
+    }
+    let presented =
+        internal_token_matches(headers, state) || ai_internal_token_matches(headers, state);
+    if presented && internal_caller_check(headers, None).is_ok() {
+        Ok(())
+    } else {
+        Err(StatusCode::FORBIDDEN.into_response())
+    }
+}
+
 /// Best-effort client address for rate-limit keys.
 ///
 /// Caddy sits in front of the API and *appends* the peer address to any
@@ -477,6 +544,29 @@ mod tests {
             internal_caller_check_with(&proxied, Some(pub_ip), true),
             Err(UntrustedInternalCaller::PublicPeer(pub_ip))
         );
+    }
+
+    /// The AI-node allowlist is what keeps a compromised inference box from
+    /// reaching the file API. Prefix rules are the failure mode to guard
+    /// against: `/api/v1/internal/` is every user's files.
+    #[test]
+    fn ai_token_reaches_only_its_config_endpoint() {
+        assert!(ai_token_path_allowed("/api/v1/internal/ai/worker-config"));
+        for denied in [
+            "/api/v1/internal/config",
+            "/api/v1/internal/files",
+            "/api/v1/internal/metadata/1",
+            "/api/v1/internal/ai/worker-config/",
+            "/api/v1/internal/ai/worker-config/../config",
+            "/api/v1/internal",
+            "/",
+        ] {
+            assert!(!ai_token_path_allowed(denied), "{denied} must be refused");
+        }
+        // Nothing may be added to the list without a matching middleware
+        // review; handlers behind it see NOBODY_UID, so anything user-scoped
+        // would 403/404 rather than serve the AI node.
+        assert_eq!(AI_TOKEN_ALLOWED_PATHS.len(), 1);
     }
 
     #[test]

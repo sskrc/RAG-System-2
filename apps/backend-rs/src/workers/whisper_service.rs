@@ -264,10 +264,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         runtime: WhisperRuntime::from_env(),
         session: Mutex::new(None),
         loaded: AtomicBool::new(false),
-        internal_token: std::env::var("FS_INTERNAL_API_TOKEN")
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty()),
+        // AI-side service: it verifies what the backend sends, and the
+        // backend now sends the AI-node token (remaining.md 12).
+        internal_token: crate::common::http::ai_internal_api_token_from_env(),
     });
 
     let app = Router::new()
