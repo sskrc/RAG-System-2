@@ -110,32 +110,6 @@ p50・p90・p99) で見える。**残りはその数字を見てから決める�
 
 ## API / データアクセス
 
-## W-2. ディレクトリ一覧が、サブディレクトリごとに全部分木を再帰集計する
-
-**場所** [api/files.rs:82-91](../../apps/backend-rs/src/api/files.rs#L82-L91) →
-[stores/metadata_store_sqlite.rs:1142](../../apps/backend-rs/src/stores/metadata_store_sqlite.rs#L1142)
-
-`inode_for_response()` は返す inode がディレクトリなら毎回こうする。
-
-```rust
-if inode.kind == FileKind::Directory && storage_mode == Object {
-    inode.size = state.metadata.get_recursive_size(inode.id).unwrap_or(0);
-}
-```
-
-`get_recursive_size` は `WITH RECURSIVE under_dir(...)` で **部分木の全 inode を舐めて SUM** する。
-
-`get_children` は子を bulk ロードしているので子取得自体は 1+2 クエリで済んでいるのに、
-そのあと **サブディレクトリの数だけ部分木全走査**が走る。`/` に 20 個のトップディレクトリがあり
-それぞれ 10 万ファイルなら、**一覧表示 1 回で 200 万行スキャン**。キャッシュも無効化もない。
-
-同じ計算を `metadata_response` (単体 GET) も通る。
-
-- 方向: ディレクトリの再帰サイズは (a) 一覧では返さず遅延取得の別 API にする、
-  (b) `inode_sizes` のような集計テーブルを `dir_entries` の更新と同じトランザクションで維持する、
-  (c) 最低でも ino ごとの TTL 付きキャッシュを置く、のいずれか。
-  `inode_visibility` / `inode_paths` で既にマテリアライズ方式を採っているので、(b) が既存設計と整合する。
-
 ---
 
 ## セキュリティ
@@ -585,18 +559,15 @@ cd / && rm -rf /mnt/rag/_t
 
 ## 着手順の提案
 
-1. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
-   ディスク使用量 API は深さ上限 + single-flight になったが、**キャッシュが切れたときの
-   全走査そのものは残っている**ので、集計テーブルを選ぶならここも一緒に直る。
-2. **[4] writer 待ちの実測** — 読み取りハンドラが writer を取る問題が片付いて
+1. **[4] writer 待ちの実測** — 読み取りハンドラが writer を取る問題が片付いて
    `database.writer_wait` から読み取り由来の取得が消えたので、写真の大量スキャンと
    FUSE 書き込みを重ねた計測ができる状態になった。
-3. **[W-1 の残り] inode の LRU キャッシュか、カーネルキャッシュの能動的無効化** —
+2. **[W-1 の残り] inode の LRU キャッシュか、カーネルキャッシュの能動的無効化** —
    前者は全書き込み経路の無効化漏れ、後者は `inval_entry` のデッドロックが論点で、
    どちらも実マウントでの検証が前提。
-4. **[12] AI ノード向け内部トークンの分離** — セキュリティの残り。AI ノード 1 台の侵害が
+3. **[12] AI ノード向け内部トークンの分離** — セキュリティの残り。AI ノード 1 台の侵害が
    全ユーザーのファイルへの管理者アクセスになる状態を解く。
-5. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
+4. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
 CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。

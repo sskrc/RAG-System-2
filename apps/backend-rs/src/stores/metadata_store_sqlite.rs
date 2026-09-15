@@ -1162,6 +1162,44 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(total.unwrap_or(0).max(0) as u64)
     }
 
+    /// One pass for every requested directory, instead of one subtree walk per
+    /// directory (remaining.md W-2). The recursion carries the directory it
+    /// started from, so a single `GROUP BY` yields all the totals.
+    ///
+    /// Directories absent from the result have no descendants; the caller
+    /// treats a missing key as 0.
+    fn get_recursive_sizes(&self, inos: &[u64]) -> Result<HashMap<u64, u64>, BoxError> {
+        if inos.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let conn = self.reader();
+        let marks = vec!["?"; inos.len()].join(",");
+        let sql = format!(
+            "WITH RECURSIVE sub(root, ino) AS (
+                 SELECT d.parent_ino, d.child_ino FROM dir_entries d
+                 WHERE d.parent_ino IN ({marks})
+                 UNION ALL
+                 SELECT s.root, d.child_ino
+                 FROM dir_entries d JOIN sub s ON d.parent_ino = s.ino
+             )
+             SELECT s.root, COALESCE(SUM(i.size), 0)
+             FROM sub s JOIN inodes i ON i.ino = s.ino
+             WHERE i.kind != 1
+             GROUP BY s.root"
+        );
+        let ids: Vec<i64> = inos.iter().map(|ino| *ino as i64).collect();
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params_from_iter(ids.iter()), |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut out = HashMap::with_capacity(inos.len());
+        for row in rows {
+            let (root, total) = row?;
+            out.insert(root as u64, total.max(0) as u64);
+        }
+        Ok(out)
+    }
+
     // --- URL sharing --------------------------------------------------------
 
     fn create_share(&self, share: crate::common::metadata::Share) -> Result<(), BoxError> {
@@ -1747,6 +1785,19 @@ mod tests {
         f2.size = 32;
         add(&store, f2, b, "f2");
         assert_eq!(store.get_recursive_size(a).unwrap(), 42);
+        // The batch form answers every directory in one query, and has to
+        // agree with the single one for each (remaining.md W-2).
+        let empty = add(&store, create_test_dir(6), ROOT_INODE, "empty");
+        let batch = store.get_recursive_sizes(&[a, b, 5, empty, 9999]).unwrap();
+        assert_eq!(batch.get(&a), Some(&42));
+        assert_eq!(batch.get(&b), Some(&32));
+        // A file is not a directory: the batch form only walks dir_entries, so
+        // a leaf simply has no descendants. Callers ask it only for
+        // directories, and a missing key means 0.
+        assert_eq!(batch.get(&5), None);
+        assert_eq!(batch.get(&empty), None, "an empty directory has no rows");
+        assert_eq!(batch.get(&9999), None, "an unknown ino is absent, not an error");
+        assert!(store.get_recursive_sizes(&[]).unwrap().is_empty());
         assert_eq!(store.get_recursive_size(b).unwrap(), 32);
         assert_eq!(store.get_recursive_size(5).unwrap(), 32);
     }

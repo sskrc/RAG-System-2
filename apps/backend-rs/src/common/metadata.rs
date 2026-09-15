@@ -367,6 +367,23 @@ pub trait MetadataStore: Send + Sync {
     fn get_recursive_size(&self, ino: u64)
         -> Result<u64, Box<dyn std::error::Error + Send + Sync>>;
 
+    /// Recursive sizes for several directories at once.
+    ///
+    /// A directory listing needs one per subdirectory, and calling
+    /// `get_recursive_size` in a loop walked each subtree in its own query
+    /// (remaining.md W-2). The default falls back to that loop; a store that
+    /// can answer them together overrides it.
+    fn get_recursive_sizes(
+        &self,
+        inos: &[u64],
+    ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut out = std::collections::HashMap::with_capacity(inos.len());
+        for ino in inos {
+            out.insert(*ino, self.get_recursive_size(*ino)?);
+        }
+        Ok(out)
+    }
+
     // URL Sharing
     fn create_share(&self, share: Share) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     fn get_share(

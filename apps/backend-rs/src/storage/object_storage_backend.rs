@@ -130,6 +130,13 @@ impl MetadataStore for ObjectStorageBackend {
     ) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
         self.metadata.get_recursive_size(ino)
     }
+
+    fn get_recursive_sizes(
+        &self,
+        inos: &[u64],
+    ) -> Result<std::collections::HashMap<u64, u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.metadata.get_recursive_sizes(inos)
+    }
     fn get_inodes(
         &self,
         inos: &[u64],

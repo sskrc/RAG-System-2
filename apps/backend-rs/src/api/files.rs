@@ -66,13 +66,91 @@ pub struct InodeMetadataResponse {
 /// exactly as before — they are not persisted anywhere to mint one into.
 pub(crate) fn inode_for_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> Inode {
     let mut inode = inode_arc.as_ref().clone();
-    if inode.kind == FileKind::Directory
-        && state.metadata.get_storage_mode_ino(inode.id)
-            == crate::common::inode::StorageMode::Object
-    {
-        inode.size = state.metadata.get_recursive_size(inode.id).unwrap_or(0);
+    if needs_recursive_size(state, &inode) {
+        inode.size = recursive_sizes(state, &[inode.id])
+            .get(&inode.id)
+            .copied()
+            .unwrap_or(0);
     }
     inode
+}
+
+/// Whether this inode's reported size is the sum of its subtree.
+fn needs_recursive_size(state: &super::ApiState, inode: &Inode) -> bool {
+    inode.kind == FileKind::Directory
+        && state.metadata.get_storage_mode_ino(inode.id)
+            == crate::common::inode::StorageMode::Object
+}
+
+/// Recursive directory sizes, cached briefly.
+///
+/// A listing asks for one per subdirectory, and each answer used to be its own
+/// subtree walk: 20 top-level directories of 100k files each meant 2 million
+/// rows scanned per listing, with nothing cached (remaining.md W-2).
+///
+/// Two changes, neither of which touches the write path. The store answers all
+/// the directories in one query now, and this caches the result for
+/// `DIR_SIZE_TTL`. A maintained aggregate table would make the numbers exact
+/// and instant, but it would have to be updated in every transaction that
+/// changes a size or the tree — including the FUSE write path, which already
+/// contends on the single writer mutex (item 4). A displayed folder size being
+/// a few seconds stale is the cheaper trade; the size a write is flushed with
+/// is itself only refreshed once a second.
+fn recursive_sizes(
+    state: &super::ApiState,
+    inos: &[u64],
+) -> std::collections::HashMap<u64, u64> {
+    use std::collections::HashMap;
+    let cache = dir_size_cache();
+    let mut out = HashMap::with_capacity(inos.len());
+    let mut missing = Vec::new();
+    {
+        let entries = cache.lock();
+        for ino in inos {
+            match entries.get(ino) {
+                Some((computed_at, size)) if computed_at.elapsed() < DIR_SIZE_TTL => {
+                    out.insert(*ino, *size);
+                }
+                _ => missing.push(*ino),
+            }
+        }
+    }
+    if missing.is_empty() {
+        return out;
+    }
+    let fresh = state
+        .metadata
+        .get_recursive_sizes(&missing)
+        .unwrap_or_default();
+    let now = std::time::Instant::now();
+    let mut entries = cache.lock();
+    if entries.len() > DIR_SIZE_CACHE_MAX {
+        entries.retain(|_, (computed_at, _)| computed_at.elapsed() < DIR_SIZE_TTL);
+    }
+    for ino in missing {
+        // Absent from the query means no descendants, which is a size of 0 and
+        // worth caching too — an empty directory is the cheap case to repeat.
+        let size = fresh.get(&ino).copied().unwrap_or(0);
+        entries.insert(ino, (now, size));
+        out.insert(ino, size);
+    }
+    out
+}
+
+/// Short enough that a folder size follows an upload within a refresh, long
+/// enough that scrolling a directory does not recompute it.
+const DIR_SIZE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+/// Bounded so a walk of a huge tree cannot pin memory; pruned on insert.
+const DIR_SIZE_CACHE_MAX: usize = 50_000;
+
+#[allow(clippy::type_complexity)]
+fn dir_size_cache() -> &'static parking_lot::Mutex<
+    std::collections::HashMap<u64, (std::time::Instant, u64)>,
+> {
+    static CACHE: std::sync::OnceLock<
+        parking_lot::Mutex<std::collections::HashMap<u64, (std::time::Instant, u64)>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| parking_lot::Mutex::new(std::collections::HashMap::new()))
 }
 
 fn metadata_response(state: &super::ApiState, inode_arc: &Arc<Inode>) -> InodeMetadataResponse {
@@ -1088,7 +1166,16 @@ pub async fn get_children(
     let offset = query.offset.unwrap_or(0).min(total);
     let limit = query.limit.unwrap_or(DEFAULT_CHILDREN_LIMIT).max(1);
     let end = offset.saturating_add(limit).min(total);
-    let children: Vec<_> = visible[offset..end]
+    // One query for the whole page's subdirectories, so `inode_for_response`
+    // below finds every size already cached (remaining.md W-2).
+    let page = &visible[offset..end];
+    let dirs: Vec<u64> = page
+        .iter()
+        .filter(|child| needs_recursive_size(&state, child))
+        .map(|child| child.id)
+        .collect();
+    recursive_sizes(&state, &dirs);
+    let children: Vec<_> = page
         .iter()
         .map(|child| inode_for_response(&state, child))
         .collect();
@@ -1115,6 +1202,14 @@ pub async fn get_children_stream(
         Ok(visible) => visible,
         Err(response) => return response,
     };
+    // Same prefetch as the JSON version: one query for every subdirectory,
+    // then the stream shapes lazily.
+    let dirs: Vec<u64> = visible
+        .iter()
+        .filter(|child| needs_recursive_size(&state, child))
+        .map(|child| child.id)
+        .collect();
+    recursive_sizes(&state, &dirs);
     // Unpaged on purpose: the point of the stream is that the client starts
     // rendering before the last entry is shaped.
     let stream = stream::iter(visible)
