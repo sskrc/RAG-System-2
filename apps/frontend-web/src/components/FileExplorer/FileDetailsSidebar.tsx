@@ -11,10 +11,10 @@ import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isVideoFile, isAudioFile, isImageFile, isPotentiallyRom, isMidiFile, isModelFile, isWebPublishable, isUpscaleableImageFile } from '../../utils/fileUtils';
 import { api, apiClient } from '../../lib/api';
-import useSWR from 'swr';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
 import { useConfig } from '../../contexts/ConfigContext';
+import { useApiResource } from '../../hooks/useApiResource';
 
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];
@@ -68,8 +68,6 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
         isMobile, mobileOpen, onCloseMobile
     } = props;
 
-    const fetcher = React.useCallback((url: string) => apiClient.get(url).then(r => r.data), []);
-
     const singleFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const singleFileId = singleFile ? singleFile.id : null;
     const isFfmpegSupportedFile = (fileName: string) => (
@@ -77,10 +75,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     );
     const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isFfmpegSupportedFile(file.name));
 
-    const { data: publishedPagesRaw, mutate: refreshPublished } = useSWR(
-        singleFile && allowPublishing ? api.fs(`pages?inode_id=${singleFile.id}`) : null,
-        fetcher,
-        { revalidateOnFocus: false }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: publishedPagesRaw, refresh: refreshPublished } = useApiResource<any[]>(
+        singleFile && allowPublishing ? api.fs(`pages?inode_id=${singleFile.id}`) : null
     );
     const publishedPages = React.useMemo(
         () => (publishedPagesRaw || []).filter((p: any) => singleFileId !== null ? p.inode_id === singleFileId : true),
@@ -90,10 +87,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const [publishModalOpen, setPublishModalOpen] = React.useState(false);
     const [publishDeleteOpen, setPublishDeleteOpen] = React.useState(false);
     const [publishSlugToDelete, setPublishSlugToDelete] = React.useState<string | null>(null);
-    const { data: linkStatus } = useSWR(
-        singleFile ? api.fs(`files/${singleFile.id}/link-status`) : null,
-        fetcher,
-        { revalidateOnFocus: false }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: linkStatus } = useApiResource<any>(
+        singleFile ? api.fs(`files/${singleFile.id}/link-status`) : null
     );
 
     React.useEffect(() => {
