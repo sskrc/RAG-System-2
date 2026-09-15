@@ -28,7 +28,7 @@
 | [バックエンド構造](#バックエンド構造) | [26](#-26-環境変数の直接読み取りが-172-箇所-3-7) ・ [W-19](#w-19-リポジトリ・スクリプトの衛生) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [W-18](#w-18-swr-が-1-ファイルでしか使われていない) ・ [10](#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
-| [リポジトリ](#リポジトリ) | [11](#--⏸-11-git-が-410mb-のまま-履歴の書き換えが未実施) |
+| [リポジトリ](#リポジトリ) | [11](#-11-ローカルの-git-を膨らませている-codex-のチェックポイント-ref) |
 
 ★ = 影響が大きいもの。
 
@@ -586,26 +586,27 @@ dark の `--accent-solid` (#6366f1) は `--on-solid` の白文字で **4.19:1** 
 
 ## リポジトリ
 
-## [-] ⏸ 11. `.git` が 410MB のまま (履歴の書き換えが未実施)
+## [~] 11. ローカルの `.git` を膨らませている codex のチェックポイント ref
 
-> ⏸ 2026-09-13: 破壊的操作で全 clone の再取得が要るため**ユーザーの実行判断待ち**。手順は
-> [`scripts/git-history-prune.sh`](../../scripts/git-history-prune.sh) に固めた (`analyze` は読み取り専用、`execute <dir>` は
-> 新規 clone 上で `git filter-repo` を走らせ push はしない)。`analyze` の実測: emulatorjs 294.6MB / ruffle 27.7MB /
-> viwer/dist 8.8MB / EXIF.gif 22.1MB、履歴の blob 合計 519MB のうち 353MB が落ちる。
+**履歴の書き換えは 2026-09-15 に実施済み** (`git filter-repo` で emulatorjs 294.6MB /
+ruffle 27.7MB / `viwer/dist` 8.8MB / `EXIF.gif` の旧 20MB blob を落とし、force push)。
+**新規クローンは 401MB → 78MB** になった。143 コミット・5 タグ・HEAD の 1,783 ファイルは
+すべて保たれている (ツリーのハッシュ一覧で完全一致を確認)。
 
-emulatorjs (295MB / 227 ファイル) と ruffle (28MB / 5 ファイル) を
-[`scripts/web-assets-dist.sh`](../../scripts/web-assets-dist.sh) の GitHub Releases 配布へ移し、
-`viwer/dist/` の生成 HTML 9.2MB と `EXIF.gif` 17MB も処理した結果、
-**追跡サイズは 441.5MB → 94.6MB** になった (2026-09-14 実測: `git ls-tree -r -l HEAD`)。
-ただし `.git` 自体は **410MB**で、これらは履歴に残っている。新規クローンは今もその全量を引く。
+**残り**: この作業ツリーの `.git` だけ **398MB** のまま。`refs/codex/turn-diffs/checkpoints/...`
+が **53 本**あり、これが旧履歴 (= 落としたはずの大容量 blob) を到達可能にしている。
+`git gc --prune=now --aggressive` が効かないのはこのため。
+別ツール (Codex CLI) がターンごとの差分チェックポイントとして作ったローカル専用の ref で、
+push されたことはない。
 
-- 影響: 実害はクローン時間とディスクのみ。動作には影響しない
-- 方向: `git filter-repo` で `apps/frontend-web/public/emulatorjs/`、
-  `apps/frontend-web/public/libs/ruffle/`、`viwer/dist/`、`docs/assets/EXIF.gif` の
-  旧 blob を落とす。**全 clone の再取得が必要**になる破壊的操作なので、
-  他マシン (192.168.5.4 の Pascal 機など) での作業が無いタイミングを選ぶこと
-- 前提: 配布物の往復は検証済み (実ディレクトリを退避 → `ensure` で再取得 →
-  `diff -rq` が `.dist-release` マーカー以外完全一致)。リリースタグは `web-assets-20260912`
+- 実際の ref はこれだけ: `refs/heads/main` / `refs/remotes/origin/main` / タグ 5 本。
+  すべて書き換え後の履歴を指している。
+- 消す場合: `git for-each-ref --format='%(refname)' 'refs/codex/**' | xargs -n1 git update-ref -d`
+  のあと `git reflog expire --expire=now --all && git gc --prune=now` で 78MB 程度になる。
+  Codex 側の「前のターンに戻る」履歴が失われるので、そのツールを使っているかで判断が変わる。
+- 他のチェックアウトは再クローン、または
+  `git fetch origin && git reset --hard origin/main && git gc --prune=now`。
+  配布物は `scripts/web-assets-dist.sh ensure` で戻る (Releases のアセットは無変更)。
 
 ---
 
