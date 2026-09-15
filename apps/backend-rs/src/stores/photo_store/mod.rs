@@ -28,7 +28,7 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
-pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate};
+pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate, CatalogScope};
 pub use places::geocode_cache_key;
 
 
@@ -1390,7 +1390,7 @@ mod tests {
         };
         let counted = fx
             .store
-            .count_assets_for_index_catalog(Some(1000), restricted)
+            .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
             .unwrap();
         // own.jpg (owner + read bit), acl.jpg (uid entry), world.jpg ("*").
         assert_eq!(counted.visible, 3);
@@ -1405,6 +1405,7 @@ mod tests {
                     unrestricted: true,
                     ..restricted
                 },
+                &CatalogScope::Everything,
             )
             .unwrap();
         assert_eq!(counted.visible, 5);
@@ -1417,7 +1418,7 @@ mod tests {
             .unwrap();
         let counted = fx
             .store
-            .count_assets_for_index_catalog(Some(1000), restricted)
+            .count_assets_for_index_catalog(Some(1000), restricted, &CatalogScope::Everything)
             .unwrap();
         assert_eq!(counted.visible, 3);
         assert_eq!(
@@ -1466,7 +1467,7 @@ mod tests {
 
         // Cameras: grouped on the raw columns, so "EOS R5" and "EOS  R5" stay
         // apart here and the hidden Leica is absent.
-        let cameras = fx.store.group_catalog_cameras(Some(1000), visibility).unwrap();
+        let cameras = fx.store.group_catalog_cameras(Some(1000), visibility, &CatalogScope::Everything).unwrap();
         assert!(cameras.foreign.is_empty());
         let mut got: Vec<(String, String, i64)> = cameras
             .rows
@@ -1489,7 +1490,7 @@ mod tests {
         // the caller's `directory_ancestors` sees the same chain as before.
         let dirs = fx
             .store
-            .group_catalog_directories(Some(1000), visibility)
+            .group_catalog_directories(Some(1000), visibility, &CatalogScope::Everything)
             .unwrap();
         let mut got = dirs.rows;
         got.sort();
@@ -1507,13 +1508,13 @@ mod tests {
         // The row list uses the same predicate, so the totals line up.
         let rows = fx
             .store
-            .list_assets_for_index_catalog_visible(Some(1000), visibility)
+            .list_assets_for_index_catalog_visible(Some(1000), visibility, &CatalogScope::Everything)
             .unwrap();
         assert_eq!(rows.rows.len(), 5);
         assert!(!rows.rows.iter().any(|asset| asset.id == 25));
         assert_eq!(
             fx.store
-                .count_assets_for_index_catalog(Some(1000), visibility)
+                .count_assets_for_index_catalog(Some(1000), visibility, &CatalogScope::Everything)
                 .unwrap()
                 .visible,
             5
@@ -1526,7 +1527,7 @@ mod tests {
         };
         assert_eq!(
             fx.store
-                .list_assets_for_index_catalog_visible(Some(1000), unrestricted)
+                .list_assets_for_index_catalog_visible(Some(1000), unrestricted, &CatalogScope::Everything)
                 .unwrap()
                 .rows
                 .len(),
@@ -1534,7 +1535,7 @@ mod tests {
         );
         assert_eq!(
             fx.store
-                .group_catalog_directories(Some(1000), unrestricted)
+                .group_catalog_directories(Some(1000), unrestricted, &CatalogScope::Everything)
                 .unwrap()
                 .rows
                 .iter()
@@ -1542,5 +1543,98 @@ mod tests {
                 .sum::<i64>(),
             6
         );
+    }
+
+    /// `CatalogScope` は `api::shares::SharePhotoScope::contains` を SQL にした
+    /// もの (remaining.md W-3)。共有経路の 3 ハンドラがこれに乗ったので、
+    /// ディレクトリ前置とアルバム所属の判定が Rust 版と一致する必要がある。
+    #[test]
+    fn catalog_scope_confines_like_share_photo_scope_contains() {
+        let fx = fixture();
+        let seed = |ino: u64, path: &str, make: Option<&str>| {
+            let filename = path.rsplit('/').next().unwrap().to_string();
+            let mut asset = test_asset_upsert(&format!("uuid-{ino}"), ino, &filename);
+            asset.virtual_path = path.to_string();
+            asset.camera_make = make.map(str::to_string);
+            asset.camera_model = Some("X".to_string());
+            fx.seed(asset).unwrap()
+        };
+        let inside = seed(30, "/share/a.jpg", Some("Canon"));
+        let nested = seed(31, "/share/sub/b.jpg", Some("Canon"));
+        // 前置が文字列として似ているだけの兄弟: `/share` の子ではない。
+        let sibling = seed(32, "/share-other/c.jpg", Some("Nikon"));
+        let outside = seed(33, "/elsewhere/d.jpg", Some("Nikon"));
+
+        let visibility = AssetVisibilityFilter {
+            unrestricted: true,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+        let ids = |scope: &CatalogScope| {
+            let mut got = fx
+                .store
+                .list_assets_for_index_catalog_visible(Some(1000), visibility, scope)
+                .unwrap()
+                .rows
+                .into_iter()
+                .map(|asset| asset.id)
+                .collect::<Vec<_>>();
+            got.sort();
+            got
+        };
+
+        // ディレクトリ: 自身と子孫だけ。`/share-other` は入らない。
+        assert_eq!(ids(&CatalogScope::Directory("/share".to_string())), vec![30, 31]);
+        // 末尾スラッシュの有無で結果が変わらないこと。
+        assert_eq!(ids(&CatalogScope::Directory("/share/".to_string())), vec![30, 31]);
+        // 空パスは「全部」— SharePhotoScope::contains の root_path.is_empty() と同じ。
+        assert_eq!(
+            ids(&CatalogScope::Directory(String::new())),
+            vec![30, 31, 32, 33]
+        );
+        assert_eq!(ids(&CatalogScope::Everything), vec![30, 31, 32, 33]);
+
+        // アルバム: 入れた 2 枚だけ。
+        let album = fx
+            .store
+            .create_album(1000, "a".to_string(), None)
+            .unwrap();
+        fx.store
+            .add_album_items(album.id, 1000, &[inside.id, sibling.id])
+            .unwrap();
+        let album_scope = CatalogScope::Album {
+            album_id: album.id,
+            owner_uid: 1000,
+        };
+        assert_eq!(ids(&album_scope), vec![30, 32]);
+        // 別ユーザーのアルバムとしては引けない。
+        assert!(ids(&CatalogScope::Album {
+            album_id: album.id,
+            owner_uid: 2000,
+        })
+        .is_empty());
+
+        // 集計もカウントも同じスコープに従う。
+        assert_eq!(
+            fx.store
+                .count_assets_for_index_catalog(Some(1000), visibility, &album_scope)
+                .unwrap()
+                .visible,
+            2
+        );
+        let mut cameras = fx
+            .store
+            .group_catalog_cameras(Some(1000), visibility, &album_scope)
+            .unwrap()
+            .rows
+            .into_iter()
+            .map(|(make, _, count)| (make.unwrap_or_default(), count))
+            .collect::<Vec<_>>();
+        cameras.sort();
+        assert_eq!(
+            cameras,
+            vec![("Canon".to_string(), 1), ("Nikon".to_string(), 1)]
+        );
+        let _ = (nested, outside);
     }
 }

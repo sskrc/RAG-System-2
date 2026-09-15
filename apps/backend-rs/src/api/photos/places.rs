@@ -48,7 +48,11 @@ pub async fn list_camera_options(
     // `asset_visible_in_photo_index`, so the SQL predicate covers both.
     let grouped = match state
         .photo_store
-        .group_catalog_cameras(Some(uid), asset_visibility_filter(&state, uid))
+        .group_catalog_cameras(
+            Some(uid),
+            asset_visibility_filter(&state, uid),
+            &CatalogScope::Everything,
+        )
     {
         Ok(grouped) => grouped,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -135,7 +139,11 @@ pub async fn list_place_options(
     // visibility check is a SQL predicate now (remaining.md W-3).
     let catalog = match state
         .photo_store
-        .list_assets_for_index_catalog_visible(Some(uid), asset_visibility_filter(&state, uid))
+        .list_assets_for_index_catalog_visible(
+            Some(uid),
+            asset_visibility_filter(&state, uid),
+            &CatalogScope::Everything,
+        )
     {
         Ok(catalog) => catalog,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

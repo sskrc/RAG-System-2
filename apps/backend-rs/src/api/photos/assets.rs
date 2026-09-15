@@ -424,7 +424,11 @@ pub async fn list_directories(
     // expanding it per group and adding the group's count is the same sum.
     let grouped = match state
         .photo_store
-        .group_catalog_directories(Some(uid), asset_visibility_filter(&state, uid))
+        .group_catalog_directories(
+            Some(uid),
+            asset_visibility_filter(&state, uid),
+            &CatalogScope::Everything,
+        )
     {
         Ok(grouped) => grouped,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -476,7 +480,11 @@ pub async fn get_summary(
     // photo explorer (remaining.md W-3).
     let counted = match state
         .photo_store
-        .count_assets_for_index_catalog(Some(uid), asset_visibility_filter(&state, uid))
+        .count_assets_for_index_catalog(
+            Some(uid),
+            asset_visibility_filter(&state, uid),
+            &CatalogScope::Everything,
+        )
     {
         Ok(counted) => counted,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),

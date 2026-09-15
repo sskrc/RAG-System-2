@@ -642,6 +642,7 @@ impl PhotoStore {
         &self,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
     ) -> Result<CatalogAggregate<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut sql = asset_select_sql("WHERE 1 = 1");
@@ -650,13 +651,14 @@ impl PhotoStore {
             append_user_index_filter(&mut sql, &mut params, uid, "");
         }
         append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        append_catalog_scope(&mut sql, &mut params, scope);
         sql.push_str(" ORDER BY virtual_path COLLATE NOCASE ASC, id ASC");
         let params_ref = params.iter().map(|p| &**p);
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
             .query_map(params_from_iter(params_ref), map_asset)?
             .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
         Ok(CatalogAggregate { rows, foreign })
     }
 
@@ -677,6 +679,7 @@ impl PhotoStore {
         &self,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
     ) -> Result<CameraGroups, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut sql = "SELECT camera_make, camera_model, COUNT(*) FROM photo_asset_view \
@@ -687,6 +690,7 @@ impl PhotoStore {
             append_user_index_filter(&mut sql, &mut params, uid, "");
         }
         append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        append_catalog_scope(&mut sql, &mut params, scope);
         sql.push_str(" GROUP BY camera_make, camera_model");
         let params_ref = params.iter().map(|p| &**p);
         let mut stmt = conn.prepare(&sql)?;
@@ -695,7 +699,7 @@ impl PhotoStore {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
         Ok(CatalogAggregate { rows, foreign })
     }
 
@@ -710,11 +714,12 @@ impl PhotoStore {
         &self,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
     ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
         let mut sql = "SELECT rtrim(virtual_path, replace(virtual_path, '/', '')), COUNT(*) \
                        FROM photo_asset_view WHERE 1 = 1"
             .to_string();
-        self.group_catalog_text(&mut sql, index_uid, visibility, "1")
+        self.group_catalog_text(&mut sql, index_uid, visibility, scope, "1")
     }
 
     /// Shared tail of the single-text-column groupings above.
@@ -723,6 +728,7 @@ impl PhotoStore {
         sql: &mut String,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
         group_by: &str,
     ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
@@ -731,6 +737,7 @@ impl PhotoStore {
             append_user_index_filter(sql, &mut params, uid, "");
         }
         append_asset_visibility_filter(sql, &mut params, visibility);
+        append_catalog_scope(sql, &mut params, scope);
         sql.push_str(&format!(" GROUP BY {group_by}"));
         let params_ref = params.iter().map(|p| &**p);
         let mut stmt = conn.prepare(sql)?;
@@ -739,7 +746,7 @@ impl PhotoStore {
                 Ok((row.get(0)?, row.get(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
         Ok(CatalogAggregate { rows, foreign })
     }
 
@@ -751,6 +758,7 @@ impl PhotoStore {
         conn: &Connection,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
     ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
         if visibility.unrestricted {
             return Ok(Vec::new());
@@ -762,6 +770,7 @@ impl PhotoStore {
         if let Some(uid) = index_uid {
             append_user_index_filter(&mut sql, &mut params, uid, "");
         }
+        append_catalog_scope(&mut sql, &mut params, scope);
         let params_ref = params.iter().map(|p| &**p);
         let mut stmt = conn.prepare(&sql)?;
         let foreign = stmt
@@ -774,6 +783,7 @@ impl PhotoStore {
         &self,
         index_uid: Option<u32>,
         visibility: AssetVisibilityFilter,
+        scope: &CatalogScope,
     ) -> Result<AssetCatalogCount, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let mut sql = "SELECT COUNT(*) FROM photo_asset_view WHERE 1 = 1".to_string();
@@ -782,31 +792,14 @@ impl PhotoStore {
             append_user_index_filter(&mut sql, &mut params, uid, "");
         }
         append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        append_catalog_scope(&mut sql, &mut params, scope);
         let params_ref = params.iter().map(|p| &**p);
         let visible: i64 = conn.query_row(&sql, params_from_iter(params_ref), |row| row.get(0))?;
 
-        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility, scope)?;
         Ok(AssetCatalogCount { visible, foreign })
     }
 
-    pub fn list_assets_for_index_catalog(
-        &self,
-        index_uid: Option<u32>,
-    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut sql = asset_select_sql("WHERE 1 = 1");
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(uid) = index_uid {
-            append_user_index_filter(&mut sql, &mut params, uid, "");
-        }
-        sql.push_str(" ORDER BY virtual_path COLLATE NOCASE ASC, id ASC");
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&sql)?;
-        let assets = stmt
-            .query_map(params_from_iter(params_ref), map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(assets)
-    }
 }
 
 /// The SQL form of `api::util::check_visible` for one user, so catalog-wide
@@ -827,6 +820,59 @@ pub struct AssetVisibilityFilter {
 /// `foreign` holds the assets whose inode row is *not* in this database, which
 /// only the routing `MetadataStore` can resolve. `foreign` is always empty for
 /// an unrestricted filter, because then the count needs no inode at all.
+/// An extra confinement on a catalog query, on top of the per-user index rules
+/// and the visibility predicate.
+///
+/// This is `api::shares::SharePhotoScope` expressed for SQL: a public photo
+/// share covers either a directory subtree or one album, and the share
+/// endpoints used to apply that in Rust after loading every row
+/// (remaining.md W-3).
+#[derive(Debug, Clone, Default)]
+pub enum CatalogScope {
+    #[default]
+    Everything,
+    /// Assets at or below this virtual path. An empty path means everything,
+    /// matching `SharePhotoScope::Directory` with an empty root.
+    Directory(String),
+    /// Assets in this album. The subquery is the one `list_assets` already uses
+    /// for `album_id`, which is also what `list_album_asset_ids` selects.
+    Album { album_id: i64, owner_uid: u32 },
+}
+
+fn append_catalog_scope(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, scope: &CatalogScope) {
+    match scope {
+        CatalogScope::Everything => {}
+        CatalogScope::Directory(path) => {
+            let root = path.trim_end_matches('/');
+            if root.is_empty() {
+                return;
+            }
+            // Same shape as the index dir rules: equal, or a child of `root/`.
+            sql.push_str(
+                " AND (virtual_path = ? OR substr(virtual_path, 1, length(?) + 1) = ? || '/')",
+            );
+            for _ in 0..3 {
+                params.push(Box::new(root.to_string()));
+            }
+        }
+        CatalogScope::Album {
+            album_id,
+            owner_uid,
+        } => {
+            sql.push_str(
+                " AND id IN (
+                    SELECT i.asset_id
+                    FROM photo_album_items i
+                    JOIN photo_albums album ON album.id = i.album_id
+                    WHERE i.album_id = ? AND album.owner_uid = ?
+                )",
+            );
+            params.push(Box::new(*album_id));
+            params.push(Box::new(*owner_uid as i64));
+        }
+    }
+}
+
 /// `(camera_make, camera_model, asset_count)` rows, as they come out of SQL:
 /// raw and ungrouped by normalization.
 pub type CameraGroups = CatalogAggregate<(Option<String>, Option<String>, i64)>;

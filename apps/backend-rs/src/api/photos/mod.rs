@@ -10,7 +10,7 @@ use crate::stores::config_store::ConfigStore;
 use crate::stores::media_metadata::ensure_media_metadata;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::stores::photo_store::{
-    geocode_cache_key, AssetVisibilityFilter, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    geocode_cache_key, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetQuery, PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds, PhotoIndexResult,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };

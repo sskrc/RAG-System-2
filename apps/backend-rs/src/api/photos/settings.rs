@@ -142,7 +142,11 @@ pub(crate) fn build_index_settings_response(
     // (index_uid = None) rather than the user's indexed subset.
     let catalog = state
         .photo_store
-        .list_assets_for_index_catalog_visible(None, asset_visibility_filter(state, uid))?;
+        .list_assets_for_index_catalog_visible(
+            None,
+            asset_visibility_filter(state, uid),
+            &CatalogScope::Everything,
+        )?;
     let assets = catalog.rows.into_iter().chain(
         catalog
             .foreign

@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
 use crate::stores::photo_store::{
-    PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson,
+    CatalogScope, PhotoAsset, PhotoAssetQuery, PhotoFaceCluster, PhotoGpsBounds, PhotoPerson,
     PhotoSimilarityGroup,
 };
 
@@ -1418,6 +1418,27 @@ impl SharePhotoScope {
             Self::Album { .. } => None,
         }
     }
+
+    /// The same confinement as [`Self::contains`], for the catalog queries to
+    /// apply in SQL instead of filtering rows in Rust (remaining.md W-3).
+    ///
+    /// The album arm selects through `photo_album_items`, which is where
+    /// `asset_ids` came from in the first place
+    /// ([`PhotoStore::list_album_asset_ids`]), so the two agree by
+    /// construction.
+    fn as_catalog_scope(&self) -> CatalogScope {
+        match self {
+            Self::Directory { virtual_path } => CatalogScope::Directory(virtual_path.clone()),
+            Self::Album {
+                album_id,
+                owner_uid,
+                ..
+            } => CatalogScope::Album {
+                album_id: *album_id,
+                owner_uid: *owner_uid,
+            },
+        }
+    }
 }
 
 fn share_photo_scope_for_inode(
@@ -2343,21 +2364,27 @@ fn build_share_person_summaries(
     root: &SharePhotoScope,
     uid: u32,
 ) -> Result<HashMap<i64, SharePersonSummary>, (StatusCode, String)> {
-    let assets = state
+    // 1 行ごとに faces を引くので行そのものが要るが、共有スコープと可視性は
+    // SQL 述語で落とす (remaining.md W-3)。
+    let catalog = state
         .photo_store
-        .list_assets_for_index_catalog(Some(uid))
+        .list_assets_for_index_catalog_visible(
+            Some(uid),
+            crate::api::photos::asset_visibility_filter(state, uid),
+            &root.as_catalog_scope(),
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let assets = catalog.rows.into_iter().chain(
+        catalog
+            .foreign
+            .into_iter()
+            .filter(|asset| photo_asset_visible_for_share(state, root, asset, uid)),
+    );
 
     let mut summaries: HashMap<i64, SharePersonSummary> = HashMap::new();
     let mut seen_asset_ids: HashMap<i64, HashSet<i64>> = HashMap::new();
 
     for asset in assets {
-        if !root.contains(&asset) {
-            continue;
-        }
-        if !photo_asset_visible_for_share(state, root, &asset, uid) {
-            continue;
-        }
         let faces = state
             .photo_store
             .list_asset_faces(asset.id)
@@ -2527,14 +2554,21 @@ pub async fn get_public_photo_summary(
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
     let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let assets = state
+    // 整数 1 個なので SQL で数える (remaining.md W-3)。
+    let counted = state
         .photo_store
-        .list_assets_for_index_catalog(Some(share.created_by))
+        .count_assets_for_index_catalog(
+            Some(share.created_by),
+            crate::api::photos::asset_visibility_filter(&state, share.created_by),
+            &root.as_catalog_scope(),
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let asset_count = assets
-        .iter()
-        .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by))
-        .count();
+    let asset_count = counted.visible.max(0) as usize
+        + counted
+            .foreign
+            .iter()
+            .filter(|asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by))
+            .count();
     Ok(Json(crate::api::photos::PhotoSummaryResponse {
         asset_count,
     }))
@@ -2553,10 +2587,22 @@ pub async fn list_public_photo_camera_options(
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty());
 
-    let assets = state
+    // SQL が生の (make, model) で束ね、このループは正規化後のマージだけをする
+    // — 本体側の /photos/cameras と同じ形 (remaining.md W-3)。
+    let grouped = state
         .photo_store
-        .list_assets_for_index_catalog(Some(share.created_by))
+        .group_catalog_cameras(
+            Some(share.created_by),
+            crate::api::photos::asset_visibility_filter(&state, share.created_by),
+            &root.as_catalog_scope(),
+        )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let mut camera_counts = grouped.rows;
+    for asset in &grouped.foreign {
+        if photo_asset_visible_for_share(&state, &root, asset, share.created_by) {
+            camera_counts.push((asset.camera_make.clone(), asset.camera_model.clone(), 1));
+        }
+    }
 
     #[derive(Debug)]
     struct CameraOptionAccumulator {
@@ -2567,16 +2613,9 @@ pub async fn list_public_photo_camera_options(
     }
 
     let mut options: BTreeMap<String, CameraOptionAccumulator> = BTreeMap::new();
-    for asset in assets {
-        if !root.contains(&asset) {
-            continue;
-        }
-        if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
-            continue;
-        }
-
-        let make = crate::api::photos::normalize_camera_text(asset.camera_make.as_deref());
-        let model = crate::api::photos::normalize_camera_text(asset.camera_model.as_deref());
+    for (raw_make, raw_model, count) in camera_counts {
+        let make = crate::api::photos::normalize_camera_text(raw_make.as_deref());
+        let model = crate::api::photos::normalize_camera_text(raw_model.as_deref());
         if make.is_none() && model.is_none() {
             continue;
         }
@@ -2606,7 +2645,7 @@ pub async fn list_public_photo_camera_options(
                 search_text: search_text.clone(),
                 asset_count: 0,
             });
-        entry.asset_count += 1;
+        entry.asset_count += count;
     }
 
     let mut responses = options
