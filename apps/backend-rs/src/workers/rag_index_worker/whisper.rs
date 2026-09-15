@@ -908,7 +908,7 @@ pub(super) async fn process_whisper_batch(
         if remote_flags.whisper_transcription_enabled
             && !service_reachable(
                 ollama_client,
-                &backend.internal_token,
+                &backend.ai_token,
                 "whisper",
                 service_url,
             )
@@ -937,7 +937,7 @@ pub(super) async fn process_whisper_batch(
             Ok(Some(temp_path)) => {
                 let outcome = transcribe_via_whisper_service(
                     ollama_client,
-                    &backend.internal_token,
+                    &backend.ai_token,
                     service_url,
                     &temp_path,
                     &filename,

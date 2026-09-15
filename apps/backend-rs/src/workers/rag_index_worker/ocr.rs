@@ -128,7 +128,7 @@ pub(super) async fn process_yomitoku_batch(
         if remote_flags.yomitoku_ocr_enabled
             && !service_reachable(
                 ollama_client,
-                &backend.internal_token,
+                &backend.ai_token,
                 "yomitoku",
                 service_url,
             )

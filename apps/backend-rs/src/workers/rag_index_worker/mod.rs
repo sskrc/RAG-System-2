@@ -649,10 +649,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Doubles as the Ollama client for caption batches; the default
     // X-Internal-Token header lets it pass a remote node's AI gateway.
     let embedding_client =
-        crate::common::http::ai_client_builder(config.internal_api_token.as_deref()).build()?;
+        crate::common::http::ai_client_builder(config.ai_internal_api_token.as_deref()).build()?;
     let ocr_client = BackendClient::new(
         config.ocr_api_url.clone(),
-        config.internal_api_token.clone(),
+        config.ai_internal_api_token.clone(),
     )?;
 
     let mut remote_flags = RemoteFlags::default();
@@ -888,7 +888,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 for endpoint in &service_endpoints {
                     if service_reachable(
                         &embedding_client,
-                        &backend.internal_token,
+                        &backend.ai_token,
                         model_queue,
                         &endpoint.url,
                     )
@@ -955,13 +955,13 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             };
             unload_group_endpoints(
                 &embedding_client,
-                &backend.internal_token,
+                &backend.ai_token,
                 &batch_flags,
                 &chosen.group,
             )
             .await;
             let batch_ocr_client = if model_queue == "yomitoku" {
-                BackendClient::new(chosen.url.clone(), config.internal_api_token.clone()).ok()
+                BackendClient::new(chosen.url.clone(), config.ai_internal_api_token.clone()).ok()
             } else {
                 None
             };
@@ -1017,7 +1017,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     // Evict the whisper model before handing the resource on.
                     unload_group_endpoints(
                         &embedding_client,
-                        &backend.internal_token,
+                        &backend.ai_token,
                         &batch_flags,
                         &chosen.group,
                     )
@@ -1075,6 +1075,55 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 #[cfg(test)]
 mod tests {
+    /// This worker holds two credentials that are *not* interchangeable: the
+    /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which
+    /// lets its bearer pick any uid, and `FS_AI_INTERNAL_API_TOKEN`, which is
+    /// all a (possibly remote, possibly compromised) AI node ever gets
+    /// (remaining.md 12). `BackendClient` carries both, so every AI call site
+    /// has the wrong one within easy reach — and reaching for it would hand
+    /// the admin-equivalent token to the box the split exists to contain.
+    ///
+    /// The rule: `internal_token` is read only where the client is built and
+    /// where it signs a request to our backend, i.e. inside `backend.rs`.
+    /// Everywhere else in this worker uses `ai_token`.
+    #[test]
+    fn only_backend_rs_touches_the_full_internal_token() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/workers/rag_index_worker");
+        let mut hits = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if path.extension().is_none_or(|ext| ext != "rs") || name == "backend.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // Field access, not any identifier, so this test's own name does
+            // not match. Built at runtime for the same reason.
+            let field = format!(".internal_{}", "token");
+            for (n, line) in text.lines().enumerate() {
+                if line.contains(&field) && !line.trim_start().starts_with("//") {
+                    hits.push(format!("{name}:{}", n + 1));
+                }
+            }
+            // The config field is the token's only legitimate appearance
+            // outside backend.rs: it is what `run` hands to the one client
+            // that points at our own backend.
+            let config_field = format!("config.internal_api_{}", "token");
+            let uses = text.matches(config_field.as_str()).count();
+            let allowed = if name == "mod.rs" { 1 } else { 0 };
+            assert_eq!(
+                uses, allowed,
+                "{name}: the full token may only be read where `run` builds the \
+                 client for our own backend; AI clients take the ai_ one"
+            );
+        }
+        assert!(
+            hits.is_empty(),
+            "AI calls must use backend.ai_token, not the full internal token: {hits:?}"
+        );
+    }
+
     use super::{
         build_media_transcript_units_from_text, chunk_text, run_extraction_command,
         video_frame_timestamps,

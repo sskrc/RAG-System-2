@@ -453,7 +453,7 @@ pub(super) async fn pause_for_interactive_gpu(
         return;
     }
     tracing::info!(group, "index batch pausing: AI chat holds priority");
-    unload_group_endpoints(http, &backend.internal_token, flags, group).await;
+    unload_group_endpoints(http, &backend.ai_token, flags, group).await;
     // Mark this holder as yielded so the chat UI knows the resource is free
     // even though the batch slot is still held for the resume.
     let _ = backend
@@ -468,7 +468,7 @@ pub(super) async fn pause_for_interactive_gpu(
             let _ = backend
                 .set_gpu_yield(group, worker_identity(), false, 0)
                 .await;
-            unload_group_endpoints(http, &backend.internal_token, flags, group).await;
+            unload_group_endpoints(http, &backend.ai_token, flags, group).await;
             tracing::info!(group, "index batch resuming: priority released");
             return;
         }
@@ -578,7 +578,7 @@ pub(super) async fn process_ollama_batch(
         if caption_selection.model.is_some()
             && !service_reachable(
                 ollama_client,
-                &backend.internal_token,
+                &backend.ai_token,
                 "ollama",
                 &remote_flags.ollama_base_url,
             )

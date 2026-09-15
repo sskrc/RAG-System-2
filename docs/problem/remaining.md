@@ -24,7 +24,7 @@
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-brandingroot_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
 
@@ -34,11 +34,11 @@
 
 | | |
 | --- | --- |
-| `apps/backend-rs` | Rust 141 ファイル / 82,518 行 |
-| `apps/frontend-web` | TS/TSX 94,667 行 |
-| `apps/ai-worker` | Python 3,720 行 (うちテスト 992 行) |
+| `apps/backend-rs` | Rust 143 ファイル / 84,285 行 |
+| `apps/frontend-web` | TS/TSX 94,805 行 |
+| `apps/ai-worker` | Python 4,043 行 (うちテスト 1,166 行) |
 | `async-setup.sh` | 3,801 行 / 設定 251 項目 |
-| テスト | Rust 262 関数 / フロント 24 ファイル (`src/**` 23 + `preview-runtime/**` 1) / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
+| テスト | Rust 287 関数 / フロント 25 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
 
 ---
 
@@ -174,14 +174,14 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 
 ## W-21. 細かいもの
 
-数値はすべて 2026-09-14 実測。
+数値はすべて 2026-09-15 実測。
 
-- **`clippy --all-targets` が 151 警告**。内訳上位は `too_many_arguments` 39 /
-  `taken reference of right operand` 12 / `the borrowed expression implements the required traits` 11 /
-  `casting to the same type` 8 / `collapsible_if` 6 / `field assignment outside of initializer` 6。
-  CI では潰すまで non-fatal。
-- **`unwrap()` 709 / `expect()` 92**。`lock().unwrap()` は 0 なので、ロック取得起因の
-  パニックは無い。残りは大半が `Mutex` 以外。
+- **`clippy --all-targets` が 154 警告** (2026-09-15 再測)。内訳上位は
+  `too_many_arguments` 39 / `taken reference of right operand` 12 /
+  `large Err-variant` 7 / `collapsible_if` 6 /
+  `field assignment outside of initializer` 6。CI では潰すまで non-fatal。
+- **`unwrap()` 785 / `expect()` 97** (2026-09-15 再測)。`lock().unwrap()` は 0 なので、
+  ロック取得起因のパニックは無い。残りは大半が `Mutex` 以外。
 
 ---
 

@@ -57,7 +57,10 @@ pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeConfig {
     pub(super) internal_api_url: String,
+    /// For our own backend (`internal_api_url`).
     pub(super) internal_api_token: Option<String>,
+    /// For AI services, which may be a separate node.
+    pub(super) ai_internal_api_token: Option<String>,
     pub(super) ocr_api_url: String,
     pub(super) collection_name: String,
     pub(super) vector_size: usize,
@@ -124,11 +127,11 @@ impl RuntimeConfig {
 
         Self {
             internal_api_url: env_string("INTERNAL_BACKEND_API_URL", DEFAULT_INTERNAL_API_URL),
-            // Outbound credential for AI endpoints (Ollama / whisper / OCR),
-            // so it is the AI-node token (remaining.md 12). The separate
-            // BackendClient below talks to our own backend and keeps using
-            // the full internal token.
-            internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
+            // The full token: this one is for our own backend, which is the
+            // only caller allowed to pick a uid. AI endpoints get
+            // `ai_internal_api_token` instead (remaining.md 12).
+            internal_api_token: crate::common::http::internal_api_token_from_env(),
+            ai_internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
             ocr_api_url: env_string("YOMITOKU_SERVICE_URL", DEFAULT_YOMITOKU_SERVICE_URL),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),

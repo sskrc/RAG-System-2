@@ -8,7 +8,18 @@ use super::*;
 pub(super) struct BackendClient {
     pub(super) client: reqwest::Client,
     pub(super) base_url: String,
+    /// Credential for the service this client points at.
     pub(super) internal_token: Option<String>,
+    /// Credential for calls to *AI* services (Ollama, whisper, yomitoku,
+    /// face/CLIP), which may live on a separate node.
+    ///
+    /// This worker talks to two different trust domains with one struct in
+    /// scope: our own backend, where the full `FS_INTERNAL_API_TOKEN` is
+    /// required and lets the caller pick a uid, and AI endpoints, which only
+    /// ever get `FS_AI_INTERNAL_API_TOKEN` (remaining.md 12). Keeping both
+    /// here means an AI call site says which one it means instead of reaching
+    /// for whatever token happens to be nearest.
+    pub(super) ai_token: Option<String>,
     /// Latched once a worker answers 415 to a multipart upload, so the rest
     /// of the process goes straight to the base64 JSON shape.
     multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -63,6 +74,7 @@ impl BackendClient {
             client,
             base_url: base_url.trim().trim_end_matches('/').to_string(),
             internal_token,
+            ai_token: crate::common::http::ai_internal_api_token_from_env(),
             multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
     }
