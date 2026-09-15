@@ -25,6 +25,7 @@ import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import PeopleWorkspace from './PeopleWorkspace';
 import { useGalleryZoom } from './utils/useGalleryZoom';
+import { useDuplicateDelete } from './utils/useDuplicateDelete';
 
 import { PHOTO_PAGE_SIZE, SEMANTIC_SEARCH_LIMIT, buildGalleryColumns, dateLabel, previewPosterUrl, sortPhotoAssets, upsertPhotoAsset } from './photoGallery';
 import type { AssetFilterSnapshot } from './photoGallery';
@@ -188,9 +189,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
   const [previewAsset, setPreviewAsset] = useState<PhotoAsset | null>(null);
   const [previewItems, setPreviewItems] = useState<PhotoAsset[]>([]);
   const [regeneratingPreviewIds, setRegeneratingPreviewIds] = useState<Set<number>>(() => new Set());
-  const [duplicateDeleteGroup, setDuplicateDeleteGroup] = useState<SimilarityGroup | null>(null);
-  const [duplicateKeepIds, setDuplicateKeepIds] = useState<number[]>([]);
-  const [duplicateDeleting, setDuplicateDeleting] = useState(false);
   const [photoSelectionMode, setPhotoSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(() => new Set());
   const [albumPickerOpen, setAlbumPickerOpen] = useState(false);
@@ -385,6 +383,17 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       setLoadingPersonAssets(false);
     }
   }, [apiBasePath, t]);
+
+  const reloadAfterDuplicateDelete = useCallback(async () => {
+    await Promise.all([loadAssets(true), loadSimilarity(), loadPeopleAndClusters()]);
+  }, [loadAssets, loadSimilarity, loadPeopleAndClusters]);
+
+  const duplicateDelete = useDuplicateDelete({
+    onGroupsChange: setSimilarGroups,
+    onDeleted: reloadAfterDuplicateDelete,
+    onError: setError,
+    t,
+  });
 
   const blurActiveElement = useCallback(() => {
     const activeElement = document.activeElement;
@@ -820,54 +829,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       shareSubPath={previewAsset.share_path || previewAsset.virtual_path.replace(/^\/+/, '')}
     />
   ) : null;
-
-  const openDuplicateDelete = (group: SimilarityGroup) => {
-    setDuplicateDeleteGroup(group);
-    setDuplicateKeepIds(group.items.map((item) => item.asset.id));
-    setDuplicateDeleting(false);
-  };
-
-  const closeDuplicateDelete = () => {
-    if (duplicateDeleting) return;
-    setDuplicateDeleteGroup(null);
-    setDuplicateKeepIds([]);
-  };
-
-  const toggleDuplicateKeep = (assetId: number) => {
-    setDuplicateKeepIds((prev) => (
-      prev.includes(assetId)
-        ? prev.filter((id) => id !== assetId)
-        : [...prev, assetId]
-    ));
-  };
-
-  const deleteDuplicateSelection = async () => {
-    if (!duplicateDeleteGroup || duplicateDeleting) return;
-    const keep = new Set(duplicateKeepIds);
-    const targets = duplicateDeleteGroup.items
-      .map((item) => item.asset)
-      .filter((asset) => !keep.has(asset.id));
-    if (targets.length === 0 || keep.size === 0) return;
-    try {
-      setDuplicateDeleting(true);
-      await Promise.all(targets.map((asset) => apiClient.delete(api.fs(`fs/files/${asset.ino}`))));
-      const deletedAssetIds = new Set(targets.map((asset) => asset.id));
-      const deletedInos = new Set(targets.map((asset) => asset.ino));
-      const removeDeleted = (group: SimilarityGroup) => ({
-        ...group,
-        items: group.items.filter((item) => !deletedAssetIds.has(item.asset.id) && !deletedInos.has(item.asset.ino)),
-      });
-      setSimilarGroups((prev) => prev.map(removeDeleted).filter((group) => group.items.length >= 2));
-      setDuplicateDeleteGroup(null);
-      setDuplicateKeepIds([]);
-      await Promise.all([loadAssets(true), loadSimilarity(), loadPeopleAndClusters()]);
-      setSimilarGroups((prev) => prev.map(removeDeleted).filter((group) => group.items.length >= 2));
-    } catch (e: unknown) {
-      setError(readError(e, t('photos.errors.deleteDuplicates', 'Failed to delete duplicate photos')));
-    } finally {
-      setDuplicateDeleting(false);
-    }
-  };
 
   const openPersonSubject = (personId: number | null, clusterId: number | null) => {
     setPhotoSelectionMode(false);
@@ -1860,7 +1821,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         </span>
                       </div>
                       {!shareToken && (
-                        <button onClick={() => openDuplicateDelete(group)} className="ui-secondary-action">
+                        <button onClick={() => duplicateDelete.open(group)} className="ui-secondary-action">
                           <Trash2 size={15} /> {t('photos.buttons.deleteDuplicates', '重複削除')}
                         </button>
                       )}
@@ -1915,14 +1876,14 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       {photoSelectionToolbar}
 
       <DuplicateDeleteModal
-        isOpen={!!duplicateDeleteGroup}
-        group={duplicateDeleteGroup}
-        keepIds={duplicateKeepIds}
-        deleting={duplicateDeleting}
+        isOpen={!!duplicateDelete.group}
+        group={duplicateDelete.group}
+        keepIds={duplicateDelete.keepIds}
+        deleting={duplicateDelete.deleting}
         isMobile={isMobile}
-        onToggleKeep={toggleDuplicateKeep}
-        onClose={closeDuplicateDelete}
-        onConfirm={deleteDuplicateSelection}
+        onToggleKeep={duplicateDelete.toggleKeep}
+        onClose={duplicateDelete.close}
+        onConfirm={duplicateDelete.confirm}
       />
 
       <AlbumPickerModal
