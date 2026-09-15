@@ -616,7 +616,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '12px', background: '#0b0b10' }}>
+            <div className="status-pane status-pane--filled">
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
                 {!compact && <span>{t('preview.epub.loading', 'EPUBを読み込み中...')}</span>}
             </div>
@@ -625,7 +625,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (error || !book) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px', padding: '32px', textAlign: 'center', color: '#fca5a5', background: '#0b0b10' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={compact ? 28 : 48} />
                 <strong>{t('preview.epub.errorTitle', 'EPUBを表示できません')}</strong>
                 {!compact && <p style={{ color: 'var(--text-muted)', maxWidth: '520px' }}>{error || t('preview.epub.invalid', 'このEPUBは読み込めませんでした。')}</p>}

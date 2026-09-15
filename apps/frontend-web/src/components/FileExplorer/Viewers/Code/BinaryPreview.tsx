@@ -5,6 +5,7 @@ import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
+import StatusPane from '../../../common/StatusPane';
 
 interface BinaryPreviewProps {
     fileUuid: string;
@@ -520,15 +521,9 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
 
             <div onScroll={handlePreviewScroll} style={{ flex: 1, overflow: 'auto', padding: '24px' }}>
                 {loading ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '12px', color: 'var(--text-muted)' }}>
-                        <Loader2 size={24} className="animate-spin" />
-                        <span>{t('preview.binary.processing')}</span>
-                    </div>
+                    <StatusPane tone="loading">{t('preview.binary.processing')}</StatusPane>
                 ) : error ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '12px', color: '#fca5a5' }}>
-                        <AlertCircle size={24} />
-                        <span>{error}</span>
-                    </div>
+                    <StatusPane tone="error" stacked={false} padded={false} icon={<AlertCircle size={24} />}>{error}</StatusPane>
                 ) : viewMode === 'hex' ? (
                     <div style={{ fontSize: '13px', lineHeight: `${HEX_ROW_HEIGHT}px`, minWidth: '720px' }}>
                         <div style={{ position: 'relative', height: `${hexTotalRows * HEX_ROW_HEIGHT}px` }}>

@@ -82,6 +82,12 @@
   --surface-active: rgba(255, 255, 255, 0.1);
   --overlay-scrim: rgba(4, 6, 15, 0.72);
   --code-bg: #1e1e2e;
+  /* Flat backdrop of a file viewer: what `.status-pane--filled` paints over a
+     half-drawn canvas. Same value as `--code-bg` in dark, but a separate token
+     because the two drift apart the moment the code theme is touched. The
+     viewers still sit inside `data-theme="dark"` (remaining.md 33), so the
+     light value only starts to matter as they come out of it. */
+  --viewer-canvas: #1e1e2e;
 
   /* Translucent chrome that sits over the app with a backdrop blur: modal
      panels, bottom sheets. Kept translucent (not --bg-elevated) so the glass
@@ -165,6 +171,7 @@
   --surface-active: rgba(15, 23, 42, 0.1);
   --overlay-scrim: rgba(15, 23, 42, 0.4);
   --code-bg: #f1f3f9;
+  --viewer-canvas: #f1f3f9;
 
   --panel-bg: rgba(255, 255, 255, 0.9);
   --panel-strong: rgba(255, 255, 255, 0.97);
@@ -356,6 +363,33 @@ body {
   overscroll-behavior: none;
 }
 
+/**
+ * Keyboard focus, for every control rather than only the ones that carry a
+ * class from the shared vocabulary.
+ *
+ * The ~28 `:focus-visible` rules further down all hang off a `ui-*` class and
+ * express focus as a background change. 412 `<button>`s exist and 228 of them
+ * carry none of those classes (2026-09-15), so their only indicator was
+ * Chrome's own `outline: auto 1px` — measured, present, but undesigned: it
+ * hugs the border at offset 0, so on the app's dark surfaces it lands on a
+ * near-black button edge, and it looks nothing like the designed states.
+ * This gives all of them the same ring in a theme token.
+ *
+ * `:focus-visible`, not `:focus`: a pointer click must not draw it.
+ * `outline` rather than a background, so it composes with the class rules
+ * instead of fighting them, and works regardless of what the element inlines.
+ */
+button:focus-visible,
+summary:focus-visible,
+a[href]:focus-visible,
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+[role='option']:focus-visible,
+[tabindex]:not([tabindex='-1']):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .glass {
   background: var(--surface-color);
   backdrop-filter: var(--glass-blur);
@@ -482,32 +516,61 @@ body {
    hardcoded ground: viewers are still dark-fixed, so `#1e1e2e` appears in ~55
    places, and this is the one that the staged theme migration has to revisit
    rather than 34. */
-.viewer-status {
+/**
+ * The "this pane is loading / failed / has nothing to show" panel.
+ *
+ * Was `.viewer-status`, which named only half its callers: the same shape
+ * (full height, centred, muted text) is the photo views' empty state, the
+ * error boundary and the shared-link pages. Renamed with the aggregation so
+ * the name matches where it is used; `StatusPane` in `components/common/`
+ * renders the two canonical shapes (see that file).
+ *
+ * The base carries no background: `--filled` is what covers an already-drawn
+ * viewer canvas, and app chrome wants the page to show through. Before the
+ * aggregation these existed as 68 separate inline blocks with 13 different
+ * background values.
+ */
+.status-pane {
+  /* `width` matters only where the pane is itself a flex item — the cover slot
+     of a photo card, where the element is a <span>. A block-level flex box in
+     normal flow fills its container either way, so this is a no-op for the
+     rest. */
+  width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   color: var(--text-muted);
-  background: #1e1e2e;
+}
+
+/* Hides whatever the viewer has already drawn underneath. */
+.status-pane--filled {
+  background: var(--viewer-canvas);
 }
 
 /* Icon above the message rather than beside it. */
-.viewer-status--stacked {
+.status-pane--stacked {
   flex-direction: column;
 }
 
 /* For messages long enough to wrap (an error string, a "format unsupported"). */
-.viewer-status--padded {
+.status-pane--padded {
   padding: 24px;
   text-align: center;
 }
 
 /* Covers a viewer that has already rendered, instead of replacing it. */
-.viewer-status--overlay {
+.status-pane--overlay {
   position: absolute;
   inset: 0;
   height: auto;
+}
+
+/* A failure rather than a wait. The call sites reached for eight different
+   reds (#c00, #888-ish greys, #fca5a5, #fecaca, #ff4b2b, ...) before this. */
+.status-pane--error {
+  color: var(--danger);
 }
 
 .text-editor-viewer {

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, Columns2, Grid3x3, Loader2, Square } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Columns2, Grid3x3, Loader2, Square } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl } from '../Common/fileUrls';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 interface ComicViewerProps {
     fileUuid: string;
@@ -156,19 +157,13 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '12px', background: '#111' }}>
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '12px', background: '#111' }}>
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error" padded={false}>{error}</StatusPane>
         );
     }
 
@@ -241,7 +236,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                             style={{ ...navButtonStyle, right: 0 }}
                             aria-label={rightToLeft ? t('preview.comic.prevPage', '前のページ') : t('preview.comic.nextPage', '次のページ')}
                         />
-                        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0 }}>
+                        <div className="status-pane status-pane--filled" style={{ gap: 0 }}>
                             {visibleIndices.map(i => (
                                 pageUrls[i] ? (
                                     <img

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, BookOpen, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // E-book reader for MOBI / AZW / AZW3 / FB2 via foliate-js.
 // EPUB keeps its dedicated viewer; this covers the remaining formats
@@ -124,16 +125,10 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
             <div style={{ flex: 1, minHeight: 0, position: 'relative', background: '#fff' }}>
                 <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
                 {loading && (
-                    <div className="viewer-status viewer-status--overlay">
-                        <Loader2 size={24} className="animate-spin" />
-                        <span>{t('preview.loadingPreview')}</span>
-                    </div>
+                    <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>
                 )}
                 {error && (
-                    <div className="viewer-status viewer-status--overlay viewer-status--stacked viewer-status--padded">
-                        <AlertCircle size={32} />
-                        <span>{error}</span>
-                    </div>
+                    <StatusPane tone="error" overlay>{error}</StatusPane>
                 )}
             </div>
         </div>

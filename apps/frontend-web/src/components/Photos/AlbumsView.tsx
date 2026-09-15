@@ -87,7 +87,7 @@ const AlbumCover: React.FC<{
         />
       </>
     ) : (
-      <span style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+      <span className="status-pane">
         <Images size={36} />
       </span>
     )}

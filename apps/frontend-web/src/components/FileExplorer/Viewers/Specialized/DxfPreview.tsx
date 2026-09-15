@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2, Minus, Plus } from 'lucide-react';
+import { Loader2, Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
@@ -370,10 +371,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1a1a24', padding: '24px', textAlign: 'center' }}>
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error">{error}</StatusPane>
         );
     }
 

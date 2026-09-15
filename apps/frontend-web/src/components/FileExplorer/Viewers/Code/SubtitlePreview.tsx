@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Captions } from 'lucide-react';
 import { formatMediaTime } from '../../../../utils/fileUtils';
+import StatusPane from '../../../common/StatusPane';
 
 interface SubtitlePreviewProps {
     value: string;
@@ -130,10 +131,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
 
     if (cues.length === 0) {
         return (
-            <div className="viewer-status viewer-status--stacked">
-                <AlertCircle size={28} />
-                <span>{t('preview.subtitle.noCues', '字幕キューが見つかりませんでした')}</span>
-            </div>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.subtitle.noCues', '字幕キューが見つかりませんでした')}</StatusPane>
         );
     }
 

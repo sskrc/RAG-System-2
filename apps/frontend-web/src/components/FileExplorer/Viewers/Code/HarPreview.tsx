@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, AlertCircle, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Viewer for HTTP Archive (.har) captures: request table with a timing
 // waterfall, expandable to headers per entry.
@@ -97,19 +98,13 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error">{error}</StatusPane>
         );
     }
 

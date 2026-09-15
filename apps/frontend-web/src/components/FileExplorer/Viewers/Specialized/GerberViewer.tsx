@@ -217,7 +217,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            <div className="status-pane status-pane--filled">
                 <div style={{ textAlign: 'center' }}>
                     <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }} style={{ marginBottom: 12 }}>
                         <Play size={32} color="var(--accent-primary)" />
@@ -230,7 +230,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ff4b2b', padding: 20 }}>
+            <div className="status-pane status-pane--filled status-pane--error" style={{ padding: 20 }}>
                 <p>{error}</p>
             </div>
         );

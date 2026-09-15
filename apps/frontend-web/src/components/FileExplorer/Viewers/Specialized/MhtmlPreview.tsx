@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Globe, Loader2 } from 'lucide-react';
+import { Globe } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Viewer for MHTML web archives (.mht / .mhtml). The multipart/related
 // container is parsed by hand: postal-mime does not expose Content-Location,
@@ -181,19 +182,13 @@ const MhtmlPreview: React.FC<MhtmlPreviewProps> = ({ fileUuid, filename, shareTo
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error || !html) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error || t('preview.mhtml.parseError', 'MHTML を解析できませんでした')}</span>
-            </div>
+            <StatusPane tone="error">{error || t('preview.mhtml.parseError', 'MHTML を解析できませんでした')}</StatusPane>
         );
     }
 

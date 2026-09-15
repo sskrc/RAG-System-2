@@ -516,7 +516,7 @@ const PlacesView: React.FC<{
         src={galleryThumbnailUrl(asset)}
         alt=""
         fallback={
-          <span style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+          <span className="status-pane">
             <ImageIcon size={24} />
           </span>
         }
@@ -722,14 +722,14 @@ const PlacesView: React.FC<{
                           src={galleryThumbnailUrl(place.cover)}
                           alt=""
                           fallback={
-                            <span style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                            <span className="status-pane">
                               <MapPin size={26} />
                             </span>
                           }
                           style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center', display: 'block' }}
                         />
                       ) : (
-                        <span style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                        <span className="status-pane">
                           <MapPin size={26} />
                         </span>
                       )}

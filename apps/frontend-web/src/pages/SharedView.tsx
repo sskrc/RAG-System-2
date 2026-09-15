@@ -1289,7 +1289,7 @@ const SharedView: React.FC = () => {
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: isMobile ? '20px 12px' : '40px' }}>
+        <div className="status-pane status-pane--stacked" style={{ padding: isMobile ? '20px 12px' : '40px' }}>
             <div style={{ width: '100%', maxWidth: '800px', background: 'var(--surface-color)', borderRadius: '24px', padding: isMobile ? '12px' : '16px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}>
                 {info?.mime_type?.startsWith('image/') ? (
                     <img

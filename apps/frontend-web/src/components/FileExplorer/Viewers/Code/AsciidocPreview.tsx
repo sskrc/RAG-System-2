@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import StatusPane from '../../../common/StatusPane';
 
 // AsciiDoc rendering via asciidoctor.js (@asciidoctor/core).
 
@@ -57,18 +58,13 @@ const AsciidocPreview: React.FC<AsciidocPreviewProps> = ({ value }) => {
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: '#c00', background: '#fff', padding: '24px', textAlign: 'center' }}>
-                <AlertCircle size={28} />
-                <span>{t('preview.asciidoc.renderError', 'AsciiDoc のレンダリングに失敗しました')}: {error}</span>
-            </div>
+            <StatusPane tone="error" icon={<AlertCircle size={28} />}>{t('preview.asciidoc.renderError', 'AsciiDoc のレンダリングに失敗しました')}: {error}</StatusPane>
         );
     }
 
     if (html === null) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#888', background: '#fff' }}>
-                <Loader2 size={24} className="animate-spin" />
-            </div>
+            <StatusPane tone="loading" />
         );
     }
 

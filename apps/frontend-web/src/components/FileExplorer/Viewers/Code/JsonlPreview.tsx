@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle } from 'lucide-react';
+import StatusPane from '../../../common/StatusPane';
 
 // Table preview for JSON Lines (.jsonl / .ndjson): one JSON object per line.
 
@@ -45,10 +46,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
 
     if (rows.length === 0) {
         return (
-            <div className="viewer-status viewer-status--stacked">
-                <AlertCircle size={28} />
-                <span>{t('preview.jsonl.noRecords', 'JSON レコードが見つかりませんでした')}</span>
-            </div>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={28} />}>{t('preview.jsonl.noRecords', 'JSON レコードが見つかりませんでした')}</StatusPane>
         );
     }
 

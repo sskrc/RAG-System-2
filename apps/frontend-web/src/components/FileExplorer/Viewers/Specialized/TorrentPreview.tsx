@@ -153,7 +153,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
     if (error) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#f87171', gap: '16px', padding: '40px' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <Activity size={48} />
                 <p>{t('torrent.error')}: {error}</p>
             </div>
@@ -162,7 +162,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
 
     if (!metadata) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', gap: '16px' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked">
                 <motion.div
                     animate={{ rotate: 360 }}
                     transition={{ repeat: Infinity, duration: 2, ease: "linear" }}

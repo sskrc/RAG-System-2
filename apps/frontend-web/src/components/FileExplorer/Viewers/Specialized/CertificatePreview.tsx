@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, KeyRound, Loader2, ShieldCheck, ShieldX } from 'lucide-react';
+import { KeyRound, ShieldCheck, ShieldX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // X.509 certificate / CSR viewer (.pem .crt .cer .der .csr) built on pkijs.
 // PEM files may contain multiple blocks; each block is decoded separately.
@@ -217,19 +218,13 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error">{error}</StatusPane>
         );
     }
 

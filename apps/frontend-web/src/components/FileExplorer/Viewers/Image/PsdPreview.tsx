@@ -365,16 +365,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     };
 
     if (loading) return (
-        <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '100%',
-            color: 'var(--text-muted)',
-            background: '#0d0e12',
-            gap: '24px'
-        }}>
+        <div className="status-pane status-pane--filled status-pane--stacked">
             <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '2px', overflow: 'hidden' }}>
                 <motion.div
                     initial={{ width: 0 }}
@@ -396,7 +387,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
     );
 
     if (error) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)', background: '#0d0e12' }}>
+        <div className="status-pane status-pane--filled status-pane--error">
             {error}
         </div>
     );

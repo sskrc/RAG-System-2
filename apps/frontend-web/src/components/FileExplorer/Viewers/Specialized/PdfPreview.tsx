@@ -33,7 +33,7 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({ fileUuid, filename, shareToken 
 
     if (!canEmbedPdf()) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', padding: '24px', textAlign: 'center', color: 'var(--text-muted)', background: '#333' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
                 <span>{t('preview.pdf.noBuiltInViewer', 'このブラウザは PDF の埋め込み表示に対応していません')}</span>
                 <div style={{ display: 'flex', gap: '16px' }}>
                     <a

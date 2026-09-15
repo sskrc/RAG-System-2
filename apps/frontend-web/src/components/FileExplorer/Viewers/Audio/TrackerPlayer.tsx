@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Music2, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Tracker/module playback (MOD, XM, S3M, IT, …) via libopenmpt compiled to
 // WebAssembly (chiptune3). The runtime is vendored under /libs/chiptune3/
@@ -166,10 +167,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
     if (error) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error">{error}</StatusPane>
         );
     }
 

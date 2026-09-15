@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Calendar, Clock, Loader2, Mail, MapPin, Phone, User } from 'lucide-react';
+import { Calendar, Clock, Mail, MapPin, Phone, User } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Viewer for iCalendar (.ics) events and vCard (.vcf / .vcard) contacts.
 
@@ -170,19 +171,13 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error}</span>
-            </div>
+            <StatusPane tone="error">{error}</StatusPane>
         );
     }
 

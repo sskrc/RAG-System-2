@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Download, FileArchive, Loader2 } from 'lucide-react';
+import { Download, FileArchive } from 'lucide-react';
 import { gunzipSync } from 'fflate';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize, isBrowserViewableImage, isLikelyBinary } from '../../../../utils/fileUtils';
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Viewer for single-file gzip payloads (.gz, .svgz): decompress in the
 // browser and hand the payload to the matching inline preview.
@@ -96,19 +97,13 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.gzip.decompressing', '解凍中…')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.gzip.decompressing', '解凍中…')}</StatusPane>
         );
     }
 
     if (error || !inner) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error || t('preview.gzip.error', '解凍に失敗しました')}</span>
-            </div>
+            <StatusPane tone="error">{error || t('preview.gzip.error', '解凍に失敗しました')}</StatusPane>
         );
     }
 
@@ -132,7 +127,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', color: 'var(--text-muted)', background: '#1e1e2e', padding: '24px', textAlign: 'center' }}>
+        <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
             <FileArchive size={40} />
             <div style={{ color: '#fff', fontWeight: 600 }}>{innerName}</div>
             <div style={{ fontSize: '13px' }}>

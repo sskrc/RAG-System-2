@@ -1478,7 +1478,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         </div>
                         <div style={{ flex: 1, overflow: 'hidden', padding: '0', position: 'relative' }}>
                             {currentPreviewLoading ? (
-                                <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>{t('preview.loadingPreview')}</div>
+                                <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>
                             ) : hasInlineMediaPage ? (
                                 <div
                                     ref={previewScrollContainerRef}
@@ -1541,7 +1541,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                             {isVideoFile(actualFilename) ? (
                                                 sidebarVideoRef?.current ? null : (
                                                     <React.Suspense fallback={
-                                                        <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                        <div className="status-pane status-pane--filled">
                                                             <Clock size={28} className="animate-spin" />
                                                         </div>
                                                     }>
@@ -1684,7 +1684,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 </div>
                             ) : (
                                 <React.Suspense fallback={
-                                    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '16px' }}>
+                                    <div className="status-pane status-pane--filled status-pane--stacked">
                                         <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Globe size={48} /></motion.div>
                                         <p>{t('preview.loadingPreview')}</p>
                                     </div>
@@ -1748,7 +1748,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 // If we have archive contents, we can at least show the basic list while waiting for metadata.
                                                 if (localArchiveEntries.length === 0 && !finalRichMetadata && (actualFileUuid || isShareMode)) {
                                                     return (
-                                                        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', gap: '16px', background: '#1e1e1e' }}>
+                                                        <div className="status-pane status-pane--filled status-pane--stacked">
                                                             <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={48} /></motion.div>
                                                             <p>{t('preview.loadingPreview')}</p>
                                                         </div>
@@ -1787,7 +1787,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                                         shareSubPath={shareSubPath}
                                                                     />
                                                                 ) : (
-                                                                    <React.Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                                    <React.Suspense fallback={<div className="status-pane status-pane--filled">
                                                                         <Clock size={28} className="animate-spin" />
                                                                     </div>}>
                                                                         <ArchiveViewer entries={localArchiveEntries} />
@@ -1807,7 +1807,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 }
 
                                                 return (
-                                                    <React.Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                    <React.Suspense fallback={<div className="status-pane status-pane--filled">
                                                         <Clock size={28} className="animate-spin" />
                                                     </div>}>
                                                         <ArchiveViewer entries={localArchiveEntries} />
@@ -1911,7 +1911,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
                                                 return (
                                                     <React.Suspense fallback={
-                                                        <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                                                        <div className="status-pane status-pane--filled">
                                                             <Clock size={28} className="animate-spin" />
                                                         </div>
                                                     }>
@@ -2013,7 +2013,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             <X size={16} />
                         </button>
                         <div style={{ flex: 1, minHeight: 0, padding: '12px' }}>
-                            <React.Suspense fallback={<div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>{t('preview.loadingPreview')}</div>}>
+                            <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>}>
                                 <AIChat selectedFileUuid={aiChatFileUuid} autoFocus />
                             </React.Suspense>
                         </div>

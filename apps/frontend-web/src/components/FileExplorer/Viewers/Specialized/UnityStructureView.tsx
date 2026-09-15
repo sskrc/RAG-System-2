@@ -132,7 +132,7 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
 
     if (parsedData.length === 0) {
         return (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.5, gap: '12px', height: '100%', color: '#ccc', background: '#1e1e1e' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked" style={{ flex: 1, opacity: 0.5 }}>
                 <Database size={48} />
                 <div style={{ textAlign: 'center' }}>
                     <p style={{ fontWeight: 600 }}>{t('preview.specialized.unityNoObjects')}</p>
@@ -186,7 +186,7 @@ export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, f
                         </div>
                     </div>
                 ) : (
-                    <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666', flexDirection: 'column', gap: '12px' }}>
+                    <div className="status-pane status-pane--filled status-pane--stacked">
                         <Settings size={48} opacity={0.2} />
                         {t('preview.selectToInspect')}
                     </div>

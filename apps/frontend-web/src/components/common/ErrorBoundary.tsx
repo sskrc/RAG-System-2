@@ -50,19 +50,7 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
     return (
         <div
             role="alert"
-            style={{
-                height: '100%',
-                width: '100%',
-                minHeight: compact ? '120px' : '240px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '12px',
-                padding: '24px',
-                textAlign: 'center',
-                color: 'var(--text-secondary)'
-            }}
+            className="status-pane status-pane--stacked status-pane--padded" style={{ minHeight: compact ? '120px' : '240px' }}
         >
             <AlertTriangle size={compact ? 28 : 40} color="var(--warning)" />
             <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{heading}</div>

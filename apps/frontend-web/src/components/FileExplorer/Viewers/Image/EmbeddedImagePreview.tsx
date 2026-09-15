@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Download, Loader2 } from 'lucide-react';
+import { AlertCircle, Download } from 'lucide-react';
 import { buildArchiveExtractUrl, buildArchiveListUrl, buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Shows the flattened preview image embedded in design/painting app formats.
 // ZIP-based containers (kra, ora, sketch, xd, procreate, iWork) are read via
@@ -136,19 +137,13 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e1e' }}>
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error || !previewUrl) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)', background: '#1e1e1e', padding: '24px', textAlign: 'center' }}>
-                <AlertCircle size={32} />
-                <span>{error || t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした')}</span>
-            </div>
+            <StatusPane tone="info" stacked padded icon={<AlertCircle size={32} />}>{error || t('preview.embedded.noPreviewFound', 'プレビュー画像が見つかりませんでした')}</StatusPane>
         );
     }
 

@@ -134,7 +134,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: '#1e1e1e', color: '#666' }}>
+            <div className="status-pane status-pane--filled">
                 <div className="loading-spinner" />
                 <span style={{ marginLeft: 12 }}>{t('preview.specialized.musicXmlLoading')}</span>
             </div>
@@ -143,7 +143,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
 
     if (error) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, height: '100%', background: '#1e1e1e', color: '#fca5a5', padding: 24, textAlign: 'center' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ gap: 12, padding: 24 }}>
                 <AlertCircle size={36} />
                 <strong>{t('preview.musicXmlLoadFailed', 'MusicXMLを読み込めませんでした')}</strong>
                 <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>{error}</span>
@@ -182,7 +182,7 @@ const MusicXmlViewer: React.FC<ViewerProps> = ({
                 )}
 
                 {viewMode === 'daw' && (
-                    <React.Suspense fallback={<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: '#1e1e1e', color: '#666' }}>{t('preview.specialized.midiPlayerLoading')}</div>}>
+                    <React.Suspense fallback={<div className="status-pane status-pane--filled">{t('preview.specialized.midiPlayerLoading')}</div>}>
                         <MidiDAWPlayer
                             fileUuid={fileUuid}
                             filename={playbackFilename}

@@ -173,13 +173,13 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
     };
 
     if (loading) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>
+        <div className="status-pane status-pane--filled">
             <RefreshCw className="animate-spin" size={24} />
         </div>
     );
 
     if (error) return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)' }}>
+        <div className="status-pane status-pane--filled status-pane--error">
             {error}
         </div>
     );

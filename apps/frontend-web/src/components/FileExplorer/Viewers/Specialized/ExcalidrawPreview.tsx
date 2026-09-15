@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2 } from 'lucide-react';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Read-only viewer for .excalidraw scene files, rendered with the official
 // component. Fonts are vendored under public/libs/excalidraw/ so nothing is
@@ -65,19 +65,13 @@ const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filenam
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error || !scene) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error || t('preview.excalidraw.parseError', 'シーンを読み込めませんでした')}</span>
-            </div>
+            <StatusPane tone="error">{error || t('preview.excalidraw.parseError', 'シーンを読み込めませんでした')}</StatusPane>
         );
     }
 

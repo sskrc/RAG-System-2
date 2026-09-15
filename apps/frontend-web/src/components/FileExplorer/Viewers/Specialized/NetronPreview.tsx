@@ -108,18 +108,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"
                 />
             ) : (
-                <div style={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'column',
-                    gap: '12px',
-                    color: '#d1d5db',
-                    padding: '24px',
-                    textAlign: 'center'
-                }}>
+                <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded" style={{ color: '#d1d5db' }}>
                     <div style={{ fontSize: '14px', fontWeight: 600 }}>{t('preview.specialized.netronTooLarge')}</div>
                     <div style={{ fontSize: '12px', color: '#9ca3af' }}>
                         {t('preview.specialized.fileSize')}: {formatBytes(fileSizeBytes || 0)} ({t('preview.specialized.limit')}: {formatBytes(MAX_BROWSER_NETRON_BYTES)})

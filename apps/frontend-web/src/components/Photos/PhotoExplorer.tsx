@@ -1403,7 +1403,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           src={galleryThumbnailUrl(asset)}
           alt=""
           fallback={
-            <span style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+            <span className="status-pane">
               <ImageIcon size={24} />
             </span>
           }

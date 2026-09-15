@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2, Mail, Paperclip } from 'lucide-react';
+import { Mail, Paperclip } from 'lucide-react';
 import MsgReader from '@kenjiuno/msgreader';
 import { buildContentUrl } from '../Common/fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Viewer for Outlook .msg files (CFB container), the binary sibling of .eml.
 
@@ -111,19 +112,13 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error || !msg) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error || t('preview.msg.parseError', 'メッセージを解析できませんでした')}</span>
-            </div>
+            <StatusPane tone="error">{error || t('preview.msg.parseError', 'メッセージを解析できませんでした')}</StatusPane>
         );
     }
 

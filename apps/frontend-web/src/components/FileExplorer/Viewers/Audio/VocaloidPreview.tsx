@@ -773,7 +773,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
 
     if (isLoading) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#ccc' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked">
                 <div style={{ width: 40, height: 40, border: '4px solid #333', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
                 <p style={{ marginTop: 16 }}>{t('preview.audio.vocaloidLoading')}</p>
                 <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ExternalLink, ListMusic, Loader2, Music, Pause, Play } from 'lucide-react';
+import { AlertCircle, ExternalLink, ListMusic, Music, Pause, Play } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
 // the same folder are resolved through the sibling listing (same mechanism
@@ -419,19 +420,13 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     if (loading) {
         return (
-            <div className="viewer-status">
-                <Loader2 size={24} className="animate-spin" />
-                <span>{t('preview.loadingPreview')}</span>
-            </div>
+            <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
         );
     }
 
     if (error || !playlist) {
         return (
-            <div className="viewer-status viewer-status--stacked viewer-status--padded">
-                <AlertCircle size={32} />
-                <span>{error || t('preview.playlist.parseError', 'プレイリストを解析できませんでした')}</span>
-            </div>
+            <StatusPane tone="error">{error || t('preview.playlist.parseError', 'プレイリストを解析できませんでした')}</StatusPane>
         );
     }
 

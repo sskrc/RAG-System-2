@@ -62,7 +62,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (loading) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)', minHeight: compact ? '100px' : '200px' }}>
+            <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <Loader2 className="animate-spin" size={compact ? 20 : 32} />
                 {!compact && <span style={{ marginLeft: '12px' }}>{t('common.loading')}</span>}
             </div>
@@ -71,7 +71,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (error) {
         return (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)', padding: '20px', minHeight: compact ? '100px' : '200px' }}>
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error" style={{ minHeight: compact ? '100px' : '200px' }}>
                 <AlertCircle size={compact ? 24 : 48} />
                 {!compact && <p style={{ marginTop: '12px' }}>{error}</p>}
             </div>

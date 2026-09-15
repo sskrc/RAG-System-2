@@ -1168,16 +1168,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderLoading = () => (
-        <div style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--text-muted)',
-            minHeight: compact ? '220px' : '320px',
-            background: 'linear-gradient(180deg, rgba(8,15,28,0.85), rgba(4,8,18,0.95))',
-        }}>
+        <div className="status-pane status-pane--filled" style={{ minHeight: compact ? '220px' : '320px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <Loader2 size={compact ? 20 : 28} className="animate-spin" />
                 <span style={{ fontSize: compact ? '13px' : '14px' }}>
@@ -1188,18 +1179,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderError = (title: string, details?: string | null) => (
-        <div style={{
-            width: '100%',
-            height: '100%',
-            minHeight: compact ? '220px' : '320px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-            textAlign: 'center',
-            color: '#fecaca',
-            background: 'linear-gradient(180deg, rgba(23,10,10,0.9), rgba(10,8,14,0.95))',
-        }}>
+        <div className="status-pane status-pane--filled status-pane--padded status-pane--error" style={{ minHeight: compact ? '220px' : '320px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', maxWidth: '480px' }}>
                 <AlertCircle size={compact ? 26 : 36} />
                 <strong style={{ fontSize: compact ? '14px' : '16px' }}>{title}</strong>
@@ -1213,18 +1193,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderNoData = () => (
-        <div style={{
-            width: '100%',
-            height: '100%',
-            minHeight: compact ? '220px' : '320px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px',
-            textAlign: 'center',
-            color: 'var(--text-muted)',
-            background: 'linear-gradient(180deg, rgba(8,15,28,0.85), rgba(4,8,18,0.95))',
-        }}>
+        <div className="status-pane status-pane--filled status-pane--padded" style={{ minHeight: compact ? '220px' : '320px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', maxWidth: '420px' }}>
                 <Route size={compact ? 24 : 34} />
                 <strong style={{ fontSize: compact ? '14px' : '16px' }}>

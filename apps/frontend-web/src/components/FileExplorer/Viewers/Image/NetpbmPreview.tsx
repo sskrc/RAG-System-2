@@ -222,8 +222,8 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
         setZoom(prev => Math.min(Math.max(prev * delta, 0.1), 100));
     };
 
-    if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-muted)' }}>{t('common.loading')}</div>;
-    if (error) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--danger)' }}>{error}</div>;
+    if (loading) return <div className="status-pane status-pane--filled">{t('common.loading')}</div>;
+    if (error) return <div className="status-pane status-pane--filled status-pane--error">{error}</div>;
 
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#000', position: 'relative' }}>

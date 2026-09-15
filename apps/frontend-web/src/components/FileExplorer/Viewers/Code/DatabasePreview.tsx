@@ -59,7 +59,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
     if (loading) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', background: 'transparent', color: '#888' }}>
+            <div className="status-pane status-pane--stacked">
                 <Loader2 className="animate-spin" size={32} style={{ color: '#60a5fa' }} />
                 <span style={{ fontSize: '13px', fontWeight: 500, letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
             </div>
@@ -68,7 +68,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
     if (error) {
         return (
-            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '20px', background: 'transparent', color: '#f87171', padding: '40px', textAlign: 'center' }}>
+            <div className="status-pane status-pane--stacked status-pane--padded status-pane--error">
                 <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: 'rgba(239, 68, 68, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <AlertCircle size={32} />
                 </div>

@@ -2249,14 +2249,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                             />
                                         ) : (
                                             <div
-                                                style={{
-                                                    width: '100%',
-                                                    height: '100%',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    color: 'var(--text-muted)',
-                                                }}
+                                                className="status-pane"
                                                 >
                                                     <ImageIcon size={20} />
                                                 </div>

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Loader2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
+import StatusPane from '../../../common/StatusPane';
 
 // DjVu document viewer backed by djvujs (https://djvu.js.org), vendored under
 // public/libs/djvu/ (djvu.js = decoding library, djvu_viewer.js = viewer UI).
@@ -110,16 +110,10 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
         <div style={{ width: '100%', height: '100%', position: 'relative', background: '#1e1e2e' }}>
             <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
             {loading && !error && (
-                <div className="viewer-status viewer-status--overlay">
-                    <Loader2 size={24} className="animate-spin" />
-                    <span>{t('preview.loadingPreview')}</span>
-                </div>
+                <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>
             )}
             {error && (
-                <div className="viewer-status viewer-status--overlay viewer-status--stacked viewer-status--padded">
-                    <AlertCircle size={32} />
-                    <span>{error}</span>
-                </div>
+                <StatusPane tone="error" overlay>{error}</StatusPane>
             )}
         </div>
     );
