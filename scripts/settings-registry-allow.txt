@@ -6,7 +6,8 @@
 # 「env 名を静的に決められない呼び出し」を説明済みとして扱う。
 
 # --- OS / ツールチェーンが決めるもの (rag-*.toml で運用者が触る設定ではない)
-HOME                        # ai_chat/mcp.rs: MCP サーバ定義の "~" 展開に使う。OS が渡す
+HOME                        # ai_chat/mcp.rs: MCP サーバ定義の "~" 展開に使う。OS が渡す。main.rs: 設定 DB の既定置き場 (~/.local/share) の算出
+XDG_DATA_HOME               # main.rs: FS_SYSTEM_CONFIG_DB / RAG_DATA_DIR がどちらも無いときの設定 DB 置き場 (XDG 標準)
 PATH                        # workers/rag_index_worker/documents.rs: soffice / pdftotext の探索。OS が渡す
 LD_LIBRARY_PATH             # common/native_binaries.rs・embedding_native.rs・bin/llama-native-launcher.rs: 子プロセスへ渡す値を組み立てる前に既存値を読むだけ
 XDG_CACHE_HOME              # ai-worker/ai_worker_common.py: モデルキャッシュ既定位置の算出 (XDG 標準)

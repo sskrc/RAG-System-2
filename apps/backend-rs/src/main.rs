@@ -147,24 +147,7 @@ fn main() {
     fs::common::logging::init();
 
     // 1. Initialize System Config Store (localized SQLite)
-    let config_db_path = std::env::var("FS_SYSTEM_CONFIG_DB")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::env::var("RAG_DATA_DIR")
-                .ok()
-                .map(|v| v.trim().trim_end_matches('/').to_string())
-                .filter(|v| !v.is_empty())
-                .map(|data_dir| {
-                    PathBuf::from(data_dir)
-                        .join("system")
-                        .join("system_config.db")
-                })
-                .unwrap_or_else(|| {
-                    std::env::current_dir()
-                        .unwrap_or_else(|_| PathBuf::from("."))
-                        .join("system_config.db")
-                })
-        });
+    let config_db_path = fs::stores::config_store::system_config_db_path();
     if let Some(parent) = config_db_path.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
             tracing::error!(dir = ?parent, error = %e, "failed to create the system config DB directory");

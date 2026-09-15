@@ -24,7 +24,7 @@
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
 | [AI / RAG](#ai--rag) | [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
-| [バックエンド構造](#バックエンド構造) | [W-19](#w-19-リポジトリ・スクリプトの衛生) ・ [W-21](#w-21-細かいもの) |
+| [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-brandingroot_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
 
@@ -170,20 +170,25 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 ## バックエンド構造
 
-## W-19. リポジトリ・スクリプトの衛生
+## [~] W-19. `branding.__root_backup/` の処分 (判断が要る)
 
-| 残り | 内容 |
-| --- | --- |
-| `apps/backend-rs/branding.__root_backup/` | root 所有 (755) のファビコン一式のバックアップ。中身は git 追跡下の `apps/backend-rs/branding/` と同じ 9 ファイルなので捨ててよいが、**ディレクトリ自体が root 所有のため削除に `sudo` が要る**: `sudo rm -rf apps/backend-rs/branding.__root_backup` |
+CWD フォールバックの方は解消済み ([`config_store::system_config_db_path`](../../apps/backend-rs/src/stores/config_store.rs))。
+`FS_SYSTEM_CONFIG_DB` も `RAG_DATA_DIR` も無いときは `$XDG_DATA_HOME/rag-system/system/`
+(無ければ `~/.local/share/...`) に置く。既に CWD に `system_config.db` がある dev 環境は
+そのまま使い続ける (WARN を出す) ので、設定を失う移行にはならない。
+回帰テストは `stores::config_store::tests` の 2 本。
 
-**再発の原因** (未修正、判断が要る): 環境変数が無いとき、システム設定 DB は
-[main.rs:162-166](../../apps/backend-rs/src/main.rs#L162-L166) で `current_dir().join("system_config.db")`
-に落ち、ブランディング資産は [config_store.rs:38-42](../../apps/backend-rs/src/stores/config_store.rs#L38-L42)
-でその隣の `branding/` に作られる。つまり `FS_SYSTEM_CONFIG_DB` / `RAG_DATA_DIR` を指定せずに
-`cargo run` すると、また作業ツリーに生成物ができる。
+**残り**: `apps/backend-rs/branding.__root_backup/` (root 所有 755)。
 
-- 方向: この CWD フォールバックをデータディレクトリ配下に寄せる。ただし**既存の dev 環境の
-  設定 DB の置き場が変わる**ので、移行をどうするか決めてから。
+**当初の記述は誤りだった** — 中身は git 追跡下の `apps/backend-rs/branding/` と同じではない。
+ファイル名は同じ 9 個だが**中身は別物で、2026-07-25 時点の古いロゴ**である
+(追跡下の方は 07-30 のコミット `5262e5f` "make logo"。例: `icon-512x512.png` が 59,102 バイト
+対 156,639 バイト)。つまり単なる重複コピーではなく**世代の違う成果物**なので、
+捨ててよいかはユーザー判断。
+
+- 捨ててよいなら: `sudo rm -rf apps/backend-rs/branding.__root_backup`
+- 残すなら: 作業ツリー外へ退避する (`sudo mv` で構わない)。ディレクトリ自体が root 所有なので
+  どちらにせよ `sudo` が要る
 
 ## W-21. 細かいもの
 
