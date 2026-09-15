@@ -818,6 +818,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             onKeyDown={handleShortcutKey}
             onMouseMove={showControls}
             onTouchStart={showControls}
+            // no-outline: focusable only to receive media keys; the transport bar shows the state
             style={{ width: '100%', height: '100%', position: 'relative', background: '#000', overflow: 'hidden', outline: 'none' }}
         >
             <PreviewSourceMenu

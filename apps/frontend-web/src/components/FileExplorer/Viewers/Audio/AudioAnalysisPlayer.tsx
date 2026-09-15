@@ -703,6 +703,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 display: 'flex', flexDirection: 'column',
                 position: 'relative',
                 overflow: 'hidden',
+                // no-outline: focusable only to receive media keys; the transport bar shows the state
                 outline: 'none',
                 minWidth: 0
             }}

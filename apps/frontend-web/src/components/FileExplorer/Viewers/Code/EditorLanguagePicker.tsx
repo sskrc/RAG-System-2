@@ -129,6 +129,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                             borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
                             color: '#f3f4f6',
                             fontSize: '13px',
+                            // no-outline: autoFocus filter inside an open menu; the menu itself is the focus context
                             outline: 'none',
                         }}
                     />

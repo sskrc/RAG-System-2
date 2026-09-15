@@ -133,6 +133,75 @@ for (const rule of rules) {
 }
 
 /* -------------------------------------------------------------------------
+   Classes whose look must not be written out inline again.
+
+   The shared vocabulary only helps while the call sites use it. Both classes
+   listed here had already been written, and were then re-inlined dozens of
+   times anyway -- `.viewer-status` (now `.status-pane`) at 68 sites across 13
+   different background values, `.ui-text-ellipsis` at 97 with the class itself
+   used 4 times (docs/problem/frontend-style-plan-2026-09-15.md, 段 2-2).
+
+   This is an OPT-IN list, not a sweep of index.css, because "these declarations
+   match" is not the same question as "this is the same component". Measured on
+   the same data, matching on property names alone reported 642 candidates for
+   `.modal-backdrop--center`; matching values too still reported 170, every one
+   of them an ordinary centred flex box rather than a modal backdrop. The
+   difference is that `.modal-backdrop--center` is a component *name* over a
+   utility *body* (display / align-items / justify-content), and no checker can
+   tell those apart. So: when a cluster is consolidated into a class, add the
+   class here. Nothing is guarded by default.
+
+   A class is only usable here if its declarations are distinctive enough that
+   an accidental match would itself be a bug, which is asserted below as "at
+   least three declarations". A one-line modifier cannot qualify:
+   `.status-pane--error` is `color: var(--danger)`, so guarding it would flag
+   every element in the app that colours its own text red.
+   ------------------------------------------------------------------------- */
+
+const GUARDED_CLASSES = ['status-pane', 'ui-text-ellipsis'];
+
+/** Below this a match says nothing; see the note above. */
+const MIN_GUARDED_DECLARATIONS = 3;
+
+const camel = (prop: string): string => prop.trim().replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+
+/** class -> declarations, for the guarded names only. */
+const guardedClasses = new Map<string, Map<string, string>>();
+for (const rule of rules) {
+    const name = rule.selectors.trim().replace(/^\./, '');
+    if (!GUARDED_CLASSES.includes(name)) continue;
+    const decls = new Map<string, string>();
+    for (const declaration of rule.declarations.split(';')) {
+        const at = declaration.indexOf(':');
+        if (at < 0) continue;
+        const prop = camel(declaration.slice(0, at));
+        if (!/^[a-zA-Z]+$/.test(prop)) continue;
+        decls.set(prop, declaration.slice(at + 1).trim().replace(/\s+/g, ' ').toLowerCase());
+    }
+    if (decls.size) guardedClasses.set(name, decls);
+}
+
+/**
+ * Inline declarations with a literal value, normalised the way the CSS side is.
+ * A numeric length is what React turns into `px`; anything computed is left
+ * out, so a conditional value never counts as reproducing a class.
+ */
+const LENGTH = /^(gap|padding|margin|width|height|top|left|right|bottom|inset|fontSize|borderRadius|min|max|rowGap|columnGap)/;
+const literalDeclarations = (object: ts.ObjectLiteralExpression, source: ts.SourceFile): Map<string, string> => {
+    const out = new Map<string, string>();
+    for (const prop of object.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        if (!ts.isIdentifier(prop.name) && !ts.isStringLiteral(prop.name)) continue;
+        const key = prop.name.text;
+        const value = prop.initializer;
+        if (ts.isStringLiteralLike(value)) out.set(key, value.text.trim().replace(/\s+/g, ' ').toLowerCase());
+        else if (ts.isNumericLiteral(value)) out.set(key, LENGTH.test(key) ? `${value.text}px` : value.text);
+        void source;
+    }
+    return out;
+};
+
+/* -------------------------------------------------------------------------
    JSX elements carrying a class, and what they inline.
    ------------------------------------------------------------------------- */
 
@@ -218,6 +287,12 @@ const classLiterals = (node: ts.Node): string[] => {
 };
 
 const elements: Element[] = [];
+/** Every inline `style={{...}}`, with or without a className. */
+let inlineStyleCount = 0;
+/** ...and the subset that also carries a className, i.e. what `elements` sees. */
+let elementsWithBoth = 0;
+/** Inline objects whose literal declarations reproduce a guarded class. */
+const reinlined: string[] = [];
 for (const file of files) {
     if (!file.path.endsWith('.tsx')) continue;
     const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -227,6 +302,24 @@ for (const file of files) {
             const byName = (name: string) =>
                 attrs.find((attr) => ts.isIdentifier(attr.name) && attr.name.text === name);
             const classAttr = byName('className');
+            const anyStyle = byName('style')?.initializer;
+            const anyObject =
+                anyStyle && ts.isJsxExpression(anyStyle) && anyStyle.expression && ts.isObjectLiteralExpression(anyStyle.expression)
+                    ? anyStyle.expression
+                    : undefined;
+            if (anyObject) {
+                inlineStyleCount += 1;
+                if (classAttr) elementsWithBoth += 1;
+                const inline = literalDeclarations(anyObject, source);
+                const own = classAttr ? classAttr.getText(source) : '';
+                for (const [name, decls] of guardedClasses) {
+                    if (own.includes(name)) continue;
+                    if ([...decls].every(([prop, value]) => inline.get(prop) === value)) {
+                        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+                        reinlined.push(`${file.path}:${line} reproduces .${name}`);
+                    }
+                }
+            }
             if (classAttr?.initializer) {
                 const classes = classLiterals(classAttr.initializer)
                     .flatMap((literal) => literal.split(/\s+/))
@@ -265,8 +358,32 @@ describe('inline styles do not shadow interactive rules', () => {
     it('parses the JSX it claims to check', () => {
         // Guards against the regex-era failure mode: a scanner that finds
         // nothing reports a clean result.
-        expect(elements.length).toBeGreaterThan(500);
+        //
+        // `elements` only holds JSX that carries a className, which is the only
+        // place the shadowing check below can apply — but it is also a small
+        // slice of what carries an inline `style` (466 of 3,539 on 2026-09-15).
+        // The two totals are asserted separately so a sweep that quietly
+        // converted classes back into inline styles shows up as a number
+        // moving, not as this file still passing
+        // (docs/problem/frontend-style-plan-2026-09-15.md, 段 2-3).
+        expect(elements.length).toBeGreaterThan(400);
         expect(interactiveProps.size).toBeGreaterThan(20);
+        expect(inlineStyleCount).toBeGreaterThan(3000);
+        expect(elementsWithBoth).toBeGreaterThan(400);
+    });
+
+    it('knows which classes it is guarding', () => {
+        // A typo in GUARDED_CLASSES would silently guard nothing.
+        expect([...guardedClasses.keys()].sort()).toEqual([...GUARDED_CLASSES].sort());
+        // ...and a class too thin to be distinctive would flag the whole app.
+        const thin = [...guardedClasses.entries()]
+            .filter(([, decls]) => decls.size < MIN_GUARDED_DECLARATIONS)
+            .map(([name, decls]) => `.${name} (${decls.size})`);
+        expect(thin).toEqual([]);
+    });
+
+    it('does not write a guarded class back out as an inline style', () => {
+        expect(reinlined).toEqual([]);
     });
 
     it('no element inlines a property its own class changes on hover', () => {

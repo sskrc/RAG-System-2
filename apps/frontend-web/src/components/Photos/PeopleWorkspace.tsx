@@ -1316,6 +1316,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           padding: '0 9px',
                           borderRadius: '8px',
                           border: '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)',
+                          // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
                           outline: 'none',
                           color: 'var(--text-primary)',
                           background: 'var(--surface-active)',

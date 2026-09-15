@@ -1180,6 +1180,7 @@ const SharedView: React.FC = () => {
                                         tabIndex={0}
                                         onMouseDownCapture={handleFileNavigatorMouseDownCapture}
                                         onKeyDown={handleFileNavigatorKeyDown}
+                                        // no-outline: focus target for the list's key handling, not a control the user aims at
                                         style={{ minHeight: '100%', outline: 'none', display: 'flex', flexDirection: 'column' }}
                                     >
                                         {viewMode === 'list' ? (

@@ -547,6 +547,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, parentIno, 
                                     background: `linear-gradient(to right, #6366f1 ${(currentTime / (duration || 1)) * 100}%, rgba(255,255,255,0.2) ${(currentTime / (duration || 1)) * 100}%)`,
                                     borderRadius: '2px',
                                     cursor: 'pointer',
+                                    // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
                                     outline: 'none'
                                 }}
                             />

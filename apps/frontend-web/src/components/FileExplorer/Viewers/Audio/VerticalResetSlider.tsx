@@ -43,6 +43,7 @@ const VerticalResetSlider: React.FC<VerticalResetSliderProps> = ({
                 height: '100%',
                 background: 'rgba(255,255,255,0.1)',
                 cursor: disabled ? 'not-allowed' : 'pointer',
+                // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
                 outline: 'none',
                 ...style,
             }}

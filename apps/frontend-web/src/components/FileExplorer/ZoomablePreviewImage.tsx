@@ -1364,7 +1364,6 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     cursor: 'pointer',
                                     pointerEvents: 'auto',
                                     appearance: 'none',
-                                    outline: 'none',
                                     transition: 'transform 120ms ease, background 120ms ease, border-color 120ms ease, box-shadow 120ms ease',
                                     transform: isSelected ? 'scale(1.01)' : 'scale(1)',
                                 }}

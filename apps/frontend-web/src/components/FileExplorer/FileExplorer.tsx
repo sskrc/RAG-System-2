@@ -2390,7 +2390,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                         padding: '10px 12px 10px 38px',
                                         color: 'var(--text-primary)',
                                         fontSize: '14px',
-                                        outline: 'none'
                                     }}
                                 />
                             </div>
@@ -2406,6 +2405,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             minHeight: 0,
                             display: 'flex',
                             flexDirection: 'column',
+                            // no-outline: focus target for the list's key handling, not a control the user aims at
                             outline: 'none'
                         }}
                     >

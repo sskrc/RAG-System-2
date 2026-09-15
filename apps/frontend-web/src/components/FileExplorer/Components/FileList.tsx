@@ -497,6 +497,7 @@ const FileListInner: React.FC<FileListProps> = ({
                                                 color: 'var(--text-primary)',
                                                 padding: '2px 8px',
                                                 fontSize: '13px',
+                                                // no-outline: the accent border below is this field's focus mark, and it only exists while naming
                                                 outline: 'none'
                                             }}
                                         />
