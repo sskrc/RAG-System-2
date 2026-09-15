@@ -154,6 +154,10 @@ struct PhotoIndexAiClient {
     client: Client,
     base_url: String,
     internal_token: Option<String>,
+    /// 415 を一度でも受けたら以降は base64 JSON で送る (remaining.md W-20)。
+    /// AI ノードはバックエンドと別に構築されるので、multipart を解さない
+    /// 旧ワーカーが相手でも動き続ける必要がある。
+    multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PhotoIndexAiClient {
@@ -168,7 +172,67 @@ impl PhotoIndexAiClient {
             client,
             base_url,
             internal_token,
+            multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
+    }
+
+    /// `/api/ai/photo/analyze` へ 1 往復。既定は multipart で、画像 1 枚あたり
+    /// base64 の 33% 増と、ワーカー側で本文全体を JSON パースするときの
+    /// ピーク (元サイズ × 約 2.33) が両方消える。415 が返ったワーカーは
+    /// multipart を解さないので、その場で JSON に落として以後も JSON にする。
+    async fn post_analyze(
+        &self,
+        form: impl Fn() -> reqwest::multipart::Form,
+        json_body: impl Fn() -> serde_json::Value,
+        timeout: Duration,
+    ) -> Result<reqwest::Response, String> {
+        let url = format!(
+            "{}/api/ai/photo/analyze",
+            self.base_url.trim_end_matches('/')
+        );
+        let send_json = || {
+            let mut request = self
+                .client
+                .post(url.clone())
+                .json(&json_body())
+                .timeout(timeout);
+            if let Some(token) = &self.internal_token {
+                request = request.header("X-Internal-Token", token);
+            }
+            request.send()
+        };
+        if self
+            .multipart_unsupported
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return send_json().await.map_err(|error| error.to_string());
+        }
+        let mut request = self
+            .client
+            .post(url.clone())
+            .multipart(form())
+            .timeout(timeout);
+        if let Some(token) = &self.internal_token {
+            request = request.header("X-Internal-Token", token);
+        }
+        let response = request.send().await.map_err(|error| error.to_string())?;
+        if response.status() != reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
+            return Ok(response);
+        }
+        tracing::info!(
+            source = "PHOTO",
+            url = %url,
+            "AI worker does not accept multipart uploads; using base64 JSON for the rest of this process"
+        );
+        self.multipart_unsupported
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        send_json().await.map_err(|error| error.to_string())
+    }
+
+    /// multipart の 1 枚分のパート。ファイル名は拡張子でコーデックを選ばせる
+    /// ためではなく (ワーカーは中身で判定する)、ログの読みやすさのため。
+    fn image_part(index: usize, bytes: &[u8]) -> reqwest::multipart::Part {
+        reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(format!("image-{index}"))
     }
 
     /// 1 枚だけを解析する (従来形式)。バッチ非対応のエンドポイント向けの
@@ -181,28 +245,32 @@ impl PhotoIndexAiClient {
         include_faces: bool,
         include_perceptual_hash: bool,
     ) -> Result<PhotoAnalyzeResponse, String> {
-        let url = format!(
-            "{}/api/ai/photo/analyze",
-            self.base_url.trim_end_matches('/')
-        );
-        let payload = PhotoAnalyzeRequest {
-            image_b64: BASE64_STANDARD.encode(image_bytes),
-            frame_ms,
-            include_embedding,
-            include_faces,
-            include_perceptual_hash,
+        let options = serde_json::json!({
+            "batch": false,
+            "frame_ms": [frame_ms],
+            "include_embedding": include_embedding,
+            "include_faces": include_faces,
+            "include_perceptual_hash": include_perceptual_hash,
+        });
+        let form = || {
+            reqwest::multipart::Form::new()
+                .part("images", Self::image_part(0, image_bytes))
+                .text("options", options.to_string())
+        };
+        let json_body = || {
+            serde_json::to_value(PhotoAnalyzeRequest {
+                image_b64: BASE64_STANDARD.encode(image_bytes),
+                frame_ms,
+                include_embedding,
+                include_faces,
+                include_perceptual_hash,
+            })
+            .unwrap_or_default()
         };
 
-        let mut request = self
-            .client
-            .post(url)
-            .json(&payload)
-            .timeout(analysis_timeout(1));
-        if let Some(token) = &self.internal_token {
-            request = request.header("X-Internal-Token", token);
-        }
-
-        let response = request.send().await.map_err(|error| error.to_string())?;
+        let response = self
+            .post_analyze(form, json_body, analysis_timeout(1))
+            .await?;
         if !response.status().is_success() {
             let status = response.status();
             let detail = response.text().await.unwrap_or_default();
@@ -230,36 +298,40 @@ impl PhotoIndexAiClient {
         include_faces: bool,
         include_perceptual_hash: bool,
     ) -> Result<Vec<PhotoAnalyzeResponse>, PhotoBatchError> {
-        let url = format!(
-            "{}/api/ai/photo/analyze",
-            self.base_url.trim_end_matches('/')
-        );
-        let payload = PhotoAnalyzeBatchRequest {
-            images: inputs
-                .iter()
-                .map(|input| PhotoAnalyzeBatchItem {
-                    image_b64: BASE64_STANDARD.encode(&input.bytes),
-                    frame_ms: input.frame_ms,
-                })
-                .collect(),
-            include_embedding,
-            include_faces,
-            include_perceptual_hash,
+        let options = serde_json::json!({
+            "batch": true,
+            "frame_ms": inputs.iter().map(|input| input.frame_ms).collect::<Vec<_>>(),
+            "include_embedding": include_embedding,
+            "include_faces": include_faces,
+            "include_perceptual_hash": include_perceptual_hash,
+        });
+        let form = || {
+            let mut form = reqwest::multipart::Form::new();
+            for (index, input) in inputs.iter().enumerate() {
+                form = form.part("images", Self::image_part(index, &input.bytes));
+            }
+            form.text("options", options.to_string())
+        };
+        let json_body = || {
+            serde_json::to_value(PhotoAnalyzeBatchRequest {
+                images: inputs
+                    .iter()
+                    .map(|input| PhotoAnalyzeBatchItem {
+                        image_b64: BASE64_STANDARD.encode(&input.bytes),
+                        frame_ms: input.frame_ms,
+                    })
+                    .collect(),
+                include_embedding,
+                include_faces,
+                include_perceptual_hash,
+            })
+            .unwrap_or_default()
         };
 
-        let mut request = self
-            .client
-            .post(url)
-            .json(&payload)
-            .timeout(analysis_timeout(inputs.len()));
-        if let Some(token) = &self.internal_token {
-            request = request.header("X-Internal-Token", token);
-        }
-
-        let response = request
-            .send()
+        let response = self
+            .post_analyze(form, json_body, analysis_timeout(inputs.len()))
             .await
-            .map_err(|error| PhotoBatchError::Failed(error.to_string()))?;
+            .map_err(PhotoBatchError::Failed)?;
         let status = response.status();
         if !status.is_success() {
             let detail = response.text().await.unwrap_or_default();
@@ -1635,3 +1707,4 @@ mod tests {
         );
     }
 }
+

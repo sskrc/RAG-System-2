@@ -4,6 +4,7 @@ pub mod audit;
 pub mod backend_runtime;
 pub mod config;
 pub mod embedding_native;
+pub mod env;
 pub mod event;
 pub mod exif_orientation;
 pub mod http;

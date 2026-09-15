@@ -48,15 +48,30 @@ pub(super) async fn ocr_image_payload(
     mime: &str,
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
-    let ocr_request = json!({
-        "image_b64": BASE64_STANDARD.encode(payload),
-        "filename": filename,
-        "mime": mime,
-    });
+    // multipart first: the worker streams the part straight into its temp
+    // file, so neither side holds the base64 text (remaining.md W-20). The
+    // JSON body is only built if a worker turns out not to accept multipart.
+    let make_form = || {
+        let part = reqwest::multipart::Part::bytes(payload.to_vec())
+            .file_name(filename.to_string())
+            .mime_str(mime)
+            .unwrap_or_else(|_| {
+                reqwest::multipart::Part::bytes(payload.to_vec()).file_name(filename.to_string())
+            });
+        reqwest::multipart::Form::new().part("image", part)
+    };
+    let json_fallback = || {
+        json!({
+            "image_b64": BASE64_STANDARD.encode(payload),
+            "filename": filename,
+            "mime": mime,
+        })
+    };
     match ocr_client
-        .post_json_value(
+        .post_multipart_value(
             "api/ai/ocr",
-            &ocr_request,
+            make_form,
+            json_fallback,
             Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
         )
         .await

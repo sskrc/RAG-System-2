@@ -9,6 +9,9 @@ pub(super) struct BackendClient {
     pub(super) client: reqwest::Client,
     pub(super) base_url: String,
     pub(super) internal_token: Option<String>,
+    /// Latched once a worker answers 415 to a multipart upload, so the rest
+    /// of the process goes straight to the base64 JSON shape.
+    multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub(super) fn build_index_log_detail(
@@ -60,6 +63,7 @@ impl BackendClient {
             client,
             base_url: base_url.trim().trim_end_matches('/').to_string(),
             internal_token,
+            multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         })
     }
 
@@ -213,6 +217,60 @@ impl BackendClient {
         }
         let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         Ok(Some(value))
+    }
+
+    /// POST a `multipart/form-data` body, falling back to `json_fallback`
+    /// when the worker answers 415.
+    ///
+    /// Images used to travel as base64 inside JSON, which inflates them 33%
+    /// and makes the receiver's peak memory about 2.33x the original
+    /// (remaining.md W-20). An AI node is provisioned separately from the
+    /// backend, though, so a worker on the old code — or one whose venv
+    /// predates `python-multipart` — still has to work: it answers 415 and
+    /// this retries as JSON once, remembering the answer so the cost is one
+    /// wasted request per process, not per image. `json_fallback` is a
+    /// closure so the base64 encoding never runs on the normal path.
+    pub(super) async fn post_multipart_value(
+        &self,
+        path: &str,
+        form: impl Fn() -> reqwest::multipart::Form,
+        json_fallback: impl Fn() -> Value,
+        timeout: Duration,
+    ) -> Result<Option<Value>, String> {
+        if self.multipart_unsupported.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.post_json_value(path, &json_fallback(), timeout).await;
+        }
+        let response = self
+            .request(reqwest::Method::POST, path)
+            .timeout(timeout)
+            .multipart(form())
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
+        let status = response.status();
+        if status == reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
+            tracing::info!(
+                source = "RAG",
+                path,
+                "AI worker does not accept multipart uploads; using base64 JSON for the rest of this process"
+            );
+            self.multipart_unsupported
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            return self.post_json_value(path, &json_fallback(), timeout).await;
+        }
+        let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if !status.is_success() {
+            return Err(format!(
+                "POST {path} failed: HTTP {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            ));
+        }
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     pub(super) async fn claim_task(
