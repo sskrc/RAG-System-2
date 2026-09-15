@@ -194,6 +194,15 @@ fn sync_mirrors(
         // never observes a half-written mirror.
         let temp = path.with_extension("mirror-tmp");
         fs::copy(&source_path, &temp)?;
+        // Carry the source's mtime over. `fs::copy` stamps the destination
+        // with "now", which would make the fresh mirror *newer* than what it
+        // was copied from — so the next pass would pick the mirror as the
+        // source and copy back over the original, forever. The sweep's
+        // MIRROR_MTIME_TOLERANCE hid that in production; a second forced sync
+        // (two events for one blob) still did the pointless round trip.
+        if let Ok(handle) = fs::File::options().write(true).open(&temp) {
+            let _ = handle.set_times(fs::FileTimes::new().set_modified(source_state.mtime));
+        }
         fs::rename(&temp, path)?;
         copied += 1;
     }
@@ -282,8 +291,22 @@ mod tests {
         for path in &written {
             assert_eq!(std::fs::read(path).unwrap(), b"fresh contents");
         }
-        // Idempotent: nothing left to copy.
+        // The mirrors carry the source's mtime, so no copy looks newer than
+        // what it came from. Without that, a second forced pass picked a
+        // mirror as the source and copied back over the original — the test
+        // only caught it under load, when the copy landed a tick later.
+        let mtimes: Vec<_> = written
+            .iter()
+            .map(|path| std::fs::metadata(path).unwrap().modified().unwrap())
+            .collect();
+        assert!(
+            mtimes.windows(2).all(|pair| pair[0] == pair[1]),
+            "mirrors must share one mtime: {mtimes:?}"
+        );
+        // Idempotent: nothing left to copy, however many times it runs.
         assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid, true).unwrap(), 0);
+        assert_eq!(sync_mirrors(&storage, uuid, false).unwrap(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
