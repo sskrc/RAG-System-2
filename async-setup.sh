@@ -673,12 +673,6 @@ source_config() {
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
 
-  # 旧 .env 互換: AUTHENTIK_TAG は廃止 (AUTHENTIK_IMAGE にタグ込みで統一)。
-  # タグ無し AUTHENTIK_IMAGE + AUTHENTIK_TAG の組み合わせだけ合成する。
-  if [[ -n "${AUTHENTIK_TAG:-}" && "${AUTHENTIK_IMAGE##*/}" != *:* ]]; then
-    AUTHENTIK_IMAGE="$AUTHENTIK_IMAGE:$AUTHENTIK_TAG"
-  fi
-
   # --- 表では表現できない導出値 ---
   RAG_DATA_DIR_HOST_MOUNT=false
   if [[ -n "$RAG_DATA_DIR" ]]; then

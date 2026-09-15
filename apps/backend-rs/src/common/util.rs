@@ -94,38 +94,28 @@ pub fn hash_password(password: &str) -> String {
     use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
     use argon2::Argon2;
     let salt = SaltString::generate(&mut OsRng);
-    match Argon2::default().hash_password(password.as_bytes(), &salt) {
-        Ok(hash) => hash.to_string(),
-        // Argon2 with defaults does not fail in practice; fall back to the
-        // legacy scheme only so this function stays infallible.
-        Err(_) => legacy_sha256_hex(password),
-    }
+    // The error cases are invalid parameters, salt or output length, all of
+    // which are fixed here — so this cannot fail for any input. It used to
+    // fall back to an unsalted SHA-256 instead, which would have silently
+    // stored a weaker hash than the caller asked for.
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("Argon2id with default parameters and a generated salt cannot fail")
+        .to_string()
 }
 
-/// Verify a password against a stored hash. Accepts both the current Argon2
-/// PHC format and legacy unsalted SHA-256 hex hashes (for shares/pages created
-/// before the KDF upgrade), always comparing in constant time.
+/// Verify a password against a stored Argon2 PHC hash, in constant time.
+/// Anything that is not a PHC string is refused rather than compared against
+/// some other scheme.
 pub fn verify_password(password: &str, stored: &str) -> bool {
-    if stored.starts_with("$argon2") {
-        use argon2::password_hash::{PasswordHash, PasswordVerifier};
-        use argon2::Argon2;
-        match PasswordHash::new(stored) {
-            Ok(parsed) => Argon2::default()
-                .verify_password(password.as_bytes(), &parsed)
-                .is_ok(),
-            Err(_) => false,
-        }
-    } else {
-        let computed = legacy_sha256_hex(password);
-        constant_time_eq(computed.as_bytes(), stored.as_bytes())
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    use argon2::Argon2;
+    match PasswordHash::new(stored) {
+        Ok(parsed) => Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok(),
+        Err(_) => false,
     }
-}
-
-fn legacy_sha256_hex(password: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(password.as_bytes());
-    format!("{:x}", hasher.finalize())
 }
 
 /// Constant-time byte comparison to avoid timing side channels.

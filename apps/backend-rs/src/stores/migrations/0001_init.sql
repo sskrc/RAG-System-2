@@ -493,3 +493,65 @@ CREATE TABLE task_results (
     PRIMARY KEY (parent_id, kind)
 );
 
+-- What the RAG index knows about each blob, so a dropped event can be noticed.
+--
+-- The FsEvent bus is a lossy broadcast: under a bulk import a subscriber can
+-- fall behind and miss events, and the files behind them then stay unindexed
+-- until someone touches them again. Photos have `photo_index` scanning to fall
+-- back on; RAG had nothing (docs/problem/remaining.md 3).
+--
+-- This table is that fallback's other half: `rag_reconcile_worker` joins it
+-- against `inodes` and queues the files whose content has no vectors, or whose
+-- vectors predate the bytes on disk. `status` distinguishes a successful index
+-- from one that failed for good, so a file that can never be indexed is not
+-- re-queued every cycle — its content has to change first.
+CREATE TABLE rag_index_state (
+    blob_id          TEXT    PRIMARY KEY,
+    -- 'ok' = vectors are current for the recorded content.
+    -- 'failed' = the task exhausted its retries for this content.
+    status           TEXT    NOT NULL CHECK (status IN ('ok', 'failed')),
+    indexed_at       INTEGER NOT NULL,
+    -- The inode's size / mtime when the task finished. A later write changes
+    -- one of them, which is what makes the file stale again.
+    indexed_size     INTEGER NOT NULL,
+    indexed_mtime_ns INTEGER NOT NULL
+);
+
+-- Indexes on the FK child columns.
+--
+-- `PRAGMA foreign_keys = ON` is set on every connection, so deleting a parent
+-- row makes SQLite look up "child column = parent key" in each referencing
+-- table. Without an index on that child column the lookup is a full scan of
+-- the child table, on every deleted row.
+--
+-- `photo_asset_faces` is the one that hurts: it holds one row per detected
+-- face (photos x people), and merging or deleting a face cluster is a routine
+-- operation in people management. The existing
+-- `idx_photo_asset_faces_effective_cluster` is an expression index on
+-- COALESCE(manual_cluster_id, cluster_id), which the FK check cannot use --
+-- that needs a plain single-column index on each of the two columns.
+--
+-- The rest are small tables today, but the scan is unbounded in principle and
+-- an index here costs one B-tree per column.
+
+-- ON DELETE SET NULL from photo_face_clusters; scanned on every cluster merge
+-- or delete, twice (once per column).
+CREATE INDEX idx_photo_asset_faces_cluster
+    ON photo_asset_faces(cluster_id);
+CREATE INDEX idx_photo_asset_faces_manual_cluster
+    ON photo_asset_faces(manual_cluster_id);
+
+-- ON DELETE CASCADE from photo_asset_faces; scanned on every face delete.
+CREATE INDEX idx_photo_face_corrections_face
+    ON photo_face_corrections(face_id);
+
+-- ON DELETE CASCADE from photo_assets. The primary key is
+-- (group_id, asset_id), so asset_id alone is not searchable through it.
+CREATE INDEX idx_photo_similarity_items_asset
+    ON photo_similarity_items(asset_id);
+
+-- ON DELETE SET NULL from photo_assets / photo_face_clusters.
+CREATE INDEX idx_photo_albums_cover_asset
+    ON photo_albums(cover_asset_id);
+CREATE INDEX idx_photo_people_primary_cluster
+    ON photo_people(primary_cluster_id);
