@@ -8,6 +8,40 @@ use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
+
+/// Which content a derived artefact was computed from.
+///
+/// A blob and an inode are 1:1 and overwriting a file in place keeps its uuid
+/// (see [[vfs-fsevent-sqlite-writer]]), so "same uuid" does not mean "same
+/// bytes". Size plus mtime is the same evidence rsync settles for: it misses a
+/// rewrite that keeps both, which for media files written through the mount
+/// does not happen — the mount stamps mtime on every write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentFingerprint {
+    pub size: u64,
+    /// Seconds since the epoch; `mtime` before 1970 clamps to 0.
+    pub mtime: i64,
+}
+
+impl ContentFingerprint {
+    pub fn of(inode: &Inode) -> Self {
+        Self {
+            size: inode.size,
+            mtime: inode
+                .mtime
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+        }
+    }
+
+    /// Whether a stored `(size, mtime)` pair describes this same content.
+    /// A row written before the columns existed carries `-1`, which never
+    /// matches — such a row is treated as unusable rather than trusted.
+    fn matches(self, size: i64, mtime: i64) -> bool {
+        size >= 0 && mtime >= 0 && size == self.size as i64 && mtime == self.mtime
+    }
+}
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -230,6 +264,7 @@ impl MediaMetadataStore {
         file_uuid: &str,
         ino: u64,
         transcription_json: &Value,
+        source: ContentFingerprint,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let _ = ino; // transcriptions are a property of the content, not the tree position
         let conn = self.writer();
@@ -239,12 +274,19 @@ impl MediaMetadataStore {
         )?;
         conn.execute(
             r#"
-            INSERT INTO media_transcriptions (blob_id, transcription_json)
-            VALUES (?1, ?2)
+            INSERT INTO media_transcriptions (blob_id, transcription_json, source_size, source_mtime)
+            VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT(blob_id) DO UPDATE SET
-                transcription_json = excluded.transcription_json
+                transcription_json = excluded.transcription_json,
+                source_size = excluded.source_size,
+                source_mtime = excluded.source_mtime
             "#,
-            params![file_uuid, transcription_json.to_string()],
+            params![
+                file_uuid,
+                transcription_json.to_string(),
+                source.size as i64,
+                source.mtime
+            ],
         )?;
         Ok(())
     }
@@ -264,6 +306,137 @@ impl MediaMetadataStore {
         Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
     }
 
+    /// The stored transcription, but only when it still describes the file's
+    /// current content.
+    ///
+    /// Use this wherever the text would be *reused* instead of recomputed
+    /// (remaining.md 5). `get_transcription_by_uuid` answers "what text do we
+    /// have", which is right for showing a transcript that the user asked for
+    /// and wrong for deciding not to run whisper: a file overwritten in place
+    /// keeps its uuid, so the unchecked read can hand back text for content
+    /// that is gone.
+    pub fn get_fresh_transcription_by_uuid(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT transcription_json, source_size, source_mtime
+                 FROM media_transcriptions WHERE blob_id = ?1",
+                params![file_uuid],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((raw, size, mtime)) = row else {
+            return Ok(None);
+        };
+        if !current.matches(size, mtime) {
+            return Ok(None);
+        }
+        Ok(serde_json::from_str::<Value>(&raw).ok())
+    }
+
+    /// Store the frame captions for this content, replacing any earlier set.
+    pub fn upsert_frame_captions(
+        &self,
+        file_uuid: &str,
+        units_json: &Value,
+        source: ContentFingerprint,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT OR IGNORE INTO blobs (blob_id, size, created_at) VALUES (?1, 0, ?2)",
+            params![file_uuid, unix_now()],
+        )?;
+        conn.execute(
+            r#"
+            INSERT INTO media_frame_captions (blob_id, units_json, source_size, source_mtime)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(blob_id) DO UPDATE SET
+                units_json = excluded.units_json,
+                source_size = excluded.source_size,
+                source_mtime = excluded.source_mtime
+            "#,
+            params![
+                file_uuid,
+                units_json.to_string(),
+                source.size as i64,
+                source.mtime
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The stored frame captions, only while they still describe the file's
+    /// current content. See [`Self::get_fresh_transcription_by_uuid`].
+    pub fn get_fresh_frame_captions_by_uuid(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT units_json, source_size, source_mtime
+                 FROM media_frame_captions WHERE blob_id = ?1",
+                params![file_uuid],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((raw, size, mtime)) = row else {
+            return Ok(None);
+        };
+        if !current.matches(size, mtime) {
+            return Ok(None);
+        }
+        Ok(serde_json::from_str::<Value>(&raw).ok())
+    }
+
+    /// Drop the frame captions when they no longer match the file's content.
+    pub fn delete_stale_frame_captions(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let removed = conn.execute(
+            "DELETE FROM media_frame_captions
+             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
+            params![file_uuid, current.size as i64, current.mtime],
+        )?;
+        Ok(removed > 0)
+    }
+
+    /// Drop the transcription when it no longer matches the file's content.
+    /// Returns whether a row was removed.
+    pub fn delete_stale_transcription(
+        &self,
+        file_uuid: &str,
+        current: ContentFingerprint,
+    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.writer();
+        let removed = conn.execute(
+            "DELETE FROM media_transcriptions
+             WHERE blob_id = ?1 AND (source_size != ?2 OR source_mtime != ?3)",
+            params![file_uuid, current.size as i64, current.mtime],
+        )?;
+        Ok(removed > 0)
+    }
+
     pub fn get_transcription_by_ino(
         &self,
         ino: u64,
@@ -280,16 +453,26 @@ impl MediaMetadataStore {
         Ok(raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()))
     }
 
+    /// Forget everything derived from this inode's content: the transcription
+    /// and the frame captions.
+    ///
+    /// Both are reused to skip GPU work (remaining.md 5), so a file that stops
+    /// being media — or stops existing — has to take them with it, or the next
+    /// file to land on the same blob would inherit them.
     pub fn delete_transcription_by_ino(
         &self,
         ino: u64,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
-        conn.execute(
-            "DELETE FROM media_transcriptions
-             WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)",
-            params![ino as i64],
-        )?;
+        for table in ["media_transcriptions", "media_frame_captions"] {
+            conn.execute(
+                &format!(
+                    "DELETE FROM {table}
+                     WHERE blob_id IN (SELECT blob_id FROM inodes WHERE ino = ?1)"
+                ),
+                params![ino as i64],
+            )?;
+        }
         Ok(())
     }
 
@@ -1213,6 +1396,139 @@ mod tests {
         assert!(normalized_response.get("raw_metadata").is_none());
     }
 
+    /// The invariant item 5 rests on: reuse is allowed only while the stored
+    /// text still describes what is in the file. A blob and an inode are 1:1
+    /// and an overwrite keeps the uuid, so without the fingerprint the reader
+    /// cannot tell.
+    #[test]
+    fn a_transcription_is_only_reusable_while_the_content_matches() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db).unwrap();
+        let text = serde_json::json!({"text": "hello", "chunks": []});
+        let original = ContentFingerprint { size: 4096, mtime: 1_700_000_000 };
+        store
+            .upsert_transcription("file-1", 10, &text, original)
+            .unwrap();
+
+        // Same content: reusable.
+        assert_eq!(
+            store
+                .get_fresh_transcription_by_uuid("file-1", original)
+                .unwrap(),
+            Some(text.clone())
+        );
+
+        // Overwritten with different bytes, or touched: not reusable, even
+        // though the uuid and the row are unchanged.
+        for changed in [
+            ContentFingerprint { size: 8192, mtime: 1_700_000_000 },
+            ContentFingerprint { size: 4096, mtime: 1_700_000_900 },
+        ] {
+            assert_eq!(
+                store
+                    .get_fresh_transcription_by_uuid("file-1", changed)
+                    .unwrap(),
+                None,
+                "changed content must not reuse the old transcription"
+            );
+            // ...and the unchecked read still returns it, which is why the
+            // index worker must not use that one.
+            assert_eq!(
+                store.get_transcription_by_uuid("file-1").unwrap(),
+                Some(text.clone())
+            );
+        }
+
+        // The cleanup path removes exactly the stale rows.
+        let unchanged = store
+            .delete_stale_transcription("file-1", original)
+            .unwrap();
+        assert!(!unchanged, "matching content must not be deleted");
+        let stale = store
+            .delete_stale_transcription(
+                "file-1",
+                ContentFingerprint { size: 8192, mtime: 1_700_000_000 },
+            )
+            .unwrap();
+        assert!(stale);
+        assert_eq!(store.get_transcription_by_uuid("file-1").unwrap(), None);
+    }
+
+    /// Frame captions follow the same rule as the transcription, and the two
+    /// are independent: re-running one must not drop the other.
+    #[test]
+    fn frame_captions_expire_with_the_content_and_independently() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db).unwrap();
+        let units = serde_json::json!([
+            {"unit_type": "video_frame_caption", "source_text": "a cat"}
+        ]);
+        let text = serde_json::json!({"text": "meow", "chunks": []});
+        let original = ContentFingerprint { size: 512, mtime: 1_700_000_000 };
+        let changed = ContentFingerprint { size: 512, mtime: 1_700_000_001 };
+
+        store
+            .upsert_frame_captions("file-1", &units, original)
+            .unwrap();
+        store
+            .upsert_transcription("file-1", 1, &text, original)
+            .unwrap();
+
+        assert_eq!(
+            store
+                .get_fresh_frame_captions_by_uuid("file-1", original)
+                .unwrap(),
+            Some(units.clone())
+        );
+        assert_eq!(
+            store
+                .get_fresh_frame_captions_by_uuid("file-1", changed)
+                .unwrap(),
+            None
+        );
+
+        // Dropping the stale captions leaves the transcription alone.
+        assert!(store
+            .delete_stale_frame_captions("file-1", changed)
+            .unwrap());
+        assert_eq!(
+            store
+                .get_fresh_transcription_by_uuid("file-1", original)
+                .unwrap(),
+            Some(text)
+        );
+    }
+
+    /// A row from before the fingerprint existed carries `-1`, which must read
+    /// as "unknown", never as "matches".
+    #[test]
+    fn an_unfingerprinted_row_is_never_reused() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        let conn = store.writer();
+        conn.execute(
+            "INSERT INTO blobs (blob_id, size, created_at) VALUES ('legacy', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO media_transcriptions (blob_id, transcription_json) VALUES ('legacy', ?1)",
+            params![serde_json::json!({"text": "old"}).to_string()],
+        )
+        .unwrap();
+        drop(conn);
+
+        assert_eq!(
+            store
+                .get_fresh_transcription_by_uuid(
+                    "legacy",
+                    ContentFingerprint { size: 0, mtime: 0 }
+                )
+                .unwrap(),
+            None
+        );
+    }
+
     #[test]
     fn stores_and_replaces_media_transcriptions_by_uuid_and_ino() {
         let db = Arc::new(Database::open_temp().unwrap());
@@ -1232,7 +1548,8 @@ mod tests {
             ]
         });
 
-        store.upsert_transcription("file-1", 10, &first).unwrap();
+        let fp = ContentFingerprint { size: 1, mtime: 0 };
+        store.upsert_transcription("file-1", 10, &first, fp).unwrap();
         assert_eq!(
             store.get_transcription_by_uuid("file-1").unwrap(),
             Some(first.clone())
@@ -1240,7 +1557,7 @@ mod tests {
 
         // Transcriptions belong to the content (blob), so a second blob keeps
         // its own row and the first is untouched.
-        store.upsert_transcription("file-2", 10, &second).unwrap();
+        store.upsert_transcription("file-2", 10, &second, fp).unwrap();
         assert_eq!(
             store.get_transcription_by_uuid("file-1").unwrap(),
             Some(first.clone())
@@ -1279,11 +1596,21 @@ mod tests {
             store.get_transcription_by_ino(10).unwrap(),
             Some(second.clone())
         );
+        // Everything derived from the content goes with it, not just the text.
+        store
+            .upsert_frame_captions("file-2", &serde_json::json!([{"source_text": "x"}]), fp)
+            .unwrap();
         store.delete_transcription_by_ino(10).unwrap();
         assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
+        assert_eq!(
+            store
+                .get_fresh_frame_captions_by_uuid("file-2", fp)
+                .unwrap(),
+            None
+        );
 
         // Removing the last inode of a blob takes the blob's rows with it.
-        store.upsert_transcription("file-2", 10, &second).unwrap();
+        store.upsert_transcription("file-2", 10, &second, fp).unwrap();
         inode_store.remove_inode(10).unwrap();
         assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);
     }

@@ -23,7 +23,7 @@
 | --- | --- |
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
-| [AI / RAG](#ai--rag) | [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
+| [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-brandingroot_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
@@ -130,24 +130,6 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 ---
 
 ## AI / RAG
-
-## [~] 5. 内容が変わっていない再インデックスで GPU 段をやり直す
-
-リネーム・移動は `rag_repath` になり、whisper とフレームキャプションは走らなくなった。
-
-**残り (方向 b)**: 内容が変わっていない再インデックス全般 (イベント取りこぼしの再処理など) では、
-[`persist_media_transcription`](../../apps/backend-rs/src/workers/rag_index_worker/units.rs#L847) が
-保存した文字起こしを読み戻さず whisper をやり直す。フレームキャプションも同じ。
-
-- 前提として要る変更: 現状 `media_metadata_event_worker` は `FileModified` を
-  `MediaWorkItem::Upsert` に落とすだけで `media_transcriptions` 行を消さない
-  ([media_metadata_event_worker.rs:54](../../apps/backend-rs/src/workers/media_metadata_event_worker.rs#L54)。
-  消すのは削除・inode 消失・非メディア化の 3 経路だけ)。
-  blob と inode は 1:1 で**内容を上書きしても uuid は変わらない**ため、無条件に読み戻すと
-  古い文字起こしを再利用してしまう。先に「内容が変わったら文字起こしを無効化する」経路が要る。
-- 方向: 上を入れたうえで、再インデックス時に
-  [`get_transcription_by_uuid`](../../apps/backend-rs/src/stores/media_metadata.rs#L252) と
-  既存フレームキャプション payload を読み戻し、GPU 段を飛ばす。
 
 ## [~] 8. 既定値・しきい値の調整余地 (モデル / score_threshold)
 
@@ -429,6 +411,10 @@ dark の `--accent-solid` (#6366f1) は `--on-solid` の白文字で **4.19:1** 
 - FUSE 書き込み中のサイズは 1 秒間隔でしか inode 行に反映されない (getattr / lookup /
   flush / fsync / release では強制反映)。Web の一覧表示だけ最大 1 秒遅れる。
 - ディレクトリ移動・同名移動では RAG を再インデックスしない (`rag_repath` で名前とパスだけ直す)。
+- 文字起こしと動画フレームキャプションは blob 単位で RDB に持ち、保存時の (size, mtime) を
+  指紋として付ける。再インデックスでは指紋が現在の inode と一致するときだけ再利用し、
+  一致しなければ GPU 段をやり直す。size も mtime も変えない上書きは検出できない
+  (rsync と同じ割り切り。FUSE 経由の書き込みは必ず mtime を更新する)。
 
 ### VFS の回帰確認 (dev、修正前は 100% 失敗 / 22 回目で EIO だったもの)
 

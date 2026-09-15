@@ -91,7 +91,12 @@ impl BackendClient {
             .send()
             .await
             .map_err(|error| error.to_string())?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
+        // 204 is "nothing here", same as 404 for every caller of this: the
+        // body is empty, so parsing it as JSON would fail instead.
+        if matches!(
+            response.status(),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::NO_CONTENT
+        ) {
             return Ok(None);
         }
         let status = response.status();

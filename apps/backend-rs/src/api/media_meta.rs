@@ -228,9 +228,95 @@ pub async fn post_transcription(
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
 
+    // Stamp the content the text was produced from, so a later reader can
+    // tell whether it still applies (remaining.md 5). Taken from the inode
+    // now rather than from the worker: the worker transcribed a downloaded
+    // copy and has no view of the live inode. A write that lands *during*
+    // transcription is therefore recorded as if it had been transcribed —
+    // `media_metadata_event_worker` clears that on the next modify event.
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
     match state
         .media_metadata_store
-        .upsert_transcription(&uuid, inode.id, &normalized_payload)
+        .upsert_transcription(&uuid, inode.id, &normalized_payload, source)
+    {
+        Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// GET .../metadata/transcription/fresh — the stored transcription, but only
+/// when it still matches the file's current content.
+///
+/// Separate from [`get_transcription`], which is what the UI reads: showing a
+/// transcript that is slightly behind the file is harmless, whereas *reusing*
+/// it instead of re-running whisper would silently index text for content that
+/// is gone (remaining.md 5). 204 means "recompute".
+pub async fn get_fresh_transcription(
+    visible: VisibleInode,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    match state
+        .media_metadata_store
+        .get_fresh_transcription_by_uuid(&uuid, source)
+    {
+        Ok(Some(stored)) => match extract_transcription_payload(Some(&stored)) {
+            Some(payload) => (StatusCode::OK, Json(payload)).into_response(),
+            None => (StatusCode::NO_CONTENT, "").into_response(),
+        },
+        Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// GET .../metadata/frame-captions/fresh — the stored video-frame captions,
+/// only while they still match the file's current content.
+///
+/// Same contract as [`get_fresh_transcription`]: 204 means "recompute".
+pub async fn get_fresh_frame_captions(
+    visible: VisibleInode,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+) -> impl IntoResponse {
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    match state
+        .media_metadata_store
+        .get_fresh_frame_captions_by_uuid(&uuid, source)
+    {
+        Ok(Some(units)) => (StatusCode::OK, Json(units)).into_response(),
+        Ok(None) => (StatusCode::NO_CONTENT, "").into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// POST .../metadata/frame-captions — store the captions the vision model
+/// produced, stamped with the content they describe.
+pub async fn post_frame_captions(
+    headers: axum::http::HeaderMap,
+    Path(uuid): Path<String>,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<Value>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    if !payload.is_array() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "Frame captions payload must be a JSON array of units",
+        )
+            .into_response();
+    }
+    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
+        Ok(Some(i)) => (*i).clone(),
+        _ => return (StatusCode::NOT_FOUND, "File not found").into_response(),
+    };
+    if !super::util::check_writable(&state, &inode, uid) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+    let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
+    match state
+        .media_metadata_store
+        .upsert_frame_captions(&uuid, &payload, source)
     {
         Ok(()) => (StatusCode::NO_CONTENT, "").into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),

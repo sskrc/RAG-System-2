@@ -844,6 +844,92 @@ pub(super) fn build_media_transcript_units_from_text(
         .collect()
 }
 
+/// The transcription already in the RDB, when it still describes this file's
+/// current content.
+///
+/// The whole point of item 5: re-indexing content that has not changed (an
+/// event replayed, a task retried, a reconcile pass) used to re-run whisper
+/// from scratch. The freshness decision is the backend's — it holds the
+/// fingerprint recorded when the text was stored and compares it with the live
+/// inode — so this is a plain read, and a `204` means "recompute".
+///
+/// A payload that does not parse is treated as absent rather than as an error:
+/// the fallback is simply to transcribe again.
+pub(super) async fn reusable_transcription(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Option<TranscriptionResult> {
+    let payload = match backend
+        .get_json(&format!("files/{file_uuid}/metadata/transcription/fresh"))
+        .await
+    {
+        Ok(payload) => payload?,
+        Err(error) => {
+            tracing::debug!(file_uuid, %error, "could not read the stored transcription");
+            return None;
+        }
+    };
+    let result: TranscriptionResult = serde_json::from_value(payload).ok()?;
+    // An empty transcript is indistinguishable from "we never ran", and
+    // reusing it would pin a file to no text forever.
+    if result.text.trim().is_empty() {
+        return None;
+    }
+    Some(result)
+}
+
+/// The frame captions already in the RDB, when they still describe this
+/// file's current content (remaining.md 5).
+///
+/// Symmetric with [`reusable_transcription`]: reusing these skips the vision
+/// model, which is the expensive half of indexing a video. They are read from
+/// the RDB rather than from the Qdrant points they became — the payload there
+/// is trimmed to a length limit and carries no fingerprint, so replaying it
+/// would silently shorten long captions and could not be checked for
+/// freshness.
+pub(super) async fn reusable_frame_captions(
+    backend: &BackendClient,
+    file_uuid: &str,
+) -> Option<Vec<IndexUnit>> {
+    let payload = match backend
+        .get_json(&format!("files/{file_uuid}/metadata/frame-captions/fresh"))
+        .await
+    {
+        Ok(payload) => payload?,
+        Err(error) => {
+            tracing::debug!(file_uuid, %error, "could not read the stored frame captions");
+            return None;
+        }
+    };
+    let units: Vec<IndexUnit> = serde_json::from_value(payload).ok()?;
+    // An empty set is indistinguishable from "we never ran".
+    if units.is_empty() {
+        return None;
+    }
+    Some(units)
+}
+
+/// Store the frame captions so a later re-index of the same content can skip
+/// the vision model.
+pub(super) async fn persist_frame_captions(
+    backend: &BackendClient,
+    file_uuid: &str,
+    units: &[IndexUnit],
+) -> Result<(), String> {
+    if units.is_empty() {
+        return Ok(());
+    }
+    let payload = serde_json::to_value(units).map_err(|error| error.to_string())?;
+    backend
+        .post_json(
+            &format!("files/{file_uuid}/metadata/frame-captions"),
+            &payload,
+            Duration::from_secs(10),
+        )
+        .await
+        .map(|_| ())
+}
+
 pub(super) async fn persist_media_transcription(
     backend: &BackendClient,
     file_uuid: &str,

@@ -381,6 +381,18 @@ pub async fn start_api_server(
             get(media_meta::get_transcription).post(media_meta::post_transcription),
         )
         .route(
+            "/api/v1/internal/files/:uuid/metadata/transcription/fresh",
+            get(media_meta::get_fresh_transcription),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/frame-captions",
+            post(media_meta::post_frame_captions),
+        )
+        .route(
+            "/api/v1/internal/files/:uuid/metadata/frame-captions/fresh",
+            get(media_meta::get_fresh_frame_captions),
+        )
+        .route(
             "/api/v1/internal/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )

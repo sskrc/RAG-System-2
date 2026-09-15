@@ -940,12 +940,72 @@ pub(super) async fn build_media_modality(
             // Child tasks may have produced the transcription and frame
             // captions already; only download the media when some part must
             // still run inline.
-            let precomputed_transcription = precomputed.transcription.take();
+            //
+            // A re-index of content that did not change (an event replayed, a
+            // task retried) can also reuse the transcription already in the
+            // RDB, which skips both whisper and the download (remaining.md 5).
+            // The backend only answers when its stored fingerprint still
+            // matches the live inode, so an overwritten file re-transcribes.
+            let mut transcription_was_reused = false;
+            let precomputed_transcription = match precomputed.transcription.take() {
+                Some(pre) => Some(pre),
+                None if remote_flags.whisper_transcription_enabled => {
+                    let stored = reusable_transcription(backend, file_uuid).await;
+                    if let Some(stored) = stored.as_ref() {
+                        transcription_was_reused = true;
+                        log_index_event(
+                            backend,
+                            "TRANSCRIBE",
+                            Some(file_uuid),
+                            Some(filename),
+                            Some(path),
+                            Some(task_id),
+                            Some(stage),
+                            0,
+                            Some(&format!(
+                                "reused the stored transcription (content unchanged); text_chars={}; chunks={}",
+                                stored.text.chars().count(),
+                                stored.chunks.len()
+                            )),
+                        )
+                        .await;
+                    }
+                    stored
+                }
+                None => None,
+            };
+            // Same idea for the vision pass, which is the expensive half of
+            // indexing a video.
+            let mut reused_frame_units: Option<Vec<IndexUnit>> = None;
+            if media_kind == "video"
+                && remote_flags.image_ai_processing_enabled
+                && precomputed.video.is_none()
+            {
+                reused_frame_units = reusable_frame_captions(backend, file_uuid).await;
+                if let Some(units) = reused_frame_units.as_ref() {
+                    log_index_event(
+                        backend,
+                        "VIDEO_FRAME",
+                        Some(file_uuid),
+                        Some(filename),
+                        Some(path),
+                        Some(task_id),
+                        Some(stage),
+                        0,
+                        Some(&format!(
+                            "reused {} stored frame caption(s) (content unchanged)",
+                            units.len()
+                        )),
+                    )
+                    .await;
+                }
+            }
             let needs_download = (remote_flags.whisper_transcription_enabled
                 && precomputed_transcription.is_none())
                 || (media_kind == "video"
                     && remote_flags.image_ai_processing_enabled
-                    && precomputed.video.is_none());
+                    && precomputed.video.is_none()
+                    && reused_frame_units.is_none());
             let downloaded_path = if let Some(temp) = precomputed
                 .video
                 .as_ref()
@@ -1050,7 +1110,9 @@ pub(super) async fn build_media_modality(
                 None
             };
 
-            if let Some(ref transcription) = transcription {
+            // Nothing to write back when the text came from the store.
+            let to_persist = transcription.as_ref().filter(|_| !transcription_was_reused);
+            if let Some(transcription) = to_persist {
                 if let Err(error) =
                     persist_media_transcription(backend, file_uuid, transcription).await
                 {
@@ -1083,7 +1145,14 @@ pub(super) async fn build_media_modality(
             if let Some(pre) = precomputed.video.take() {
                 // Frame captions were produced during the batch caption pass
                 // while the Ollama model was resident.
+                if let Err(error) =
+                    persist_frame_captions(backend, file_uuid, &pre.frame_units).await
+                {
+                    tracing::error!(filename, %error, "failed to persist video frame captions");
+                }
                 let mut frame_units = pre.frame_units;
+                media_units.append(&mut frame_units);
+            } else if let Some(mut frame_units) = reused_frame_units {
                 media_units.append(&mut frame_units);
             } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
                 let caption_selection = select_caption_model(
@@ -1141,6 +1210,11 @@ pub(super) async fn build_media_modality(
                         &caption_selection,
                     )
                     .await;
+                    if let Err(error) =
+                        persist_frame_captions(backend, file_uuid, &frame_units).await
+                    {
+                        tracing::error!(filename, %error, "failed to persist video frame captions");
+                    }
                     media_units.append(&mut frame_units);
                 }
             }

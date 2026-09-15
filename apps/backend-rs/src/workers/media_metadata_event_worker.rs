@@ -2,7 +2,7 @@ use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::media_types::media_kind_for_name;
 use crate::common::metadata::MetadataStore;
-use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
+use crate::stores::media_metadata::{ensure_media_metadata, ContentFingerprint, MediaMetadataStore};
 use crate::storage::Storage;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -124,6 +124,40 @@ async fn process_media_event(
     if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
         media_metadata_store.delete_transcription_by_ino(ino)?;
         return media_metadata_store.delete_by_ino(ino);
+    }
+
+    // Content changed => the stored transcription describes bytes that are
+    // gone. Nothing else notices: blob:inode is 1:1 and overwriting a file in
+    // place keeps its uuid, so without this the text would survive its own
+    // source and be reused on the next re-index (remaining.md 5).
+    let file_uuid = inode.file_uuid.clone();
+    if let Some(file_uuid) = file_uuid {
+        let current = ContentFingerprint::of(&inode);
+        let dropped = [
+            (
+                "transcription",
+                media_metadata_store.delete_stale_transcription(&file_uuid, current),
+            ),
+            (
+                "frame captions",
+                media_metadata_store.delete_stale_frame_captions(&file_uuid, current),
+            ),
+        ];
+        for (what, outcome) in dropped {
+            match outcome {
+                Ok(true) => tracing::info!(
+                    ino,
+                    file_uuid = %file_uuid,
+                    "dropped the {what} of overwritten media"
+                ),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    ino,
+                    %error,
+                    "failed to check the stored {what} against the current content"
+                ),
+            }
+        }
     }
 
     // This worker has no AI or Photo Explorer settings gate. It maintains only

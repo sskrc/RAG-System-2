@@ -194,9 +194,28 @@ CREATE INDEX idx_media_metadata_capture ON media_metadata(captured_at DESC, modi
 CREATE INDEX idx_media_metadata_camera ON media_metadata(camera_make, camera_model, lens_model);
 CREATE INDEX idx_media_metadata_type ON media_metadata(media_type);
 
+-- Whisper output, keyed by content. `source_size` / `source_mtime` are the
+-- inode's size and mtime when the text was stored: blob:inode is 1:1 and
+-- overwriting a file keeps its uuid, so the row alone cannot say whether the
+-- text still describes what is in the file (remaining.md 5). A reader compares
+-- them before reusing the text, and media_metadata_event_worker deletes rows
+-- whose fingerprint no longer matches.
 CREATE TABLE media_transcriptions (
     blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
-    transcription_json TEXT NOT NULL
+    transcription_json TEXT NOT NULL,
+    source_size INTEGER NOT NULL DEFAULT -1,
+    source_mtime INTEGER NOT NULL DEFAULT -1
+);
+
+-- Vision-model captions for sampled video frames, with the same fingerprint
+-- rule as media_transcriptions above (remaining.md 5). They are kept here
+-- rather than read back out of Qdrant because the Qdrant payload trims long
+-- text and carries no fingerprint, so it cannot be replayed faithfully.
+CREATE TABLE media_frame_captions (
+    blob_id TEXT PRIMARY KEY REFERENCES blobs(blob_id) ON DELETE CASCADE,
+    units_json TEXT NOT NULL,
+    source_size INTEGER NOT NULL DEFAULT -1,
+    source_mtime INTEGER NOT NULL DEFAULT -1
 );
 
 ------------------------------------------------------------------------
