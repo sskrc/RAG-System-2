@@ -172,42 +172,49 @@ acquisitions / total / max と p50・p90・p99 (バケット上限値) を返す
 
 ## [~] W-3. 写真系が「全件ロード + Rust 側 N+1 + Rust 側集計」 ★
 
-`list_assets_for_index_catalog` は **LIMIT なし**で `photo_asset_view` を全件 SELECT する
-([photo_store/assets.rs](../../apps/backend-rs/src/stores/photo_store/assets.rs))。
-このビューは 1 行ごとに相関サブクエリを 2 本 (`inode_paths` / `dir_entries`) 持つ
-([0001_init.sql](../../apps/backend-rs/src/stores/migrations/0001_init.sql))。
-そのうえ呼び出し側は 1 行ごとに `asset_visible()`
-([photos/visibility.rs:7](../../apps/backend-rs/src/api/photos/visibility.rs#L7)) を回し、
-これが `get_inode()` (= 3 クエリ) と `check_visible()` を引く。`check_visible` は非 admin かつ
-ACL で拾えないディレクトリで `is_visible_via_descendants()` をさらに引く。
+`list_assets_for_index_catalog` は **LIMIT なし**で `photo_asset_view` を全件 SELECT し、
+呼び出し側が 1 行ごとに `asset_visible()` を回して `get_inode()` (= 3 クエリ) を引いていた。
 
-**済み (2026-09-14)**: 最悪の例だった **`GET /photos/summary`** を SQL の `COUNT(*)` に寄せた。
-整数 1 個を返すために全アセット行を 36 カラム分マテリアライズし、`get_inode` を 1 行ずつ
-引いていた (5 万枚で SQL 約 15 万本) のが 1 クエリになった。
-`check_visible` の SQL 版を
-[`append_asset_visibility_filter`](../../apps/backend-rs/src/stores/photo_store/assets.rs#L721) として
-置き、admin 判定と物理ストレージ ACL バイパスだけを API 層の
+**済み (2026-09-14〜15)**
+
+| 経路 | 対応 |
+| --- | --- |
+| `GET /photos/summary` | SQL の `COUNT(*)` 1 本に。行を一切作らない |
+| `GET /photos/cameras` | `GROUP BY camera_make, camera_model` に。Rust 側のループは**カメラの種類数**しか回らない |
+| `GET /photos/directories` | ディレクトリ単位の `GROUP BY` に。Rust は各グループの祖先鎖を展開して件数を足すだけ |
+| `GET /photos/places` | 集計化はしない (カバー画像の選定・GPS 平均・geo アセット一覧で行そのものが要る)。**可視性だけ SQL 述語に**寄せて N+1 を消した |
+| `GET /photos/index-settings` | 同上。拡張子に添える `media_type` が「パス順で最初のアセット」依存で、`GROUP BY` だと tie-break を作り直すことになるため |
+
+土台は `check_visible` の SQL 版
+[`append_asset_visibility_filter`](../../apps/backend-rs/src/stores/photo_store/assets.rs#L721) で、
+admin 判定と物理ストレージ ACL バイパスだけを API 層の
 [`asset_visibility_filter`](../../apps/backend-rs/src/api/photos/visibility.rs#L18) から渡す。
 アセットは常にファイルなので `check_visible` のディレクトリ限定分岐 (ghost traversal) は出さない。
-inode 行が別バックエンドの DB にある (= SQL で判定できない) ぶんだけ
-`AssetCatalogCount::foreign` で返し、呼び出し側が従来どおり `MetadataStore` 経由で解決する。
-dev で新旧の一致を確認済み — 所有者 (uid 10004) / admin (0) / 無権限 3 uid の 5 通りで、
-`/photos/summary` と旧経路のまま残っている `/photos/directories` の `/` 件数が一致した。
+inode 行が別バックエンドの DB にある (= SQL で判定できない) ぶんは
+[`CatalogAggregate::foreign`](../../apps/backend-rs/src/stores/photo_store/assets.rs) で返し、
+呼び出し側が従来どおり `MetadataStore` 経由で解決して畳み込む。
 
-**残り**: 同じ形の呼び出しが 7 箇所 (2026-09-14 の修正後に再測) —
-[photos/assets.rs:421](../../apps/backend-rs/src/api/photos/assets.rs#L421) (ディレクトリツリー) /
-[photos/places.rs:44](../../apps/backend-rs/src/api/photos/places.rs#L44) (カメラ一覧) /
-[:121](../../apps/backend-rs/src/api/photos/places.rs#L121) (撮影地一覧) /
-[photos/settings.rs:137](../../apps/backend-rs/src/api/photos/settings.rs#L137) /
-[shares.rs:2251](../../apps/backend-rs/src/api/shares.rs#L2251) / [:2435](../../apps/backend-rs/src/api/shares.rs#L2435) /
-[:2461](../../apps/backend-rs/src/api/shares.rs#L2461)。
-いずれも **SQL の `GROUP BY` 1 本で済む集計を Rust の `BTreeMap` でやり直している**。
-`idx_media_metadata_camera` という索引まで用意されているのに使われていない。
+`asset_visible_in_photo_index` の後半 (`asset_index_visible_for_user`) は
+`append_user_index_filter` が SQL で表しているものと同一なので、`index_uid` を渡した時点で
+二重に確認する必要はない。
 
-- 方向: カメラ/撮影地は `GROUP BY` に寄せる。可視性述語は
-  `append_asset_visibility_filter` がもう存在するので、集計クエリに足すだけで済む。
-  ディレクトリツリーは `virtual_path` の集計なので、`inode_paths` を JOIN した
-  `GROUP BY` に落とせる。
+dev で新旧を突き合わせ済み: EXIF のカメラを仕込んだ 6 アセット (`EOS R5` と `EOS  R5` の
+空白違いを含む・1 枚は uid 10004 の 0600) に対し、**3 uid × 5 エンドポイント = 15 応答が
+バイト一致**。
+
+- **`idx_media_metadata_camera` は結局使われない** (EXPLAIN QUERY PLAN で確認)。グループ対象が
+  ビューの列で、`photo_assets` から `media_metadata` へ LEFT JOIN した先にあるため、SQLite は
+  アセットを走査して temp B-tree に落とす。`media_metadata` 側から駆動すれば索引は効くが、
+  カタログの正は `photo_assets` なので対象行が変わってしまう。利得は「行が SQLite から出ない」ことの方。
+
+**残り**: 共有 (public share) 側の 3 箇所 —
+[shares.rs:2348](../../apps/backend-rs/src/api/shares.rs#L2348) (人物サマリ) /
+[:2532](../../apps/backend-rs/src/api/shares.rs#L2532) (共有の枚数) /
+[:2558](../../apps/backend-rs/src/api/shares.rs#L2558) (共有のカメラ一覧)。
+こちらは `photo_asset_visible_for_share` が `SharePhotoScope::contains` を含み、
+ディレクトリ共有ならパス前置、アルバム共有ならアセット ID 集合という**別の絞り込み**が要る。
+前者は SQL 述語にできるが後者は `album_id` 経由になるので、`SharePhotoScope` を
+SQL 条件に落とす小さな変換を先に用意してから。
 
 ## W-2. ディレクトリ一覧が、サブディレクトリごとに全部分木を再帰集計する
 
@@ -844,9 +851,8 @@ cd / && rm -rf /mnt/rag/_t
 
 ## 着手順の提案
 
-1. **[W-3 の残り] カメラ / 撮影地 / ディレクトリツリーを `GROUP BY` に寄せる** —
-   可視性述語 (`append_asset_visibility_filter`) は `/photos/summary` の対応で用意できたので、
-   残りは集計クエリを書く作業。
+1. **[W-3 の残り] 共有経路 3 箇所** — `SharePhotoScope` (ディレクトリ前置 / アルバム ID 集合) を
+   SQL 条件に落とす変換を作れば、残りは済んだ 5 経路と同じ形になる。
 2. **[W-2] 再帰サイズの扱いを決める** — 設計判断が要るので、方針 (遅延 API / 集計テーブル) を先に決める。
    W-12 の対応でディスク使用量 API は深さ上限 + single-flight になったが、
    **キャッシュが切れたときの全走査そのものは残っている**ので、集計テーブルを選ぶならここも一緒に直る。

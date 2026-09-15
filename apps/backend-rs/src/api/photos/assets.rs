@@ -418,14 +418,27 @@ pub async fn list_directories(
         return response;
     }
     let uid = extract_uid(&headers);
-    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
-        Ok(assets) => assets,
+    // One row per distinct directory instead of per asset, and the visibility
+    // check runs as a SQL predicate rather than a `get_inode` per asset
+    // (remaining.md W-3). The ancestor chain depends only on the directory, so
+    // expanding it per group and adding the group's count is the same sum.
+    let grouped = match state
+        .photo_store
+        .group_catalog_directories(Some(uid), asset_visibility_filter(&state, uid))
+    {
+        Ok(grouped) => grouped,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
 
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    for asset in assets {
-        if !asset_visible(&state, &asset, uid) {
+    for (directory, count) in grouped.rows {
+        for dir in directory_ancestors(&directory) {
+            *counts.entry(dir).or_insert(0) += count.max(0) as usize;
+        }
+    }
+    // Assets whose inode belongs to another backend are counted the old way.
+    for asset in &grouped.foreign {
+        if !asset_visible(&state, asset, uid) {
             continue;
         }
         for dir in directory_ancestors(&asset.virtual_path) {

@@ -134,14 +134,25 @@ pub(crate) fn build_index_settings_response(
     uid: u32,
 ) -> Result<PhotoIndexSettingsResponse, Box<dyn std::error::Error + Send + Sync>> {
     let settings = state.photo_store.get_user_index_settings(uid)?;
-    let assets = state.photo_store.list_assets_for_index_catalog(None)?;
+    // Not grouped in SQL: the media type shown next to an extension is the one
+    // of the first asset with it in path order, which a GROUP BY would have to
+    // reproduce with a tie-break. The `get_inode` per asset is gone all the
+    // same — visibility is a SQL predicate now (remaining.md W-3). This is the
+    // admin settings screen, and it deliberately counts the whole catalog
+    // (index_uid = None) rather than the user's indexed subset.
+    let catalog = state
+        .photo_store
+        .list_assets_for_index_catalog_visible(None, asset_visibility_filter(state, uid))?;
+    let assets = catalog.rows.into_iter().chain(
+        catalog
+            .foreign
+            .into_iter()
+            .filter(|asset| asset_visible(state, asset, uid)),
+    );
 
     let mut directory_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut extension_counts: BTreeMap<String, (String, usize)> = BTreeMap::new();
     for asset in assets {
-        if !asset_visible(state, &asset, uid) {
-            continue;
-        }
         for dir in directory_ancestors(&asset.virtual_path) {
             *directory_counts.entry(dir).or_insert(0) += 1;
         }

@@ -41,10 +41,25 @@ pub async fn list_camera_options(
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty());
 
-    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
-        Ok(assets) => assets,
+    // SQL groups by the raw (make, model); this loop only merges the handful of
+    // distinct cameras, instead of walking every asset and calling `get_inode`
+    // on each (remaining.md W-3). The `index_uid` filter already applies the
+    // per-user index rules, which is the other half of
+    // `asset_visible_in_photo_index`, so the SQL predicate covers both.
+    let grouped = match state
+        .photo_store
+        .group_catalog_cameras(Some(uid), asset_visibility_filter(&state, uid))
+    {
+        Ok(grouped) => grouped,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
+    let mut camera_counts: Vec<(Option<String>, Option<String>, i64)> = grouped.rows;
+    // Assets whose inode belongs to another backend are counted the old way.
+    for asset in &grouped.foreign {
+        if asset_visible_in_photo_index(&state, asset, uid) {
+            camera_counts.push((asset.camera_make.clone(), asset.camera_model.clone(), 1));
+        }
+    }
 
     #[derive(Debug)]
     struct CameraOptionAccumulator {
@@ -55,13 +70,9 @@ pub async fn list_camera_options(
     }
 
     let mut options: BTreeMap<String, CameraOptionAccumulator> = BTreeMap::new();
-    for asset in assets {
-        if !asset_visible_in_photo_index(&state, &asset, uid) {
-            continue;
-        }
-
-        let make = normalize_camera_text(asset.camera_make.as_deref());
-        let model = normalize_camera_text(asset.camera_model.as_deref());
+    for (raw_make, raw_model, count) in camera_counts {
+        let make = normalize_camera_text(raw_make.as_deref());
+        let model = normalize_camera_text(raw_model.as_deref());
         if make.is_none() && model.is_none() {
             continue;
         }
@@ -87,7 +98,7 @@ pub async fn list_camera_options(
                 search_text: search_text.clone(),
                 asset_count: 0,
             });
-        entry.asset_count += 1;
+        entry.asset_count += count;
     }
 
     let mut responses = options
@@ -118,10 +129,24 @@ pub async fn list_place_options(
         return response;
     }
     let uid = extract_uid(&headers);
-    let assets = match state.photo_store.list_assets_for_index_catalog(Some(uid)) {
-        Ok(assets) => assets,
+    // Unlike the camera list this cannot become a GROUP BY: it picks a cover
+    // asset per place, averages GPS and builds the geo-asset list, all of which
+    // need the rows. What it no longer does is one `get_inode` per row — the
+    // visibility check is a SQL predicate now (remaining.md W-3).
+    let catalog = match state
+        .photo_store
+        .list_assets_for_index_catalog_visible(Some(uid), asset_visibility_filter(&state, uid))
+    {
+        Ok(catalog) => catalog,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
+    // Assets whose inode belongs to another backend still go the old way.
+    let assets = catalog.rows.into_iter().chain(
+        catalog
+            .foreign
+            .into_iter()
+            .filter(|asset| asset_visible_in_photo_index(&state, asset, uid)),
+    );
 
     struct PlaceAccumulator {
         label: String,
@@ -151,10 +176,6 @@ pub async fn list_place_options(
     let mut pending_geocode: HashSet<String> = HashSet::new();
 
     for asset in assets {
-        if !asset_visible_in_photo_index(&state, &asset, uid) {
-            continue;
-        }
-
         let gps = asset
             .gps_lat
             .zip(asset.gps_lon)

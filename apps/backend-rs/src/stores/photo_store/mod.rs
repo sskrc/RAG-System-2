@@ -28,7 +28,7 @@ use settings::*;
 use similarity::*;
 use sql::*;
 
-pub use assets::{AssetCatalogCount, AssetVisibilityFilter};
+pub use assets::{AssetCatalogCount, AssetVisibilityFilter, CatalogAggregate};
 pub use places::geocode_cache_key;
 
 
@@ -1427,6 +1427,120 @@ mod tests {
                 .map(|asset| asset.file_uuid.as_str())
                 .collect::<Vec<_>>(),
             vec!["uuid-foreign"]
+        );
+    }
+
+    /// The catalog aggregates replaced "load every row, filter in Rust, count
+    /// in a BTreeMap" (remaining.md W-3), so they have to agree with that loop
+    /// — including which rows the visibility predicate drops.
+    #[test]
+    fn catalog_groups_agree_with_counting_the_rows_in_rust() {
+        let fx = fixture();
+        let seed = |ino: u64, path: &str, make: Option<&str>, model: Option<&str>| {
+            let filename = path.rsplit('/').next().unwrap().to_string();
+            let mut asset = test_asset_upsert(&format!("uuid-{ino}"), ino, &filename);
+            asset.virtual_path = path.to_string();
+            asset.camera_make = make.map(str::to_string);
+            asset.camera_model = model.map(str::to_string);
+            fx.seed(asset).unwrap();
+        };
+        seed(20, "/trips/2026/a.jpg", Some("Canon"), Some("EOS R5"));
+        seed(21, "/trips/2026/b.jpg", Some("Canon"), Some("EOS R5"));
+        // Same camera, but spelled with extra whitespace: SQL sees two groups,
+        // the caller's normalization merges them into one option.
+        seed(22, "/trips/2026/day1/c.jpg", Some("Canon"), Some("EOS  R5"));
+        seed(23, "/other/d.jpg", None, None);
+        seed(24, "/root.jpg", Some("Nikon"), None);
+        // Not visible to uid 1001: owner-only, no ACL.
+        seed(25, "/trips/secret.jpg", Some("Leica"), Some("M11"));
+        let mut hidden = (*fx.inodes.get_inode(25).unwrap().unwrap()).clone();
+        hidden.owner_uid = 2000;
+        hidden.mode = 0o600;
+        fx.inodes.save_inode(Arc::new(hidden)).unwrap();
+
+        let visibility = AssetVisibilityFilter {
+            unrestricted: false,
+            uid: 1000,
+            physical_storage_bypass: false,
+        };
+
+        // Cameras: grouped on the raw columns, so "EOS R5" and "EOS  R5" stay
+        // apart here and the hidden Leica is absent.
+        let cameras = fx.store.group_catalog_cameras(Some(1000), visibility).unwrap();
+        assert!(cameras.foreign.is_empty());
+        let mut got: Vec<(String, String, i64)> = cameras
+            .rows
+            .into_iter()
+            .map(|(make, model, count)| {
+                (make.unwrap_or_default(), model.unwrap_or_default(), count)
+            })
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("Canon".to_string(), "EOS  R5".to_string(), 1),
+                ("Canon".to_string(), "EOS R5".to_string(), 2),
+                ("Nikon".to_string(), String::new(), 1),
+            ]
+        );
+
+        // Directories: one row per directory, path kept up to the last '/' so
+        // the caller's `directory_ancestors` sees the same chain as before.
+        let dirs = fx
+            .store
+            .group_catalog_directories(Some(1000), visibility)
+            .unwrap();
+        let mut got = dirs.rows;
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("/".to_string(), 1),               // /root.jpg
+                ("/other/".to_string(), 1),         // /other/d.jpg
+                ("/trips/2026/".to_string(), 2),    // a.jpg, b.jpg
+                ("/trips/2026/day1/".to_string(), 1),
+            ],
+            "the hidden asset's directory must not appear at all"
+        );
+
+        // The row list uses the same predicate, so the totals line up.
+        let rows = fx
+            .store
+            .list_assets_for_index_catalog_visible(Some(1000), visibility)
+            .unwrap();
+        assert_eq!(rows.rows.len(), 5);
+        assert!(!rows.rows.iter().any(|asset| asset.id == 25));
+        assert_eq!(
+            fx.store
+                .count_assets_for_index_catalog(Some(1000), visibility)
+                .unwrap()
+                .visible,
+            5
+        );
+
+        // Admin sees the hidden one through every entry point.
+        let unrestricted = AssetVisibilityFilter {
+            unrestricted: true,
+            ..visibility
+        };
+        assert_eq!(
+            fx.store
+                .list_assets_for_index_catalog_visible(Some(1000), unrestricted)
+                .unwrap()
+                .rows
+                .len(),
+            6
+        );
+        assert_eq!(
+            fx.store
+                .group_catalog_directories(Some(1000), unrestricted)
+                .unwrap()
+                .rows
+                .iter()
+                .map(|(_, count)| count)
+                .sum::<i64>(),
+            6
         );
     }
 }

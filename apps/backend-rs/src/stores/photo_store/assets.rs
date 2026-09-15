@@ -631,6 +631,145 @@ impl PhotoStore {
     /// another `StorageBackend`'s database land in
     /// [`AssetCatalogCount::foreign`] for the caller to resolve through the
     /// routing `MetadataStore` (see [`AssetVisibilityFilter`]).
+    /// The catalog rows visible to the user, filtered in SQL.
+    ///
+    /// The Rust-side `.filter(asset_visible)` that used to follow
+    /// `list_assets_for_index_catalog` cost one `get_inode()` — 3 queries —
+    /// per asset (remaining.md W-3). Callers that only need an aggregate
+    /// should use one of the `group_catalog_*` methods instead, which never
+    /// materialize a row.
+    pub fn list_assets_for_index_catalog_visible(
+        &self,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<CatalogAggregate<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = asset_select_sql("WHERE 1 = 1");
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        sql.push_str(" ORDER BY virtual_path COLLATE NOCASE ASC, id ASC");
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_ref), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        Ok(CatalogAggregate { rows, foreign })
+    }
+
+    /// `(camera_make, camera_model, asset_count)` over the visible catalog.
+    ///
+    /// Grouped on the raw columns: normalizing them (collapsing whitespace,
+    /// case-folding) is the caller's job, and two raw pairs can normalize to
+    /// the same option — so the caller merges, over the handful of distinct
+    /// cameras rather than over every asset.
+    ///
+    /// `idx_media_metadata_camera` does *not* serve this: the group is on the
+    /// view, which reaches `media_metadata` through a LEFT JOIN from
+    /// `photo_assets`, so SQLite scans the assets and sorts into a temp B-tree
+    /// (confirmed with EXPLAIN QUERY PLAN). Driving from `media_metadata`
+    /// instead would change which rows are considered — `photo_assets` is the
+    /// catalog. The win here is that the rows never leave SQLite.
+    pub fn group_catalog_cameras(
+        &self,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<CameraGroups, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut sql = "SELECT camera_make, camera_model, COUNT(*) FROM photo_asset_view \
+                       WHERE (camera_make IS NOT NULL OR camera_model IS NOT NULL)"
+            .to_string();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        append_asset_visibility_filter(&mut sql, &mut params, visibility);
+        sql.push_str(" GROUP BY camera_make, camera_model");
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_ref), |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        Ok(CatalogAggregate { rows, foreign })
+    }
+
+    /// `(directory path, asset_count)` over the visible catalog, one row per
+    /// distinct directory rather than per file. The caller expands each into
+    /// its ancestor chain.
+    ///
+    /// `rtrim(path, replace(path, '/', ''))` keeps the path up to and
+    /// including its last `/`: `replace` strips every slash, so no slash is in
+    /// the trim set and `rtrim` stops at the last one.
+    pub fn group_catalog_directories(
+        &self,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut sql = "SELECT rtrim(virtual_path, replace(virtual_path, '/', '')), COUNT(*) \
+                       FROM photo_asset_view WHERE 1 = 1"
+            .to_string();
+        self.group_catalog_text(&mut sql, index_uid, visibility, "1")
+    }
+
+    /// Shared tail of the single-text-column groupings above.
+    fn group_catalog_text(
+        &self,
+        sql: &mut String,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+        group_by: &str,
+    ) -> Result<CatalogAggregate<(String, i64)>, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.reader();
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(sql, &mut params, uid, "");
+        }
+        append_asset_visibility_filter(sql, &mut params, visibility);
+        sql.push_str(&format!(" GROUP BY {group_by}"));
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(params_ref), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
+        Ok(CatalogAggregate { rows, foreign })
+    }
+
+    /// The catalog assets whose inode row is not in this database, so the SQL
+    /// visibility predicate could not judge them. Empty for an unrestricted
+    /// filter, which emits no predicate at all.
+    fn undecidable_catalog_assets(
+        &self,
+        conn: &Connection,
+        index_uid: Option<u32>,
+        visibility: AssetVisibilityFilter,
+    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
+        if visibility.unrestricted {
+            return Ok(Vec::new());
+        }
+        let mut sql = asset_select_sql(
+            "WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
+        );
+        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
+        if let Some(uid) = index_uid {
+            append_user_index_filter(&mut sql, &mut params, uid, "");
+        }
+        let params_ref = params.iter().map(|p| &**p);
+        let mut stmt = conn.prepare(&sql)?;
+        let foreign = stmt
+            .query_map(params_from_iter(params_ref), map_asset)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(foreign)
+    }
+
     pub fn count_assets_for_index_catalog(
         &self,
         index_uid: Option<u32>,
@@ -646,27 +785,7 @@ impl PhotoStore {
         let params_ref = params.iter().map(|p| &**p);
         let visible: i64 = conn.query_row(&sql, params_from_iter(params_ref), |row| row.get(0))?;
 
-        if visibility.unrestricted {
-            // No visibility predicate was emitted, so the count already
-            // covers the assets whose inode lives in another backend.
-            return Ok(AssetCatalogCount {
-                visible,
-                foreign: Vec::new(),
-            });
-        }
-
-        let mut sql = asset_select_sql(
-            "WHERE NOT EXISTS (SELECT 1 FROM inodes i WHERE i.ino = photo_asset_view.ino)",
-        );
-        let mut params: Vec<Box<dyn ToSql>> = Vec::new();
-        if let Some(uid) = index_uid {
-            append_user_index_filter(&mut sql, &mut params, uid, "");
-        }
-        let params_ref = params.iter().map(|p| &**p);
-        let mut stmt = conn.prepare(&sql)?;
-        let foreign = stmt
-            .query_map(params_from_iter(params_ref), map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let foreign = self.undecidable_catalog_assets(&conn, index_uid, visibility)?;
         Ok(AssetCatalogCount { visible, foreign })
     }
 
@@ -708,6 +827,20 @@ pub struct AssetVisibilityFilter {
 /// `foreign` holds the assets whose inode row is *not* in this database, which
 /// only the routing `MetadataStore` can resolve. `foreign` is always empty for
 /// an unrestricted filter, because then the count needs no inode at all.
+/// `(camera_make, camera_model, asset_count)` rows, as they come out of SQL:
+/// raw and ungrouped by normalization.
+pub type CameraGroups = CatalogAggregate<(Option<String>, Option<String>, i64)>;
+
+/// A catalog aggregate, plus the rows SQL could not decide the visibility of.
+/// `foreign` holds assets whose inode lives in another backend's database; the
+/// caller resolves those through the routing `MetadataStore` and folds them in.
+/// It is always empty for an unrestricted filter.
+#[derive(Debug, Default)]
+pub struct CatalogAggregate<T> {
+    pub rows: Vec<T>,
+    pub foreign: Vec<PhotoAsset>,
+}
+
 #[derive(Debug, Default)]
 pub struct AssetCatalogCount {
     pub visible: i64,
