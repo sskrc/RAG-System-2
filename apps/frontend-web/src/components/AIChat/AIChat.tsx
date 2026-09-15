@@ -69,7 +69,7 @@ interface ChatInterfaceProps {
 }
 
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const { registerJob, jobs: conversionJobs } = useConversion();
     const { config: shellConfig } = useConfig();
     const { jobs: imageUpscaleJobs, registerJob: registerImageUpscaleJob } = useImageUpscale();
@@ -664,7 +664,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
         return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
     };
 
-    const buildOperationResumeRequestText = () => '続けてください。';
+    // These strings are sent to the model, not shown in the UI, so they follow
+    // the language the user has the app in — the backend's system prompt is
+    // resolved from the same value (remaining.md W-8).
+    const buildOperationResumeRequestText = () => t('chat.prompts.resumeRequest');
 
     const buildOperationFollowUpText = (
         operation: Record<string, any>,
@@ -679,33 +682,33 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             : {};
         const lines = [
             outcome === 'approved'
-                ? '直前の確認待ち操作は承認され、実行されました。'
+                ? t('chat.prompts.outcomeApproved')
                 : outcome === 'rejected'
-                    ? '直前の確認待ち操作は拒否されました。'
-                    : '直前の確認待ち操作の実行に失敗しました。',
-            `操作種別: ${truncateInlineText(operation?.kind, 64) || 'operation'}`,
+                    ? t('chat.prompts.outcomeRejected')
+                    : t('chat.prompts.outcomeError'),
+            t('chat.prompts.operationKind', { kind: truncateInlineText(operation?.kind, 64) || 'operation' }),
         ];
         const summary = truncateInlineText(preview.summary, 400);
         const warning = truncateInlineText(preview.warning, 300);
         const targetPath = truncateInlineText(target.path, 256);
         if (summary) {
-            lines.push(`概要: ${summary}`);
+            lines.push(t('chat.prompts.operationSummary', { summary }));
         }
         if (targetPath) {
-            lines.push(`対象: ${targetPath}`);
+            lines.push(t('chat.prompts.operationTarget', { target: targetPath }));
         }
         if (warning && outcome !== 'approved') {
-            lines.push(`注意: ${warning}`);
+            lines.push(t('chat.prompts.operationWarning', { warning }));
         }
         if (detail) {
-            lines.push(`結果: ${truncateInlineText(detail, 700)}`);
+            lines.push(t('chat.prompts.operationResult', { detail: truncateInlineText(detail, 700) }));
         }
         lines.push(
             outcome === 'approved'
-                ? '前の依頼をそのまま続けてください。承認や内部処理には触れず、結果だけ自然につなげてください。'
+                ? t('chat.prompts.followUpApproved')
                 : outcome === 'rejected'
-                    ? '前の依頼の続きを、別の方法があれば提案しながら進めてください。拒否や内部処理には触れないでください。'
-                    : '前の依頼を中断せず、原因や代替案を簡潔に案内してください。内部処理には触れないでください。',
+                    ? t('chat.prompts.followUpRejected')
+                    : t('chat.prompts.followUpError'),
         );
         return lines.join('\n');
     };
@@ -1032,10 +1035,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
             return `${index + 1}. ${attachment.name} (${kind}, ${attachment.mime || 'unknown'}, ${formatBytes(attachment.size)})`;
         });
         return [
-            "添付ファイルがあります。ユーザーが「この画像」「このファイル」「この資料」「このPDF」「これ」と言う場合は、下記の添付ファイルを指します。",
+            t('chat.prompts.attachmentsPreamble'),
             attachmentLines.join('\n'),
             "",
-            `ユーザー依頼: ${trimmed || '添付ファイルの内容を日本語で確認してください。'}`,
+            t('chat.prompts.userRequest', { text: trimmed || t('chat.prompts.attachmentFallbackRequest') }),
         ].join('\n');
     };
 
@@ -1264,7 +1267,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                     image: currentImage,
                     attachments: attachmentPayloads,
                     history: historyForRequest,
-                    selected_file_uuid: targetSelectedFileUuid
+                    selected_file_uuid: targetSelectedFileUuid,
+                    language: i18n.language,
                 })
             });
 

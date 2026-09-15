@@ -1651,6 +1651,23 @@
             "download": "Download",
             "images": "Image results",
             "imageFallback": "Image result"
+        },
+        "prompts": {
+            "resumeRequest": "Please continue.",
+            "outcomeApproved": "The pending operation was approved and has been executed.",
+            "outcomeRejected": "The pending operation was rejected.",
+            "outcomeError": "The pending operation failed to execute.",
+            "operationKind": "Operation: {{kind}}",
+            "operationSummary": "Summary: {{summary}}",
+            "operationTarget": "Target: {{target}}",
+            "operationWarning": "Warning: {{warning}}",
+            "operationResult": "Result: {{detail}}",
+            "followUpApproved": "Continue with the previous request as it was. Do not mention the approval or any internal handling; just carry on from the result.",
+            "followUpRejected": "Continue with the previous request, suggesting an alternative if there is one. Do not mention the rejection or any internal handling.",
+            "followUpError": "Do not abandon the previous request; briefly explain the cause and any alternatives. Do not mention internal handling.",
+            "attachmentsPreamble": "There are attachments. When the user says “this image”, “this file”, “this document”, “this PDF” or “this”, they mean the attachments listed below.",
+            "userRequest": "User request: {{text}}",
+            "attachmentFallbackRequest": "Please review the contents of the attachments."
         }
     },
     "settings": {
@@ -2044,7 +2061,8 @@
         "createFailed": "Failed to publish",
         "deleteFailed": "Failed to delete",
         "target": "Publishing target:",
-        "title": "Publish as web page"
+        "title": "Publish as web page",
+        "publishAction": "Publish"
     },
     "shared": {
         "loading": "Loading secure share...",

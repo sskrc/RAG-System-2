@@ -23,7 +23,7 @@
 | --- | --- |
 | [VFS / ストレージ](#vfs--ストレージ) | [W-1](#-w-1-fuse-のメタデータ問い合わせ-★) ★ ・ [4](#-4-共有-writer-の待ちを踏まえた書き込みハンドラの整理) ・ [W-4](#w-4-google-drive-バックエンドがブロッキング-http-を-async-ハンドラから叩く) |
 | [セキュリティ](#セキュリティ) | [17](#-17-フロントの推移依存に残る既知脆弱性-b-11--8-3) |
-| [AI / RAG](#ai--rag) | [W-8](#w-8-ai-チャットのプロンプトが日本語固定でi18n-を無視している) ・ [W-20](#w-20-ai-worker-が画像を-base64-json-で受け渡している) ・ [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
+| [AI / RAG](#ai--rag) | [W-20](#w-20-ai-worker-が画像を-base64-json-で受け渡している) ・ [5](#-5-内容が変わっていない再インデックスで-gpu-段をやり直す) ・ [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [26](#-26-環境変数の直接読み取りが-172-箇所-3-7) ・ [W-19](#w-19-リポジトリ・スクリプトの衛生) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) |
 | [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
@@ -130,39 +130,6 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 ---
 
 ## AI / RAG
-
-## W-8. AI チャットのプロンプトが日本語固定で、i18n を無視している
-
-**場所** [ai_chat/prompt.rs:226-249](../../apps/backend-rs/src/ai_chat/prompt.rs#L226-L249) /
-[:381](../../apps/backend-rs/src/ai_chat/prompt.rs#L381) /
-[:150-158](../../apps/backend-rs/src/ai_chat/prompt.rs#L150-L158)、
-フロント側 [AIChat.tsx:667-710](../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L667-L710) /
-[:1034-1038](../../apps/frontend-web/src/components/AIChat/AIChat.tsx#L1034-L1038)
-
-```rust
-"あなたは社内向けのRAG/メディア操作アシスタントです。... 返答は自然な日本語で簡潔に。"
-```
-
-アプリには ja/en の完全な i18n (両ロケール **1,878 キー**で差分 0。2026-09-14 実測) と
-`FS_DEFAULT_LANGUAGE` 設定 ([common/config.rs:314](../../apps/backend-rs/src/common/config.rs#L314))、
-ユーザー単位の言語切り替えがあるのに、**AI チャットだけがそれを一切参照していない**
-(`apps/backend-rs/src/ai_chat/` で `language` を読むのは SearXNG のツール引数だけ)。
-英語 UI のユーザーが英語で質問しても日本語で返ってくる。
-
-フロント側も承認フローの再開プロンプト (`buildOperationResumeRequestText` /
-`buildOperationFollowUpText`) と添付ファイルの前置きを日本語リテラルで組み立てているので、
-バックエンドを直しても片方が残る。
-
-- 方向: 言語をリクエストコンテキスト (セッション or `Accept-Language`) から渡し、
-  プロンプトの言語指示部分だけ差し替える。フロントの `buildOperationResumeRequestText` 等も
-  `t()` 経由にする。
-- 併せて: 真に未翻訳のリテラルは 9 ファイル 30 行。
-  実害があるのは [PublishSection.tsx:244](../../apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L244) /
-  [:324](../../apps/frontend-web/src/components/FileExplorer/Sidebar/PublishSection.tsx#L324) の `'公開'` ボタンと、
-  [FileDetailsSidebar.tsx:780](../../apps/frontend-web/src/components/FileExplorer/FileDetailsSidebar.tsx#L780) の
-  `window.alert('削除に失敗しました: ...')`。
-  なお `t('key', '日本語デフォルト')` 形式の 181 箇所は**全キーが translation.json に存在する**ので無害
-  (`translationKeys.test.ts` が守っている)。
 
 ## W-20. ai-worker が画像を base64 JSON で受け渡している
 

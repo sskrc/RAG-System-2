@@ -241,7 +241,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     className="ui-primary-action"
                                     style={{ padding: '8px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
-                                    {creating ? (t('common.processing') || 'Processing...') : '公開'}
+                                    {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
 
@@ -321,7 +321,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                     className="ui-primary-action"
                                     style={{ padding: '8px 10px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                                 >
-                                    {creating ? (t('common.processing') || 'Processing...') : '公開'}
+                                    {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
                                 </button>
                             </div>
                             {!isModal && (

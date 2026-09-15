@@ -773,7 +773,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                         await apiClient.delete(api.fs(`pages/${publishSlugToDelete}`));
                         refreshPublished();
                     } catch (e: any) {
-                        window.alert(`削除に失敗しました: ${e?.response?.data || e?.message || e}`);
+                        window.alert(`${t('publish.deleteFailed')}: ${e?.response?.data || e?.message || e}`);
                     } finally {
                         setPublishDeleteOpen(false);
                         setPublishSlugToDelete(null);

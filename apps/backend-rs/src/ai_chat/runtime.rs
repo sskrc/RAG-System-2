@@ -4,9 +4,15 @@ pub(super) async fn run_chat_request(
     state: Arc<ApiState>,
     uid: u32,
     request: ChatRequest,
+    accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
     let cfg = resolve_state_config(&state);
+    let language = language::resolve_reply_language(
+        request.language.as_deref(),
+        accept_language.as_deref(),
+        &crate::api::config::resolve_app_config(&state).default_language,
+    );
     let request_text = normalize_whitespace(&request.text);
     let attachment_context = prepare_attachment_context(&state, &request, &request_text).await;
     let effective_prompt = request_message_content(&request, &attachment_context);
@@ -27,9 +33,9 @@ pub(super) async fn run_chat_request(
     messages.push(json!({
         "role": "system",
         "content": if tools_enabled {
-            system_prompt(&tool_defs)
+            system_prompt(&tool_defs, language)
         } else {
-            direct_system_prompt()
+            direct_system_prompt(language)
         }
     }));
     messages.extend(history);
@@ -62,6 +68,7 @@ pub(super) async fn run_chat_request(
         } else {
             "direct_no_tool".to_string()
         },
+        language,
         ..Default::default()
     };
     let mut final_reply = String::new();
@@ -1001,6 +1008,7 @@ pub(super) async fn chat_stream_inner(
     state: Arc<ApiState>,
     uid: u32,
     request: ChatRequest,
+    accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
     let priority = ChatGpuPriorityGuard::start(state.clone());
@@ -1011,7 +1019,7 @@ pub(super) async fn chat_stream_inner(
     }
     let wants_vision = request.image.is_some();
     let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), wants_vision);
-    run_chat_request(state, uid, request, tx).await;
+    run_chat_request(state, uid, request, accept_language, tx).await;
     status_poller.abort();
     if let Some(priority) = priority {
         priority.finish();
@@ -1022,9 +1030,10 @@ pub(super) async fn with_sse_stream(
     state: Arc<ApiState>,
     uid: u32,
     request: ChatRequest,
+    accept_language: Option<String>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let (tx, rx) = mpsc::channel::<Value>(128);
-    tokio::spawn(chat_stream_inner(state, uid, request, tx));
+    tokio::spawn(chat_stream_inner(state, uid, request, accept_language, tx));
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
     Sse::new(stream)
 }
@@ -1035,7 +1044,11 @@ pub async fn chat(
     Json(request): Json<ChatRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    with_sse_stream(state, uid, request).await
+    let accept_language = headers
+        .get(axum::http::header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    with_sse_stream(state, uid, request, accept_language).await
 }
 
 pub async fn status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {

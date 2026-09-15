@@ -79,6 +79,10 @@ pub struct ChatRequest {
     #[serde(default)]
     pub history: Vec<ChatHistoryEntry>,
     pub selected_file_uuid: Option<String>,
+    /// UI language of the client (`ja` / `en`). The browser's live i18n
+    /// language beats `Accept-Language`, which reflects OS settings rather
+    /// than what the user switched the app to.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -313,12 +317,17 @@ struct ChatSessionState {
     final_context: String,
     mode: String,
     raw_outputs: Value,
+    /// Language the user is reading the UI in; tool feedback that tells the
+    /// model how to phrase things back has to agree with the system prompt
+    /// (remaining.md W-8).
+    language: language::ReplyLanguage,
 }
 
 mod attachments;
 mod config;
 mod events;
 mod fs_helpers;
+mod language;
 mod mcp;
 mod ollama;
 mod operations;
