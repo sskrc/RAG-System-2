@@ -162,7 +162,7 @@ pub fn writer_wait_stats() -> serde_json::Value {
 /// One writer connection means one queue: while the photo scan commits a batch
 /// of upserts, the FUSE dispatch thread's next metadata write — and therefore
 /// the whole mount — is stopped behind it, and vice versa
-/// (docs/problem/remaining.md 4). Whether that matters is a question about the
+/// (remaining.md 4). Whether that matters is a question about the
 /// tail, not the mean, so this keeps a cheap log2-bucketed histogram that
 /// `/system/stats` reports as percentiles. Counters only: no allocation, no
 /// lock, nothing on the acquisition path but a clock read and two atomic adds.

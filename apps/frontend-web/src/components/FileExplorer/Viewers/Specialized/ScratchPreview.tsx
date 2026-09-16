@@ -277,7 +277,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
                 status pane below legible over it in either app theme. */}
             <div data-theme="light" className="vw-paper" style={{ flex: 1, position: 'relative', minHeight: 0 }}>
                 {iframeSrc && (
-                    // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content. docs/problem/remaining.md 21.
+                    // no-sandbox: the bundled scratch-gui (same origin) needs storage, fullscreen, popups and downloads; it is the editor, not untrusted content. remaining.md 21.
                     <iframe
                         ref={iframeRef}
                         title={filename}

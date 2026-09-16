@@ -319,7 +319,7 @@ pub(super) fn chunk_text(
 /// characters. With paragraph-per-line text (Japanese prose, PDF/Office
 /// extraction, OCR, transcripts) three lines can already exceed `chunk_size`;
 /// keeping them unconditionally made each chunk almost entirely overlap and
-/// emitted up to ~3.9x the input (docs/problem/AI.md #4).
+/// emitted up to ~3.9x the input (AI.md #4, audit doc since deleted).
 pub(super) fn retain_overlap(lines: Vec<String>, overlap_lines: usize, max_chars: usize) -> Vec<String> {
     let mut kept: Vec<String> = Vec::new();
     let mut kept_chars = 0usize;

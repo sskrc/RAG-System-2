@@ -150,7 +150,7 @@ for (const rule of rules) {
    listed here had already been written, and were then re-inlined dozens of
    times anyway -- `.viewer-status` (now `.status-pane`) at 68 sites across 13
    different background values, `.ui-text-ellipsis` at 97 with the class itself
-   used 4 times (docs/problem/frontend-style-plan-2026-09-15.md, 段 2-2).
+   used 4 times (frontend-style-plan-2026-09-15.md, 段 2-2).
 
    This is an OPT-IN list, not a sweep of index.css, because "these declarations
    match" is not the same question as "this is the same component". Measured on
@@ -376,7 +376,7 @@ describe('inline styles do not shadow interactive rules', () => {
         // The two totals are asserted separately so a sweep that quietly
         // converted classes back into inline styles shows up as a number
         // moving, not as this file still passing
-        // (docs/problem/frontend-style-plan-2026-09-15.md, 段 2-3).
+        // (frontend-style-plan-2026-09-15.md, 段 2-3).
         expect(elements.length).toBeGreaterThan(400);
         expect(interactiveProps.size).toBeGreaterThan(20);
         expect(inlineStyleCount).toBeGreaterThan(3000);

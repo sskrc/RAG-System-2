@@ -265,7 +265,7 @@ const RECONCILE_GENERATE_PER_PASS: usize = 200;
 ///
 /// The endpoint used to generate on the first request, which hid every gap —
 /// and turned each client retry into another decode
-/// (docs/problem/media-job-queue-2026-09-16.md). Now that it only serves what
+/// (media-job-queue-2026-09-16.md). Now that it only serves what
 /// exists, the event-driven path needs the same safety net the RAG index has
 /// (`rag_reconcile_worker`): the bus is a lossy broadcast, and a bulk import
 /// can outrun a subscriber. Photos recover through the startup

@@ -2914,7 +2914,7 @@ write_caddyfile() {
   # 内部トークンは「どの uid にもなりすませる万能鍵」で、X-User-ID / X-User-Is-Admin
   # はバックエンドが認証済み uid を載せるヘッダ。どれもクライアントが送ってよい
   # ものではないので、公開サイトを通る要求からは必ず剥がす
-  # (docs/problem/remaining.md 12)。バックエンド側の送信元ガードとの二重防御。
+  # (remaining.md 12)。バックエンド側の送信元ガードとの二重防御。
   local strip_client_auth_headers
   strip_client_auth_headers='            header_up -X-Internal-Token
             header_up -X-User-ID

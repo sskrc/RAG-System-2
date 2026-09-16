@@ -78,7 +78,7 @@ const FIELDS: UrlField[] = [
 ];
 
 /**
- * What each feature sends off-site (docs/problem/remaining.md 18). Listed
+ * What each feature sends off-site (remaining.md 18). Listed
  * next to a per-feature switch so the opt-out sits beside the disclosure.
  * The typed record keeps a new service from shipping without its row.
  */

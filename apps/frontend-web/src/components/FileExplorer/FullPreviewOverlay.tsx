@@ -841,7 +841,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // Only ever point at a derivative the pipeline has finished. Requesting one
     // early used to be what generated it, so every stalled retry started
     // another full transcode of the same file
-    // (docs/problem/media-job-queue-2026-09-16.md); the server now answers 404
+    // (media-job-queue-2026-09-16.md); the server now answers 404
     // until it is ready and the photo event tells us when that is.
     const readyPreviewUrl = hasPreviewSource ? photoPreviewUrl : null;
     const previewSourceUrl = readyPreviewUrl || undefined;

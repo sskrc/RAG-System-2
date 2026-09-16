@@ -873,7 +873,7 @@ fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
 /// Visibility used to be decided only *after* Qdrant returned `limit` hits
 /// (`resolve_current_projection` drops the rest), so a user with access to a
 /// small slice of the corpus could have their whole candidate set discarded
-/// and come back with nothing (docs/problem/remaining.md 7).
+/// and come back with nothing (remaining.md 7).
 ///
 /// The filter is deliberately permissive and is **not** the authority:
 /// `resolve_current_projection` still checks every surviving hit. It only has

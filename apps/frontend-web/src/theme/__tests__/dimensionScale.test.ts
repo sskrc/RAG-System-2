@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
  * most common font sizes were 11px, 12px and 13px, at 178 / 297 / 219 sites.
  * Steps one pixel apart do not read as a hierarchy, they read as whatever
  * looked right in that file, and that is what makes a UI look assembled rather
- * than designed (docs/problem/frontend-style-plan-2026-09-15.md).
+ * than designed (frontend-style-plan-2026-09-15.md).
  *
  * The scales below are the whole spec: there is no `--font-size-*` token set,
  * because 96% of these values are written inline where a token would only add

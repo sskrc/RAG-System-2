@@ -38,7 +38,7 @@
 | `apps/frontend-web` | TS/TSX 94,805 行 |
 | `apps/ai-worker` | Python 4,043 行 (うちテスト 1,166 行) |
 | `async-setup.sh` | 3,801 行 / 設定 251 項目 |
-| テスト | Rust 287 関数 / フロント 30 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
+| テスト | Rust 287 関数 / フロント 30 ファイル / CI あり ([ci.yml](../../../../.github/workflows/ci.yml)) |
 
 ---
 
@@ -54,7 +54,7 @@
   FUSE はこのメタデータストアの唯一の書き手ではなく、Web API・WebDAV・SMB・ワーカーが
   直接 inode を書き、そのときカーネルのキャッシュは無効化されない。TTL がマウントと
   それらの食い違う最大時間を決めている。
-  `fuser` 0.14 には [`Notifier`](../../apps/backend-rs/src/main.rs#L746) があり
+  `fuser` 0.14 には [`Notifier`](../../../../apps/backend-rs/src/main.rs#L746) があり
   (`inval_inode` / `inval_entry` / `delete`)、`mount2` のかわりに `Session::new` +
   `session.notifier()` で取れる。FsEvent を購読するスレッドから無効化すれば、
   TTL を 30 秒にしても外部書き込みが即座に見えるようになる。
@@ -84,11 +84,11 @@ p50・p90・p99) で見える。**残りはその数字を見てから決める�
 
 ## W-4. Google Drive バックエンドがブロッキング HTTP を async ハンドラから叩く
 
-**場所** [storage/google_drive_backend.rs:6](../../apps/backend-rs/src/storage/google_drive_backend.rs#L6)
-(`use reqwest::blocking::Client;`) / [:714-723](../../apps/backend-rs/src/storage/google_drive_backend.rs#L714-L723)
+**場所** [storage/google_drive_backend.rs:6](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L6)
+(`use reqwest::blocking::Client;`) / [:714-723](../../../../apps/backend-rs/src/storage/google_drive_backend.rs#L714-L723)
 
 `MetadataStore` トレイトは全同期。`GoogleDriveBackend` はそれを実装し、
-[main.rs:476-](../../apps/backend-rs/src/main.rs#L476) で `RoutingMetadataStore` の backend list に入る
+[main.rs:476-](../../../../apps/backend-rs/src/main.rs#L476) で `RoutingMetadataStore` の backend list に入る
 = **`state.metadata` の一部になる**。
 
 一方 API の 291 個の `async fn` ハンドラはストアを同期呼び出ししている
@@ -97,7 +97,7 @@ p50・p90・p99) で見える。**残りはその数字を見てから決める�
 **tokio のワーカースレッド上で同期の Google Drive API 往復をそのまま待つ**。
 
 タイムアウトは `connect_timeout` 10 秒 / `timeout` **120 秒**。
-`tokio::runtime::Runtime::new()` ([main.rs:642](../../apps/backend-rs/src/main.rs#L642)) は
+`tokio::runtime::Runtime::new()` ([main.rs:642](../../../../apps/backend-rs/src/main.rs#L642)) は
 ワーカー数 = CPU コア数なので、4 コア機なら **Drive が詰まった 4 リクエストでランタイム全停止**する。
 
 - 方向: `reqwest` の `blocking` feature を落とし、gdrive クライアントを async にして
@@ -125,7 +125,7 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 - 方向: 親パッケージの更新を待つか、`pnpm.overrides` で個別に上書きして動作確認する。
   後者はビューア (Monaco / WebTorrent) の実機確認とセットでないと判断できない。
   CI の pnpm audit ジョブは当面 `continue-on-error: true` のまま
-  ([ci.yml:120-123](../../.github/workflows/ci.yml#L120-L123))。
+  ([ci.yml:120-123](../../../../.github/workflows/ci.yml#L120-L123))。
 
 ---
 
@@ -136,15 +136,15 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 **残り (実機材と実データでの判断が要る)**:
 
 - ビジョン既定 `llava:7b` は日本語キャプションの品質が低い。定義は 4 箇所に複製されている —
-  [`ai_chat/mod.rs:44`](../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
-  [`rag_index_worker/config.rs:19`](../../apps/backend-rs/src/workers/rag_index_worker/config.rs#L19)、
-  [`common/app_config.rs:88`](../../apps/backend-rs/src/common/app_config.rs#L88)、
-  [`bootstrap/setup.rs:377`](../../apps/backend-rs/src/bootstrap/setup.rs#L377)。
-  [`select_caption_model`](../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は
+  [`ai_chat/mod.rs:44`](../../../../apps/backend-rs/src/ai_chat/mod.rs#L44)、
+  [`rag_index_worker/config.rs:19`](../../../../apps/backend-rs/src/workers/rag_index_worker/config.rs#L19)、
+  [`common/app_config.rs:88`](../../../../apps/backend-rs/src/common/app_config.rs#L88)、
+  [`bootstrap/setup.rs:377`](../../../../apps/backend-rs/src/bootstrap/setup.rs#L377)。
+  [`select_caption_model`](../../../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L221) は
   差し替え対応済みなので `qwen2.5-vl:7b` 等へ既定を寄せる価値があるが、既定を変えると
   全環境で新しいモデルの pull が要るのでユーザー判断。
 - Qdrant に `score_threshold` が無く常に `limit` 件返る (`grep -rn score_threshold` が 0 件)。
-  加点 ([`"filename" => 0.18` など](../../apps/backend-rs/src/ai_chat/rag_search.rs#L1103)) は
+  加点 ([`"filename" => 0.18` など](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1103)) は
   手調整の定数で dense_score 0〜1 の中では大きい。閾値と軽量 cross-encoder リランカの検討余地。
   実データで効果を測らないと閾値は決められない。
 
@@ -154,7 +154,7 @@ monaco-editor → dompurify、webtorrent → ws / engine.io といった**推移
 
 ## [~] W-19. `branding.__root_backup/` の処分 (判断が要る)
 
-CWD フォールバックの方は解消済み ([`config_store::system_config_db_path`](../../apps/backend-rs/src/stores/config_store.rs))。
+CWD フォールバックの方は解消済み ([`config_store::system_config_db_path`](../../../../apps/backend-rs/src/stores/config_store.rs))。
 `FS_SYSTEM_CONFIG_DB` も `RAG_DATA_DIR` も無いときは `$XDG_DATA_HOME/rag-system/system/`
 (無ければ `~/.local/share/...`) に置く。既に CWD に `system_config.db` がある dev 環境は
 そのまま使い続ける (WARN を出す) ので、設定を失う移行にはならない。
@@ -193,11 +193,11 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 
 | ファイル | 行数 | useState | useRef |
 | --- | --- | --- | --- |
-| [`AIChat.tsx`](../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 2,875 | 12 | 19 |
-| [`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,753 | 37 | 38 |
-| [`PeopleWorkspace.tsx`](../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx) | 2,591 | 25 | 3 |
-| [`FullPreviewOverlay.tsx`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx) | 2,037 | 20 | 24 |
-| [`PhotoExplorer.tsx`](../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 1,910 | 31 | 13 |
+| [`AIChat.tsx`](../../../../apps/frontend-web/src/components/AIChat/AIChat.tsx) | 2,875 | 12 | 19 |
+| [`FileExplorer.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx) | 2,753 | 37 | 38 |
+| [`PeopleWorkspace.tsx`](../../../../apps/frontend-web/src/components/Photos/PeopleWorkspace.tsx) | 2,591 | 25 | 3 |
+| [`FullPreviewOverlay.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx) | 2,037 | 20 | 24 |
+| [`PhotoExplorer.tsx`](../../../../apps/frontend-web/src/components/Photos/PhotoExplorer.tsx) | 1,910 | 31 | 13 |
 
 (2026-09-14 実測。`PhotoExplorer.tsx` のみ 2026-09-15 に重複削除クラスタを切り出して再測。
 `useState` / `useRef` は `grep -oE '\buseState[<(]'` で数えた実呼び出し数。)
@@ -236,7 +236,7 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 (2026-09-16 実測。`awk 'length>140'` を `src/**/*.ts(x)` に当てた総数 1,716)。
 **2026-09-16 に 1,368 から増えた**のは寸法トークン化の代償で、
 `'14px'` (6 文字) が `'var(--text-3)'` (15 文字) になったため
-([frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) 段 6)。
+([frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md) 段 6)。
 つまりこれは独立した問題ではなく `style={{}}` **3,540 箇所**の見え方。
 
 **先に決着がついていること (蒸し返さない)**:
@@ -256,7 +256,7 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 - 方向: ダーク固定の解除 (33) は 2026-09-16 に完了。残りはそこで触った範囲を追って片付ける。
   長さそのものを目的に着手しない。
 - 決着済みの判断の内側で何ができるかは
-  [frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) に段分けしてある。
+  [frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md) に段分けしてある。
 
 ---
 
@@ -310,7 +310,7 @@ baseline 55 ファイル内) ・ `pnpm test` **30 ファイル / 412 ケース�
   役割だけが `@media (max-width: 768px)` で別の段を指す。
   当時の懸念 (使われないトークンが増える) は外れた — 参照は 5,700 箇所を超える。
   代わりに**行が長くなる**という別の代償が出た (上の 10)。
-  ([frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) 段 5・6)。
+  ([frontend-style-plan-2026-09-15.md](../../plan/done/frontend-style-plan-2026-09-15.md) 段 5・6)。
   `NestedModalShell` 化で減ったのは 55 箇所、`.viewer-status` 集約で 9 箇所と「自然に減る分」は小さい。
   共有クラス語彙の趣旨 (形 = コンポーネントの同一性) に当てはまる塊だけを処理する (上の 10)。
 - **`ui-primary-action` / `ui-secondary-action` の `padding` 上書き約 50 箇所の一括吸収は採らない**。
@@ -467,5 +467,5 @@ cd / && rm -rf /mnt/rag/_t
    どちらも実マウントでの検証が前提。
 3. **[W-4] gdrive の async 化** — 影響範囲が広い。gdrive バックエンドを実運用する予定の有無で優先度が変わる。
 
-CI は既にあるので ([ci.yml](../../.github/workflows/ci.yml))、上の作業はそのまま
+CI は既にあるので ([ci.yml](../../../../.github/workflows/ci.yml))、上の作業はそのまま
 `cargo test` / `pnpm test` / registry 検査に載る。

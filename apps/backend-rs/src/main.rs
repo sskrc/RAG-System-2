@@ -633,7 +633,7 @@ fn main() {
             // A restart takes every running ffmpeg with it, leaving its
             // half-written temp file behind. Nothing would ever rename or
             // remove those, so clear them before the workers start writing new
-            // ones (docs/problem/media-job-queue-2026-09-16.md).
+            // ones (media-job-queue-2026-09-16.md).
             fs::api::photos::sweep_stale_derivative_temp_files(&api_sweep_storage).await;
             // Initialise the media-job gate here rather than on first use, so
             // its slot count and priority order are in the startup log.
@@ -696,7 +696,7 @@ fn main() {
             ));
             // The event bus is lossy, so nothing guarantees every file was
             // seen; this queues the ones that were missed
-            // (docs/problem/remaining.md 3).
+            // (remaining.md 3).
             tokio::spawn(
                 fs::workers::rag_reconcile_worker::start_rag_reconcile_worker(
                     api_rag_reconcile_metadata,
@@ -705,7 +705,7 @@ fn main() {
                 ),
             );
             // FUSE / SMB writes reach one pool of a mirror group; this copies
-            // them to the rest (docs/problem/remaining.md 1).
+            // them to the rest (remaining.md 1).
             fs::workers::rebuild_worker::start_rebuild_worker(
                 api_mirror_metadata,
                 api_mirror_storage,

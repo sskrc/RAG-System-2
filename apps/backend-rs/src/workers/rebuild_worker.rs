@@ -7,7 +7,7 @@
 //! N file handles would multiply the cost of every write on the single-threaded
 //! FUSE dispatch thread. So those writes land in one pool and this worker
 //! copies them to the rest afterwards, driven by the same `FsEvent` bus as
-//! every other file side effect (docs/problem/remaining.md 1).
+//! every other file side effect (remaining.md 1).
 //!
 //! Two paths, deliberately:
 //!

@@ -6,7 +6,7 @@
 //! handlers here only serve what the workers already produced, and answer 404
 //! while a derivative is still missing. Transcoding inside a handler is what
 //! let a single uploaded video accumulate one full ffmpeg run per browser
-//! retry (docs/problem/media-job-queue-2026-09-16.md); the client learns the
+//! retry (media-job-queue-2026-09-16.md); the client learns the
 //! derivative is ready from the `preview_ready` photo event instead.
 
 use super::*;

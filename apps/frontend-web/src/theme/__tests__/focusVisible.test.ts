@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
  *  2. Nothing inlines `outline: none` without saying why. Inline beats any
  *     stylesheet rule, so a single one of those silently removes the ring for
  *     that control — which is exactly what 16 sites were doing before this
- *     test existed (docs/problem/frontend-style-plan-2026-09-15.md, 段 2-1).
+ *     test existed (frontend-style-plan-2026-09-15.md, 段 2-1).
  *
  * The exceptions that remain are real: containers that are focusable only to
  * receive key events, fields that exist only while they are already focused,

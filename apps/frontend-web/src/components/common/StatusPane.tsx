@@ -8,7 +8,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
  * out by hand: 68 inline `style` blocks of the same full-height centred box,
  * across 13 different background values and 8 different reds, plus 28 more
  * that already used the class but repeated the icon markup
- * (docs/problem/frontend-style-plan-2026-09-15.md, 段 3).
+ * (frontend-style-plan-2026-09-15.md, 段 3).
  *
  * The shape lives in `.status-pane` in index.css; this component picks the
  * icon and the modifiers for the two shapes that account for almost all of

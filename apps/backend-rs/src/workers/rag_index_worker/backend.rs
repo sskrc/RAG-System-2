@@ -577,7 +577,7 @@ pub(super) struct ResolvedMetadata {
     /// Owner uid, and the principals allowed to READ the file ("*" included).
     /// Stored in the Qdrant payload so a search can narrow candidates to what
     /// the caller could plausibly see, instead of fetching `limit` hits and
-    /// throwing most of them away (docs/problem/remaining.md 7).
+    /// throwing most of them away (remaining.md 7).
     pub(super) owner_uid: u64,
     pub(super) acl_principals: Vec<String>,
 }

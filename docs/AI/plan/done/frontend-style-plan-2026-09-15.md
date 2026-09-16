@@ -2,10 +2,10 @@
 
 **段 1〜9 は実装済み。** この文書は残すもの ——
 実測値・**採らないと決めた案とその理由**・計画時の記述で**実測と食い違っていたもの** —— を
-置いておくためにある。未解決課題は [remaining.md](remaining.md) 側にあり、この文書はそのうち
-[10](remaining.md#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) /
-[33](remaining.md#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) と
-「[フロントエンド設計](remaining.md#フロントエンド設計)」節の**決着済みの判断を動かさずに**、
+置いておくためにある。未解決課題は [remaining.md](../../research/open/remaining.md) 側にあり、この文書はそのうち
+[10](../../research/open/remaining.md#--⏸-10-140-桁超の行が-1439-行-インラインスタイル由来) /
+[33](../../research/open/remaining.md#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) と
+「[フロントエンド設計](../../research/open/remaining.md#フロントエンド設計)」節の**決着済みの判断を動かさずに**、
 その内側でできることを段に分けたものだった。
 
 段の番号はこの文書内で閉じている。remaining.md の番号 (`10` / `33` / `W-n`) とは別の名前空間なので、
@@ -121,17 +121,17 @@
 - `.glass-input:focus` はクラス (詳細度 0,2,0) なので要素ルール (0,1,1) に勝ち、
   自前の `box-shadow` リングを保つ。**二重リングにならないことを実機で確認済み**
 - 理由が立たなかった `outline: 'none'` 4 箇所を外した:
-  OCR 領域ボタン ([`ZoomablePreviewImage.tsx`](../../apps/frontend-web/src/components/FileExplorer/ZoomablePreviewImage.tsx)) /
-  エクスプローラの検索欄 ([`FileExplorer.tsx`](../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx)) /
-  ストレージプールの入力 2 つ ([`UnifiedConfigForm.tsx`](../../apps/frontend-web/src/components/Config/UnifiedConfigForm.tsx))
+  OCR 領域ボタン ([`ZoomablePreviewImage.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/ZoomablePreviewImage.tsx)) /
+  エクスプローラの検索欄 ([`FileExplorer.tsx`](../../../../apps/frontend-web/src/components/FileExplorer/FileExplorer.tsx)) /
+  ストレージプールの入力 2 つ ([`UnifiedConfigForm.tsx`](../../../../apps/frontend-web/src/components/Config/UnifiedConfigForm.tsx))
 
 **ホバーは同時にやらなかった**。`button:hover` を全体に当てると、背景が状態を表しているボタン
 (`.ui-secondary-action` の `--action-bg` の継ぎ目。[[component-class-vocabulary]]) を巻き込む。
 
 ### 段 2. 検査を `className` の外へ
 
-[`focusVisible.test.ts`](../../apps/frontend-web/src/theme/__tests__/focusVisible.test.ts) (新規) と
-[`styleConventions.test.ts`](../../apps/frontend-web/src/theme/__tests__/styleConventions.test.ts) に 3 つ。
+[`focusVisible.test.ts`](../../../../apps/frontend-web/src/theme/__tests__/focusVisible.test.ts) (新規) と
+[`styleConventions.test.ts`](../../../../apps/frontend-web/src/theme/__tests__/styleConventions.test.ts) に 3 つ。
 
 1. 要素セレクタの `:focus-visible` ルールが index.css に在ること。
    **消しても他に何も落ちない**種類の変更なので、ここで固定する
@@ -166,7 +166,7 @@
   `--code-bg` を流用しなかったのは、コードテーマを触った瞬間に両者がずれるため。
   ビューアはまだ `data-theme="dark"` の中なので**今日の見た目は変わらず**、
   33 のダーク解除時にルール 1 本で追従する
-- [`components/common/StatusPane.tsx`](../../apps/frontend-web/src/components/common/StatusPane.tsx) を新設。
+- [`components/common/StatusPane.tsx`](../../../../apps/frontend-web/src/components/common/StatusPane.tsx) を新設。
   `tone="loading"` / `tone="error"` がアイコンと修飾子ごと畳む。42 箇所が使用
 
 ```tsx
@@ -233,7 +233,7 @@ lead     1 1.2 1.5 1.7
 これらの値の **96% はインラインに書かれている**ので、トークンにしても
 `var()` の間接参照が増えるだけで、階調を守らせる力にはならない。
 守っているのは
-[`dimensionScale.test.ts`](../../apps/frontend-web/src/theme/__tests__/dimensionScale.test.ts) で、
+[`dimensionScale.test.ts`](../../../../apps/frontend-web/src/theme/__tests__/dimensionScale.test.ts) で、
 **階調そのものがこのテストの仕様**である。`.tsx` と `.css` の両方を見る。
 
 **逃げ道**: 他から導かれた値 (行の寸法から計算した見出しの字下げなど) は段ではないので、
@@ -280,7 +280,7 @@ lead     1 1.2 1.5 1.7
 - 実機確認: 幅 1440 で `--pad-section=24px` / 幅 600 で `12px`、
   一方 `--space-8` は**両方で 24px** のまま。層が分かれていることの証明
 - `isMobile ? A : B` を 22 箇所畳んだ。副産物として
-  [`LogViewer.tsx`](../../apps/frontend-web/src/components/LogViewer/LogViewer.tsx) が
+  [`LogViewer.tsx`](../../../../apps/frontend-web/src/components/LogViewer/LogViewer.tsx) が
   `useIsMobile` を丸ごと手放した — **resize リスナと resize ごとの再レンダーが 1 つ消えた**
 
 **代償 (正直に)**: 140 桁超の行が **1,368 → 1,716 (+25%)**。
@@ -333,17 +333,17 @@ lead     1 1.2 1.5 1.7
 結果: 影 72 種 → **34 種** (生の elevation は 40 種 → **1 種**、白グローのみ)。
 時間 17 種 → **0**。`PhotoMap` のマーカー影だけは remaining.md の
 「固定色のまま残す」に従って `off-scale:` で除外した。
-[`motionAndElevation.test.ts`](../../apps/frontend-web/src/theme/__tests__/motionAndElevation.test.ts) が固定する。
+[`motionAndElevation.test.ts`](../../../../apps/frontend-web/src/theme/__tests__/motionAndElevation.test.ts) が固定する。
 
 ### 段 8. ブレークポイント・コントラスト・ホバー (計画外)
 
 **ブレークポイント 3 → 2**。768 (役割トークン・スワイプ) / 900 (`SharedView`) /
 1024 (エクスプローラ・写真) に割れていて、**768〜1024 の幅ではアプリが自分と矛盾**していた
 (`--pad-section` は狭い側に落ちているのに `FileExplorer` はまだモバイル扱い)。
-[`theme/breakpoints.ts`](../../apps/frontend-web/src/theme/breakpoints.ts) に
+[`theme/breakpoints.ts`](../../../../apps/frontend-web/src/theme/breakpoints.ts) に
 `COMPACT=768` / `WIDE=1024` を置いて意味で分けた。`@media` は custom property を
 読めないので数字は 2 箇所に存在する ——
-[`breakpoints.test.ts`](../../apps/frontend-web/src/theme/__tests__/breakpoints.test.ts) が
+[`breakpoints.test.ts`](../../../../apps/frontend-web/src/theme/__tests__/breakpoints.test.ts) が
 両者の一致を固定する。epub 本文 (サンドボックス iframe 内の読書レイアウト) は別コンテキストなので除外。
 
 **コントラスト: ダークの塗りつぶし 5 色が AA 未達だった**。

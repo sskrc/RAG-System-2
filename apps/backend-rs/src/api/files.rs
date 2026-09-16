@@ -1856,7 +1856,7 @@ pub async fn get_file_thumbnail(
     // Nothing cached yet. Thumbnails are produced by `thumbnail_worker` as part
     // of the upload pipeline, never by the request that happens to ask first:
     // generating here turned every client retry into another decode of the same
-    // file (docs/problem/media-job-queue-2026-09-16.md).
+    // file (media-job-queue-2026-09-16.md).
     tracing::debug!(uuid, "cached thumbnail not ready");
     axum::response::Response::builder()
         .status(StatusCode::NOT_FOUND)

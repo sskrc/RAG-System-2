@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  * Per-inode nonce that makes a thumbnail <img> ask the server again.
  *
  * Thumbnails are produced by the upload pipeline, never by the request that
- * happens to ask first (docs/problem/media-job-queue-2026-09-16.md), so a
+ * happens to ask first (media-job-queue-2026-09-16.md), so a
  * listing legitimately shows a file for a few seconds before its thumbnail
  * exists: the endpoint answers 404 and the tile falls back to a file icon. The
  * worker emits `attributes_changed` once it has written one, and bumping the

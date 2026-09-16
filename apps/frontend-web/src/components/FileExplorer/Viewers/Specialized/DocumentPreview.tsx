@@ -151,7 +151,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, o
                 the tag - iframeSandbox.test.ts reads `lines[line - 1]` and
                 nothing else, so a comment slipped in between silently
                 unjustifies the frame. */}
-            {/* no-sandbox: Collabora Online's editor (WOPI postMessage, clipboard, dialogs, print/download) does not run sandboxed. docs/problem/remaining.md 21. */}
+            {/* no-sandbox: Collabora Online's editor (WOPI postMessage, clipboard, dialogs, print/download) does not run sandboxed. remaining.md 21. */}
             <iframe
                 src={iframeUrl}
                 className="vw-paper-frame vw-paper-frame--fill"

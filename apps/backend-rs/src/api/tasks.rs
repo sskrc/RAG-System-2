@@ -151,7 +151,7 @@ fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKin
 
 /// Stamp the file's current size and mtime against `status`, so the reconcile
 /// worker can tell "indexed, and still current" from "indexed, then written
-/// again" (docs/problem/remaining.md 3).
+/// again" (remaining.md 3).
 fn record_rag_index_state(state: &super::ApiState, uuid: &str, status: &str) {
     let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(uuid) else {
         return;
