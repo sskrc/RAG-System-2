@@ -837,7 +837,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         || canLoadHeicHighQuality;
     const previewSourceVisible = hasPreviewSource && !showOriginalPreview;
     const showPreviewSourceMenu = previewSourceVisible && canLoadOriginalPreview;
-    const previewSourceUrl = photoPreviewUrl || undefined;
+    // Only ever point at a derivative the pipeline has finished. Requesting one
+    // early used to be what generated it, so every stalled retry started
+    // another full transcode of the same file
+    // (docs/problem/media-job-queue-2026-09-16.md); the server now answers 404
+    // until it is ready and the photo event tells us when that is.
+    const readyPreviewUrl = hasPreviewSource ? photoPreviewUrl : null;
+    const previewSourceUrl = readyPreviewUrl || undefined;
     const imageFallbackUrl = (((!isBrowserViewableImage(actualFilename) && !isEpsFile(actualFilename)) || isEpsFile(actualFilename))
         ? resolveUrl('thumbnail')
         : resolveUrl('content'));
@@ -852,9 +858,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // delta always show the correct orientation; fresh derivatives are picked up
     // the next time the file is opened.
     if (!sessionRotatedRef.current) {
-        neutralPreviewUrlRef.current = photoPreviewUrl;
+        neutralPreviewUrlRef.current = readyPreviewUrl;
     }
-    const imagePreviewUrl = (sessionRotatedRef.current ? neutralPreviewUrlRef.current : photoPreviewUrl) || undefined;
+    const imagePreviewUrl = (sessionRotatedRef.current ? neutralPreviewUrlRef.current : readyPreviewUrl) || undefined;
     const richMetadataSize = toFiniteNumber(finalRichMetadata?.size) ?? toFiniteNumber(finalRichMetadata?.format?.size);
     useEffect(() => {
         if (finalRichMetadata?.archive_type === 'gerber') {

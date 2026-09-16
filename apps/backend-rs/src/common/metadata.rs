@@ -293,6 +293,18 @@ pub trait MetadataStore: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// A page of regular-file inos greater than `after_ino`, ascending. Lets a
+    /// background reconciler walk every file in bounded chunks without holding
+    /// a cursor (or a read transaction) open between passes.
+    fn list_file_inos_after(
+        &self,
+        after_ino: u64,
+        limit: usize,
+    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        let _ = (after_ino, limit);
+        Ok(Vec::new())
+    }
+
     fn get_system_param(
         &self,
         key: &str,

@@ -1,5 +1,6 @@
 pub mod ffmpeg_worker;
 pub mod image_upscale_worker;
+pub mod media_jobs;
 pub mod media_metadata_event_worker;
 pub mod photo_event_worker;
 pub mod photo_index_worker;

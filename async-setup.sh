@@ -225,6 +225,7 @@ FS_ATTR_TTL_SECONDS|cb|1|FUSE がカーネルに許すメタデータ (dentry / 
 FS_LOG_FORMAT|cb|text|バックエンド/ワーカーのログ形式 (text=人が読む形式 / json=tracing の JSON フォーマッタ)。レベルは RUST_LOG (既定 info)
 RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これより古い行は起動時に削除)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
+FS_MEDIA_JOB_SLOTS|cb||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
 RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cba|true|写真エクスプローラ機能を有効にするか

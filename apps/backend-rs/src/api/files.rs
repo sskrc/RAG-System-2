@@ -1716,47 +1716,18 @@ pub async fn rotate_image_file(
                         .mark_asset_derivative_status(asset.id, "generating", None);
                 super::photos::remove_cached_photo_previews(&bg_state.storage, &asset.file_uuid)
                     .await;
-                let regenerated = super::photos::ensure_cached_photo_preview(
-                    &bg_state.storage,
-                    bg_state.metadata.as_ref(),
-                    &bg_state.config_store,
-                    &asset,
-                    true,
-                )
-                .await;
-                match regenerated {
-                    Ok(Some(_)) => {
-                        let _ = bg_state
-                            .photo_store
-                            .mark_asset_derivative_status(asset.id, "ready", None);
-                    }
-                    Ok(None) => {
-                        let _ = bg_state.photo_store.mark_asset_derivative_status(
-                            asset.id,
-                            "missing",
-                            Some("Original file not found"),
-                        );
-                    }
-                    Err(e) => {
-                        let _ = bg_state.photo_store.mark_asset_derivative_status(
-                            asset.id,
-                            "error",
-                            Some(&e),
-                        );
-                    }
-                }
+                // The preview worker rebuilds it: this reason is the one it
+                // acts on, and the FileModified event below does the same for
+                // the thumbnail worker.
                 if let Ok(Some(updated)) = bg_state.photo_store.get_asset(asset.id) {
-                    super::photos::emit_photo_asset_changed(&bg_state, &updated, "rotated");
+                    super::photos::emit_photo_asset_changed(
+                        &bg_state,
+                        &updated,
+                        super::photos::DERIVATIVE_REGENERATE_REASON,
+                    );
                 }
             }
         }
-
-        let _ = crate::workers::thumbnail_worker::generate_for_inode(
-            bg_state.metadata.clone(),
-            bg_state.storage.clone(),
-            bg_inode.id,
-        )
-        .await;
 
         // exiftool rewrote the storage file directly, bypassing the VFS, so mirror
         // the new size/mtime onto the inode and broadcast the modification. This
@@ -1881,26 +1852,11 @@ pub async fn get_file_thumbnail(
     if !is_thumbnail_supported_ext(&ext) {
         return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
     }
-    if let Some(read_path) = storage.get_read_path(&uuid) {
-        if let Some(thumb_data) = generate_thumbnail_data(&read_path, &ext).await {
-            for path in &thumb_paths {
-                if let Some(parent) = path.parent() {
-                    let _ = tokio::fs::create_dir_all(parent).await;
-                }
-                if tokio::fs::write(path, &thumb_data).await.is_ok() && is_heic {
-                    let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-                    let _ = tokio::fs::write(marker, b"").await;
-                }
-            }
-            return axum::response::Response::builder()
-                .header("Content-Type", "image/webp")
-                .header("Cache-Control", "private, no-cache")
-                .body(Body::from(thumb_data))
-                .unwrap()
-                .into_response();
-        }
-    }
 
+    // Nothing cached yet. Thumbnails are produced by `thumbnail_worker` as part
+    // of the upload pipeline, never by the request that happens to ask first:
+    // generating here turned every client retry into another decode of the same
+    // file (docs/problem/media-job-queue-2026-09-16.md).
     tracing::debug!(uuid, "cached thumbnail not ready");
     axum::response::Response::builder()
         .status(StatusCode::NOT_FOUND)

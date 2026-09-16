@@ -635,6 +635,7 @@ async fn refresh_similarity_for_asset(
 
 async fn apply_index_result(
     photo_store: Arc<PhotoStore>,
+    storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     asset_id: i64,
     result: PhotoIndexResult,
@@ -645,6 +646,10 @@ async fn apply_index_result(
             .await
             .map_err(|error| error.to_string())?
             .map_err(|error| error.to_string())?;
+
+    // The face crops belong to this stage: the thumbnail endpoint only serves
+    // what is already on disk, so nothing else would ever cut them.
+    generate_face_thumbnails(&photo_store, storage, &summary.asset).await;
 
     emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
     emit_photo_people_changed_for_asset(
@@ -663,6 +668,66 @@ async fn apply_index_result(
         );
     }
     Ok(())
+}
+
+/// Cut and cache one WebP crop per detected face. Missing crops are written;
+/// existing ones are left alone, so re-running a stage is cheap.
+async fn generate_face_thumbnails(
+    photo_store: &PhotoStore,
+    storage: &Storage,
+    asset: &crate::stores::photo_store::PhotoAsset,
+) {
+    let faces = match photo_store.list_asset_faces(asset.id) {
+        Ok(faces) => faces,
+        Err(error) => {
+            tracing::warn!(asset_id = asset.id, %error, "photo index worker could not list faces");
+            return;
+        }
+    };
+    if faces.is_empty() {
+        return;
+    }
+
+    let Some(read_path) = storage.get_read_path(&asset.file_uuid) else {
+        return;
+    };
+    let is_heic = crate::api::photos::is_heic_asset(asset);
+
+    for face in faces {
+        let crop_paths = storage.get_photo_face_thumbnail_paths(&asset.file_uuid, face.id);
+        if crop_paths.is_empty() {
+            continue;
+        }
+        let already_cached = crop_paths.iter().all(|path| {
+            path.exists()
+                && (!is_heic
+                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+        });
+        if already_cached {
+            continue;
+        }
+
+        let Some(data) = crate::api::photos::generate_face_thumbnail_data(
+            read_path.clone(),
+            asset.extension.clone(),
+            asset.media_type.clone(),
+            face,
+        )
+        .await
+        else {
+            continue;
+        };
+
+        for path in &crop_paths {
+            if let Some(parent) = path.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            if tokio::fs::write(path, &data).await.is_ok() && is_heic {
+                let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
+                let _ = tokio::fs::write(marker, b"").await;
+            }
+        }
+    }
 }
 
 fn is_supported_photo_media(media_type: &str, filename: &str) -> bool {
@@ -690,6 +755,10 @@ async fn load_image_bytes_for_analysis(
         .get_read_path(file_uuid)
         .ok_or_else(|| format!("photo file not found: {}", file_uuid))?;
     if thumbnail_required_extension(extension) {
+        let _permit = crate::workers::media_jobs::acquire(
+            crate::workers::media_jobs::MediaJobClass::Index,
+        )
+        .await;
         generate_thumbnail_data(&read_path, extension)
             .await
             .ok_or_else(|| format!("failed to generate thumbnail for {}", file_uuid))
@@ -926,6 +995,7 @@ async fn coordinate_photo_task(
     task_queue: &TaskQueue,
     config_store: &ConfigStore,
     photo_store: Arc<PhotoStore>,
+    storage: &Storage,
     event_tx: &broadcast::Sender<FsEvent>,
     task: &Task,
 ) -> PhotoCoordinationOutcome {
@@ -986,14 +1056,22 @@ async fn coordinate_photo_task(
             }
             result
         };
-        let applied = apply_index_result(photo_store, event_tx, context.asset_id, result).await;
+        let applied =
+            apply_index_result(photo_store, storage, event_tx, context.asset_id, result).await;
         return PhotoCoordinationOutcome::Completed(applied);
     }
 
     // Phase 1: the existing eligibility rules decide what to spawn.
     let apply_skip = |reason: String| async {
         let result = build_skipped_result(&context, reason);
-        apply_index_result(photo_store.clone(), event_tx, context.asset_id, result).await
+        apply_index_result(
+            photo_store.clone(),
+            storage,
+            event_tx,
+            context.asset_id,
+            result,
+        )
+        .await
     };
 
     if !config.ai_processing_enabled.unwrap_or(true) {
@@ -1253,6 +1331,7 @@ pub async fn start_photo_index_worker(
                 &task_queue,
                 &config_store,
                 photo_store.clone(),
+                &storage,
                 &event_tx,
                 &task,
             )

@@ -3870,7 +3870,6 @@ mod public_share_access_tests {
             conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
                 metadata.clone(),
                 event_tx.clone(),
-                1,
             )),
             image_upscale_manager: Arc::new(
                 crate::workers::image_upscale_worker::ImageUpscaleManager::new(

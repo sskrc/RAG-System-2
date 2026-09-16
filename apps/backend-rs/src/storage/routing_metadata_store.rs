@@ -769,6 +769,14 @@ impl MetadataStore for RoutingMetadataStore {
         self.backends[0].clear_rag_index_state(blob_id)
     }
 
+    fn list_file_inos_after(
+        &self,
+        after_ino: u64,
+        limit: usize,
+    ) -> Result<Vec<u64>, Box<dyn std::error::Error + Send + Sync>> {
+        self.backends[0].list_file_inos_after(after_ino, limit)
+    }
+
     fn list_rag_stale_inos(
         &self,
         modified_before_ns: i64,

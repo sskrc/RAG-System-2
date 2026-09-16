@@ -3,6 +3,7 @@ import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
 import { isDicomFile, isEpsFile, isImageFile, isTorrentFile } from '../../../utils/fileUtils';
 import { api } from '../../../lib/api';
+import { useThumbnailNonce } from '../../../hooks/useThumbnailNonce';
 
 interface ThumbnailProps {
     file: Inode;
@@ -30,7 +31,12 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     // Version by inode mtime so a listing refresh after an in-place file change
     // (e.g. EXIF rotation) swaps the src and re-fetches the regenerated thumbnail.
     const thumbnailVersion = file.mtime ? `?v=${encodeURIComponent(String(file.mtime))}` : '';
-    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? api.fs(`files/${file.file_uuid}/thumbnail${thumbnailVersion}`) : '');
+    // ...and by the nonce, for the case the mtime cannot cover: the thumbnail
+    // arriving after the file did. Generation belongs to the upload pipeline,
+    // so a just-uploaded file 404s here until the worker is done and says so.
+    const refreshNonce = useThumbnailNonce(file.id);
+    const thumbnailNonce = refreshNonce ? `${thumbnailVersion ? '&' : '?'}d=${refreshNonce}` : '';
+    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? api.fs(`files/${file.file_uuid}/thumbnail${thumbnailVersion}${thumbnailNonce}`) : '');
     const previewFallbackSrc = isImageFile(file.name) && file.preview_url && file.preview_url !== thumbnailSrc
         ? file.preview_url
         : '';

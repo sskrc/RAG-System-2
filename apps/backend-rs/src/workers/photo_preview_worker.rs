@@ -116,7 +116,6 @@ async fn generate_for_asset(
         metadata.as_ref(),
         &config_store,
         &asset,
-        false,
     )
     .await
     {
@@ -305,5 +304,15 @@ mod tests {
         assert!(should_generate_preview("index_result"));
         assert!(should_generate_preview("root_scan"));
         assert!(should_generate_preview("reindex_queued"));
+    }
+
+    #[test]
+    fn acts_on_an_explicit_regenerate_request() {
+        // The regenerate endpoint and the rotate handler no longer generate
+        // anything themselves; they drop the cache and emit this reason, so
+        // dropping it here would leave the derivative missing forever.
+        assert!(should_generate_preview(
+            crate::api::photos::DERIVATIVE_REGENERATE_REASON
+        ));
     }
 }

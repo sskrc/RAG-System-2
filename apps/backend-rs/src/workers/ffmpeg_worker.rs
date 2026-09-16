@@ -10,6 +10,7 @@ use tokio::process::Command;
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::inode::{Acl, FileKind};
 use crate::common::metadata::MetadataStore;
+use crate::workers::media_jobs::{self, MediaJobClass};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum JobStatus {
@@ -49,26 +50,32 @@ pub struct ConversionActivity {
 pub struct ConversionManager {
     jobs: Arc<Mutex<HashMap<String, ConversionJob>>>,
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
-    semaphore: Arc<tokio::sync::Semaphore>,
     metadata: Arc<dyn MetadataStore>,
     event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+}
+
+/// Which slot class a conversion queues under. Image inputs finish in seconds,
+/// so they go ahead of video/audio; both go ahead of the upload pipeline and
+/// the indexers (see `workers::media_jobs`).
+fn job_class(source_media_type: &str) -> MediaJobClass {
+    if source_media_type == "image" {
+        MediaJobClass::ConvertImage
+    } else {
+        MediaJobClass::ConvertMedia
+    }
 }
 
 impl ConversionManager {
     pub fn new(
         metadata: Arc<dyn MetadataStore>,
         event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-        max_concurrent_jobs: usize,
     ) -> Self {
-        let manager = Self {
+        Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
-            semaphore: Arc::new(tokio::sync::Semaphore::new(max_concurrent_jobs)),
             metadata,
             event_tx,
-        };
-
-        manager
+        }
     }
 
     pub fn spawn_background_tasks(&self) {
@@ -170,17 +177,15 @@ impl ConversionManager {
 
         let jobs_clone = self.jobs.clone();
         let active_tasks_clone = self.active_tasks.clone();
-        let semaphore_clone = self.semaphore.clone();
         let job_id_clone = job_id.clone();
         let metadata = self.metadata.clone();
         let event_tx = self.event_tx.clone();
 
         let handle = tokio::spawn(async move {
-            // Wait for a permit from the semaphore (concurrency limit)
-            let _permit = match semaphore_clone.acquire().await {
-                Ok(p) => p,
-                Err(_) => return, // Semaphore closed
-            };
+            // Queue for a media slot. The job stays `Pending` (and shows as
+            // queued in the UI) until one frees up; conversions outrank the
+            // upload pipeline and the indexers, images outrank everything.
+            let _permit = media_jobs::acquire(job_class(source_media_type)).await;
 
             // Run ffmpeg
             Self::run_ffmpeg(

@@ -212,6 +212,9 @@
 ## サムネイル生成の並列数 (空=自動)
 #FS_THUMBNAIL_WORKERS = ""
 
+## ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
+#FS_MEDIA_JOB_SLOTS = ""
+
 ## ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
 #FS_THUMBNAIL_FFMPEG_HWACCEL = "auto"
 

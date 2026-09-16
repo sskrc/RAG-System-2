@@ -951,6 +951,25 @@ impl MetadataStore for SqliteMetadataStore {
         Ok(())
     }
 
+    fn list_file_inos_after(&self, after_ino: u64, limit: usize) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        // kind 0 = FileKind::File (see kind_to_int).
+        let mut stmt = conn.prepare_cached(
+            "SELECT ino FROM inodes
+              WHERE kind = 0 AND blob_id IS NOT NULL AND ino > ?1
+              ORDER BY ino
+              LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![after_ino as i64, limit as i64], |row| {
+            row.get::<_, i64>(0)
+        })?;
+        Ok(rows
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|ino| ino as u64)
+            .collect())
+    }
+
     fn list_rag_stale_inos(
         &self,
         modified_before_ns: i64,

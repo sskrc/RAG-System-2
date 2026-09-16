@@ -146,6 +146,10 @@ pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: 
         "pcm_s16le".to_string(),
         wav_path.to_string_lossy().to_string(),
     ];
+    let _permit = crate::workers::media_jobs::acquire(
+        crate::workers::media_jobs::MediaJobClass::Index,
+    )
+    .await;
     let ffmpeg_output = Command::new("ffmpeg")
         .args(&ffmpeg_args)
         .output()

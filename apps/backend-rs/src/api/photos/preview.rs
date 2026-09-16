@@ -1,8 +1,21 @@
 //! Preview, high-quality and face-thumbnail generation, plus their on-disk cache.
 //!
 //! Split out of the former single `api/photos.rs` (5,364 lines).
+//!
+//! **Generation is part of the upload pipeline, never of a request.** The
+//! handlers here only serve what the workers already produced, and answer 404
+//! while a derivative is still missing. Transcoding inside a handler is what
+//! let a single uploaded video accumulate one full ffmpeg run per browser
+//! retry (docs/problem/media-job-queue-2026-09-16.md); the client learns the
+//! derivative is ready from the `preview_ready` photo event instead.
 
 use super::*;
+use crate::workers::media_jobs::{self, MediaJobClass};
+
+/// Photo-event reason that asks the preview worker to rebuild an asset's
+/// derivatives. It deliberately avoids the `preview_` prefix, which the worker
+/// ignores to keep its own status updates from looping back in.
+pub(crate) const DERIVATIVE_REGENERATE_REASON: &str = "derivative_regenerate";
 
 pub async fn regenerate_asset_preview(
     headers: axum::http::HeaderMap,
@@ -38,47 +51,22 @@ pub async fn regenerate_asset_preview(
     }
 
     remove_cached_photo_previews(&state.storage, &asset.file_uuid).await;
+    remove_cached_photo_heic_high_quality(&state.storage, &asset.file_uuid).await;
     let _ = state
         .photo_store
         .mark_asset_derivative_status(asset.id, "generating", None);
-    if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
-        emit_photo_asset_changed(&state, &updated, "preview_regenerating");
-    }
 
-    match ensure_cached_photo_preview(
-        &state.storage,
-        state.metadata.as_ref(),
-        &state.config_store,
-        &asset,
-        true,
-    )
-    .await
-    {
-        Ok(Some(_)) => {
-            let _ = state
-                .photo_store
-                .mark_asset_derivative_status(asset.id, "ready", None);
-            if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
-                emit_photo_asset_changed(&state, &updated, "preview_ready");
-                (StatusCode::OK, Json(asset_response(updated))).into_response()
-            } else {
-                StatusCode::OK.into_response()
-            }
+    // Hand the work to the preview worker and answer immediately: the
+    // regenerate button must not hold a request open for the length of a
+    // transcode. The client already renders `generating` and swaps in the new
+    // derivative when the `preview_ready` event arrives.
+    let updated = state.photo_store.get_asset(asset.id).ok().flatten();
+    match updated {
+        Some(asset) => {
+            emit_photo_asset_changed(&state, &asset, DERIVATIVE_REGENERATE_REASON);
+            (StatusCode::ACCEPTED, Json(asset_response(asset))).into_response()
         }
-        Ok(None) => {
-            let error = "Original file not found";
-            let _ =
-                state
-                    .photo_store
-                    .mark_asset_derivative_status(asset.id, "missing", Some(error));
-            (StatusCode::NOT_FOUND, error).into_response()
-        }
-        Err(e) => {
-            let _ = state
-                .photo_store
-                .mark_asset_derivative_status(asset.id, "error", Some(&e));
-            (StatusCode::UNSUPPORTED_MEDIA_TYPE, e).into_response()
-        }
+        None => StatusCode::ACCEPTED.into_response(),
     }
 }
 
@@ -121,53 +109,42 @@ pub async fn preview_asset(
         }
     };
 
-    let _ = state
-        .photo_store
-        .mark_asset_derivative_status(asset.id, "generating", None);
-    match ensure_cached_photo_preview(
-        &state.storage,
-        state.metadata.as_ref(),
-        &state.config_store,
-        &asset,
-        false,
-    )
-    .await
-    {
-        Ok(Some(path)) => {
-            match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache")
-                .await
-            {
-                Ok(response) => {
-                    let _ = state
-                        .photo_store
-                        .mark_asset_derivative_status(asset.id, "ready", None);
-                    response.into_response()
-                }
-                Err((status, message)) => {
-                    let _ = state.photo_store.mark_asset_derivative_status(
-                        asset.id,
-                        "error",
-                        Some(&message),
-                    );
-                    (status, message).into_response()
-                }
-            }
-        }
-        Ok(None) => {
-            let error = "Original file not found";
-            let _ =
-                state
-                    .photo_store
-                    .mark_asset_derivative_status(asset.id, "missing", Some(error));
-            (StatusCode::NOT_FOUND, error).into_response()
-        }
-        Err(e) => {
-            let _ = state
-                .photo_store
-                .mark_asset_derivative_status(asset.id, "error", Some(&e));
-            (StatusCode::UNSUPPORTED_MEDIA_TYPE, e).into_response()
-        }
+    let Some(path) = cached_photo_preview_path(&state.storage, &asset) else {
+        return derivative_not_ready();
+    };
+    match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache").await {
+        Ok(response) => response.into_response(),
+        Err((status, message)) => (status, message).into_response(),
     }
+}
+
+/// The answer while a derivative has not been produced yet. `no-store` keeps
+/// the miss out of the browser cache, so the next load after the
+/// `preview_ready` event really does re-fetch.
+fn derivative_not_ready() -> axum::response::Response {
+    axum::response::Response::builder()
+        .status(StatusCode::NOT_FOUND)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::empty())
+        .unwrap()
+        .into_response()
+}
+
+/// The cached preview for an asset, or `None` when the pipeline has not
+/// written one yet. Never generates.
+pub(crate) fn cached_photo_preview_path(
+    storage: &crate::storage::Storage,
+    asset: &PhotoAsset,
+) -> Option<std::path::PathBuf> {
+    let extension = photo_preview_extension(&asset.media_type)?;
+    let is_heic = is_heic_asset(asset);
+    current_photo_preview_paths(storage, &asset.file_uuid, extension)
+        .into_iter()
+        .find(|path| {
+            path.exists()
+                && (!is_heic
+                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+        })
 }
 
 pub async fn high_quality_asset(
@@ -205,17 +182,15 @@ pub async fn high_quality_asset(
             .into_response();
     }
 
-    match ensure_cached_photo_heic_high_quality(&state.storage, state.metadata.as_ref(), &asset)
-        .await
-    {
-        Ok(Some(path)) => {
-            match serve_preview_file(&headers, &path, "image/png", "private, no-cache").await {
-                Ok(response) => response.into_response(),
-                Err((status, message)) => (status, message).into_response(),
-            }
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "Original file not found").into_response(),
-        Err(error) => (StatusCode::UNSUPPORTED_MEDIA_TYPE, error).into_response(),
+    let Some(path) = current_photo_heic_high_quality_paths(&state.storage, &asset.file_uuid)
+        .into_iter()
+        .find(|path| path.exists())
+    else {
+        return derivative_not_ready();
+    };
+    match serve_preview_file(&headers, &path, "image/png", "private, no-cache").await {
+        Ok(response) => response.into_response(),
+        Err((status, message)) => (status, message).into_response(),
     }
 }
 
@@ -271,60 +246,9 @@ pub async fn get_face_thumbnail(
         }
     }
 
-    let derivative_enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
-        .unwrap_or(true);
-    if !derivative_enabled {
-        return (
-            StatusCode::NOT_FOUND,
-            "Photo derivative generation is disabled",
-        )
-            .into_response();
-    }
-
-    let read_path = state
-        .storage
-        .get_read_path(&asset.file_uuid)
-        .or_else(|| state.metadata.get_local_path(asset.ino));
-    let Some(read_path) = read_path else {
-        return (StatusCode::NOT_FOUND, "Original file not found").into_response();
-    };
-
-    let Some(data) = generate_face_thumbnail_data(
-        read_path,
-        asset.extension.clone(),
-        asset.media_type.clone(),
-        face,
-    )
-    .await
-    else {
-        return (
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "Face thumbnail generation failed",
-        )
-            .into_response();
-    };
-
-    for path in &crop_paths {
-        if let Some(parent) = path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-        if tokio::fs::write(path, &data).await.is_ok() && is_heic {
-            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
-            let _ = tokio::fs::write(marker, b"").await;
-        }
-    }
-
-    axum::response::Response::builder()
-        .header(header::CONTENT_TYPE, "image/webp")
-        .header(header::CACHE_CONTROL, "private, max-age=86400")
-        .body(Body::from(data))
-        .unwrap()
-        .into_response()
+    // Crops are written by the index pipeline when the faces are stored
+    // (`workers::photo_index_worker`); a request never cuts one itself.
+    derivative_not_ready()
 }
 
 pub(crate) fn photo_preview_extension(media_type: &str) -> Option<&'static str> {
@@ -869,6 +793,39 @@ pub(crate) async fn remove_cached_photo_heic_high_quality(
     }
 }
 
+/// Delete `.tmp` files left behind by generations that never finished. A
+/// backend restart takes its ffmpeg children down with it, and each one leaves
+/// a partial temp file that nothing would ever rename or clean up.
+pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage) {
+    let mut dirs = storage.derivative_dirs("photo-previews");
+    dirs.extend(storage.derivative_dirs("photo-heic-high-quality"));
+    dirs.push(fallback_photo_preview_base_dir());
+    dirs.push(fallback_photo_heic_high_quality_base_dir());
+
+    let mut removed = 0usize;
+    for dir in dirs {
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if !name.starts_with('.') || !name.contains(".tmp") {
+                continue;
+            }
+            if tokio::fs::remove_file(entry.path()).await.is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    if removed > 0 {
+        tracing::info!(
+            removed,
+            "swept derivative temp files left by interrupted generations"
+        );
+    }
+}
+
 pub(crate) async fn clear_photo_preview_cache(storage: &crate::storage::Storage) {
     for pool in storage.get_pools() {
         let _ =
@@ -886,6 +843,33 @@ pub(crate) async fn clear_photo_heic_high_quality_cache(storage: &crate::storage
         .await;
     }
     let _ = tokio::fs::remove_dir_all(fallback_photo_heic_high_quality_base_dir()).await;
+}
+
+/// Per-output-path locks, so two triggers for the same derivative collapse
+/// into one run instead of two ffmpeg processes racing to rename over the same
+/// file. The loser waits, then finds the winner's output in the cache.
+fn derivative_locks() -> &'static Mutex<HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
+        OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+async fn lock_derivative(path: &std::path::Path) -> tokio::sync::OwnedMutexGuard<()> {
+    let lock = {
+        let Ok(mut locks) = derivative_locks().lock() else {
+            // A poisoned map would mean giving up the dedup entirely; a fresh
+            // lock is still correct, just not shared.
+            return Arc::new(tokio::sync::Mutex::new(())).lock_owned().await;
+        };
+        if locks.len() > 256 {
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+        locks
+            .entry(path.to_path_buf())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    };
+    lock.lock_owned().await
 }
 
 pub(crate) async fn ensure_cached_photo_heic_high_quality(
@@ -919,6 +903,15 @@ pub(crate) async fn ensure_cached_photo_heic_high_quality(
         .first()
         .cloned()
         .ok_or_else(|| "No HEIC high-quality cache path available".to_string())?;
+    let _guard = lock_derivative(&primary).await;
+    // Another run may have finished while we waited for the lock.
+    if let Some(current) = output_paths
+        .iter()
+        .find(|path| cached_preview_is_current(path, original_modified))
+    {
+        return Ok(Some(current.clone()));
+    }
+    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
     let task_read_path = read_path;
     let task_output_path = primary.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -971,7 +964,6 @@ pub(crate) async fn ensure_cached_photo_preview(
     metadata: &dyn crate::common::metadata::MetadataStore,
     config_store: &ConfigStore,
     asset: &PhotoAsset,
-    force: bool,
 ) -> Result<Option<std::path::PathBuf>, String> {
     let preview_extension = photo_preview_extension(&asset.media_type)
         .ok_or_else(|| format!("Unsupported photo media type: {}", asset.media_type))?;
@@ -997,23 +989,39 @@ pub(crate) async fn ensure_cached_photo_preview(
             "heic" | "heif"
         );
 
-    if !force {
-        if let Some(current) = preview_paths.iter().find(|path| {
-            cached_preview_is_current(path, original_modified)
-                && (!is_heic
-                    || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
-        }) {
-            if asset.media_type == "video" {
-                remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
-            }
-            return Ok(Some(current.clone()));
+    let fresh_cached = |paths: &[std::path::PathBuf]| {
+        paths
+            .iter()
+            .find(|path| {
+                cached_preview_is_current(path, original_modified)
+                    && (!is_heic
+                        || crate::common::thumbnail::heic_primary_cache_marker_path(path).exists())
+            })
+            .cloned()
+    };
+
+    if let Some(current) = fresh_cached(&preview_paths) {
+        if asset.media_type == "video" {
+            remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
         }
+        return Ok(Some(current));
     }
 
     let primary = preview_paths
         .first()
         .cloned()
         .ok_or_else(|| "No preview cache path available".to_string())?;
+    // One generation per output path. Without this, every trigger for the same
+    // asset (a photo event per index stage, a regenerate, a client that asked
+    // before the first run finished) started its own full transcode, and all
+    // but the last renamed its result away.
+    let _guard = lock_derivative(&primary).await;
+    if let Some(current) = fresh_cached(&preview_paths) {
+        if asset.media_type == "video" {
+            remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;
+        }
+        return Ok(Some(current));
+    }
     generate_photo_preview_file(
         read_path,
         primary.clone(),
@@ -1078,6 +1086,7 @@ pub(crate) async fn generate_photo_preview_file(
     source_height: Option<i64>,
     settings: PhotoPreviewSettings,
 ) -> Result<(), String> {
+    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let ext = source_extension
             .trim_start_matches('.')
@@ -1264,6 +1273,7 @@ pub(crate) async fn generate_face_thumbnail_data(
     media_type: String,
     face: PhotoAssetFace,
 ) -> Option<Vec<u8>> {
+    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
     tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
         use image::{imageops::FilterType, GenericImageView};
         use std::process::Command;

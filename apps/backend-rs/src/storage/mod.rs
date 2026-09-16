@@ -241,6 +241,16 @@ impl Storage {
         paths
     }
 
+    /// Every pool's directory for one derivative kind (`photo-previews`,
+    /// `photo-heic-high-quality`, ...). Used to sweep interrupted writes.
+    pub fn derivative_dirs(&self, kind: &str) -> Vec<PathBuf> {
+        self.pools
+            .read()
+            .iter()
+            .map(|pool| PathBuf::from(&pool.path).join(kind))
+            .collect()
+    }
+
     /// Returns possible face thumbnail locations for a photo asset.
     pub fn get_photo_face_thumbnail_paths(&self, uuid: &str, face_id: i64) -> Vec<PathBuf> {
         self.get_pools_with_uuid(uuid)

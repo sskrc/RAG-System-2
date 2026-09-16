@@ -9,6 +9,7 @@ import { useFileOperations } from '../../hooks/useFileOperations';
 import { useFileUploadGlobal, type FileWithOrWithoutPath } from '../../contexts/FileUploadContext';
 import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useFsWatcher, type FsEvent } from '../../hooks/useFsWatcher';
+import { bumpThumbnailNonce } from '../../hooks/useThumbnailNonce';
 import { useConversion } from '../../contexts/ConversionContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -1029,6 +1030,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 case 'acl_updated':
                 case 'attributes_changed':
                     if (typeof event.ino !== 'number') break;
+                    if (event.type === 'attributes_changed') {
+                        // The thumbnail worker emits this once it has written a
+                        // thumbnail. The inode itself is unchanged, so only the
+                        // nonce can make the <img> ask again.
+                        bumpThumbnailNonce(event.ino);
+                    }
                     if (recentlyUploadedInosRef.current.has(event.ino)) {
                         break;
                     }

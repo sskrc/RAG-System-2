@@ -2,10 +2,61 @@ use crate::common::event::FsEvent;
 use crate::common::inode::FileKind;
 use crate::common::metadata::MetadataStore;
 use crate::storage::Storage;
-use std::sync::Arc;
+use crate::workers::media_jobs::{self, MediaJobClass};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{broadcast, Semaphore};
 
 const MAX_THUMBNAIL_WORKERS: usize = 20;
+
+/// Inodes with a generation already running, and whether another event asked
+/// for a rerun while it ran. The event bus happily delivers several
+/// `FileCreated`/`FileModified` for one upload (VFS write, mirror, metadata
+/// refresh); without this each one would decode the file again.
+fn inflight_inodes() -> &'static Mutex<HashMap<u64, bool>> {
+    static INFLIGHT: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
+    INFLIGHT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// RAII claim on one inode's thumbnail generation.
+struct InflightGuard(u64);
+
+impl InflightGuard {
+    /// `None` when another task already holds this inode; that task is asked
+    /// to run once more, so a file modified mid-generation is not missed.
+    fn claim(ino: u64) -> Option<Self> {
+        let mut inflight = inflight_inodes().lock().ok()?;
+        match inflight.entry(ino) {
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(true);
+                None
+            }
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(false);
+                Some(InflightGuard(ino))
+            }
+        }
+    }
+
+    /// Whether an event arrived during the run, clearing the request.
+    fn take_rerun(&self) -> bool {
+        let Ok(mut inflight) = inflight_inodes().lock() else {
+            return false;
+        };
+        inflight
+            .get_mut(&self.0)
+            .map(|rerun| std::mem::replace(rerun, false))
+            .unwrap_or(false)
+    }
+}
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut inflight) = inflight_inodes().lock() {
+            inflight.remove(&self.0);
+        }
+    }
+}
 
 fn thumbnail_worker_count() -> usize {
     if let Some(raw) = crate::common::env::env_optional_string("FS_THUMBNAIL_WORKERS") {
@@ -50,7 +101,9 @@ async fn refresh_zip_metadata(
 pub(crate) async fn generate_for_inode(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
+    event_tx: &broadcast::Sender<FsEvent>,
     ino: u64,
+    class: MediaJobClass,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let Some(inode) = metadata.get_inode(ino)? else {
         return Ok(());
@@ -83,6 +136,7 @@ pub(crate) async fn generate_for_inode(
     }
 
     remove_cached_thumbnails(&storage, uuid).await;
+    let _permit = media_jobs::acquire(class).await;
     let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
     else {
         tracing::debug!(
@@ -109,6 +163,16 @@ pub(crate) async fn generate_for_inode(
         }
     }
 
+    // Tell listing clients the thumbnail exists now. A file shows up in a
+    // listing the moment it is written, seconds before its thumbnail is ready;
+    // without this the browser would keep the icon it fell back to until the
+    // listing changed for some unrelated reason. No content pipeline reacts to
+    // this event, by design (see `FsEvent::AttributesChanged`).
+    let _ = event_tx.send(FsEvent::AttributesChanged {
+        ino: inode.id,
+        parent_ino: inode.parent_id,
+    });
+
     tracing::info!(
         name = inode.name,
         bytes = thumb_data.len(),
@@ -120,6 +184,7 @@ pub(crate) async fn generate_for_inode(
 pub async fn start_thumbnail_worker(
     metadata: Arc<dyn MetadataStore + Send + Sync>,
     storage: Storage,
+    event_tx: broadcast::Sender<FsEvent>,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
     let worker_count = thumbnail_worker_count();
@@ -157,12 +222,150 @@ pub async fn start_thumbnail_worker(
         };
         let metadata = metadata.clone();
         let storage = storage.clone();
+        let event_tx = event_tx.clone();
 
         tokio::spawn(async move {
             let _permit = permit;
-            if let Err(e) = generate_for_inode(metadata, storage, ino).await {
-                tracing::error!(ino, error = %e, "thumbnail worker failed");
+            let Some(inflight) = InflightGuard::claim(ino) else {
+                tracing::debug!(ino, "thumbnail worker: generation already running");
+                return;
+            };
+            loop {
+                if let Err(e) = generate_for_inode(
+                    metadata.clone(),
+                    storage.clone(),
+                    &event_tx,
+                    ino,
+                    MediaJobClass::Thumbnail,
+                )
+                .await
+                {
+                    tracing::error!(ino, error = %e, "thumbnail worker failed");
+                }
+                if !inflight.take_rerun() {
+                    break;
+                }
             }
         });
     }
+}
+
+/// Delay before the first backfill pass, so the event-driven path gets first
+/// refusal on anything that changed while the process was down.
+const RECONCILE_FIRST_PASS_DELAY: std::time::Duration = std::time::Duration::from_secs(120);
+/// Gap between backfill passes.
+const RECONCILE_PASS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// Inodes examined per pass (a stat each).
+const RECONCILE_SCAN_PER_PASS: usize = 5_000;
+/// Thumbnails actually generated per pass, so a large backlog drains over
+/// several passes instead of monopolising the media slots in one go.
+const RECONCILE_GENERATE_PER_PASS: usize = 200;
+
+/// Catches files whose thumbnail was never produced.
+///
+/// The endpoint used to generate on the first request, which hid every gap —
+/// and turned each client retry into another decode
+/// (docs/problem/media-job-queue-2026-09-16.md). Now that it only serves what
+/// exists, the event-driven path needs the same safety net the RAG index has
+/// (`rag_reconcile_worker`): the bus is a lossy broadcast, and a bulk import
+/// can outrun a subscriber. Photos recover through the startup
+/// `run_photo_index_scan`; every other file type recovers here.
+pub async fn start_thumbnail_reconcile_worker(
+    metadata: Arc<dyn MetadataStore + Send + Sync>,
+    storage: Storage,
+    event_tx: broadcast::Sender<FsEvent>,
+) {
+    tracing::info!(
+        first_pass_secs = RECONCILE_FIRST_PASS_DELAY.as_secs(),
+        interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),
+        "thumbnail reconcile worker started"
+    );
+    tokio::time::sleep(RECONCILE_FIRST_PASS_DELAY).await;
+    let mut cursor = 0u64;
+    loop {
+        let generated = reconcile_pass(&metadata, &storage, &event_tx, &mut cursor).await;
+        if generated > 0 {
+            tracing::info!(generated, "thumbnail reconcile pass generated backfills");
+        }
+        tokio::time::sleep(RECONCILE_PASS_INTERVAL).await;
+    }
+}
+
+/// One pass over up to [`RECONCILE_SCAN_PER_PASS`] inodes from `cursor`.
+/// Wraps back to the start once the walk runs out, so the whole tree is
+/// revisited over time.
+async fn reconcile_pass(
+    metadata: &Arc<dyn MetadataStore + Send + Sync>,
+    storage: &Storage,
+    event_tx: &broadcast::Sender<FsEvent>,
+    cursor: &mut u64,
+) -> usize {
+    let mut scanned = 0usize;
+    let mut generated = 0usize;
+
+    while scanned < RECONCILE_SCAN_PER_PASS && generated < RECONCILE_GENERATE_PER_PASS {
+        let page = match metadata.list_file_inos_after(*cursor, 500) {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::error!(%error, "thumbnail reconcile could not list inodes");
+                return generated;
+            }
+        };
+        if page.is_empty() {
+            *cursor = 0;
+            break;
+        }
+        for ino in page {
+            *cursor = ino;
+            scanned += 1;
+            if !needs_thumbnail(metadata.as_ref(), storage, ino) {
+                continue;
+            }
+            // Backfill is catch-up work: it queues below previews and below
+            // the indexers, so a large sweep never delays a fresh upload.
+            if let Err(error) = generate_for_inode(
+                metadata.clone(),
+                storage.clone(),
+                event_tx,
+                ino,
+                MediaJobClass::Index,
+            )
+            .await
+            {
+                tracing::warn!(ino, %error, "thumbnail reconcile failed for an inode");
+                continue;
+            }
+            generated += 1;
+            if generated >= RECONCILE_GENERATE_PER_PASS {
+                break;
+            }
+        }
+    }
+    generated
+}
+
+/// Whether this inode is a thumbnail-able file with nothing cached yet.
+fn needs_thumbnail(
+    metadata: &(dyn MetadataStore + Send + Sync),
+    storage: &Storage,
+    ino: u64,
+) -> bool {
+    let Ok(Some(inode)) = metadata.get_inode(ino) else {
+        return false;
+    };
+    if inode.kind != FileKind::File {
+        return false;
+    }
+    let Some(uuid) = inode.file_uuid.as_deref() else {
+        return false;
+    };
+    if uuid.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
+    if ext == "zip" || !crate::api::files::is_thumbnail_supported_ext(&ext) {
+        return false;
+    }
+    let paths = storage.get_thumbnail_paths(uuid);
+    !paths.is_empty() && !paths.iter().any(|path| path.exists())
 }
