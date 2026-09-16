@@ -204,6 +204,69 @@ pub async fn upload_file(
 }
 
 #[derive(serde::Deserialize)]
+pub struct CreateUploadDirsRequest {
+    pub parent_id: u64,
+    pub paths: Vec<String>,
+}
+
+/// Creates the directories a folder upload cannot carry on its own.
+///
+/// An uploaded file builds its own parent chain out of the `path` field, so
+/// every directory holding a file appears as a side effect of that file. A
+/// directory with nothing underneath has no file to ride along with, and used
+/// to vanish from the upload entirely -- the client sends those paths here.
+///
+/// `mkdir -p` semantics: each component is created if missing and reused if
+/// present, so re-uploading a folder merges instead of conflicting, exactly
+/// like the implicit chain built for files.
+pub async fn create_upload_dirs(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<super::ApiState>>,
+    Json(payload): Json<CreateUploadDirsRequest>,
+) -> impl IntoResponse {
+    let uid = extract_uid(&headers);
+    let user_default_gid = resolve_user_default_gid(uid);
+
+    if let Err((status, message)) = load_writable_parent(&state, payload.parent_id, uid) {
+        return (status, message).into_response();
+    }
+
+    let mut created: Vec<Inode> = Vec::new();
+    let mut reported: std::collections::HashSet<u64> = std::collections::HashSet::new();
+
+    for path in &payload.paths {
+        let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.is_empty() {
+            continue;
+        }
+
+        let mut current = payload.parent_id;
+        let mut top: Option<u64> = None;
+        for name in parts {
+            current = match create_dir_if_not_exists(&state, current, name, uid, user_default_gid)
+                .await
+            {
+                Ok(ino) => ino,
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+            };
+            top.get_or_insert(current);
+        }
+
+        // Only the directory sitting directly under the upload target is
+        // reported back: that is the one the explorer listing has to show.
+        if let Some(top) = top {
+            if reported.insert(top) {
+                if let Ok(Some(inode)) = state.metadata.get_inode(top) {
+                    created.push((*inode).clone());
+                }
+            }
+        }
+    }
+
+    (StatusCode::CREATED, Json(created)).into_response()
+}
+
+#[derive(serde::Deserialize)]
 pub struct UploadInitRequest {
     pub filename: String,
     pub parent_id: u64,

@@ -24,6 +24,16 @@ export interface FileWithOrWithoutPath {
 export interface FileUploadContextType {
     jobs: UploadJob[];
     handleUpload: (files: FileList | File[] | FileWithOrWithoutPath[], targetIno: number, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => Promise<void>;
+    /**
+     * Creates directory paths (`mkdir -p`) under `targetIno`.
+     *
+     * Folder uploads only carry directories that hold a file, because the
+     * chain is built from each file's relative path. Empty directories have no
+     * file to ride along with, so the explorer collects them separately and
+     * sends the paths here. Resolves to the directories created directly under
+     * `targetIno`, so the caller can reveal them.
+     */
+    createDirectories: (paths: string[], targetIno: number) => Promise<Inode[]>;
     handleDelete: (items: any[], onComplete?: () => void) => Promise<void>;
     cancelJob: (id: string) => void;
     cancelAllJobs: () => void;

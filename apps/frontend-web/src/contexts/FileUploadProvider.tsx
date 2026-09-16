@@ -112,6 +112,36 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         return finishRes.data;
     }, [updateJob]);
 
+    const createDirectories = useCallback(async (paths: string[], targetIno: number): Promise<Inode[]> => {
+        const cleaned = Array.from(new Set(
+            paths.map(path => path.replace(/^\/+|\/+$/g, '')).filter(Boolean)
+        ));
+        if (cleaned.length === 0) return [];
+
+        // One request for the whole batch, but a job so a failure is visible in
+        // the transfer panel like every other upload.
+        const jobId = uuidv4();
+        setJobs(prev => [...prev, {
+            id: jobId,
+            name: cleaned.length === 1 ? cleaned[0] : `${cleaned[0]} (+${cleaned.length - 1})`,
+            progress: 0,
+            status: 'pending' as const,
+            type: 'upload' as const,
+        }]);
+
+        try {
+            const response = await apiClient.post<Inode[]>(api.fs('fs/upload/dirs'), {
+                parent_id: targetIno,
+                paths: cleaned,
+            });
+            updateJob(jobId, { status: 'completed', progress: 100 });
+            return response.data;
+        } catch (err: any) {
+            updateJob(jobId, { status: 'error', error: err.message });
+            return [];
+        }
+    }, [updateJob]);
+
     const handleUpload = useCallback(async (files: FileList | File[] | FileWithOrWithoutPath[], targetIno: number, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => {
         const fileArray: { file: File, path?: string }[] = Array.from(files as any).map((f: any) => {
             if (f instanceof File) return { file: f };
@@ -233,7 +263,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     }, [updateJob]);
 
     return (
-        <FileUploadContext.Provider value={{ jobs, handleUpload, handleDelete, cancelJob, cancelAllJobs, clearCompleted, conflictInfo, setConflictInfo }}>
+        <FileUploadContext.Provider value={{ jobs, handleUpload, createDirectories, handleDelete, cancelJob, cancelAllJobs, clearCompleted, conflictInfo, setConflictInfo }}>
             {children}
         </FileUploadContext.Provider>
     );

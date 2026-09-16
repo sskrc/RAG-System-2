@@ -301,19 +301,28 @@ interface FileSystemHandleLike {
     values: () => AsyncIterable<FileSystemHandleLike>;
 }
 
+// A directory that holds a file is created as a side effect of uploading that
+// file, since the server builds the parent chain out of the file's relative
+// path. A directory with nothing under it has no such file, so the empty ones
+// are collected separately and created explicitly (mkdir -p, so recording the
+// empty leaf is enough to bring its ancestors along).
 const scanDirectoryHandle = async (
     dir: FileSystemHandleLike,
     path: string,
-    out: { file: File; path?: string }[]
+    out: { file: File; path?: string }[],
+    emptyDirs: string[]
 ) => {
+    let isEmpty = true;
     for await (const child of dir.values()) {
+        isEmpty = false;
         if (child.kind === 'file') {
             const file = await child.getFile().catch(() => null);
             if (file) out.push({ file, path: path + file.name });
         } else {
-            await scanDirectoryHandle(child, `${path}${child.name}/`, out);
+            await scanDirectoryHandle(child, `${path}${child.name}/`, out, emptyDirs);
         }
     }
+    if (isEmpty) emptyDirs.push(path.replace(/\/$/, ''));
 };
 
 // Collects uploadable entries from a paste. Directories only come through
@@ -336,10 +345,11 @@ const collectClipboardUploads = (clipboardData: DataTransfer | null) => {
 
     return (async () => {
         const uploads: { file: File; path?: string }[] = [];
+        const emptyDirs: string[] = [];
         for (const { file, handlePromise } of captured) {
             const handle = handlePromise ? await handlePromise : null;
             if (handle?.kind === 'directory') {
-                await scanDirectoryHandle(handle, `${handle.name}/`, uploads);
+                await scanDirectoryHandle(handle, `${handle.name}/`, uploads, emptyDirs);
             } else if (file) {
                 uploads.push({ file });
             } else if (handle?.kind === 'file') {
@@ -347,7 +357,7 @@ const collectClipboardUploads = (clipboardData: DataTransfer | null) => {
                 if (handleFile) uploads.push({ file: handleFile });
             }
         }
-        return uploads;
+        return { uploads, emptyDirs };
     })();
 };
 
@@ -776,6 +786,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const {
         handleUpload,
+        createDirectories,
         conflictInfo: uploadConflict,
         setConflictInfo: setUploadConflict
     } = useFileUploadGlobal();
@@ -1044,25 +1055,77 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [markRecentlyUploadedIno, upsertVisibleInode]);
 
     const uploadFilesAndReveal = React.useCallback(async (
-        filesToUpload: FileList | File[] | FileWithOrWithoutPath[]
+        filesToUpload: FileList | File[] | FileWithOrWithoutPath[],
+        emptyDirPaths: string[] = []
     ) => {
-        if (filesToUpload.length === 0) return;
+        if (filesToUpload.length === 0 && emptyDirPaths.length === 0) return;
 
         const targetIno = currentIno;
         const uploadedFiles: Inode[] = [];
 
-        await handleUpload(filesToUpload, targetIno, undefined, (_jobId, uploadedFile) => {
-            if (!uploadedFile) return;
-            uploadedFiles.push(uploadedFile);
-            handleUploadedFileComplete(_jobId, uploadedFile);
-        });
+        // Empty directories carry no file to build their path, so they are
+        // created up front; the files then reuse those directories.
+        if (emptyDirPaths.length > 0) {
+            const createdDirs = await createDirectories(emptyDirPaths, targetIno);
+            createdDirs.forEach(dir => {
+                uploadedFiles.push(dir);
+                markRecentlyUploadedIno(dir.id);
+                upsertVisibleInode(dir);
+            });
+        }
+
+        if (filesToUpload.length > 0) {
+            await handleUpload(filesToUpload, targetIno, undefined, (_jobId, uploadedFile) => {
+                if (!uploadedFile) return;
+                uploadedFiles.push(uploadedFile);
+                handleUploadedFileComplete(_jobId, uploadedFile);
+            });
+        }
 
         if (currentInoRef.current !== targetIno) {
             return;
         }
 
         selectUploadedFiles(uploadedFiles);
-    }, [currentIno, handleUpload, handleUploadedFileComplete, selectUploadedFiles]);
+    }, [createDirectories, currentIno, handleUpload, handleUploadedFileComplete, markRecentlyUploadedIno, selectUploadedFiles, upsertVisibleInode]);
+
+    // The folder <input webkitdirectory> only ever reports files, so empty
+    // directories inside the picked folder -- or a picked folder that is itself
+    // empty -- never reach us. showDirectoryPicker() hands over real directory
+    // handles, which do list them. It wants Chromium and a secure context, so
+    // the input stays as the fallback.
+    const handleFolderUpload = React.useCallback(async () => {
+        const openFolderInput = () => {
+            const input = folderInputRef.current;
+            if (!input) return;
+            input.value = '';
+            input.click();
+        };
+
+        const picker = (window as Window & {
+            showDirectoryPicker?: (options?: { mode?: 'read' | 'readwrite' }) => Promise<FileSystemHandleLike>;
+        }).showDirectoryPicker;
+
+        if (typeof picker !== 'function') {
+            openFolderInput();
+            return;
+        }
+
+        let handle: FileSystemHandleLike;
+        try {
+            handle = await picker.call(window, { mode: 'read' });
+        } catch (err) {
+            // AbortError is the user dismissing the picker; anything else means
+            // the API refused, and the input can still do most of the job.
+            if ((err as DOMException | undefined)?.name !== 'AbortError') openFolderInput();
+            return;
+        }
+
+        const uploads: FileWithOrWithoutPath[] = [];
+        const emptyDirs: string[] = [];
+        await scanDirectoryHandle(handle, `${handle.name}/`, uploads, emptyDirs);
+        await uploadFilesAndReveal(uploads, emptyDirs);
+    }, [uploadFilesAndReveal]);
 
     // Real-time updates watcher
     useFsWatcher(currentIno, handleFsEvents, isPageVisible);
@@ -1778,6 +1841,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         if (!items) return;
 
         const filesToUpload: { file: File, path?: string }[] = [];
+        // Directories with no entries at all: nothing uploads on their behalf,
+        // so they are created explicitly (see scanDirectoryHandle).
+        const emptyDirs: string[] = [];
 
         const scanEntries = async (entry: any, path = "") => {
             if (entry.isFile) {
@@ -1799,6 +1865,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     };
                     read();
                 });
+                if (entries.length === 0) {
+                    emptyDirs.push(path + entry.name);
+                    return;
+                }
                 for (const childEntry of entries) {
                     await scanEntries(childEntry, path + entry.name + "/");
                 }
@@ -1817,8 +1887,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             await scanEntries(entry);
         }
 
-        if (filesToUpload.length > 0) {
-            void uploadFilesAndReveal(filesToUpload);
+        if (filesToUpload.length > 0 || emptyDirs.length > 0) {
+            void uploadFilesAndReveal(filesToUpload, emptyDirs);
         }
     };
 
@@ -1947,9 +2017,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const handleClipboardPaste = React.useCallback((clipboardData: DataTransfer | null) => {
         const uploadsPromise = collectClipboardUploads(clipboardData);
         if (uploadsPromise) {
-            void uploadsPromise.then(async (uploads) => {
-                if (uploads.length > 0) {
-                    await uploadFilesAndReveal(uploads);
+            void uploadsPromise.then(async ({ uploads, emptyDirs }) => {
+                if (uploads.length > 0 || emptyDirs.length > 0) {
+                    await uploadFilesAndReveal(uploads, emptyDirs);
                 } else {
                     // Nothing extractable (e.g. a folder pasted in a browser
                     // without getAsFileSystemHandle) — fall back to the in-app
@@ -2357,6 +2427,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                 onViewModeChange={setViewMode}
                 fileInputRef={fileInputRef}
                 folderInputRef={folderInputRef}
+                onUploadFolder={handleFolderUpload}
                 onUpload={(e) => {
                 const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
                 if (files.length > 0) {

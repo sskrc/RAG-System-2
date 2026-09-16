@@ -565,6 +565,10 @@ pub async fn start_api_server(
             post(files::create_directory),
         )
         .route("/api/v1/internal/fs/upload", post(upload::upload_file))
+        .route(
+            "/api/v1/internal/fs/upload/dirs",
+            post(upload::create_upload_dirs),
+        )
         // New routes
         .route("/api/v1/internal/fs/upload/init", post(upload::upload_init))
         .route(

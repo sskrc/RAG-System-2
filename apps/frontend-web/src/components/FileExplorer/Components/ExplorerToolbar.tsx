@@ -22,6 +22,12 @@ interface ExplorerToolbarProps {
     fileInputRef?: React.RefObject<HTMLInputElement | null>;
     folderInputRef?: React.RefObject<HTMLInputElement | null>;
     onUpload?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    /**
+     * Picks a folder to upload. Given, it replaces the `webkitdirectory` input
+     * for the folder entry (the input cannot see empty directories); the
+     * handler falls back to that input itself where the picker is unavailable.
+     */
+    onUploadFolder?: () => void | Promise<void>;
     toolbarActions?: React.ReactNode;
     isMobile: boolean;
 }
@@ -33,7 +39,7 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
         onDropToFolder, touchDropTargetIno,
         onCreateFile, onCreateFolder,
         search, onSearchChange, searchInputRef,
-        viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload,
+        viewMode, onViewModeChange, fileInputRef, folderInputRef, onUpload, onUploadFolder,
         toolbarActions,
         isMobile
     } = props;
@@ -263,7 +269,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                                 <button
                                                     type="button"
                                                     onClick={() => {
-                                                        openFilePicker(folderInputRef);
+                                                        if (onUploadFolder) void onUploadFolder();
+                                                        else openFilePicker(folderInputRef);
                                                         setUploadMenuOpen(false);
                                                     }}
                                                     className="menu-item-hover"
@@ -421,7 +428,8 @@ const ExplorerToolbar: React.FC<ExplorerToolbarProps> = (props) => {
                                         <button
                                             type="button"
                                             onClick={() => {
-                                                openFilePicker(folderInputRef);
+                                                if (onUploadFolder) void onUploadFolder();
+                                                else openFilePicker(folderInputRef);
                                                 setUploadMenuOpen(false);
                                             }}
                                             className="menu-item-hover"
