@@ -1387,7 +1387,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                     textAlign: 'center',
                                                     padding: 'var(--space-3)',
                                                     // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
-                                                    outline: 'none'
+                                                    outline: 'none',
                                                 }}
                                             />
                                         </div>
@@ -1533,7 +1533,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             textAlign: 'center',
                                             padding: 'var(--space-3)',
                                             // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
-                                            outline: 'none'
+                                            outline: 'none',
                                         }}
                                     />
                                 </div>
@@ -1871,8 +1871,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     onDoubleClick={() => setPartials(1)}
                                     style={{
                                         width: 40, height: 2, background: 'var(--surface-active)',
-                                        // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
-                                        appearance: 'none', cursor: 'pointer', outline: 'none'
+                                        appearance: 'none', cursor: 'pointer'
                                     }}
                                     title={t('preview.audio.partialsValue', { count: partials })}
                                 />

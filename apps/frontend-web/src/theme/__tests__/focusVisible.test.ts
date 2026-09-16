@@ -99,17 +99,20 @@ describe('focus visibility', () => {
 
     it('keeps the list of justified exceptions deliberate', () => {
         // Adding a file here is a decision. Everything on this list is either a
-        // container focusable only for key handling, a field that is focused
-        // the whole time it exists, or a range input.
+        // container focusable only for key handling, or a field that is focused
+        // the whole time it exists.
+        //
+        // Range inputs used to be the third category. They are not any more:
+        // index.css rings the THUMB through the vendor pseudo-elements, so the
+        // three sliders that suppressed focus outright (MMD's seek bar, the
+        // MIDI player's, the vertical reset slider) no longer have to.
         const files = [...new Set(suppressions.map((s) => s.file))].sort();
         expect(files).toEqual([
             'components/FileExplorer/Components/FileList.tsx',
             'components/FileExplorer/FileExplorer.tsx',
             'components/FileExplorer/Viewers/Audio/AudioAnalysisPlayer.tsx',
             'components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx',
-            'components/FileExplorer/Viewers/Audio/VerticalResetSlider.tsx',
             'components/FileExplorer/Viewers/Code/EditorLanguagePicker.tsx',
-            'components/FileExplorer/Viewers/Specialized/MMDPreview.tsx',
             'components/FileExplorer/Viewers/Video/VideoPlayer.tsx',
             'components/Photos/PeopleWorkspace.tsx',
             'pages/SharedView.tsx',

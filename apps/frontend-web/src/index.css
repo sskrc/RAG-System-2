@@ -754,6 +754,33 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+/**
+ * Range inputs are the one control the rule above cannot serve.
+ *
+ * A ring around the whole control outlines a 4px-tall track the width of the
+ * viewer, which reads as a border on the slider rather than as focus. The ring
+ * belongs on the thumb, and a thumb is only reachable through a vendor
+ * pseudo-element - which cannot share a selector list with another vendor's,
+ * because an engine that does not recognise one drops the entire rule. Hence
+ * the two near-identical blocks.
+ *
+ * Three sliders were suppressing focus outright for want of this (the
+ * `no-outline: range input` markers `focusVisible.test.ts` counts).
+ */
+input[type='range']:focus-visible {
+  outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+input[type='range']:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
 .glass {
   background: var(--surface-color);
   backdrop-filter: var(--glass-blur);
@@ -3363,7 +3390,10 @@ textarea::-webkit-scrollbar-thumb:hover {
   width: 18px;
   left: 2px;
   bottom: 2px;
-  background-color: white;
+  /* The knob rides a filled track when the switch is on, so it is the label
+     colour of a solid fill rather than a surface. `white` here was the last
+     raw colour left in the component layer. */
+  background-color: var(--on-solid);
   transition: var(--duration-slow);
 }
 

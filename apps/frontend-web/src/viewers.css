@@ -886,3 +886,22 @@
 .vw-media-menu-row.is-selected {
   background: var(--on-media-track);
 }
+
+/**
+ * A seek bar drawn on the stage or on a media scrim.
+ *
+ * `--accent-primary` is the app's focus colour and inverts to a dark indigo in
+ * the light theme, which on a near-black scrim is a ring nobody can see. Same
+ * reason `.vw-media-btn.is-active` takes `--on-media-accent`. Split by vendor
+ * for the reason index.css gives: an engine that does not know one
+ * pseudo-element discards the whole rule.
+ */
+.vw-stage input[type='range']:focus-visible::-webkit-slider-thumb,
+.vw-media-scrim input[type='range']:focus-visible::-webkit-slider-thumb {
+  outline-color: var(--on-media-accent);
+}
+
+.vw-stage input[type='range']:focus-visible::-moz-range-thumb,
+.vw-media-scrim input[type='range']:focus-visible::-moz-range-thumb {
+  outline-color: var(--on-media-accent);
+}
