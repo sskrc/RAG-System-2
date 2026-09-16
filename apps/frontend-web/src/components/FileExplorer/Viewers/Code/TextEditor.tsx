@@ -35,6 +35,7 @@ import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
+import { below } from '../../../../theme/breakpoints';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
 
@@ -570,7 +571,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         const pointerId = event.pointerId;
         const updateRatio = (clientX: number, clientY: number) => {
             const rect = container.getBoundingClientRect();
-            const isStacked = window.matchMedia('(max-width: 900px)').matches;
+            const isStacked = window.matchMedia(below('WIDE')).matches;
             const rawRatio = isStacked
                 ? ((clientY - rect.top) / rect.height) * 100
                 : ((clientX - rect.left) / rect.width) * 100;

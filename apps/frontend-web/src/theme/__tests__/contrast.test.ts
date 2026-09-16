@@ -114,20 +114,19 @@ const PAIRS: { fg: string; bg: string; min: number }[] = [
     // first — this is where `color: white` on `--surface-hover` went wrong.
     { fg: '--text-primary', bg: '--surface-hover', min: 4.5 },
     { fg: '--text-primary', bg: '--surface-active', min: 4.5 },
-    // Labels on filled buttons.
-    // 4:1 rather than 4.5: dark `--accent-solid` (#6366f1) measures 4.19
-    // against white. Darkening it would change every primary button for the
-    // users who have only ever seen the dark theme, which the light-theme
-    // work deliberately avoided — so this records the shortfall instead of
-    // hiding it. Raising the bar is a palette decision, not a test change.
-    { fg: '--on-solid', bg: '--accent-solid', min: 4 },
-    { fg: '--on-solid', bg: '--danger-solid', min: 3.5 },
-    { fg: '--on-solid', bg: '--info-solid', min: 3 },
-    { fg: '--on-solid', bg: '--warning-solid', min: 3 },
-    { fg: '--on-solid', bg: '--success-solid', min: 2.5 },
+    // Labels on filled buttons. Every one of these is now AA (4.5:1); the bar
+    // was 4 / 3.5 / 3 / 3 / 2.5 while the dark theme still used the Tailwind
+    // 500 shades, which are the *light* theme's choice and measured as low as
+    // 2.54 with a white label. The palette moved on 2026-09-16 instead of the
+    // thresholds staying where the colours happened to land.
+    { fg: '--on-solid', bg: '--accent-solid', min: 4.5 },
+    { fg: '--on-solid', bg: '--danger-solid', min: 4.5 },
+    { fg: '--on-solid', bg: '--info-solid', min: 4.5 },
+    { fg: '--on-solid', bg: '--warning-solid', min: 4.5 },
+    { fg: '--on-solid', bg: '--success-solid', min: 4.5 },
     // ...and their hover states, added with the hover utilities.
-    { fg: '--on-solid', bg: '--danger-solid-hover', min: 3.5 },
-    { fg: '--on-solid', bg: '--warning-solid-hover', min: 3 },
+    { fg: '--on-solid', bg: '--danger-solid-hover', min: 4.5 },
+    { fg: '--on-solid', bg: '--warning-solid-hover', min: 4.5 },
     // Tinted accent chips.
     { fg: '--text-on-accent', bg: '--accent-primary', min: 2 },
 ];
@@ -146,6 +145,17 @@ describe.each([
             Number(ratio.toFixed(2)),
             `${fg} on ${bg} in ${themeName}`
         ).toBeGreaterThanOrEqual(min);
+    });
+
+    it('keeps every filled control visible against the page', () => {
+        // WCAG 1.4.11: a control is a non-text element and needs 3:1 against
+        // its surroundings. Darkening the fills for the label's sake is what
+        // makes this worth asserting -- push one further and the button stops
+        // reading as a button.
+        for (const fill of ['--accent-solid', '--danger-solid', '--warning-solid', '--success-solid', '--info-solid']) {
+            const ratio = contrast(resolve(tokens, fill), page);
+            expect(Number(ratio.toFixed(2)), `${fill} on the page in ${themeName}`).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it('defines a distinct hover state for every solid fill that hovers', () => {

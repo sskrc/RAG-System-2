@@ -465,6 +465,8 @@ const renderChapterHtml = async (
         a {
             color: #2563eb;
         }
+        /* off-scale: the book's own reading layout inside the sandboxed frame,
+           not the app chrome; it has no relation to the app's breakpoints. */
         @media (max-width: 720px) {
             body {
                 padding: 24px 20px 48px;

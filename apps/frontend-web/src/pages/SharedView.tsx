@@ -12,6 +12,7 @@ import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmM
 import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import type { Inode } from '../types';
+import { BREAKPOINT } from '../theme/breakpoints';
 
 const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
 const PhotoExplorer = React.lazy(() => import('../components/Photos/PhotoExplorer'));
@@ -161,7 +162,7 @@ const SharedView: React.FC = () => {
     const directoryUuidByPathRef = useRef<Map<string, string>>(new Map());
     const [activePage, setActivePage] = useState(0);
     const dragUploadDepthRef = useRef(0);
-    const isMobile = useIsMobile(900);
+    const isMobile = useIsMobile(BREAKPOINT.COMPACT);
 
     useEffect(() => {
         document.documentElement.lang = i18n.language || 'en';

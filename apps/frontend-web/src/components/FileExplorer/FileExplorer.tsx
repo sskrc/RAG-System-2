@@ -73,6 +73,7 @@ import {
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { useEventCallback } from '../../hooks/useEventCallback';
+import { BREAKPOINT } from '../../theme/breakpoints';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
 const AclEditor = React.lazy(() => import('./Modals/AclEditor'));
@@ -380,7 +381,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const [saveLoading, setSaveLoading] = useState(false);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
     const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-    const isMobile = useIsMobile(1024);
+    const isMobile = useIsMobile(BREAKPOINT.WIDE);
     // downloadLoading managed by useFileOperations
     const [midiOptionsOpen, setMidiOptionsOpen] = useState(false);
     const [splitLoading, setSplitLoading] = useState(false);

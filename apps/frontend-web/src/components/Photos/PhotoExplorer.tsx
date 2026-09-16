@@ -46,6 +46,7 @@ import {
 
 import type { PhotoAssetDetail, PhotoPerson, SimilarityGroup, FaceCluster } from './photoTypes';
 import { visiblePhotoPersonName } from './photoTypes';
+import { BREAKPOINT } from '../../theme/breakpoints';
 
 type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
 
@@ -120,7 +121,7 @@ interface PhotoExplorerProps {
 const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = api.fs('photos'), shareToken }) => {
   const { t, i18n } = useTranslation();
   const isMobile = useIsMobile();
-  const selectionToolbarAlignRight = !useIsMobile(1024);
+  const selectionToolbarAlignRight = !useIsMobile(BREAKPOINT.WIDE);
   const apiBasePath = apiBase.replace(/\/$/, '');
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;

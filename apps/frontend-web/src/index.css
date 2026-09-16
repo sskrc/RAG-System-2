@@ -238,19 +238,27 @@
   /* Solid fills. Kept dark enough for white text in BOTH themes, because a
      filled button cannot borrow the page background the way tinted status
      text can. --on-solid is the label color that goes on any of them. */
-  --accent-solid: #6366f1;
-  --danger-solid: #ef4444;
-  --warning-solid: #d97706;
-  --success-solid: #10b981;
-  --info-solid: #3b82f6;
+  /* Darkened 2026-09-16 so white labels reach WCAG AA (4.5:1). These were the
+     Tailwind 500 shades, which are the *light* theme's choice: dark measured
+     4.47 / 3.76 / 3.19 / 2.54 / 3.68 against `--on-solid`, and the light theme
+     already used the 600-700 shades and passed. Each new value also keeps
+     4.3:1 or better against `--bg-color`, so the fill still reads as a button
+     rather than sinking into the page. */
+  --accent-solid: #6164ec;
+  --danger-solid: #d53d3d;
+  --warning-solid: #b06005;
+  --success-solid: #0c855d;
+  --info-solid: #3472d8;
   --on-solid: #ffffff;
   /* Hover states for the solid fills. Without these, the tokenization pass
      left several buttons setting the same color on enter and leave, i.e. with
      no hover feedback at all. The accent button is not here on purpose: it
      hovers with filter: brightness() off --accent-primary, so a paired
      --accent-solid-hover would only look like it was wired up. */
-  --danger-solid-hover: #dc2626;
-  --warning-solid-hover: #b45309;
+  /* One clear step darker than the fill above (1.37:1 between the two), so the
+     hover is still visible now that the resting colours have moved down. */
+  --danger-solid-hover: #af3232;
+  --warning-solid-hover: #904f04;
 
   /* No offset: a soft halo under a floating surface (a viewer overlay, a
      lifted sheet) rather than a cast shadow. 40 sites wrote their own. */
@@ -497,6 +505,61 @@ body {
  * `outline` rather than a background, so it composes with the class rules
  * instead of fighting them, and works regardless of what the element inlines.
  */
+/**
+ * Pointer feedback, for every control rather than only the ones that carry a
+ * class from the shared vocabulary.
+ *
+ * 228 of the 412 `<button>`s carried none of the `ui-*` classes and therefore
+ * did not react to the pointer at all (measured 2026-09-15).
+ *
+ * The tint is an INSET SHADOW, not a background: a background would be
+ * overridden by the inline `background` these buttons almost always set, and
+ * an inline value beats any rule. An inset shadow composites over whatever
+ * that background is, follows the border radius, and paints under the label.
+ *
+ * Specificity is deliberate. `button:hover` is (0,1,1), so every
+ * `.ui-something:hover` — (0,2,0) — still wins and keeps its designed state.
+ * Adding `:not(:disabled)` here would raise this to (0,2,1) and silently
+ * outrank all of them, which is why disabled is handled as its own rule
+ * below instead.
+ *
+ * The `:where()` list is every class that already restyles itself on hover.
+ * Without it the tint stacked on top of the designed state -- a `.ui-icon-button`
+ * got its own background change AND this, and `.ui-danger-solid` lightened by
+ * 0.06 white in the middle of darkening. `:where()` has zero specificity, so
+ * excluding 40 class names does not raise this rule above any of them.
+ * `hoverFeedback.test.ts` regenerates the list from the stylesheet and fails if
+ * the two disagree.
+ *
+ * `@media (hover: hover)` keeps it off touch screens, where `:hover` sticks
+ * after a tap. NOTE for anyone verifying in headless Chrome: it reports
+ * `hover: none` by default, so this whole block is invisible unless you launch
+ * with `--blink-settings=primaryHoverType=2,availableHoverTypes=2`.
+ */
+@media (hover: hover) {
+  button:not(:where(
+    .btn, .file-context-menu-item, .file-context-menu-item-danger, .file-list-row,
+    .full-preview-nav, .growi-md-code-copy, .is-inert, .job-monitor-btn-cancel,
+    .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
+    .menu-item-hover, .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
+    .sidebar-media-play-btn, .text-editor-split-resizer, .ui-brighten-hover,
+    .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-dark-hover-soft,
+    .ui-dark-menu-row, .ui-dark-row, .ui-icon-button, .ui-icon-button--danger,
+    .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
+    .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
+    .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
+    .ui-selectable-row, .ui-warning-solid
+  )):hover,
+  summary:hover {
+    box-shadow: inset 0 0 0 999px var(--surface-hover);
+  }
+
+  button:disabled:hover,
+  [aria-disabled='true']:hover {
+    box-shadow: none;
+  }
+}
+
 button:focus-visible,
 summary:focus-visible,
 a[href]:focus-visible,
@@ -831,7 +894,7 @@ textarea:focus-visible,
   overflow: hidden;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .text-editor-layout-toolbar {
     align-items: flex-start;
     height: 80px;

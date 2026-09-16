@@ -38,6 +38,7 @@ import {
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { api, apiFetch } from '../../lib/api';
+import { below } from '../../theme/breakpoints';
 
 interface PreviewRichStream {
     codec_type?: string;
@@ -73,7 +74,7 @@ type PhotoDetailLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
 
-const SWIPE_NAV_MEDIA_QUERY = '(max-width: 768px)';
+const SWIPE_NAV_MEDIA_QUERY = below('COMPACT');
 const SWIPE_IGNORED_SELECTOR = [
     'input',
     'textarea',
