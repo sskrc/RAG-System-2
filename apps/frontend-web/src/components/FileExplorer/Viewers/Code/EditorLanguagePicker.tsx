@@ -108,7 +108,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                     maxWidth: '520px',
                     display: 'flex',
                     flexDirection: 'column',
-                    background: '#1e1e2e',
+                    background: 'var(--viewer-canvas)',
                     borderRadius: 'var(--radius-3)',
                     border: '1px solid rgba(255, 255, 255, 0.12)',
                     boxShadow: 'var(--shadow-lg)',
@@ -126,7 +126,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
                             padding: 'var(--space-5)',
                             background: 'transparent',
                             border: 'none',
-                            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+                            borderBottom: '1px solid var(--border-color)',
                             color: '#f3f4f6',
                             fontSize: 'var(--text-3)',
                             // no-outline: autoFocus filter inside an open menu; the menu itself is the focus context

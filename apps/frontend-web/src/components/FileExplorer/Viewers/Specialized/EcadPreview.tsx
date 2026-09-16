@@ -1095,7 +1095,7 @@ const thStyle: React.CSSProperties = {
     textAlign: 'left', padding: 'var(--space-2) var(--space-4)', position: 'sticky', top: 0,
     background: 'rgba(0,0,0,0.6)', color: TEXT_DIM, fontWeight: 'var(--weight-semibold)', whiteSpace: 'nowrap',
 };
-const tdStyle: React.CSSProperties = { padding: 'var(--space-2) var(--space-4)', borderTop: '1px solid rgba(255,255,255,0.06)', verticalAlign: 'top' };
+const tdStyle: React.CSSProperties = { padding: 'var(--space-2) var(--space-4)', borderTop: '1px solid var(--surface-hover)', verticalAlign: 'top' };
 
 const NetlistTables: React.FC<{ doc: NetlistDoc; tab: 'nets' | 'comps'; t: TFn }> = ({ doc, tab, t }) => {
     if (tab === 'comps') {

@@ -280,7 +280,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 padding: 'var(--space-2)',
                 display: 'flex',
                 gap: 'var(--space-2)',
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid var(--border-color)',
                 zIndex: 10
             }}>
                 <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }} title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
@@ -323,7 +323,7 @@ export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) 
                 padding: 'var(--space-4) var(--space-5)',
                 color: '#fff',
                 fontSize: 'var(--text-2)',
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid var(--border-color)',
                 pointerEvents: 'none'
             }}>
                 {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)

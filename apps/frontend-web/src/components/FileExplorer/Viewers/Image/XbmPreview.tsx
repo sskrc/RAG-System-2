@@ -223,7 +223,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                     borderRadius: 'var(--radius-3)',
                     background: 'rgba(0,0,0,0.6)',
                     backdropFilter: 'blur(8px)',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    border: '1px solid var(--border-color)',
                     zIndex: 10
                 }}>
                     <button onClick={() => handleZoomAction(1.2)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
@@ -252,7 +252,7 @@ export const XbmPreview: React.FC<XbmPreviewProps> = ({ fileUuid, shareToken }) 
                             setViewState({ zoom: scale, pan: { x: 0, y: 0 } });
                         }
                     }} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><Maximize2 size={18} /></button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
+                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--border-color)' }}>
                         {dimensions.width} x {dimensions.height}
                     </span>
                 </div>

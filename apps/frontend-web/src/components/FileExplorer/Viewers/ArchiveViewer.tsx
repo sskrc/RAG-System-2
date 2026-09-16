@@ -97,7 +97,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
     const breadcrumbs = currentPath.replace(/\/$/, '').split('/').filter(Boolean);
 
     return (
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: '#1e1e2e', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
+        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
             <div style={{ paddingBottom: 'var(--space-10)', maxWidth: '1000px', margin: '0 auto' }}>
                 <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)', color: '#fff' }}>
                     <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', margin: 0 }}>{t('preview.archive.title')}</h2>
@@ -139,7 +139,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     </div>
                 </div>
 
-                <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
                     {entries.length === 0 ? (
                         <div style={{ padding: 'var(--space-9)', textAlign: 'center', color: 'var(--text-muted)' }}>{t('preview.archive.emptyArchive')}</div>
                     ) : (
@@ -156,7 +156,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <tr
                                         className="ui-dark-hover-soft" 
                                         onClick={handleNavigateUp}
-                                        style={{ borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background var(--duration-base)' }}
+                                        style={{ borderTop: '1px solid var(--border-hairline)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background var(--duration-base)' }}
                                     >
                                         <td style={{ padding: 'var(--space-5) var(--space-6)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                             <CornerLeftUp size={16} />
@@ -179,7 +179,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                         className={`ui-dark-row${entry.is_dir ? '' : ' is-inert'}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
                                         style={{ 
-                                            borderTop: '1px solid rgba(255,255,255,0.05)', 
+                                            borderTop: '1px solid var(--border-hairline)', 
                                             color: entry.is_dir ? 'var(--accent-primary)' : '#d1d5db',
                                             cursor: entry.is_dir ? 'pointer' : 'default',
                                             '--row-hover': 'rgba(255,255,255,0.05)',

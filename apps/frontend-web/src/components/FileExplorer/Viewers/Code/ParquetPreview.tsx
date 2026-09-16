@@ -112,7 +112,7 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
     const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
+        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
             {!compact && (
                 <div style={{ height: '40px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: '0 var(--space-5)', borderBottom: '1px solid #333', background: '#252526', color: '#ccc', fontSize: 'var(--text-3)' }}>
                     <Table2 size={16} />

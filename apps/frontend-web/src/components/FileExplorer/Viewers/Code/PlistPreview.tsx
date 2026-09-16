@@ -276,7 +276,7 @@ const PlistPreview: React.FC<PlistPreviewProps> = ({ fileUuid, filename, shareTo
 
     return (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#252526' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#1e1e2e', color: '#fff' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: 'var(--viewer-canvas)', color: '#fff' }}>
                 <ListTree size={16} />
                 <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', flexShrink: 0 }}>

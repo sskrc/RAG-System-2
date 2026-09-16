@@ -929,7 +929,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             <div style={{
                 height: controlsBarHeight,
                 background: '#11111a',
-                borderTop: '1px solid rgba(255,255,255,0.05)',
+                borderTop: '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 padding: isSlimTransport ? '0 var(--space-5)' : '0 var(--space-8)',
@@ -944,7 +944,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         background: 'rgba(0, 0, 0, 0.25)',
                         borderRadius: 'var(--radius-1)',
                         flexShrink: 0,
-                        border: '1px solid rgba(255, 255, 255, 0.05)',
+                        border: '1px solid var(--border-hairline)',
                         display: isSlimTransport ? 'none' : 'block'
                     }}
                 />
@@ -1005,7 +1005,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                         title={showTranscript ? t('preview.transcriptHide', 'Hide transcript') : t('preview.transcriptShow', 'Show transcript')}
                         style={{
                             background: showTranscript ? 'rgba(255,255,255,0.1)' : 'transparent',
-                            border: '1px solid rgba(255,255,255,0.1)',
+                            border: '1px solid var(--border-color)',
                             borderRadius: 'var(--radius-1)',
                             padding: isSlimTransport ? 'var(--space-3)' : 'var(--space-4)',
                             cursor: 'pointer',
@@ -1052,7 +1052,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                             }}
                             style={{
                                 background: showEq ? 'rgba(255,255,255,0.1)' : 'transparent',
-                                border: '1px solid rgba(255,255,255,0.1)',
+                                border: '1px solid var(--border-color)',
                                 borderRadius: 'var(--radius-1)',
                                 padding: 'var(--space-4)',
                                 cursor: 'pointer',

@@ -51,7 +51,7 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
     }
 
     return (
-        <div style={{ height: '100%', overflow: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
             {(totalLines > MAX_ROWS || invalidLines > 0) && (
                 <div style={{ padding: 'var(--space-4) var(--space-5)', fontSize: 'var(--text-2)', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
                     {totalLines > MAX_ROWS && t('preview.jsonl.truncated', '先頭 {{max}} 行のみ表示 (全 {{total}} 行)', { max: MAX_ROWS, total: totalLines })}

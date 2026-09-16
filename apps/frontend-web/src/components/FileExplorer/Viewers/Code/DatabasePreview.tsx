@@ -60,7 +60,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
     if (loading) {
         return (
             <div className="status-pane status-pane--stacked">
-                <Loader2 className="animate-spin" size={32} style={{ color: '#60a5fa' }} />
+                <Loader2 className="animate-spin" size={32} style={{ color: 'var(--info)' }} />
                 <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', letterSpacing: '0.02em' }}>{t('preview.database.reading')}</span>
             </div>
         );
@@ -94,7 +94,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
             {/* Sidebar (Tables) */}
             <div style={{
                 width: '240px',
-                borderRight: '1px solid rgba(255, 255, 255, 0.05)',
+                borderRight: '1px solid var(--border-hairline)',
                 display: 'flex',
                 flexDirection: 'column',
                 background: '#111',
@@ -108,7 +108,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                     color: '#555',
                     textTransform: 'uppercase',
                     letterSpacing: '0.12em',
-                    borderBottom: '1px solid rgba(255, 255, 255, 0.03)',
+                    borderBottom: '1px solid var(--surface-color)',
                     display: 'flex',
                     alignItems: 'center',
                     gap: 'var(--space-4)'
@@ -197,7 +197,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                             textAlign: 'left',
                                             borderBottom: '1px solid rgba(59, 130, 246, 0.2)',
                                             fontWeight: 'var(--weight-bold)',
-                                            color: '#60a5fa',
+                                            color: 'var(--info)',
                                             whiteSpace: 'nowrap',
                                             fontSize: 'var(--text-2)',
                                             textTransform: 'uppercase',
@@ -226,7 +226,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                                 borderBottom: '1px solid rgba(255, 255, 255, 0.02)',
                                                 color: cell === null ? '#555' : '#aaa',
 }}>
-                                                {cell === null ? <span style={{ color: '#f87171', fontStyle: 'italic', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)' }}>NULL</span> : String(cell)}
+                                                {cell === null ? <span style={{ color: 'var(--danger)', fontStyle: 'italic', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)' }}>NULL</span> : String(cell)}
                                             </td>
                                         ))}
                                     </tr>
@@ -260,7 +260,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                                 color: '#444',
                                 fontSize: 'var(--text-2)',
                                 fontWeight: 'var(--weight-semibold)',
-                                borderTop: '1px solid rgba(255, 255, 255, 0.05)',
+                                borderTop: '1px solid var(--border-hairline)',
                                 background: 'transparent',
                                 letterSpacing: '0.05em'
                             }}>

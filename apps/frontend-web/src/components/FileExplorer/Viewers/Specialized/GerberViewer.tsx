@@ -279,13 +279,13 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
             {/* Sidebar Controls */}
             <div style={{
                 width: '320px',
-                background: 'rgba(255,255,255,0.03)',
-                borderLeft: '1px solid rgba(255,255,255,0.1)',
+                background: 'var(--surface-color)',
+                borderLeft: '1px solid var(--border-color)',
                 display: 'flex',
                 flexDirection: 'column',
                 backdropFilter: 'blur(20px)'
             }}>
-                <div style={{ padding: 'var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
+                <div style={{ padding: 'var(--space-8)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                     <Layers size={20} color="var(--accent-primary)" />
                     <h4 style={{ margin: 0, fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('preview.layers', "基板レイヤー")}</h4>
                 </div>
@@ -332,7 +332,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                     ))}
                 </div>
 
-                <div style={{ padding: 'var(--space-8)', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                <div style={{ padding: 'var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
                     <div style={{ fontSize: 'var(--text-2)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', opacity: 0.7 }}>
                         <Settings2 size={12} />
                         <span>{t('preview.renderingEngine')}: gerber-to-svg</span>

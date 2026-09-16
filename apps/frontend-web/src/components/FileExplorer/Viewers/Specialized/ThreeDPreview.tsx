@@ -1032,7 +1032,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                             right: '12px',
                             background: 'rgba(0,0,0,0.5)',
                             backdropFilter: 'blur(8px)',
-                            border: '1px solid rgba(255,255,255,0.1)',
+                            border: '1px solid var(--border-color)',
                             borderRadius: 'var(--radius-2)',
                             padding: 'var(--space-4)',
                             color: 'rgba(255,255,255,0.7)',

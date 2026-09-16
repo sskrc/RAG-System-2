@@ -437,7 +437,7 @@ const renderChapterHtml = async (
     const readerStyle = doc.createElement('style');
     readerStyle.textContent = `
         :root { color-scheme: light; }
-        html { background: #f8fafc; }
+        html { background: var(--text-primary); }
         body {
             box-sizing: border-box;
             max-width: 820px;
@@ -638,7 +638,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     return (
         <div style={{ width: '100%', height: '100%', display: 'flex', background: '#0b0b10', color: '#fff', overflow: 'hidden' }}>
             {!compact && tocOpen && (
-                <aside style={{ width: '280px', flexShrink: 0, borderRight: '1px solid rgba(255,255,255,0.1)', background: '#111827', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                <aside style={{ width: '280px', flexShrink: 0, borderRight: '1px solid var(--border-color)', background: '#111827', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
                     <div style={{ padding: 'var(--space-6) var(--space-6) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
                         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'center', color: 'var(--accent-primary)', marginBottom: 'var(--space-4)' }}>
                             <BookOpen size={18} />
@@ -687,13 +687,13 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             )}
 
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', padding: compact ? '0 var(--space-4)' : '0 var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#0f172a' }}>
+                <div style={{ height: compact ? '38px' : '52px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-5)', padding: compact ? '0 var(--space-4)' : '0 var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#0f172a' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', minWidth: 0 }}>
                         {!compact && (
                             <button
                                 onClick={() => setTocOpen((open) => !open)}
                                 title={t('preview.epub.toggleToc', '目次を表示/非表示')}
-                                style={{ width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-1)', background: 'rgba(255,255,255,0.05)', color: '#fff', cursor: 'pointer' }}
+                                style={{ width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-1)', background: 'var(--border-hairline)', color: '#fff', cursor: 'pointer' }}
                             >
                                 <List size={16} />
                             </button>

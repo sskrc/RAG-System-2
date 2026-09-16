@@ -109,7 +109,7 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
 
     if (inner.kind === 'image') {
         return (
-            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e2e', padding: 'var(--space-6)', boxSizing: 'border-box' }}>
+            <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--viewer-canvas)', padding: 'var(--space-6)', boxSizing: 'border-box' }}>
                 <img src={inner.url} alt={innerName} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             </div>
         );

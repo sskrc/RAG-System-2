@@ -130,7 +130,7 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
     };
 
     return (
-        <div style={{ background: 'rgba(255,255,255,0.03)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-5) var(--space-4)' }}>
+        <div style={{ background: 'var(--surface-color)', border: PANEL_BORDER, borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-5) var(--space-4)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
                 <h2 style={{ margin: 0, fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}>{title}</h2>
                 {subtitle && <small style={{ color: TEXT_DIM }}>{subtitle}</small>}
@@ -599,8 +599,8 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                         <tbody>
                             {rows.map(i => (
                                 <tr key={i} onClick={() => setCursorManual(i)} style={{ background: i === cursor ? 'rgba(255,183,77,.12)' : undefined, cursor: 'pointer' }}>
-                                    <td style={{ position: 'sticky', left: 0, background: i === cursor ? '#2a2620' : C.canvas, color: TEXT_DIM, padding: 'var(--space-1) var(--space-4)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(r.times[i])}</td>
-                                    {effectiveTableVars.map(k => <td key={k} style={{ padding: 'var(--space-1) var(--space-4)', textAlign: 'right', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>{fmt(sc.valueAt(k, i))}</td>)}
+                                    <td style={{ position: 'sticky', left: 0, background: i === cursor ? '#2a2620' : C.canvas, color: TEXT_DIM, padding: 'var(--space-1) var(--space-4)', borderBottom: '1px solid var(--surface-hover)' }}>{fmt(r.times[i])}</td>
+                                    {effectiveTableVars.map(k => <td key={k} style={{ padding: 'var(--space-1) var(--space-4)', textAlign: 'right', borderBottom: '1px solid var(--surface-hover)' }}>{fmt(sc.valueAt(k, i))}</td>)}
                                 </tr>
                             ))}
                         </tbody>
@@ -626,7 +626,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                             <div key={role}>
                                 <h2 style={{ ...sectionTitleStyle, fontSize: 'var(--text-2)', margin: 'var(--space-6) 0 var(--space-4)' }}>{title} ({list.length})</h2>
                                 {list.map(v => (
-                                    <div key={v.key} id={`vensim-eq-${v.key}`} style={{ padding: 'var(--space-4) var(--space-5)', border: `1px solid ${v.key === sel ? C.sel : 'rgba(255,255,255,0.1)'}`, borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-3)', background: 'rgba(255,255,255,0.03)' }}>
+                                    <div key={v.key} id={`vensim-eq-${v.key}`} style={{ padding: 'var(--space-4) var(--space-5)', border: `1px solid ${v.key === sel ? C.sel : 'rgba(255,255,255,0.1)'}`, borderRadius: 'var(--radius-2)', marginBottom: 'var(--space-3)', background: 'var(--surface-color)' }}>
                                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                             <span style={{ fontWeight: 'var(--weight-semibold)', cursor: 'pointer' }} onClick={() => { selectVar(v.key); setTab('diagram'); focusVar(v.key); }}>{v.name}</span>
                                             <span style={badgeStyle(v.err ? C.neg : ROLE_COLORS[v.role])}>{roleLabel(v)}</span>

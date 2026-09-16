@@ -507,7 +507,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
         : null;
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#d1d5db', fontFamily: 'monospace', textAlign: 'left' }}>
+        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#d1d5db', fontFamily: 'monospace', textAlign: 'left' }}>
             <div style={{ height: '40px', borderBottom: '1px solid #333', display: 'flex', alignItems: 'center', padding: '0 var(--space-6)', gap: 'var(--space-4)', background: '#252526' }}>
                 <ViewModeTabs
                     active={viewMode}
@@ -569,7 +569,7 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                             </div>
                         )}
                         {truncated && (
-                            <div style={{ marginTop: 'var(--space-8)', padding: 'var(--space-6)', borderTop: '1px solid rgba(255,255,255,0.1)', textAlign: 'center' }}>
+                            <div style={{ marginTop: 'var(--space-8)', padding: 'var(--space-6)', borderTop: '1px solid var(--border-color)', textAlign: 'center' }}>
                                 <div style={{ color: 'var(--text-muted)', marginBottom: 'var(--space-6)', fontStyle: 'italic' }}>
                                     {t('preview.binary.performanceLimit', { count: maxInsns })}
                                 </div>

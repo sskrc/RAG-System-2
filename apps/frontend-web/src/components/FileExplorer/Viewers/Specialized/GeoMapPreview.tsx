@@ -1431,7 +1431,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.85)',
                             color: 'white',
-                            border: '1px solid rgba(255,255,255,0.1)',
+                            border: '1px solid var(--border-color)',
                         }}>
                             S
                         </span>
@@ -1469,7 +1469,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                             borderRadius: 'var(--radius-pill)',
                             background: 'rgba(2,6,23,0.85)',
                             color: 'white',
-                            border: '1px solid rgba(255,255,255,0.1)',
+                            border: '1px solid var(--border-color)',
                         }}>
                             E
                         </span>

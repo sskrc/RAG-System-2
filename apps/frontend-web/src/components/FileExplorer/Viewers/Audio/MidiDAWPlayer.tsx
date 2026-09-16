@@ -1295,7 +1295,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             animation: 'spin 0.8s linear infinite',
                         }} />
                         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-                        <div style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: '#94a3b8', letterSpacing: '0.05em' }}>{t('preview.audio.bootingSynth')}</div>
+                        <div style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', color: 'var(--text-secondary)', letterSpacing: '0.05em' }}>{t('preview.audio.bootingSynth')}</div>
                     </div>
                 ) : (
                     <>
@@ -1309,7 +1309,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 style={{ boxShadow: '0 4px 16px rgba(99,102,241,0.4)' }}
                             />
                             <button onClick={stopPlay} style={{
-                                background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
+                                background: 'var(--surface-hover)', border: '1px solid var(--border-color)',
                                 width: 36, height: 36, borderRadius: '50%', color: '#cbd5e1',
                                 cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                             }}>
@@ -1330,7 +1330,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     onClick={handleBpmClick}
                                     style={{
                                         fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
-                                        color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
+                                        color: 'var(--warning)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                         cursor: 'pointer'
                                     }}
                                 >
@@ -1346,7 +1346,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         <div className="glass" style={{
                                             position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
                                             padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                            gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
+                                            gap: 'var(--space-4)', minWidth: 80, border: '1px solid var(--border-color)',
                                             background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
                                             boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
                                         }}>
@@ -1365,9 +1365,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                                 autoFocus
                                                 style={{
                                                     background: 'rgba(0,0,0,0.3)',
-                                                    border: '1px solid rgba(255,255,255,0.1)',
+                                                    border: '1px solid var(--border-color)',
                                                     borderRadius: 'var(--radius-1)',
-                                                    color: '#fbbf24',
+                                                    color: 'var(--warning)',
                                                     fontSize: 'var(--text-4)',
                                                     fontWeight: 'var(--weight-bold)',
                                                     fontFamily: 'monospace',
@@ -1394,7 +1394,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Progress bar */}
                         <div style={{
-                            width: '100%', height: 4, background: 'rgba(255,255,255,0.06)', borderRadius: 'var(--radius-1)',
+                            width: '100%', height: 4, background: 'var(--surface-hover)', borderRadius: 'var(--radius-1)',
                         }}>
                             <div ref={progressRef} style={{
                                 width: '0%', height: '100%', borderRadius: 'var(--radius-1)',
@@ -1437,7 +1437,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             <div style={{
                 padding: 'var(--space-4) var(--space-6)',
                 background: '#1a1a24',
-                borderBottom: '1px solid rgba(255,255,255,0.05)',
+                borderBottom: '1px solid var(--border-hairline)',
                 display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-5)',
                 zIndex: 50,
             }}>
@@ -1461,8 +1461,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         iconSize={14}
                     />
                     <button onClick={stopPlay} style={{
-                        background: 'rgba(255,255,255,0.05)',
-                        border: '1px solid rgba(255,255,255,0.1)',
+                        background: 'var(--border-hairline)',
+                        border: '1px solid var(--border-color)',
                         width: 34, height: 34, borderRadius: '50%', color: '#cbd5e1',
                         cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     }}>
@@ -1473,7 +1473,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     <div ref={timerRef} style={{
                         background: 'rgba(0,0,0,0.3)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
                         fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
-                        color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.05)',
+                        color: 'var(--accent-primary)', border: '1px solid var(--border-hairline)',
                         minWidth: 120, textAlign: 'center',
                     }}>0:00 / 0:00</div>
 
@@ -1484,7 +1484,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             style={{
                                 background: 'rgba(255,165,0,0.1)', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
                                 fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', fontFamily: 'monospace',
-                                color: '#fbbf24', border: '1px solid rgba(251,191,36,0.2)',
+                                color: 'var(--warning)', border: '1px solid rgba(251,191,36,0.2)',
                                 display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
                                 cursor: 'pointer'
                             }}
@@ -1501,7 +1501,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 <div className="glass" style={{
                                     position: 'absolute', top: 'calc(100% + 12px)', left: '50%', transform: 'translateX(-50%)',
                                     padding: 'var(--space-5)', zIndex: 100, display: 'flex', flexDirection: 'column', alignItems: 'center',
-                                    gap: 'var(--space-4)', minWidth: 80, border: '1px solid rgba(255,255,255,0.1)',
+                                    gap: 'var(--space-4)', minWidth: 80, border: '1px solid var(--border-color)',
                                     background: 'rgba(20,20,30,0.95)', backdropFilter: 'blur(10px)',
                                     boxShadow: 'var(--shadow-lg)', borderRadius: 'var(--radius-3)'
                                 }}>
@@ -1520,9 +1520,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                         autoFocus
                                         style={{
                                             background: 'rgba(0,0,0,0.3)',
-                                            border: '1px solid rgba(255,255,255,0.1)',
+                                            border: '1px solid var(--border-color)',
                                             borderRadius: 'var(--radius-1)',
-                                            color: '#fbbf24',
+                                            color: 'var(--warning)',
                                             fontSize: 'var(--text-4)',
                                             fontWeight: 'var(--weight-bold)',
                                             fontFamily: 'monospace',
@@ -1678,7 +1678,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
             {/* ── PROGRESS BAR ── */}
             <div style={{
-                height: 5, background: 'rgba(255,255,255,0.03)', width: '100%',
+                height: 5, background: 'var(--surface-color)', width: '100%',
                 position: 'relative', cursor: 'pointer',
             }}>
                 <div ref={progressRef} style={{
@@ -1690,7 +1690,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
             {/* ── TRACK INFO BAR ── */}
             <div style={{
-                height: 34, flexShrink: 0, borderTop: '1px solid rgba(255,255,255,0.05)',
+                height: 34, flexShrink: 0, borderTop: '1px solid var(--border-hairline)',
                 background: 'rgba(0,0,0,0.2)', backdropFilter: 'blur(10px)',
                 display: 'flex', alignItems: 'stretch',
                 position: 'relative', zIndex: 10, overflow: 'visible' // Make sure this bar is above the piano roll
@@ -1780,9 +1780,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             <button
                                 onClick={() => setShowWaveSelector(!showWaveSelector)}
                                 style={{
-                                    background: 'rgba(255,255,255,0.05)',
+                                    background: 'var(--border-hairline)',
                                     color: 'var(--accent-primary)',
-                                    border: '1px solid rgba(255,255,255,0.1)',
+                                    border: '1px solid var(--border-color)',
                                     borderRadius: 'var(--radius-1)',
                                     fontSize: 'var(--text-1)',
                                     fontWeight: 'var(--weight-bold)',
@@ -1805,7 +1805,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     />
                                     <div style={{
                                         position: 'absolute', bottom: '100%', right: 0, marginBottom: 'var(--space-4)',
-                                        background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
+                                        background: '#1a1a25', border: '1px solid var(--border-color)',
                                         borderRadius: 'var(--radius-3)', padding: 'var(--space-5)', zIndex: 1004,
                                         boxShadow: 'var(--shadow-lg)',
                                         minWidth: 260, backdropFilter: 'blur(20px)'
@@ -1846,7 +1846,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                         {/* Partials Slider */}
                         {!['pwm', 'pulse'].includes(oscillatorType) && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', paddingRight: 'var(--space-4)', borderRight: '1px solid rgba(255,255,255,0.1)' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', paddingRight: 'var(--space-4)', borderRight: '1px solid var(--border-color)' }}>
                                 <span style={{ fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)', opacity: 0.4 }}>P</span>
                                 <input
                                     type="range"
@@ -1857,7 +1857,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     onChange={(e) => setPartials(parseInt(e.target.value))}
                                     onDoubleClick={() => setPartials(1)}
                                     style={{
-                                        width: 40, height: 2, background: 'rgba(255,255,255,0.1)',
+                                        width: 40, height: 2, background: 'var(--surface-active)',
                                         // no-outline: range input: a ring needs ::-webkit-slider-thumb too (remaining.md 33)
                                         appearance: 'none', cursor: 'pointer', outline: 'none'
                                     }}
@@ -1904,7 +1904,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                             <div style={{
                                                 position: 'absolute', bottom: '100%', left: '50%',
                                                 transform: 'translateX(-50%)', marginBottom: 'var(--space-4)',
-                                                background: '#1a1a25', border: '1px solid rgba(255,255,255,0.1)',
+                                                background: '#1a1a25', border: '1px solid var(--border-color)',
                                                 borderRadius: 'var(--radius-2)', padding: 'var(--space-5) var(--space-4)', zIndex: 1004,
                                                 boxShadow: 'var(--shadow-md)',
                                                 display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-4)',
@@ -1955,7 +1955,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                 width: 22, height: 12, borderRadius: 'var(--radius-1)',
                                 background: userForcedLite ? 'var(--accent-primary)' : '#333',
                                 position: 'relative', cursor: 'pointer', transition: 'background var(--duration-base)',
-                                border: '1px solid rgba(255,255,255,0.05)'
+                                border: '1px solid var(--border-hairline)'
                             }}
                         >
                             <div style={{

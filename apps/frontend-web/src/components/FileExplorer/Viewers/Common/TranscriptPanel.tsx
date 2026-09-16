@@ -351,7 +351,7 @@ const transcriptPanelBaseStyle = (
 
     return {
         padding: compact ? 'var(--space-4) var(--space-5) var(--space-5)' : 'var(--space-5) var(--space-6) var(--space-6)',
-        borderTop: '1px solid rgba(255,255,255,0.06)',
+        borderTop: '1px solid var(--surface-hover)',
         background: 'linear-gradient(180deg, rgba(10, 12, 18, 0.98), rgba(8, 8, 12, 0.98))',
         display: 'flex',
         flexDirection: 'column',
@@ -554,7 +554,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     <div style={{
                         padding: 'var(--space-2) var(--space-4)',
                         borderRadius: 'var(--radius-pill)',
-                        background: 'rgba(255,255,255,0.05)',
+                        background: 'var(--border-hairline)',
                         border: '1px solid rgba(255,255,255,0.08)',
                         color: 'var(--text-muted)',
                         fontSize: 'var(--text-1)',
@@ -631,8 +631,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         lineHeight: 'var(--leading-normal)',
                         padding: 'var(--space-5)',
                         borderRadius: 'var(--radius-3)',
-                        background: 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(255,255,255,0.06)',
+                        background: 'var(--surface-color)',
+                        border: '1px solid var(--surface-hover)',
                     }}>
                         {error}
                     </div>
@@ -650,8 +650,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                         lineHeight: 'var(--leading-normal)',
                         padding: 'var(--space-5)',
                         borderRadius: 'var(--radius-3)',
-                        background: 'rgba(255,255,255,0.03)',
-                        border: '1px solid rgba(255,255,255,0.06)',
+                        background: 'var(--surface-color)',
+                        border: '1px solid var(--surface-hover)',
                     }}>
                         {t('preview.transcriptEmpty', 'No transcript available.')}
                     </div>

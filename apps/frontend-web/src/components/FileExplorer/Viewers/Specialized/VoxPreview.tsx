@@ -252,7 +252,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
     }, [fileUuid, shareToken]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: '#1e1e2e' }}>
+        <div style={{ width: '100%', height: '100%', position: 'relative', background: 'var(--viewer-canvas)' }}>
             {loading && (
                 <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-5)', color: 'var(--text-muted)', zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />

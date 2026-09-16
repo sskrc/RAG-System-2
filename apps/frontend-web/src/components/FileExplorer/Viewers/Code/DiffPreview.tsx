@@ -19,7 +19,7 @@ const styles: Record<DiffKind, React.CSSProperties> = {
     meta: { background: 'rgba(99, 102, 241, 0.12)', color: '#c7d2fe' },
     hunk: { background: 'rgba(56, 189, 248, 0.12)', color: '#bae6fd' },
     add: { background: 'rgba(74, 222, 128, 0.14)', color: '#bbf7d0' },
-    del: { background: 'rgba(248, 113, 113, 0.14)', color: '#fecaca' },
+    del: { background: 'var(--danger-soft)', color: '#fecaca' },
     ctx: { background: 'transparent', color: '#d1d5db' },
 };
 
@@ -55,7 +55,7 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                         style={{
                             display: 'grid',
                             gridTemplateColumns: '34px 1fr',
-                            borderBottom: '1px solid rgba(255,255,255,0.03)',
+                            borderBottom: '1px solid var(--surface-color)',
                             ...styles[kind],
                         }}
                     >
@@ -63,7 +63,7 @@ const DiffPreview: React.FC<DiffPreviewProps> = ({ value }) => {
                             style={{
                                 textAlign: 'center',
                                 color: 'rgba(255,255,255,0.6)',
-                                borderRight: '1px solid rgba(255,255,255,0.06)',
+                                borderRight: '1px solid var(--surface-hover)',
                                 userSelect: 'none',
                                 padding: 'var(--space-1) 0',
                             }}

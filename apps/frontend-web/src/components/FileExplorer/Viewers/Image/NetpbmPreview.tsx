@@ -265,7 +265,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 padding: 'var(--space-2)',
                 display: 'flex',
                 gap: 'var(--space-2)',
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid var(--border-color)',
                 zIndex: 10
             }}>
                 <button onClick={() => setZoom(z => Math.min(z * 1.2, 100))} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
@@ -292,7 +292,7 @@ export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, shareTok
                 padding: 'var(--space-4) var(--space-5)',
                 color: '#fff',
                 fontSize: 'var(--text-2)',
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid var(--border-color)',
                 pointerEvents: 'none'
             }}>
                 {headerInfo} • {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)

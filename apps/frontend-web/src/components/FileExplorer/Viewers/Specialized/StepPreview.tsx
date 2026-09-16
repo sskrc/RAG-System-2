@@ -419,7 +419,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                             bottom: '12px',
                             left: '12px',
                             background: 'rgba(0,0,0,0.5)',
-                            border: '1px solid rgba(255,255,255,0.1)',
+                            border: '1px solid var(--border-color)',
                             borderRadius: 'var(--radius-2)',
                             padding: 'var(--space-3) var(--space-5)',
                             display: 'flex',

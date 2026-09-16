@@ -123,7 +123,7 @@ export const rowCountStyle: CSSProperties = {
 };
 
 export const smallButtonStyle: CSSProperties = {
-    background: 'rgba(255,255,255,0.06)',
+    background: 'var(--surface-hover)',
     border: PANEL_BORDER,
     borderRadius: 'var(--radius-1)',
     padding: 'var(--space-2) var(--space-4)',

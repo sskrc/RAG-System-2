@@ -137,8 +137,8 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: '#252533' }}>
                 <h2 style={{ margin: '0 0 var(--space-4)', fontSize: compact ? 'var(--text-4)' : 'var(--text-5)', color: '#fff', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                     <Mail size={compact ? 15 : 18} style={{ flexShrink: 0 }} />
                     {msg.subject || t('preview.email.noSubject', '(件名なし)')}
@@ -154,7 +154,7 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                                 key={index}
                                 href={attachment.url || undefined}
                                 download={attachment.name}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none', opacity: attachment.url ? 1 : 0.5 }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.name}

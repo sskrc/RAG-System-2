@@ -136,7 +136,7 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
     }
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                     <Captions size={18} />

@@ -238,7 +238,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
     ) : null;
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
             <div style={{ maxWidth: '760px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;

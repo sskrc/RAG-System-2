@@ -26,7 +26,7 @@
 | [AI / RAG](#ai--rag) | [8](#-8-既定値・しきい値の調整余地-モデル--score_threshold) |
 | [バックエンド構造](#バックエンド構造) | [W-19](#-w-19-branding__root_backup-の処分-判断が要る) ・ [W-21](#w-21-細かいもの) |
 | [フロントエンド構造](#フロントエンド構造) | [28](#-28-巨大コンポーネントの残り-3-11) ・ [10](#--⏸-10-140-桁超の行が-1716-行-インラインスタイル由来) |
-| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [34](#--⏸-34-パレット-dark-の---accent-solid-が白文字で-4191) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
+| [フロントエンド設計](#フロントエンド設計) | [33](#--⏸-33-ビューア-89-ファイルのダーク固定-段階移行の途中) ・ [35](#--⏸-35-実機で見ていないフロントの修正) |
 
 ★ = 影響が大きいもの。
 
@@ -38,7 +38,7 @@
 | `apps/frontend-web` | TS/TSX 94,805 行 |
 | `apps/ai-worker` | Python 4,043 行 (うちテスト 1,166 行) |
 | `async-setup.sh` | 3,801 行 / 設定 251 項目 |
-| テスト | Rust 287 関数 / フロント 28 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
+| テスト | Rust 287 関数 / フロント 30 ファイル / CI あり ([ci.yml](../../.github/workflows/ci.yml)) |
 
 ---
 
@@ -265,7 +265,7 @@ CWD フォールバックの方は解消済み ([`config_store::system_config_db
 **未実装のもの**と、**意図的に見送った判断とその理由** (再監査で蒸し返さないため)。
 
 **到達点 (2026-09-14 実測)**: `pnpm lint` **0 error / 257 warning** (全て `no-explicit-any`、
-baseline 55 ファイル内) ・ `pnpm test` **28 ファイル / 401 ケース全パス** (2026-09-16、コンテナ内で実測) ・ 外部 CDN 実行時依存 0
+baseline 55 ファイル内) ・ `pnpm test` **30 ファイル / 412 ケース全パス** (2026-09-16、コンテナ内で実測) ・ 外部 CDN 実行時依存 0
 (`src/` に `cdn.*` / `unpkg` / `esm.sh` の参照 0 件。EmulatorJS だけは 2026-09-13 まで実行時に
 `cdn.emulatorjs.org` を読んでいた。`public/emulator.html` を vendoring 済みの
 `public/emulatorjs/` に向け、ライブラリ自身が持つ CDN 経路 2 つも `fetch` /
@@ -284,6 +284,8 @@ baseline 55 ファイル内) ・ `pnpm test` **28 ファイル / 401 ケース�
 | `theme/__tests__/contrast.test.ts` | 文字と背景のトークン組み合わせのコントラスト (両テーマ、半透明は下地に合成して計算) |
 | `theme/__tests__/styleConventions.test.ts` | インラインがクラスの `:hover` を潰していない / `className` に定義がある / **登録したクラスの宣言を値ごとインラインで書き直していない** (opt-in。名前が部品・中身がユーティリティのクラスは判定不能なので登録制。宣言 3 つ未満は登録できない) / パーサ健全性 (JSX を TS のパーサで読む。正規表現版は「該当 0 件」と偽報告した。`style` 総数と `className` 併記数も下限で記録) |
 | `theme/__tests__/dimensionScale.test.ts` | `font-size` / `border-radius` / `line-height` / `font-weight` / `gap` / `padding` / `margin` が**生の px ではなくトークン**で書かれている (`.tsx` と `.css` の両方、三項の分岐の中も) / index.css の宣言が階調 (字 10 12 14 16 20 24 32 / 角丸 0 4 8 12 16 24 / 余白 0 2 4 6 8 12 16 20 24 32 40 48 64 / 太さ 400 500 600 700 / 行間 1 1.2 1.5 1.7) とちょうど一致する / 役割トークン 8 つが両ブレークポイントで**段を指している** (生の値を指していない) / 段は 2px 以上離れている。例外は直前行に `off-scale: 理由` (今 4 箇所) |
+| `theme/__tests__/breakpoints.test.ts` | レイアウトが変わる幅は 2 つ (`COMPACT` 768 / `WIDE` 1024) だけ。`@media` は custom property を読めないので数字は `breakpoints.ts` と index.css の 2 箇所に存在する — その一致を固定する / 役割トークンが COMPACT で切り替わる / アプリが所有しないフレーム (epub 本文など) は `off-scale: 理由` |
+| `theme/__tests__/hoverFeedback.test.ts` | ホバーのフォールバックが在る / 触覚画面では効かない (`@media (hover: hover)`) / **既にホバーを持つクラスの除外リストがスタイルシートから再生成した集合と一致する** (漏れると二重掛け、余ると無反応) / 除外が `:where()` (詳細度 0) で書かれていて既存ルールを outrank しない / disabled は対象外 |
 | `theme/__tests__/motionAndElevation.test.ts` | `transition` の秒数と曲線がトークン (`--duration-fast/base/slow` / `--ease-standard`)。`animation` の秒数と `linear` は対象外 (速さと等速は意思) / 中立色・単層・外向きの `box-shadow` が `--shadow-ambient/sm/md/lg`。色付きグロー・リング・inset・方向つきは対象外 / 影トークンが両テーマに宣言されている (手書きの影は `rgba(0,0,0,…)` でライトテーマに追従しない) |
 | `theme/__tests__/focusVisible.test.ts` | `index.css` に要素セレクタの `:focus-visible` ルールが在る (消しても他に何も落ちないので) / インライン `outline: 'none'` は直前行に `// no-outline: 理由` が要る (理由付き 10 ファイルを明示列挙) |
 | `locales/__tests__/translationKeys.test.ts` | 静的キーの en/ja 存在と両 catalog の一致 (現在 1,878 キー、差分 0) |
@@ -344,7 +346,13 @@ baseline 55 ファイル内) ・ `pnpm test` **28 ファイル / 401 ケース�
 
 > ⏸ 2026-09-13: ビューアごとの目視 (CDP) 確認を伴う段階移行で、1 ビューアずつ別タスクとして進める。
 
-ビューア内の色リテラル約 1,450 箇所 (hex 928 + `rgb(a)` 519。2026-09-14 実測) はもともと全部ダーク前提。
+**2026-09-16 に数え直した。** ビューア内の色リテラルは残り **1,224 箇所**で、その内訳は
+**描画データ 557 箇所 / 22 ファイル** (KiCad のレイヤ色・MIDI のノート色・スペクトログラム・
+DICOM。**テーマに追従してはいけない**) と **クローム 667 箇所 / 66 ファイル** (33 の実際の対象)。
+以前の「約 1,450 箇所」はこの区別をしていなかった。
+ダークトークンと値が完全一致する 169 箇所は変換済み
+([frontend-style-plan-2026-09-15.md](frontend-style-plan-2026-09-15.md) 段 9)。
+残る 667 は `#333` / `#252526` のようにトークンに対応が無く、**ビューアごとの設計判断**になる。
 `data-theme` は `:root` 限定にせず**任意の深さでマッチ**するので、
 [`FullPreviewOverlay.tsx:1511`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1511)
 と [`:1711`](../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1711) の
@@ -367,19 +375,9 @@ baseline 55 ファイル内) ・ `pnpm test` **28 ファイル / 401 ケース�
   - 状態パネルは `.status-pane` + `components/common/StatusPane.tsx` に集約済み。
     背景は `--viewer-canvas` トークン 1 つになったので、**このビューアのダーク解除は
     その値を変えるだけで済む**
-  - フォーカスは `index.css` の要素セレクタ 1 本で 412 個の `<button>` 全数を覆った。
-    **残っているのはホバー**で、228 個 (Viewers/ 100・それ以外 128) に応答が無い。
-    `button:hover` の一律適用は背景が状態を表すボタンを壊すので、語彙クラス側で寄せる
-
-## [-] ⏸ 34. パレット: dark の `--accent-solid` が白文字で 4.19:1
-
-> ⏸ 2026-09-13: 本文どおり「単独では動かさない」。パレット全体の見直し時に扱う。
-
-dark の `--accent-solid` (#6366f1) は `--on-solid` の白文字で **4.19:1** (4.5 未満)。色を変えると
-既存ユーザーのボタンの見た目が変わるため、**下げずに実測値を閾値として `contrast.test.ts` に
-記録**してある (該当ペアの `min: 4`)。
-
-- 方向: パレット全体の見直しとして扱う。単独では動かさない。
+  - フォーカスとホバーはどちらも `index.css` の 1 ルールずつで 412 個の `<button>` 全数を
+    覆った。ホバーは背景ではなく inset の `box-shadow` で乗せ、既にホバーを持つ 40 クラスは
+    `:where()` (詳細度 0) で除外してある (段 8)
 
 ## [-] ⏸ 35. 実機で見ていないフロントの修正
 

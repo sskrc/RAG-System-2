@@ -164,7 +164,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     // Mailbox list view
     if (isMbox && (selectedIndex === null || !email)) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
                 <div style={{ maxWidth: '900px', margin: '0 auto', padding: 'var(--space-7)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <Mail size={18} />
@@ -173,7 +173,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                             {t('preview.email.messageCount', '{{count}} 件のメッセージ', { count: mailboxItems?.length || 0 })}
                         </span>
                     </div>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
                                 className="ui-dark-hover-soft"
@@ -213,8 +213,8 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
+            <div style={{ flexShrink: 0, padding: compact ? 'var(--space-5)' : 'var(--space-6) var(--space-8)', borderBottom: '1px solid var(--border-color)', background: '#252533' }}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
@@ -238,7 +238,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                                 key={index}
                                 href={attachmentUrl(attachment)}
                                 download={attachment.filename || `attachment-${index}`}
-                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none' }}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', background: 'var(--surface-hover)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 'var(--radius-4)', padding: 'var(--space-2) var(--space-5)', color: '#ddd', fontSize: 'var(--text-2)', textDecoration: 'none' }}
                             >
                                 <Paperclip size={12} />
                                 {attachment.filename || `attachment-${index}`}

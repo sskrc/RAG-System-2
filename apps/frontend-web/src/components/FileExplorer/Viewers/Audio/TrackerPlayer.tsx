@@ -172,7 +172,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
     }
 
     return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1e1e2e', overflowY: 'auto' }}>
+        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--viewer-canvas)', overflowY: 'auto' }}>
             <div style={{ width: '100%', maxWidth: compact ? '100%' : '520px', padding: compact ? 'var(--space-5)' : 'var(--space-9)', display: 'flex', flexDirection: 'column', gap: 'var(--space-7)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)' }}>
                     <div style={{ width: '64px', height: '64px', borderRadius: 'var(--radius-3)', background: 'linear-gradient(135deg, #7c3aed, #db2777)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

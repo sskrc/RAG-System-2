@@ -114,7 +114,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                 style={{
                     padding: 'var(--space-4) var(--space-6)',
                     background: '#1a1a1f',
-                    borderBottom: '1px solid rgba(255,255,255,0.05)',
+                    borderBottom: '1px solid var(--border-hairline)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -140,7 +140,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
                             fontSize: 'var(--text-1)',
                             color: 'rgba(255,255,255,0.3)',
                             textTransform: 'uppercase',
-                            background: 'rgba(255,255,255,0.05)',
+                            background: 'var(--border-hairline)',
                             padding: 'var(--space-1) var(--space-3)',
                             borderRadius: 'var(--radius-1)',
                             flexShrink: 0,

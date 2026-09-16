@@ -796,7 +796,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                     {isPlaying ? <Pause size={20} /> : <Play size={20} fill="white" />}
                 </button>
                 {isBuffering && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: '#fbbf24', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', color: 'var(--warning)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-bold)' }}>
                         <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
                         {t('preview.audio.synthesizing')}
                     </div>
@@ -872,7 +872,7 @@ export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, file
                             <div style={{
                                 flexGrow: 1, height: '32px', background: '#08080c',
                                 borderRadius: 'var(--radius-1)', overflow: 'hidden', position: 'relative',
-                                border: '1px solid rgba(255,255,255,0.03)'
+                                border: '1px solid var(--surface-color)'
                             }}>
                                 <TrackClipPreview
                                     notes={track.notes}

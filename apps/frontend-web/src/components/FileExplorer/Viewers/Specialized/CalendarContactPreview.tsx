@@ -183,7 +183,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
 
     if (isCalendar) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <Calendar size={18} />
@@ -238,7 +238,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
     }
 
     return (
-        <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)', display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-5)' }}>
                 {(contacts || []).map((contact, index) => (
                     <div key={index} style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 'var(--radius-3)', padding: 'var(--space-6)', border: '1px solid rgba(255,255,255,0.08)' }}>

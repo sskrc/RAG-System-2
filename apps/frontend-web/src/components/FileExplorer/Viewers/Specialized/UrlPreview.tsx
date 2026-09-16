@@ -95,8 +95,8 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                 borderRadius: 'var(--radius-4)',
                 maxWidth: '600px',
                 width: '100%',
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(255,255,255,0.1)'
+                background: 'var(--surface-color)',
+                border: '1px solid var(--border-color)'
             }}>
                 <div style={{ marginBottom: compact ? 'var(--space-5)' : 'var(--space-8)', color: 'var(--accent-primary)' }}>
                     <ExternalLink size={compact ? 32 : 64} style={{ margin: '0 auto' }} />

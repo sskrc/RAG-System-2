@@ -387,7 +387,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         right: '12px',
                         background: 'rgba(0,0,0,0.6)',
                         backdropFilter: 'blur(8px)',
-                        border: '1px solid rgba(255,255,255,0.1)',
+                        border: '1px solid var(--border-color)',
                         borderRadius: 'var(--radius-2)',
                         padding: 'var(--space-5)',
                         display: 'flex',

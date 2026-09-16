@@ -123,8 +123,8 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
     ) : null;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#ddd' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#252533', color: '#fff' }}>
                 <Activity size={16} />
                 <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)' }}>{filename}</span>
                 <span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-3)', flexShrink: 0 }}>
@@ -144,7 +144,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 t('preview.har.time', '時間'),
                                 t('preview.har.waterfall', 'ウォーターフォール'),
                             ].map((label, i) => (
-                                <th key={i} style={{ textAlign: 'left', padding: 'var(--space-4) var(--space-5)', color: 'var(--text-muted)', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid rgba(255,255,255,0.1)', whiteSpace: 'nowrap' }}>
+                                <th key={i} style={{ textAlign: 'left', padding: 'var(--space-4) var(--space-5)', color: 'var(--text-muted)', fontWeight: 'var(--weight-semibold)', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
                                     {label}
                                 </th>
                             ))}
@@ -168,22 +168,22 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                             '--row-hover': 'rgba(255,255,255,0.03)',
                                         }}
                                     >
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', maxWidth: '340px' }}>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', maxWidth: '340px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                                 {expanded ? <ChevronDown size={12} style={{ flexShrink: 0 }} /> : <ChevronRight size={12} style={{ flexShrink: 0 }} />}
                                                 <span className="ui-text-ellipsis" style={{ color: '#eee' }} title={entry.request.url}>{path}</span>
                                             </div>
                                             {host && <div className="ui-text-ellipsis" style={{ color: 'var(--text-muted)', fontSize: 'var(--text-2)', paddingLeft: 'var(--space-6)' }}>{host}</div>}
                                         </td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', fontFamily: 'var(--font-mono)' }}>{entry.request.method}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', color: statusColor(entry.response.status), fontFamily: 'var(--font-mono)' }}>
                                             {entry.response.status || '—'}
                                         </td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
-                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid rgba(255,255,255,0.05)', minWidth: '160px' }}>
-                                            <div style={{ position: 'relative', height: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', color: 'var(--text-muted)' }}>{mimeBadge(entry.response?.content?.mimeType)}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', whiteSpace: 'nowrap' }}>{size > 0 ? formatSize(size) : '—'}</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', whiteSpace: 'nowrap' }}>{Math.round(entry.time || 0)} ms</td>
+                                        <td style={{ padding: 'var(--space-3) var(--space-5)', borderBottom: '1px solid var(--border-hairline)', minWidth: '160px' }}>
+                                            <div style={{ position: 'relative', height: '8px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
                                                 <div style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, background: statusColor(entry.response.status), borderRadius: 'var(--radius-1)', opacity: 0.85 }} />
                                             </div>
                                         </td>

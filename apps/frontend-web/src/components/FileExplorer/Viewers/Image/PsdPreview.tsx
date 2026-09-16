@@ -366,7 +366,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
 
     if (loading) return (
         <div className="status-pane status-pane--filled status-pane--stacked">
-            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
+            <div style={{ position: 'relative', width: '280px', height: '4px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden' }}>
                 <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${loadProgress}%` }}
@@ -432,13 +432,13 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     borderRadius: 'var(--radius-3)',
                     background: 'rgba(0,0,0,0.6)',
                     backdropFilter: 'blur(8px)',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    border: '1px solid var(--border-color)',
                     zIndex: 10
                 }}>
                     <button onClick={() => handleZoomAction(1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomIn size={18} /></button>
                     <button onClick={() => handleZoomAction(1 / 1.2)} className="glass-button" style={{ padding: 'var(--space-4)' }}><ZoomOut size={18} /></button>
                     <button onClick={() => setViewState({ zoom: 1, pan: { x: 0, y: 0 } })} className="glass-button" style={{ padding: 'var(--space-4)', fontSize: 'var(--text-2)' }}>1:1</button>
-                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid rgba(255,255,255,0.1)' }}>
+                    <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 'var(--text-2)', display: 'flex', alignItems: 'center', padding: '0 var(--space-4)', borderLeft: '1px solid var(--border-color)' }}>
                         {filename}
                     </span>
                 </div>
@@ -448,14 +448,14 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
             <div style={{
                 width: '300px',
                 background: 'rgba(20, 20, 25, 0.95)',
-                borderLeft: '1px solid rgba(255,255,255,0.1)',
+                borderLeft: '1px solid var(--border-color)',
                 display: 'flex',
                 flexDirection: 'column',
                 zIndex: 20
             }}>
                 <div style={{
                     padding: 'var(--space-7) var(--space-8)',
-                    borderBottom: '1px solid rgba(255,255,255,0.05)',
+                    borderBottom: '1px solid var(--border-hairline)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -497,7 +497,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                                     padding: 'var(--space-5)',
                                     background: 'rgba(20, 20, 25, 0.95)',
                                     backdropFilter: 'blur(12px)',
-                                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                                    border: '1px solid var(--border-color)',
                                     borderRadius: 'var(--radius-2)',
                                     boxShadow: 'var(--shadow-md)',
                                     zIndex: 100,
@@ -519,8 +519,8 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                                     width: '10px',
                                     height: '10px',
                                     background: 'rgba(20, 20, 25, 0.95)',
-                                    borderRight: '1px solid rgba(255, 255, 255, 0.1)',
-                                    borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+                                    borderRight: '1px solid var(--border-color)',
+                                    borderTop: '1px solid var(--border-color)',
                                 }} />
                             </motion.div>
                         )}
@@ -553,7 +553,7 @@ export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shar
                     />
                 </div>
 
-                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.2)' }}>
+                <div style={{ padding: 'var(--space-7)', borderTop: '1px solid var(--border-hairline)', background: 'rgba(0,0,0,0.2)' }}>
                     <button
                         onClick={() => {
                             const link = document.createElement('a');

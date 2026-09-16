@@ -203,7 +203,7 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                         <span style={{ fontSize: 'var(--text-6)', fontWeight: 'var(--weight-bold)', color: 'var(--accent-primary)' }}>{(status.progress * 100).toFixed(1)}%</span>
                     </div>
 
-                    <div style={{ height: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-9)' }}>
+                    <div style={{ height: '12px', background: 'var(--border-hairline)', borderRadius: 'var(--radius-1)', overflow: 'hidden', marginBottom: 'var(--space-9)' }}>
                         <motion.div
                             initial={{ width: 0 }}
                             animate={{ width: `${status.progress * 100}%` }}
@@ -246,9 +246,9 @@ const TorrentPreview: React.FC<TorrentPreviewProps> = ({ fileUuid, shareToken })
                     <h3 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-7)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                         <Files size={20} /> {t('torrent.files')}
                     </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'rgba(255,255,255,0.05)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', background: 'var(--border-hairline)', borderRadius: 'var(--radius-3)', overflow: 'hidden' }}>
                         {torrent?.files.map((f: any, i: number) => (
-                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: '#1e1e2e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div key={i} style={{ padding: 'var(--space-6) var(--space-7)', background: 'var(--viewer-canvas)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                                     <Files size={16} style={{ color: 'var(--text-muted)' }} />
                                     <span style={{ fontSize: 'var(--text-3)', color: '#d1d5db' }}>{f.name}</span>

@@ -53,9 +53,9 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                     maxHeight: '86vh',
                     display: 'flex',
                     flexDirection: 'column',
-                    background: '#1e1e2e',
+                    background: 'var(--viewer-canvas)',
                     borderRadius: 'var(--radius-4)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    border: '1px solid var(--border-color)',
                     boxShadow: 'var(--shadow-lg)',
                     overflow: 'hidden',
                 }}>
@@ -79,7 +79,7 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                             style={{
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                 width: '30px', height: '30px', borderRadius: 'var(--radius-2)', cursor: 'pointer',
-                                background: 'rgba(255, 255, 255, 0.06)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#d1d5db',
+                                background: 'var(--surface-hover)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#d1d5db',
                             }}
                         >
                             <X size={15} />
@@ -102,14 +102,14 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
                                                 key={row.keys + row.labelKey}
                                                 style={{
                                                     display: 'flex', alignItems: 'baseline', gap: 'var(--space-5)',
-                                                    padding: 'var(--space-2) 0', borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+                                                    padding: 'var(--space-2) 0', borderBottom: '1px solid var(--border-hairline)',
                                                 }}
                                             >
                                                 <dt style={{ flex: '0 0 auto' }}>
                                                     <kbd style={keyChipStyle}>{formatShortcutKeys(row.keys)}</kbd>
                                                 </dt>
                                                 <dd style={{ margin: 0, flex: 1, color: '#d1d5db', fontSize: 'var(--text-2)', lineHeight: 'var(--leading-normal)' }}>
-                                                    {row.custom && <span style={{ color: '#fbbf24', marginRight: 'var(--space-2)' }}>★</span>}
+                                                    {row.custom && <span style={{ color: 'var(--warning)', marginRight: 'var(--space-2)' }}>★</span>}
                                                     {t(row.labelKey, row.fallback)}
                                                 </dd>
                                             </div>

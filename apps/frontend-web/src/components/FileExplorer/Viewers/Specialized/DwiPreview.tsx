@@ -55,14 +55,14 @@ const NoteSet: React.FC<{ chars: string }> = ({ chars }) => {
     };
 
     const colors: Record<string, string> = {
-        left: '#f87171',
-        down: '#60a5fa',
-        up: '#34d399',
+        left: 'var(--danger)',
+        down: 'var(--info)',
+        up: 'var(--success)',
         right: '#facc15',
         dl: '#a78bfa',
         dr: '#fb923c',
-        ul: '#c084fc',
-        ur: '#f87171',
+        ul: 'var(--accent-secondary)',
+        ur: 'var(--danger)',
         ud: '#2dd4bf',
         lr: '#e879f9'
     };

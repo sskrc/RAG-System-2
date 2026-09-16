@@ -141,7 +141,7 @@ const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fe
 
     if (error) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-5) var(--space-6)', background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', color: 'var(--text-muted)', fontSize: 'var(--text-3)', padding: 'var(--space-5) var(--space-6)', background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)' }}>
                 <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{error}</span>
             </div>
@@ -435,7 +435,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
 
     if (isHls) {
         return (
-            <div style={{ height: '100%', overflowY: 'auto', background: '#1e1e2e', color: '#ddd' }}>
+            <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: '#ddd' }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
                         <ListMusic size={18} />
@@ -458,7 +458,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     }
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e', color: '#ddd' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)', color: '#ddd' }}>
             <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
                 <div style={{ maxWidth: '820px', margin: '0 auto', padding: compact ? 'var(--space-5)' : 'var(--space-8)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', color: '#fff' }}>
@@ -470,7 +470,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                             {t('preview.playlist.stats', '{{count}} トラック ({{playable}} 再生可能)', { count: playlist.entries.length, playable: playableCount })}
                         </span>
                     </div>
-                    <div style={{ background: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-3)', border: '1px solid rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                         {playlist.entries.map((entry, index) => {
                             const playable = Boolean(resolvedUrls[index]);
                             const isActive = activeIndex === index;
@@ -531,7 +531,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                     </div>
                 </div>
             </div>
-            <div style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid rgba(255,255,255,0.1)', background: '#252533' }}>
+            <div style={{ flexShrink: 0, padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid var(--border-color)', background: '#252533' }}>
                 <audio
                     ref={audioRef}
                     controls

@@ -107,7 +107,7 @@ const DjvuPreview: React.FC<DjvuPreviewProps> = ({ fileUuid, filename, shareToke
     }, [fileUuid, shareToken, filename]);
 
     return (
-        <div style={{ width: '100%', height: '100%', position: 'relative', background: '#1e1e2e' }}>
+        <div style={{ width: '100%', height: '100%', position: 'relative', background: 'var(--viewer-canvas)' }}>
             <div ref={containerRef} style={{ position: 'absolute', inset: 0 }} />
             {loading && !error && (
                 <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>

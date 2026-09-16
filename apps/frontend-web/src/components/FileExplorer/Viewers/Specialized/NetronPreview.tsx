@@ -83,7 +83,7 @@ const NetronPreview: React.FC<NetronPreviewProps> = ({ fileUuid, filename, share
                     <div style={{
                         width: '40px',
                         height: '40px',
-                        border: '3px solid rgba(255,255,255,0.05)',
+                        border: '3px solid var(--border-hairline)',
                         borderTopColor: 'var(--accent-primary)',
                         borderRadius: '50%',
                         animation: 'spin 1s linear infinite',

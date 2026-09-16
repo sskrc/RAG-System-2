@@ -97,7 +97,7 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
     }, [fileUuid, shareToken, filename]);
 
     const navButtonStyle: React.CSSProperties = {
-        background: 'rgba(255,255,255,0.06)',
+        background: 'var(--surface-hover)',
         border: '1px solid rgba(255,255,255,0.12)',
         borderRadius: 'var(--radius-2)',
         color: '#ddd',
@@ -108,8 +108,8 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
     };
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e2e' }}>
-            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#252533', color: '#fff' }}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
+            <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: compact ? 'var(--space-4) var(--space-5)' : 'var(--space-4) var(--space-6)', borderBottom: '1px solid var(--border-color)', background: '#252533', color: '#fff' }}>
                 <BookOpen size={16} style={{ flexShrink: 0 }} />
                 <span className="ui-text-ellipsis" style={{ fontWeight: 'var(--weight-semibold)', flex: 1 }}>
                     {title || filename}

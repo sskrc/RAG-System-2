@@ -42,7 +42,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
     return (
         <div style={{ width: '100%', height: '100%', background: '#0f0f0f', color: '#eee', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-mono)' }}>
             <div style={{ padding: 'var(--space-5) var(--space-6)', borderBottom: '1px solid #333', display: 'flex', gap: 'var(--space-4)', alignItems: 'center', fontSize: 'var(--text-3)', background: '#1a1a1a' }}>
-                <Activity size={16} style={{ color: '#60a5fa' }} /> {t('preview.specialized.traceFlowTitle')}
+                <Activity size={16} style={{ color: 'var(--info)' }} /> {t('preview.specialized.traceFlowTitle')}
                 <span style={{ opacity: 0.5, marginLeft: 'var(--space-4)' }}>{events.length} events</span>
             </div>
 
@@ -76,7 +76,7 @@ export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => 
                                     margin: 'var(--space-2) 0'
                                 }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                        <span style={{ fontWeight: 'var(--weight-semibold)', color: '#f8fafc', fontSize: 'var(--text-3)' }}>{ev.name}</span>
+                                        <span style={{ fontWeight: 'var(--weight-semibold)', color: 'var(--text-primary)', fontSize: 'var(--text-3)' }}>{ev.name}</span>
                                         <span style={{ fontSize: 'var(--text-1)', opacity: 0.6, background: '#0004', padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-1)' }}>
                                             {ev.ph}
                                         </span>
