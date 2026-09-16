@@ -17,6 +17,13 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [remaining.md](research/open/remaining.md) | 常設の残課題表。個別監査と 2026-09-12 の全体監査の未解決分。項目番号はコード中の 100 箇所以上から参照されている |
+| [agent-tooling-2026-09-17.md](research/open/agent-tooling-2026-09-17.md) | AI エージェント向け設定 (CLAUDE.md / skill / hook / MCP / 個人メモリ) の現状。どの知識がリポジトリの外にあるかの実測 |
+
+### plan/open
+
+| 文書 | 内容 |
+| --- | --- |
+| [agent-tooling-2026-09-17.md](plan/open/agent-tooling-2026-09-17.md) | 上の調査を受けて、何をリポジトリに置き、何を置かないか。段 1〜6・未着手 |
 
 ### plan/done
 
