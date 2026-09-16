@@ -1354,7 +1354,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             style={{
                 position: 'fixed', top: 0, left: 0, right: 0,
                 height: 'var(--app-viewport-height)', maxHeight: 'var(--app-viewport-height)',
-                background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)',
+                background: 'var(--viewer-backdrop)', backdropFilter: 'blur(8px)',
                 zIndex: 'var(--z-viewer)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-10) var(--space-8)',
                 gap: 'var(--space-8)'
             }}>
@@ -1399,7 +1399,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             overflow: 'hidden', userSelect: 'none'
                         }}
                     >
-                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: 'rgba(0,0,0,0.2)' }}>
+                        <div className="full-preview-header" style={{ padding: 'var(--space-8) var(--space-9)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 'var(--space-6)', background: 'var(--bar-sunken)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-6)', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
                                 <div style={{ color: 'var(--accent-primary)' }}>
                                     <FileIcon file={previewFile} size={24} />
@@ -1427,7 +1427,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                     >
                                         {saveLoading ? <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 2, ease: "linear" }}><Clock size={16} /></motion.div> : <Save size={16} />}
                                         {saveLoading ? t('preview.saving') : (isDirty ? t('preview.saveChanges') : t('preview.saved', t('conversion.widget.saved')))}
-                                        {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ff4b2b', marginLeft: 'var(--space-2)' }} />}
+                                        {isDirty && <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--danger)', marginLeft: 'var(--space-2)' }} />}
                                     </button>
                                 )}
                                 {hasInlineMediaPage && canShowMediaInfo && (
@@ -1451,7 +1451,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                 )}
                                 {canDownloadContent && (
                                     isShareMode ? (
-                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: 'var(--space-4) var(--space-7)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', textDecoration: 'none', boxShadow: '0 4px 12px rgba(99, 102, 241, 0.3)', flexShrink: 0 }}>
+                                        <a href={resolveUrl('content')} download={actualFilename} className="ui-primary-action" style={{ padding: 'var(--space-4) var(--space-7)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-4)', textDecoration: 'none', boxShadow: '0 4px 12px var(--accent-border)', flexShrink: 0 }}>
                                             <Download size={18} />
                                             {downloadLabel}
                                         </a>
@@ -1510,12 +1510,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         touchAction: 'pan-y',
                                     }}
                                 >
-                                    {/* Same reason as the viewer container: the photo/video canvas
-                                        stays dark so the image is judged against a neutral ground
-                                        in both themes. */}
+                                    {/* The photo/video stage. It still keeps a fixed neutral
+                                        ground in both themes - an image is judged against a
+                                        constant, the way a light box is - but that is now the
+                                        section's own `--media-ground`, not a `data-theme="dark"`
+                                        island re-pointing every token inside it. The controls
+                                        that float here take the `--on-media-*` family, which is
+                                        fixed for the same reason. */}
                                     <section
                                         ref={previewMediaSectionRef}
-                                        data-theme="dark"
                                         className="full-preview-scroll-section full-preview-scroll-section--media"
                                         style={{
                                             height: '100%',
@@ -1696,26 +1699,30 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                         <p>{t('preview.loadingPreview')}</p>
                                     </div>
                                 }>
-                                    {/* Pinned dark: the 85 viewers below still paint their own
-                                        hardcoded dark palettes, and a media/code canvas is
-                                        conventionally dark regardless of the app chrome. Carrying
-                                        the attribute here (index.css matches [data-theme] at any
-                                        depth) also re-points every token inside to the dark set,
-                                        so a viewer can be migrated to tokens one at a time
-                                        without looking wrong in either theme. */}
+                                    {/* This container carried `data-theme="dark"` for the whole
+                                        of the token migration, because all 89 viewers below
+                                        painted their own hardcoded dark palettes and there was
+                                        nothing to re-point. They are on the shared vocabulary
+                                        now, so the attribute is gone and the preview follows the
+                                        user's theme.
+
+                                        What stays fixed does so locally and for a stated reason:
+                                        a viewer whose root is `.vw-stage` keeps `--media-ground`
+                                        under its pixels, anything floating on that stage takes
+                                        `--on-media-*`, and a viewer that renders somebody else's
+                                        document puts `data-theme="light"` on the page itself.
+                                        The container has no opinion about any of it. */}
                                     {/* The built-in viewers rendered below the registry branch
                                         (TextEditor, VideoPlayer, ArchiveViewer, GerberViewer,
                                         MediaInfoPanel) parse user files too. Without this the
                                         nearest boundary was the app root, so one throw replaced
-                                        the entire app instead of just the preview pane.
-                                        Deliberately outside the dark-pinned container: the
-                                        fallback belongs to the chrome, not to the media canvas. */}
+                                        the entire app instead of just the preview pane. */}
                                     <ErrorBoundary
                                         label={`preview:${actualFilename}`}
                                         resetKey={actualFileUuid || actualFilename}
                                         title={t('errors.boundary.viewerTitle')}
                                     >
-                                    <div ref={legacyMediaContainerRef} data-theme="dark" style={{ height: '100%', width: '100%', display: 'flex', background: 'var(--bg-color)', color: 'var(--text-primary)' }}>
+                                    <div ref={legacyMediaContainerRef} style={{ height: '100%', width: '100%', display: 'flex', background: 'var(--bg-color)', color: 'var(--text-primary)' }}>
                                         {(() => {
                                             // 1. Registry (Dedicated Viewers) - Priority #1
                                             const viewer = registryViewer;
@@ -1765,15 +1772,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                 if (isGerberArchive) {
 
                                                     return (
-                                                        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#1e1e1e' }}>
+                                                        <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--viewer-canvas)' }}>
                                                             <div style={{
                                                                 height: '40px',
-                                                                borderBottom: '1px solid #333',
+                                                                borderBottom: '1px solid var(--border-color)',
                                                                 display: 'flex',
                                                                 alignItems: 'center',
                                                                 padding: '0 var(--space-6)',
                                                                 gap: 'var(--space-4)',
-                                                                background: '#252526'
+                                                                background: 'var(--viewer-bar)'
                                                             }}>
                                                                 <ViewModeTabs
                                                                     active={previewMode}
@@ -1807,7 +1814,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
                                                 if (shouldUseEmulator) {
                                                     return (
-                                                        <div style={{ width: '100%', height: '100%', background: '#000' }}>
+                                                        <div style={{ width: '100%', height: '100%', background: 'var(--media-ground)' }}>
                                                             <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
                                                         </div>
                                                     );
@@ -1824,7 +1831,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
                                             if (shouldUseEmulator) {
                                                 return (
-                                                    <div style={{ width: '100%', height: '100%', background: '#000' }}>
+                                                    <div style={{ width: '100%', height: '100%', background: 'var(--media-ground)' }}>
                                                         <iframe src={`/emulator.html?rom=${encodeURIComponent(romUrlPath)}&system=${encodeURIComponent(emulatorSystem || '')}`} style={{ width: '100%', height: '100%', border: 'none' }} sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-downloads" allow="autoplay; gamepad; fullscreen" />
                                                     </div>
                                                 );
@@ -1893,7 +1900,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                                                     return (
                                                         <div style={{ flex: 1, overflowY: 'auto', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
                                                             <div style={{ width: '100%', maxWidth: '560px', display: 'flex', flexDirection: 'column', gap: 'var(--space-8)', alignItems: 'center', padding: 'var(--space-9) var(--space-6)' }}>
-                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: 'var(--shadow-lg)', border: '1px solid var(--border-color)', background: '#000' }}>
+                                                                <div style={{ width: '100%', aspectRatio: '16/9', borderRadius: 'var(--radius-4)', overflow: 'hidden', boxShadow: 'var(--shadow-lg)', border: '1px solid var(--border-color)', background: 'var(--media-ground)' }}>
                                                                     <Thumbnail file={previewFile} size="100%" />
                                                                 </div>
                                                                 <div style={{ textAlign: 'center', background: 'var(--surface-color)', padding: 'var(--space-8)', borderRadius: 'var(--radius-4)', width: '100%', border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
@@ -1998,7 +2005,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             width: 'min(460px, calc(100vw - 64px))',
                             borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
-                            background: 'rgba(6, 10, 18, 0.96)',
+                            background: 'var(--panel-strong)',
                             boxShadow: 'var(--shadow-lg)',
                             overflow: 'hidden',
                             zIndex: 20,

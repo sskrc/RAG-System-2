@@ -222,6 +222,11 @@
   --accent-secondary: #c084fc;
   --accent-soft: rgba(129, 140, 248, 0.16);
   --accent-border: rgba(129, 140, 248, 0.4);
+  /* The secondary accent's own wash and hairline. Without them a violet chip
+     had to borrow the indigo --accent-soft, so its fill and its label were
+     different hues - which is what the Google Drive backend chips did. */
+  --accent-secondary-soft: rgba(192, 132, 252, 0.16);
+  --accent-secondary-border: rgba(192, 132, 252, 0.4);
 
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
@@ -294,6 +299,11 @@
      dark-on-dark. Caught in the light theme by the class gallery, where the
      selected speed in the video player's menu became unreadable. */
   --on-media-accent: #a5b4fc;
+  /* The backdrop of the full-screen preview: a lightbox, so it is near-black
+     in every theme. Not `--overlay-scrim`, which is a 40% slate wash in light
+     and would leave the app legible behind the photograph instead of getting
+     out of its way. */
+  --viewer-backdrop: rgba(0, 0, 0, 0.85);
   /* Status ON a plate. The chrome --danger / --warning invert to a dark red
      and a dark brown, which a near-black plate swallows; these are the tints
      that stay readable on one. Fixed across themes like the rest of the
@@ -406,6 +416,11 @@
   --accent-secondary: #9333ea;
   --accent-soft: rgba(79, 70, 229, 0.1);
   --accent-border: rgba(79, 70, 229, 0.32);
+  /* The secondary accent's own wash and hairline. Without them a violet chip
+     had to borrow the indigo --accent-soft, so its fill and its label were
+     different hues - which is what the Google Drive backend chips did. */
+  --accent-secondary-soft: rgba(147, 51, 234, 0.1);
+  --accent-secondary-border: rgba(147, 51, 234, 0.32);
 
   --danger: #dc2626;
   --danger-soft: rgba(220, 38, 38, 0.1);
@@ -442,6 +457,11 @@
   --on-media-scrim: rgba(0, 0, 0, 0.8);
   --on-media-track: rgba(255, 255, 255, 0.2);
   --on-media-accent: #a5b4fc;
+  /* The backdrop of the full-screen preview: a lightbox, so it is near-black
+     in every theme. Not `--overlay-scrim`, which is a 40% slate wash in light
+     and would leave the app legible behind the photograph instead of getting
+     out of its way. */
+  --viewer-backdrop: rgba(0, 0, 0, 0.85);
   /* Status ON a plate. The chrome --danger / --warning invert to a dark red
      and a dark brown, which a near-black plate swallows; these are the tints
      that stay readable on one. Fixed across themes like the rest of the
@@ -2111,8 +2131,18 @@ textarea:focus-visible,
   height: 0;
 }
 
+/**
+ * The stage a photo or video occupies.
+ *
+ * `--media-ground`, fixed in both themes: an image is judged against a
+ * constant, which is also why the controls floating here are `--on-media-*`.
+ * This used to be a radial bloom off `--surface-color`, which is a 3% white
+ * tint in dark and a 72% WHITE one in light - so the light theme drew a bright
+ * wash across the top of every photograph. It was invisible until the section
+ * came out of its `data-theme="dark"` island.
+ */
 .full-preview-scroll-section--media {
-  background: radial-gradient(circle at top, var(--surface-color), transparent 42%);
+  background: var(--media-ground);
 }
 
 .full-preview-scroll-section--info {

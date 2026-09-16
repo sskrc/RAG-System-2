@@ -64,7 +64,7 @@ const GraphvizPreview: React.FC<GraphvizPreviewProps> = ({ value }) => {
                 // it. No token names "a wash over somebody else's paper" - the
                 // `--on-media-*` family is the opposite case, light ink on a
                 // darkening plate - so the value is written out here.
-                <div className="status-pane status-pane--overlay" style={{ background: 'rgba(255, 255, 255, 0.7)', zIndex: 1 }}>
+                <div className="status-pane status-pane--overlay vw-paper-dim" style={{ zIndex: 1 }}>
                     <Loader2 size={24} className="animate-spin" />
                 </div>
             )}

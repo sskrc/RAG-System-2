@@ -577,7 +577,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                             <h5 style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                 {t('sidebar.webPublished')}
                                             </h5>
-                                            <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
+                                            <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                                                 {publishedPages.map((p: any, idx: number) => {
                                                     const slugShort = (p.slug || '').toString().substring(0, 10).toUpperCase();
                                                     return (
@@ -678,16 +678,23 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                 alignItems: 'center',
                                 justifyContent: 'center',
                                 margin: '0 auto var(--space-6)',
-                                boxShadow: '0 8px 16px rgba(129, 140, 248, 0.2)'
+                                boxShadow: '0 8px 16px var(--accent-border)',
+                                // The glyph and the count chip sit on an accent
+                                // gradient, so both are fixed against it rather
+                                // than against the page: --text-primary as the
+                                // chip's fill turned it near-black on indigo in
+                                // the light theme, and --accent-primary inverts
+                                // too dark to read on the white chip.
+                                color: 'var(--text-on-accent)'
                             }}>
                                 <div style={{ position: 'relative' }}>
-                                    <X size={32} color="white" />
+                                    <X size={32} />
                                     <div style={{
                                         position: 'absolute',
                                         bottom: -4,
                                         right: -4,
-                                        background: 'var(--text-primary)',
-                                        color: 'var(--accent-primary)',
+                                        background: 'var(--text-on-accent)',
+                                        color: 'var(--accent-solid)',
                                         borderRadius: '50%',
                                         width: '20px',
                                         height: '20px',

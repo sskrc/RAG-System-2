@@ -1887,7 +1887,7 @@
             "light": "Light",
             "dark": "Dark",
             "systemResolved": "Currently following your system: {{theme}}",
-            "viewerNote": "File previews (images, video, 3D and code) always use a dark canvas so media is judged against a neutral ground."
+            "viewerNote": "File previews follow this theme. The stage a photo, video, 3D model or canvas is drawn on stays a fixed neutral dark, so an image is always judged against the same ground - as are the controls that float on it."
         },
         "externalServices": {
             "title": "External services",

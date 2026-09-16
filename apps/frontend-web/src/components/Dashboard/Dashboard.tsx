@@ -80,11 +80,11 @@ const queueTaskTarget = (payload: any): string => {
 type QueueRunState = 'running' | 'paused' | 'waitingGpu' | 'queued' | 'idle';
 
 const QUEUE_STATE_COLORS: Record<QueueRunState, string> = {
-    running: '#4ade80',
-    paused: '#fbbf24',
-    waitingGpu: '#fbbf24',
-    queued: '#94a3b8',
-    idle: '#64748b',
+    running: 'var(--success)',
+    paused: 'var(--warning)',
+    waitingGpu: 'var(--warning)',
+    queued: 'var(--text-secondary)',
+    idle: 'var(--text-muted)',
 };
 
 const formatQueueDuration = (seconds: number | null | undefined): string => {
@@ -132,28 +132,30 @@ const getServicePalette = (state: ServiceState) => {
     switch (state) {
         case 'operational':
             return {
-                accent: '#4ade80',
-                background: 'rgba(74, 222, 128, 0.08)',
-                border: 'rgba(74, 222, 128, 0.24)',
-                glow: '0 0 0 1px rgba(74, 222, 128, 0.18), 0 12px 24px rgba(16, 185, 129, 0.08)',
+                accent: 'var(--success)',
+                background: 'var(--success-soft)',
+                border: 'var(--success-border)',
+                // Ring and drop are the same wash on purpose: the two alphas
+                // they were written with (0.18 / 0.08) both land on --*-soft.
+                glow: '0 0 0 1px var(--success-soft), 0 12px 24px var(--success-soft)',
             };
         case 'warning':
             return {
-                accent: '#fbbf24',
+                accent: 'var(--warning)',
                 background: 'var(--warning-soft)',
                 border: 'var(--warning-border)',
-                glow: '0 0 0 1px rgba(251, 191, 36, 0.16), 0 12px 24px rgba(251, 191, 36, 0.06)',
+                glow: '0 0 0 1px var(--warning-soft), 0 12px 24px var(--warning-soft)',
             };
         case 'not_monitored':
             return {
-                accent: '#94a3b8',
+                accent: 'var(--text-secondary)',
                 background: 'var(--surface-hover)',
                 border: 'var(--border-strong)',
                 glow: 'none',
             };
         case 'not_configured':
             return {
-                accent: '#94a3b8',
+                accent: 'var(--text-secondary)',
                 background: 'var(--surface-active)',
                 border: 'var(--border-strong)',
                 glow: 'none',
@@ -161,10 +163,10 @@ const getServicePalette = (state: ServiceState) => {
         case 'down':
         default:
             return {
-                accent: '#f87171',
+                accent: 'var(--danger)',
                 background: 'var(--danger-soft)',
                 border: 'var(--danger-border)',
-                glow: '0 0 0 1px rgba(248, 113, 113, 0.16), 0 12px 24px rgba(248, 113, 113, 0.08)',
+                glow: '0 0 0 1px var(--danger-soft), 0 12px 24px var(--danger-soft)',
             };
     }
 };
@@ -867,7 +869,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const subtitle = describeServiceSubtitle(node.state, node.port, node.detail);
         const isRoot = depth === 0;
         const hasChildren = Array.isArray(node.children) && node.children.length > 0;
-        const iconColor = isRoot ? '#38bdf8' : palette.accent;
+        const iconColor = isRoot ? 'var(--info)' : palette.accent;
 
         return (
             <div key={node.key} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -878,14 +880,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     style={{
                         padding: isRoot ? 'var(--space-6) var(--space-7)' : node.important ? 'var(--space-5) var(--space-6)' : 'var(--space-5)',
                         borderRadius: isRoot ? 'var(--radius-4)' : 'var(--radius-3)',
-                        border: isRoot ? '1px solid rgba(56, 189, 248, 0.28)' : `1px solid ${palette.border}`,
+                        border: isRoot ? '1px solid var(--info-border)' : `1px solid ${palette.border}`,
                         background: isRoot
-                            ? 'linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, var(--surface-color) 100%)'
+                            ? 'linear-gradient(180deg, var(--info-soft) 0%, var(--surface-color) 100%)'
                             : node.important
                                 ? `${palette.background}`
                                 : 'var(--surface-color)',
                         boxShadow: isRoot
-                            ? '0 18px 40px rgba(14, 116, 144, 0.10)'
+                            ? '0 18px 40px var(--info-soft)'
                             : node.important
                                 ? palette.glow
                                 : 'none',
@@ -1304,7 +1306,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <h3 style={{ fontSize: 'var(--text-4)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.queueMonitor.title')}</h3>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
                                     {queueStatus?.chat_priority_active && (
-                                        <span style={{ fontSize: 'var(--text-2)', background: 'rgba(168, 85, 247, 0.25)', color: '#d8b4fe', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                        <span style={{ fontSize: 'var(--text-2)', background: 'var(--accent-secondary-soft)', color: 'var(--accent-secondary)', padding: 'var(--space-1) var(--space-4)', borderRadius: 'var(--radius-2)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                                             <Zap size={11} />
                                             {t('dashboard.queueMonitor.chatPriority')}
                                         </span>
@@ -1351,8 +1353,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                 key={q.queue}
                                                 style={{
                                                     padding: 'var(--space-5)',
-                                                    background: state === 'running' ? 'rgba(74, 222, 128, 0.04)' : 'var(--surface-color)',
-                                                    border: `1px solid ${state === 'running' ? 'rgba(74, 222, 128, 0.35)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
+                                                    background: state === 'running' ? 'var(--success-soft)' : 'var(--surface-color)',
+                                                    border: `1px solid ${state === 'running' ? 'var(--success-border)' : state === 'paused' || state === 'waitingGpu' ? 'var(--warning-border)' : 'var(--border-color)'}`,
                                                     borderRadius: 'var(--radius-3)',
                                                     display: 'flex',
                                                     flexDirection: 'column',
@@ -1379,7 +1381,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                             <div key={slot.holder} style={{ fontSize: 'var(--text-1)', color: slot.yielded ? 'var(--warning)' : 'var(--text-muted)', display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap', alignItems: 'center' }}>
                                                                 <span style={{
                                                                     padding: 'var(--space-1) var(--space-3)', borderRadius: 'var(--radius-2)', fontWeight: 'var(--weight-semibold)',
-                                                                    background: slot.yielded ? 'var(--warning-soft)' : 'rgba(74, 222, 128, 0.15)',
+                                                                    background: slot.yielded ? 'var(--warning-soft)' : 'var(--success-soft)',
                                                                     color: slot.yielded ? 'var(--warning)' : 'var(--success)',
                                                                 }}>
                                                                     {slot.group}
@@ -1413,7 +1415,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                                                 initial={{ opacity: 0, scale: 0.97 }}
                                                                 animate={{ opacity: 1, scale: 1 }}
                                                                 exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
-                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'rgba(74, 222, 128, 0.06)', border: '1px solid rgba(74, 222, 128, 0.18)', borderRadius: 'var(--radius-2)' }}
+                                                                style={{ padding: 'var(--space-3) var(--space-4)', background: 'var(--success-soft)', border: '1px solid var(--success-border)', borderRadius: 'var(--radius-2)' }}
                                                             >
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
                                                                     <span style={{ width: '5px', height: '5px', borderRadius: '50%', background: 'var(--success-solid)', animation: 'pulse 1.5s infinite', flexShrink: 0 }}></span>
@@ -1526,7 +1528,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 <div style={{ marginTop: 'var(--space-2)' }}>{describeRuntime(status?.models?.caption)}</div>
                                 <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--accent-primary)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.embed')}:</span> {describeRuntime(status?.models?.embedding)}</div>
                                 <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--success)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.ocr')}:</span> {describeOcr(aiWorkerOcrStatus || status?.models?.ocr)}</div>
-                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: '#fb7185', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
+                                {/* The rose these labels used is --danger; here it only tells the
+                                    row apart from the four above it, it does not report a fault. */}
+                                <div style={{ marginTop: 'var(--space-2)' }}><span style={{ color: 'var(--danger)', fontWeight: 'var(--weight-semibold)' }}>{t('dashboard.overview.face')}:</span> {describeFace(aiWorkerFaceStatus)}</div>
                             </div>
                         </div>
                     </div>

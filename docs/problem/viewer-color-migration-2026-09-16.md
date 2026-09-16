@@ -175,14 +175,35 @@
 
 計 80 ファイル
 
-### 段 5 — 島を外す
+### 段 5 — 島を外す (済)
 
-- [ ] `FullPreviewOverlay.tsx` の `data-theme="dark"` 2 箇所を外し、
-      メディアのステージだけ `.vw-stage` に置き換える
-- [ ] `Registry.tsx` に `ground?: 'media' | 'document'` を足し、1 ビューア 1 行で宣言
-- [ ] Monaco の `theme="vs-dark"` 2 箇所を解決済みテーマから引く
-- [ ] `Settings` の「プレビューは常にダーク」の文言を実態に合わせる
-- [ ] ビューアのクロームに生の色リテラルが戻らないことを検査するテスト
+- [x] ✅ `FullPreviewOverlay.tsx` の `data-theme="dark"` 2 箇所を撤去。
+      アプリ内に `data-theme="dark"` は**もう 1 箇所も無い**
+- [x] ✅ `.full-preview-scroll-section--media` の地を `--media-ground` に。
+      `radial-gradient(..., var(--surface-color), ...)` だったので、light では
+      **写真の上端に白いにじみ**が乗る。島の中にいる間は見えなかった不具合
+- [x] ✅ `FullPreviewOverlay` 自身のリテラル 11 個も 0 に
+      (`--viewer-backdrop` を新設 — ライトボックスなので全テーマで near-black)
+- [-] ⏸ `Registry.tsx` の `ground` フィールドは**不要と判断して入れなかった**。
+      各ビューアが自分の根に `.vw-stage` か `.vw-shell` を持つので、
+      コンテナ側が種別を知る必要がない。仕組みを 1 つ増やさずに済む
+- [x] ✅ Monaco の `theme="vs-dark"` 2 箇所 → `MONACO_THEME[schemeOfTheme(theme)]`。
+      配色**スキーム**で引くので、テーマを足しても表を書き換えなくてよい
+- [x] ✅ `Settings` の文言 (ja/en)
+- [x] ✅ `src/theme/__tests__/viewerColors.test.ts`。3 本立て:
+      ①描画データのファイル以外に生のリテラルが無い ②許可リストに死んだ
+      エントリが無い (理由の文も必須) ③**2 つの文脈を混ぜていない** —
+      メディアの上の面にクロームの文字色 / テーマ追従する面に on-media の
+      文字色。どちらも**片方のテーマでは完璧に見える**ので目視では守れない
+
+### 検証
+
+- tsc / eslint / vitest 429 件 緑、`pnpm build` 通過
+- `.vw-*` 全クラスを並べたギャラリーを headless Chrome で dark / light 撮影。
+  これで自分の CSS の不具合 2 件が出た (`--accent-primary` はプレート上で
+  反転する / `is-off` の 0.45 は明るい地で消える)
+- **ビルド成果物の CSS** に対して 57 クラス × 2 テーマを `getComputedStyle` で
+  読み、`var()` が解決されずに残る箇所が 0 であることを確認
 
 ## 触ってはいけないファイル
 

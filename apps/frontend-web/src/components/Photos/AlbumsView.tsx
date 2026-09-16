@@ -72,7 +72,9 @@ const AlbumCover: React.FC<{
   album: PhotoAlbum;
   height?: string | number;
 }> = ({ album, height = '100%' }) => (
-  <div style={{ width: '100%', height, minHeight: 0, background: '#050505', overflow: 'hidden', position: 'relative' }}>
+  // The cover slot is the floor a photo sits on, so it keeps the fixed
+  // `--media-ground` rather than a chrome surface that inverts.
+  <div style={{ width: '100%', height, minHeight: 0, background: 'var(--media-ground)', overflow: 'hidden', position: 'relative' }}>
     {album.cover_asset ? (
       <>
         <SmartThumbnailImage
@@ -173,7 +175,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
         alignItems: 'center',
         justifyContent: 'center',
         padding: 'var(--space-6)',
-        background: 'rgba(0,0,0,0.72)',
+        background: 'var(--overlay-scrim)',
       }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -565,7 +567,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                       border: selected ? '3px solid var(--accent-primary)' : 'none',
                       overflow: 'hidden',
                       cursor: 'pointer',
-                      background: '#000',
+                      background: 'var(--media-ground)',
                       aspectRatio: '1 / 1',
                     }}
                   >
@@ -576,8 +578,11 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                     <VideoDurationBadge mediaType={asset.media_type} durationMs={asset.duration_ms} />
+                    {/* Drawn on the thumbnail: plate, ring and glyph all come from
+                        the on-media family, which is identical in every theme.
+                        The selected fill is a solid, so it stays as it is. */}
                     {selectionMode && (
-                      <span style={{ position: 'absolute', top: 7, right: 7, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
+                      <span style={{ position: 'absolute', top: 7, right: 7, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)', border: '2px solid var(--on-media-border)', color: 'var(--on-media-text)' }}>
                         {selected && <Check size={15} strokeWidth={3} />}
                       </span>
                     )}

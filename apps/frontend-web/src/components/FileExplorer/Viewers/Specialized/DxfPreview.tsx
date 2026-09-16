@@ -102,7 +102,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
             if (typeof raw === 'number' && raw > 0) {
                 return `#${raw.toString(16).padStart(6, '0')}`;
             }
-            return '#d0d0e0';
+            return STAGE.ink;
         };
 
         const drawPolyline = (vertices: Array<DxfPoint & { bulge?: number }>, closed: boolean | undefined) => {

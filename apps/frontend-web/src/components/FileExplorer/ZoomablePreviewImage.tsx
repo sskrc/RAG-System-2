@@ -1261,8 +1261,11 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: 'var(--text-muted)',
-                        background: 'rgba(0, 0, 0, 0.34)',
+                        // Sits on the picture, so both the wash and the clock take the
+                        // on-media family: --text-muted inverts to a dark slate that this
+                        // (theme-fixed) wash would swallow.
+                        color: 'var(--on-media-text-muted)',
+                        background: 'var(--on-media-dim)',
                         backdropFilter: 'blur(2px)',
                         zIndex: 3,
                         pointerEvents: 'none',
@@ -1355,9 +1358,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                     top: `${region.box.top * 100}%`,
                                     width: `${Math.max(0, (region.box.right - region.box.left) * 100)}%`,
                                     height: `${Math.max(0, (region.box.bottom - region.box.top) * 100)}%`,
-                                    border: `1.5px solid ${isSelected ? '#fff' : kindStyle.border}`,
-                                    background: isSelected ? 'var(--surface-active)' : 'transparent',
-                                    boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px rgba(0,0,0,0.15)` : 'none',
+                                    // The per-kind colors are content (they name what OCR found,
+                                    // see utils/ocrRegions.ts); the selected state is chrome drawn
+                                    // over the picture, so it takes the on-media family. A theme
+                                    // tint here darkens the region in light instead of lifting it.
+                                    border: `1.5px solid ${isSelected ? 'var(--on-media-text)' : kindStyle.border}`,
+                                    background: isSelected ? 'var(--on-media-track)' : 'transparent',
+                                    boxShadow: isSelected ? `0 0 0 1px ${kindStyle.border}, 0 0 0 3px color-mix(in srgb, var(--on-media-plate) 30%, transparent)` : 'none',
                                     borderRadius: 'var(--radius-2)',
                                     padding: 0,
                                     margin: 0,
@@ -1384,10 +1391,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         minWidth: 'min(560px, calc(100% - 24px))',
                         maxWidth: 'calc(100% - 24px)',
                         borderRadius: 'var(--radius-4)',
-                        border: '1px solid var(--border-color)',
-                        background: 'rgba(7, 12, 24, 0.94)',
+                        border: '1px solid var(--on-media-border)',
+                        background: 'var(--on-media-plate-strong)',
                         boxShadow: 'var(--shadow-lg)',
-                        color: '#fff',
+                        color: 'var(--on-media-text)',
                         padding: 'var(--space-5)',
                         backdropFilter: 'blur(14px)',
                         pointerEvents: 'auto',
@@ -1400,7 +1407,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                             fontSize: 'var(--text-3)',
                             lineHeight: 'var(--leading-normal)',
                             fontWeight: 'var(--weight-semibold)',
-                            color: selectedRegion?.kind === 'figure' || selectedRegionText ? '#fff' : 'var(--text-secondary)',
+                            color: selectedRegion?.kind === 'figure' || selectedRegionText ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                             maxHeight: '4.35em',
@@ -1435,9 +1442,9 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 style={{
                                     padding: 'var(--space-4) var(--space-5)',
                                     borderRadius: 'var(--radius-pill)',
-                                    border: '1px solid var(--border-color)',
-                                    background: canCopySelectedRegion ? 'var(--surface-active)' : 'var(--surface-color)',
-                                    color: canCopySelectedRegion ? 'white' : 'var(--text-muted)',
+                                    border: '1px solid var(--on-media-border)',
+                                    background: canCopySelectedRegion ? 'var(--on-media-track)' : 'transparent',
+                                    color: canCopySelectedRegion ? 'var(--on-media-text)' : 'var(--on-media-text-muted)',
                                     cursor: canCopySelectedRegion ? 'pointer' : 'not-allowed',
                                     fontSize: 'var(--text-3)',
                                     fontWeight: 'var(--weight-semibold)',
@@ -1449,7 +1456,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         <div style={{
                             marginLeft: 'auto',
                             fontSize: 'var(--text-2)',
-                            color: copyState === 'failed' ? 'var(--danger)' : 'var(--text-secondary)',
+                            color: copyState === 'failed' ? 'var(--on-media-danger)' : 'var(--on-media-text-muted)',
                             minHeight: '18px',
                         }}>
                             {copyState === 'copied' ? t('common.copied') : (copyState === 'failed' ? t('preview.ocrSelection.copyFailed', 'Copy failed') : '')}

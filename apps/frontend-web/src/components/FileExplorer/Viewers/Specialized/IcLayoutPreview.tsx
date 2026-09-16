@@ -497,7 +497,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                                         over the model, and there is no on-media
                                         warning token — `--warning` inverts to a
                                         dark brown that a dark plate swallows. */}
-                                    {meshInfo?.clipped && <span style={{ color: '#ffb74d' }}>{t('preview.ic.clipped')}</span>}
+                                    {meshInfo?.clipped && <span className="vw-plate-warning">{t('preview.ic.clipped')}</span>}
                                 </>
                             )}
                         </div>

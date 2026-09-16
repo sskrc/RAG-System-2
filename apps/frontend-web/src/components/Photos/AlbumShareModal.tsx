@@ -164,7 +164,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
         alignItems: 'center',
         justifyContent: 'center',
         padding: 'var(--space-6)',
-        background: 'rgba(0,0,0,0.72)',
+        background: 'var(--overlay-scrim)',
       }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -340,7 +340,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
                   aria-label={t('sidebar.copyToClipboard', 'Copy')}
                   style={{ padding: 'var(--space-3)' }}
                 >
-                  {copiedToken === share.token ? <Check size={15} color="#34d399" /> : <Copy size={15} />}
+                  {copiedToken === share.token ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
                 </button>
                 <button
                   type="button"

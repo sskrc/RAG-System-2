@@ -468,7 +468,7 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 borderRadius: 'var(--radius-4)',
                 overflow: 'hidden',
                 border: '1px solid var(--border-color)',
-                background: 'linear-gradient(135deg, var(--info-soft), rgba(15,23,42,0.96))',
+                background: 'linear-gradient(135deg, var(--info-soft), var(--panel-strong))',
                 boxShadow: 'var(--shadow-lg)',
             }}>
                 {mapAllowed && !loadFailed && (
@@ -494,7 +494,11 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                 <div style={{
                     position: 'absolute',
                     inset: 0,
-                    background: 'linear-gradient(180deg, rgba(10,14,22,0.05), rgba(10,14,22,0.22))',
+                    // A vignette that settles foreign map tiles into the card. Fractions of
+                    // --on-media-plate rather than the token itself (0.5 would flatten the map),
+                    // and on-media rather than a theme wash because mapnik tiles are light in
+                    // both themes.
+                    background: 'linear-gradient(180deg, color-mix(in srgb, var(--on-media-plate) 10%, transparent), color-mix(in srgb, var(--on-media-plate) 44%, transparent))',
                     pointerEvents: 'none',
                 }} />
                 {loadFailed && (
@@ -504,8 +508,8 @@ const MapPreviewCard: React.FC<MapPreviewCardProps> = ({ lat, lon, placeLabel, t
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: 'var(--text-muted)',
-                        background: 'rgba(10,14,22,0.78)',
+                        color: 'var(--on-media-text-muted)',
+                        background: 'var(--on-media-scrim)',
                         padding: 'var(--space-6)',
                         textAlign: 'center',
                     }}>
@@ -766,7 +770,7 @@ const FaceActionOverlay: React.FC<{
                         padding: 'var(--space-4)',
                         borderRadius: 'var(--radius-3)',
                         border: '1px solid var(--border-color)',
-                        background: 'color-mix(in srgb, var(--surface-color) 96%, #0b1020)',
+                        background: 'var(--panel-strong)',
                         boxShadow: 'var(--shadow-lg)',
                         overflowY: 'auto',
                     }}
@@ -933,7 +937,7 @@ const FaceActionOverlay: React.FC<{
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 className="modal-sheet modal-sheet--nested"
                 onClick={(event) => event.stopPropagation()}
-                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))', background: 'color-mix(in srgb, var(--surface-color) 97%, #0b1020)' }}
+                style={{ width: mode === 'reassign' ? 'min(620px, 100%)' : 'min(420px, 100%)', maxHeight: viewport.height > 0 ? `${Math.min(720, Math.max(0, viewport.height - ((viewport.width < 768 ? 12 : 18) * 2)))}px` : 'min(720px, calc(var(--app-viewport-height) - 36px))' }}
             >
                 <div style={{
                     display: 'flex',
@@ -1432,7 +1436,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         width: '44px',
                         height: '5px',
                         borderRadius: 'var(--radius-pill)',
-                        background: 'rgba(255,255,255,0.24)',
+                        background: 'var(--border-strong)',
                     }} />
                 </div>
             )}
@@ -1514,7 +1518,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
                         padding: 'var(--space-3) var(--space-5)',
                         borderRadius: 'var(--radius-pill)',
                         background: 'var(--accent-soft)',
-                        color: '#c7d2fe',
+                        color: 'var(--accent-on-soft)',
                         fontSize: 'var(--text-2)',
                         fontWeight: 'var(--weight-bold)',
                     }}>

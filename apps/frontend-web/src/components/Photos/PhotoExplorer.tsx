@@ -729,12 +729,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
             width: 28,
             height: 28,
             borderRadius: 'var(--radius-1)',
-            background: 'rgba(0,0,0,0.58)',
-            border: '1px solid var(--border-strong)',
+            // Both badges below sit on the thumbnail, so their plate, hairline
+            // and glyph come from the on-media family: --border-strong reads as
+            // a dark line on a near-black plate once the chrome goes light.
+            background: 'var(--on-media-plate)',
+            border: '1px solid var(--on-media-border)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#fff',
+            color: 'var(--on-media-text)',
           }}
         >
           <Loader2 size={15} className="animate-spin" />
@@ -754,12 +757,15 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           width: 28,
           height: 28,
           borderRadius: 'var(--radius-1)',
-          background: 'rgba(127,29,29,0.82)',
-          border: '1px solid rgba(252,165,165,0.55)',
+          // A destructive plate over media. There is no on-media danger *fill*,
+          // so this takes the solid, which carries --on-solid in both themes;
+          // the ring stays on-media because the plate is red either way.
+          background: 'var(--danger-solid)',
+          border: '1px solid var(--on-media-border)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: '#fff',
+          color: 'var(--on-solid)',
           cursor: 'pointer',
         }}
       >
@@ -1388,8 +1394,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
-        background: '#000',
-        color: 'var(--text-primary)',
+        // The floor the photo sits on, and the label color anything drawn over
+        // it inherits; neither follows the theme.
+        background: 'var(--media-ground)',
+        color: 'var(--on-media-text)',
         textAlign: 'left',
         aspectRatio: '1 / 1',
         display: 'block',
@@ -1399,7 +1407,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
       title={asset.filename}
       aria-label={asset.filename}
     >
-      <div style={{ position: 'relative', width: '100%', height: '100%', background: '#000', overflow: 'hidden', borderRadius: 0 }}>
+      <div style={{ position: 'relative', width: '100%', height: '100%', background: 'var(--media-ground)', overflow: 'hidden', borderRadius: 0 }}>
         <SmartThumbnailImage
           src={galleryThumbnailUrl(asset)}
           alt=""
@@ -1415,6 +1423,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           durationMs={asset.duration_ms}
           label={t('preview.mediaInfo.video', 'Video')}
         />
+        {/* On the thumbnail: the unselected plate, its ring and the glyph are
+            on-media (identical in every theme). The selected fill is a solid
+            and carries its own label color, so it stays. */}
         {photoSelectionMode && (
           <span
             style={{
@@ -1428,9 +1439,9 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)',
-              border: '2px solid #fff',
-              color: '#fff',
+              background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)',
+              border: '2px solid var(--on-media-border)',
+              color: 'var(--on-media-text)',
             }}
           >
             {selected && <Check size={15} strokeWidth={3} />}
@@ -1719,7 +1730,10 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
                         alignItems: 'baseline',
                         gap: 'var(--space-4)',
                         padding: isMobile ? 'var(--space-5) var(--space-5) var(--space-3)' : 'var(--space-5) var(--space-3) var(--space-3)',
-                        background: 'rgba(8, 10, 16, 0.94)',
+                        // Chrome, not on-media: the labels in this bar are
+                        // --text-primary / --text-muted, so the bar has to
+                        // invert with them even though photos scroll under it.
+                        background: 'var(--panel-strong)',
                         backdropFilter: 'blur(10px)',
                         WebkitBackdropFilter: 'blur(10px)',
                       }}

@@ -35,7 +35,8 @@ import JsonlPreview from './JsonlPreview';
 import GraphvizPreview from './GraphvizPreview';
 import AsciidocPreview from './AsciidocPreview';
 import { TSX_PREVIEW_RUNTIME } from './tsxPreviewRuntime';
-import { PAPER } from '../Common/viewerPalette';
+import { MONACO_THEME, PAPER } from '../Common/viewerPalette';
+import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 
@@ -59,6 +60,9 @@ interface TextEditorProps {
 
 const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, fileSizeBytes, readOnly, shareToken, shareSubPath, onPeerCountChange }) => {
     const { t } = useTranslation();
+    // Monaco resolves its palette in JS and cannot see a custom property, so it
+    // is told which side of the theme it is on rather than reading a token.
+    const { theme } = useTheme();
     const splitContainerRef = useRef<HTMLDivElement | null>(null);
     const extension = useMemo(() => filename.split('.').pop()?.toLowerCase() || '', [filename]);
     const fontSize = useEditorFontSize();
@@ -572,7 +576,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         <Editor
             height="100%"
             language={effectiveLanguage}
-            theme="vs-dark"
+            theme={MONACO_THEME[schemeOfTheme(theme)]}
             value={value}
             onMount={handleEditorMount}
             onChange={(val: string | undefined) => onChange(val || '', { source: 'local' })}

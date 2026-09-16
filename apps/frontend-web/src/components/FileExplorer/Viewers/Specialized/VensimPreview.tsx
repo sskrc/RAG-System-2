@@ -34,21 +34,10 @@ type Tab = 'diagram' | 'graph' | 'table' | 'eq' | 'src';
  */
 const ROLE_COLORS: Record<VarRole, string> = { stock: C.stock, flow: '#bcc6d4', aux: C.dim, const: C.const, lookup: '#9085e9' };
 
-/**
- * Error / warning text for a message that floats over the DIAGRAM.
- *
- * The canvas paints its own fixed ground in every theme, so a message on top of
- * it belongs to the `--on-media-*` family and stays fixed with it: `--danger`
- * on `--danger-soft` is dark red on near-transparent red, which over a
- * near-black canvas is unreadable. There are no on-media status tokens, so
- * these two are the light-on-dark values the diagram already used.
- */
-const ON_MEDIA_ERR = '#ffb3b3';
-const ON_MEDIA_WARN = '#ffd9a3';
-
 const badgeStyle = (color: string): React.CSSProperties => ({
     display: 'inline-block', padding: '0 var(--space-3)', border: `1px solid ${color}`, borderRadius: 'var(--radius-1)', color, fontSize: 'var(--text-1)', lineHeight: 'var(--leading-loose)', marginLeft: 'var(--space-3)', verticalAlign: 'middle', whiteSpace: 'nowrap',
 });
+
 /**
  * A block the viewer prints about the model: a compile error, a units warning,
  * "simulation finished". Chrome — the app reporting on itself — so it takes the
@@ -484,7 +473,11 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
             )}
             {(errors.length > 0 || simError) && !loading && (
                 <div style={{ position: 'absolute', left: '10px', right: '10px', top: '10px', pointerEvents: 'none' }}>
-                    <div className="vw-plate" style={{ display: 'inline-block', maxWidth: '100%', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: errors.length ? ON_MEDIA_ERR : ON_MEDIA_WARN }}>
+                    {/* On the canvas, not on the app: `--danger` is a dark red on a
+                        near-transparent red wash, which over a near-black diagram is
+                        unreadable. `.vw-plate-danger` / `-warning` are the two tints
+                        that survive a dark plate in either theme. */}
+                    <div className={`vw-plate vw-plate--block ${errors.length ? 'vw-plate-danger' : 'vw-plate-warning'}`} style={{ display: 'inline-block', maxWidth: '100%' }}>
                         {errors.length ? `${t('preview.vensim.cannotSimulate')}: ${errors[0]}${errors.length > 1 ? ` … +${errors.length - 1}` : ''}` : simError}
                     </div>
                 </div>

@@ -138,7 +138,9 @@ const DuplicateDeleteModal: React.FC<{
                         aria-pressed={selected}
                         title={asset.filename}
                       >
-                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 'var(--radius-1)', overflow: 'hidden', background: 'rgba(0,0,0,0.28)' }}>
+                        {/* `objectFit: contain` なので余白は「写真を置く床」になる。
+                            床はテーマで動かさない (--media-ground)。 */}
+                        <div style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 'var(--radius-1)', overflow: 'hidden', background: 'var(--media-ground)' }}>
                           <SmartThumbnailImage
                             src={galleryThumbnailUrl(asset)}
                             alt=""
@@ -158,14 +160,17 @@ const DuplicateDeleteModal: React.FC<{
                               width: 22,
                               height: 22,
                               borderRadius: 'var(--radius-1)',
-                              border: selected ? '1px solid rgba(147,197,253,0.95)' : '1px solid var(--border-strong)',
-                              background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.52)',
+                              // 写真の上のチェックなので未選択側は --on-media-*。
+                              // 選択側はベタ塗りなので、その上のリングとグリフは
+                              // --info / --on-solid とセットで両テーマ同じに読める。
+                              border: selected ? '1px solid var(--info)' : '1px solid var(--on-media-border)',
+                              background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                             }}
                           >
-                            {selected && <Check size={14} />}
+                            {selected && <Check size={14} color="var(--on-solid)" />}
                           </span>
                         </div>
                         <div style={{ minWidth: 0 }}>

@@ -28,32 +28,20 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
+                        className="modal-backdrop modal-backdrop--nested"
                         onClick={() => {
                             onResolve('cancel');
                             onClose();
-                        }}
-                        style={{
-                            position: 'absolute',
-                            inset: 0,
-                            background: 'rgba(0,0,0,0.6)',
-                            backdropFilter: 'blur(4px)',
                         }}
                     />
                     <motion.div
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                        className="modal-content modal-content--nested"
                         onClick={(e) => e.stopPropagation()}
                         style={{
-                            position: 'relative',
-                            zIndex: 1,
                             width: '400px',
-                            maxWidth: '100%',
-                            padding: 'var(--space-8)',
-                            borderRadius: 'var(--radius-4)',
-                            border: '1px solid var(--border-color)',
-                            background: 'var(--panel-bg)',
-                            boxShadow: 'var(--shadow-lg)',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: 'var(--space-7)'
@@ -64,7 +52,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                 width: '48px',
                                 height: '48px',
                                 borderRadius: 'var(--radius-3)',
-                                background: 'rgba(249, 115, 22, 0.2)',
+                                background: 'var(--warning-soft)',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -91,7 +79,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                                     borderRadius: 'var(--radius-2)',
                                     fontSize: 'var(--text-4)',
                                     fontWeight: 'var(--weight-semibold)',
-                                    boxShadow: '0 4px 12px rgba(249, 115, 22, 0.2)'
+                                    boxShadow: '0 4px 12px var(--warning-border)'
                                 }}
                             >
                                 {t('common.conflict.overwrite')}

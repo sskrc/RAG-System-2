@@ -134,7 +134,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                         style={{
                             width: isCompact ? '100%' : 'min(920px, 100%)',
                             maxHeight: isCompact ? 'calc(100dvh - 16px)' : 'min(92vh, 940px)',
-                            background: 'linear-gradient(180deg, rgba(26, 28, 42, 0.98), rgba(16, 17, 28, 0.98))',
+                            background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))',
                             borderRadius: 'var(--radius-4)',
                             border: '1px solid var(--border-color)',
                             boxShadow: 'var(--shadow-lg)',
@@ -152,7 +152,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             justifyContent: 'space-between',
                             alignItems: 'flex-start',
                             gap: 'var(--space-6)',
-                            background: 'linear-gradient(90deg, var(--accent-soft), rgba(14, 165, 233, 0.08))',
+                            background: 'linear-gradient(90deg, var(--accent-soft), var(--info-soft))',
                         }}>
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-5)' }}>
                                 <div style={{
@@ -165,7 +165,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     justifyContent: 'center',
                                     flexShrink: 0,
                                 }}>
-                                    <Sparkles size={isCompact ? 18 : 20} color="white" />
+                                    <Sparkles size={isCompact ? 18 : 20} />
                                 </div>
                                 <div>
                                     <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: isCompact ? 'var(--text-4)' : 'var(--text-5)', fontWeight: 'var(--weight-bold)' }}>
@@ -215,7 +215,9 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                             borderRadius: isCompact ? 'var(--radius-3)' : 'var(--radius-4)',
                                             overflow: 'hidden',
                                             border: '1px solid var(--border-color)',
-                                            background: 'rgba(0,0,0,0.18)',
+                                            // What sits on this square is the user's own picture, so the
+                                            // floor behind it stays fixed instead of following the theme.
+                                            background: 'var(--media-ground)',
                                             flexShrink: 0,
                                         }}>
                                             {file ? <Thumbnail file={file} size={72} /> : null}
@@ -240,7 +242,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                         flexWrap: 'wrap',
                                         padding: 'var(--space-5)',
                                         borderRadius: 'var(--radius-3)',
-                                        background: 'rgba(0,0,0,0.18)',
+                                        background: 'var(--bar-sunken)',
                                         color: 'var(--text-secondary)',
                                         fontSize: 'var(--text-3)',
                                         lineHeight: 'var(--leading-normal)',
@@ -365,7 +367,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                                             height: '16px',
                                                             borderRadius: 'var(--radius-pill)',
                                                             border: `2px solid ${selected ? 'var(--accent-primary)' : 'var(--border-strong)'}`,
-                                                            boxShadow: selected ? 'inset 0 0 0 3px rgba(139, 92, 246, 0.65)' : 'none',
+                                                            boxShadow: selected ? 'inset 0 0 0 3px var(--accent-primary)' : 'none',
                                                         }} />
                                                     </div>
                                                 </button>
@@ -396,7 +398,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                             justifyContent: 'flex-end',
                             gap: 'var(--space-5)',
                             alignItems: isCompact ? 'stretch' : 'center',
-                            background: 'rgba(0,0,0,0.14)',
+                            background: 'var(--bar-sunken)',
                             flexDirection: isCompact ? 'column' : 'row',
                         }}>
                             <div style={{

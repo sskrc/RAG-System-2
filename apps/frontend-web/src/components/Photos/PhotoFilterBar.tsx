@@ -254,7 +254,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 borderRadius: 'var(--radius-2)',
                 padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
-                background: 'rgba(11, 13, 22, 0.96)',
+                background: 'var(--panel-strong)',
                 boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
               }}
@@ -386,7 +386,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 borderRadius: 'var(--radius-2)',
                 padding: 'var(--space-3)',
                 border: '1px solid var(--border-color)',
-                background: 'rgba(11, 13, 22, 0.96)',
+                background: 'var(--panel-strong)',
                 boxShadow: 'var(--shadow-lg)',
                 backdropFilter: 'blur(18px)',
               }}
@@ -463,7 +463,9 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
             color: gpsBounds ? 'var(--text-primary)' : 'var(--text-muted)',
           }}
         >
-          <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'rgba(165,180,252,0.95)' : 'var(--text-muted)' }} />
+          {/* 有効時はボタン自体が --accent-soft なので、その上に乗るラベル色を使う
+              (--accent-primary は自分のティントの中では沈む)。無効時はボタンの色を継ぐ。 */}
+          <MapPin size={16} style={{ flex: '0 0 auto', color: gpsBounds ? 'var(--accent-on-soft)' : undefined }} />
           <span className="ui-text-ellipsis" style={{ minWidth: 0 }}>
             {gpsBounds
               ? t('photos.mapFilter.active', 'Map area filter active')

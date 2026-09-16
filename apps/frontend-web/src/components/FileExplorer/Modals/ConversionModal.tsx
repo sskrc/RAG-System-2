@@ -123,15 +123,9 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                            className="modal-sheet"
                             style={{
                                 width: '500px',
-                                background: 'var(--bg-elevated)',
-                                borderRadius: 'var(--radius-4)',
-                                border: '1px solid var(--border-color)',
-                                boxShadow: 'var(--shadow-lg)',
-                                overflow: 'hidden',
-                                display: 'flex',
-                                flexDirection: 'column',
                                 pointerEvents: 'auto'
                             }}
                             onClick={e => e.stopPropagation()}
@@ -144,7 +138,7 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             <div style={{ padding: 'var(--space-8)' }}>
                                 <div style={{ marginBottom: 'var(--space-7)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)' }}>
                                     {t('conversion.convertingCount', { count: files.length })}
-                                    <div style={{ marginTop: 'var(--space-4)', maxHeight: '100px', overflowY: 'auto', background: 'rgba(0,0,0,0.2)', padding: 'var(--space-4)', borderRadius: 'var(--radius-2)' }}>
+                                    <div style={{ marginTop: 'var(--space-4)', maxHeight: '100px', overflowY: 'auto', background: 'var(--bar-sunken)', padding: 'var(--space-4)', borderRadius: 'var(--radius-2)' }}>
                                         {files.map(f => (
                                             <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
                                                 <FileVideo size={14} /> {f.name}
@@ -191,9 +185,9 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                                     width: '100%',
                                                     padding: 'var(--space-4)',
                                                     borderRadius: 'var(--radius-2)',
-                                                    background: '#0f0f16',
+                                                    background: 'var(--bg-elevated)',
                                                     border: '1px solid var(--border-color)',
-                                                    color: 'var(--on-solid)'
+                                                    color: 'var(--text-primary)'
                                                 }}
                                             >
                                                 {QUALITY_OPTIONS.map(opt => (

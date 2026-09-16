@@ -98,7 +98,7 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
                 }} />
             </div>
             <span style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)', flex: 1 }}>{title}</span>
-            {warning && <AlertTriangle size={16} color="#fbbf24" style={{ marginRight: 'var(--space-4)' }} />}
+            {warning && <AlertTriangle size={16} color="var(--warning)" style={{ marginRight: 'var(--space-4)' }} />}
         </div>
         <div className={`section-toggle-content ${checked ? 'open' : ''}`}>
             <div>
@@ -303,6 +303,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             initial={{ opacity: 0, scale: 0.95, y: 20 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                            className="modal-sheet"
                             style={{
                                 pointerEvents: 'auto',
                                 width: '100%',
@@ -316,13 +317,6 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                 // it centers the modal.
                                 // If height is small, the modal shrinks. 
                                 // Let's ensure padding doesn't eat up everything.
-                                background: 'var(--bg-elevated)',
-                                borderRadius: 'var(--radius-4)',
-                                border: '1px solid var(--border-color)',
-                                boxShadow: 'var(--shadow-lg)',
-                                overflow: 'hidden',
-                                display: 'flex',
-                                flexDirection: 'column'
                             }}
                         >
                             {/* Header */}
@@ -364,7 +358,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                                 }}
                                             >
                                                 <div style={{ width: '40px', height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 'var(--space-2)' }}>
-                                                    {fmt.icon ? <img src={fmt.icon} alt={t((fmt as any).labelKey)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <Music size={24} color="rgba(255, 255, 255, 0.3)" />}
+                                                    {fmt.icon ? <img src={fmt.icon} alt={t((fmt as any).labelKey)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <Music size={24} color="var(--text-muted)" />}
                                                 </div>
                                                 <span style={{ fontSize: 'var(--text-2)', fontWeight: 'var(--weight-medium)', color: 'var(--text-primary)' }}>{t((fmt as any).labelKey)}</span>
                                                 <span style={{ fontSize: 'var(--text-1)', color: 'var(--text-muted)' }}>{fmt.ext}</span>
@@ -384,7 +378,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                             <select
                                                 value={japaneseSourceType}
                                                 onChange={(e) => setJapaneseSourceType(e.target.value as any)}
-                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
+                                                style={{ width: '100%', background: 'var(--bg-elevated)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
                                             >
                                                 <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} value="Auto">{t('utaformatix.autoDetect')}</option>
                                                 {JapaneseOptions.map(opt => <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
@@ -395,7 +389,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                                             <select
                                                 value={japaneseTargetType}
                                                 onChange={(e) => setJapaneseTargetType(e.target.value as any)}
-                                                style={{ width: '100%', background: 'rgba(0, 0, 0, 0.2)', border: '1px solid var(--border-color)', color: 'var(--on-solid)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
+                                                style={{ width: '100%', background: 'var(--bg-elevated)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: 'var(--space-4)', borderRadius: 'var(--radius-1)' }}
                                             >
                                                 {JapaneseOptions.map(opt => <option style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)' }} key={opt.value} value={opt.value}>{t((opt as any).labelKey)}</option>)}
                                             </select>
@@ -470,7 +464,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
 
                                         {/* Toggle for Mapping */}
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
-                                            <input type="checkbox" checked={phonemeMappingEnabled} onChange={e => setPhonemeMappingEnabled(e.target.checked)} id="ph_map" style={{ accentColor: '#6366f1' }} />
+                                            <input type="checkbox" checked={phonemeMappingEnabled} onChange={e => setPhonemeMappingEnabled(e.target.checked)} id="ph_map" style={{ accentColor: 'var(--accent-solid)' }} />
                                             <label htmlFor="ph_map" style={{ fontSize: 'var(--text-3)', color: 'var(--text-primary)' }}>{t('utaformatix.phonemeMapping')}</label>
                                         </div>
 
@@ -528,7 +522,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
                             </div>
 
                             {/* Footer */}
-                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', background: 'rgba(0, 0, 0, 0.2)' }}>
+                            <div style={{ padding: 'var(--space-7) var(--space-8)', borderTop: '1px solid var(--border-color)', display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-5)', background: 'var(--bar-sunken)' }}>
                                 <button onClick={onClose} style={{ padding: 'var(--space-4) var(--space-7)', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-medium)', cursor: 'pointer', transition: 'all var(--duration-base)' }}>{t('common.cancel')}</button>
                                 <button onClick={handleConvert} disabled={converting} className="ui-primary-action" style={{ fontSize: 'var(--text-3)' }}>
                                     {converting ? t('common.processing') : (<><span>{t('utaformatix.convertDownload')}</span><Download size={16} /></>)}

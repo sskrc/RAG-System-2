@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { MonacoBinding } from 'y-monaco';
+import { MONACO_THEME } from '../Common/viewerPalette';
+import { schemeOfTheme, useTheme } from '../../../../theme';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../../../UserContext';
 import { EDITOR_FONT_SIZE_DEFAULT } from './editorShortcuts';
@@ -143,6 +145,9 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
 }) => {
     const { user } = useUser();
     const { t } = useTranslation();
+    // Monaco resolves its palette in JS and cannot see a custom property, so it
+    // is told which side of the theme it is on rather than reading a token.
+    const { theme } = useTheme();
     const clientName = user?.username?.trim() || 'Guest';
     const clientColor = useMemo(
         () => colorFromId(`${fileUuid}:${user?.uid ?? 'guest'}`),
@@ -512,7 +517,7 @@ const CollaborativeMonacoEditor: React.FC<CollaborativeMonacoEditorProps> = ({
             <Editor
                 height="100%"
                 language={language}
-                theme="vs-dark"
+                theme={MONACO_THEME[schemeOfTheme(theme)]}
                 defaultValue={value}
                 onMount={handleMount}
                 onChange={handleEditorChange}

@@ -201,7 +201,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 width: '100%',
                                 display: 'flex',
                                 alignItems: 'center',
-                                background: 'rgba(0,0,0,0.2)',
+                                background: 'var(--bar-sunken)',
                                 border: '1px solid var(--border-color)',
                                 borderRadius: 'var(--radius-1)',
                                 overflow: 'hidden'
@@ -393,7 +393,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                 width: '100%',
                                 display: 'flex',
                                 alignItems: 'center',
-                                background: 'rgba(0,0,0,0.2)',
+                                background: 'var(--bar-sunken)',
                                 border: '1px solid var(--border-color)',
                                 borderRadius: 'var(--radius-1)',
                                 overflow: 'hidden'
@@ -557,7 +557,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                             {isModal ? (
                                 <div style={{ padding: 'var(--space-4) 0' }} />
                             ) : Array.isArray(shares) && shares.length > 0 ? (
-                                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
+                                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                                     {shares.map((share, idx) => {
                                         const shortToken = share.token ? share.token.substring(0, 10).toUpperCase() : '???';
                                         return (
@@ -598,7 +598,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
                                                                 </span>
                                                             )}
                                                             {share.allow_photo_mode && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'rgba(56,189,248,0.12)', color: 'var(--info)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 'var(--space-1) var(--space-2)', borderRadius: 'var(--radius-1)', background: 'var(--info-soft)', color: 'var(--info)', fontSize: 'var(--text-1)', fontWeight: 'var(--weight-bold)' }}>
                                                                     <Images size={10} />
                                                                 </span>
                                                             )}

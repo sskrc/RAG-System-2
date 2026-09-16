@@ -43,6 +43,15 @@ export const STAGE = {
      */
     gridMajor: '#334155',
     gridMinor: '#1e293b',
+    /**
+     * Ink that has to contrast with `ground`, for a canvas or SVG stroke that
+     * a `var()` cannot reach. Mirrors `--on-media-text` in intent; it is a
+     * plain hex because `ctx.strokeStyle` and `THREE.Color` want one, and
+     * because a DXF entity carrying neither its own colour number nor a layer
+     * colour means ACI 0/7 - "contrast with the paper" - which is the one
+     * drawing colour that legitimately follows the ground.
+     */
+    ink: '#d0d0e0',
 } as const;
 
 /**
@@ -89,6 +98,17 @@ export const STAGE_TOKENS: Readonly<Partial<Record<keyof typeof STAGE, string>>>
     checkerA: '--checker-a',
     checkerB: '--checker-b',
 };
+
+/**
+ * Monaco's built-in theme, by color scheme.
+ *
+ * The editor ships its own token colors and cannot read ours, so this is the
+ * one place the code surface is chosen rather than resolved. Keyed by scheme
+ * for the reason the rest of this file is: a theme added later says which side
+ * it is on and gets the matching editor without a code change. 'vs' is
+ * Monaco's light theme; the name is historical.
+ */
+export const MONACO_THEME = { dark: 'vs-dark', light: 'vs' } as const;
 
 /** `0x…` form, for the three.js constructors that want a number. */
 export const hexToInt = (hex: string): number => Number.parseInt(hex.replace('#', ''), 16);

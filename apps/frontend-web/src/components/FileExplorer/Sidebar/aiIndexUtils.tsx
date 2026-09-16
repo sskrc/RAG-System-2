@@ -13,7 +13,7 @@ export const DEFAULT_THEME: UnitTheme = {
     border: 'var(--border-strong)',
     background: 'var(--surface-active)',
     color: 'var(--text-secondary)',
-    accent: '#94a3b8',
+    accent: 'var(--text-secondary)',
 };
 
 export const UNIT_THEMES: Record<string, UnitTheme> = {
@@ -21,25 +21,28 @@ export const UNIT_THEMES: Record<string, UnitTheme> = {
         border: 'var(--info-border)',
         background: 'var(--info-soft)',
         color: 'var(--info)',
-        accent: '#60a5fa',
+        accent: 'var(--info)',
     },
     image_caption: {
-        border: 'rgba(168, 85, 247, 0.28)',
-        background: 'rgba(168, 85, 247, 0.08)',
+        // The violet wash has no --accent-secondary-soft / -border of its own,
+        // so the tint borrows the indigo accent pair; the label stays violet
+        // so this unit type is still told apart from `metadata`.
+        border: 'var(--accent-border)',
+        background: 'var(--accent-soft)',
         color: 'var(--accent-secondary)',
-        accent: '#a855f7',
+        accent: 'var(--accent-secondary)',
     },
     image_ocr: {
         border: 'var(--warning-border)',
         background: 'var(--warning-soft)',
         color: 'var(--warning)',
-        accent: '#f59e0b',
+        accent: 'var(--warning)',
     },
     text_chunk: {
         border: 'var(--success-border)',
         background: 'var(--success-soft)',
         color: 'var(--success)',
-        accent: '#10b981',
+        accent: 'var(--success)',
     },
 };
 

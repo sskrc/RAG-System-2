@@ -56,7 +56,7 @@ const FieldBlock: React.FC<{
         style={{
             borderRadius: 'var(--radius-2)',
             border: `1px solid ${accent || 'var(--border-color)'}`,
-            background: 'rgba(0, 0, 0, 0.18)',
+            background: 'var(--bar-sunken)',
             padding: 'var(--space-4)',
             minWidth: 0,
         }}
@@ -139,7 +139,7 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
             style={{
                 borderRadius: 'var(--radius-3)',
                 border: `1px solid ${theme.border}`,
-                background: `linear-gradient(180deg, ${theme.background}, rgba(0, 0, 0, 0.18))`,
+                background: `linear-gradient(180deg, ${theme.background}, var(--bar-sunken))`,
                 overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
@@ -359,22 +359,22 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                         <StatPill
                             label={t('sidebar.aiIndexCollection') || 'Collection'}
                             value={collectionLabel}
-                            accent="rgba(59, 130, 246, 0.35)"
+                            accent="var(--info-border)"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexSchema') || 'Schema'}
                             value={schemaVersionLabel}
-                            accent="rgba(16, 185, 129, 0.35)"
+                            accent="var(--success-border)"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexPointsLabel') || 'Points'}
                             value={String(pointCount)}
-                            accent="rgba(168, 85, 247, 0.35)"
+                            accent="var(--accent-border)"
                         />
                         <StatPill
                             label={t('sidebar.aiIndexStorage') || 'Storage'}
                             value={storageLabel}
-                            accent="rgba(245, 158, 11, 0.35)"
+                            accent="var(--warning-border)"
                         />
                     </div>
 
@@ -417,8 +417,8 @@ const AiIndexModal: React.FC<AiIndexModalProps> = ({ isOpen, onClose, fileName, 
                                 style={{
                                     padding: 'var(--space-2) var(--space-4)',
                                     borderRadius: 'var(--radius-pill)',
-                                    background: 'rgba(168, 85, 247, 0.12)',
-                                    border: '1px solid rgba(168, 85, 247, 0.22)',
+                                    background: 'var(--accent-soft)',
+                                    border: '1px solid var(--accent-border)',
                                     color: 'var(--accent-secondary)',
                                     fontSize: 'var(--text-1)',
                                     fontWeight: 'var(--weight-bold)',

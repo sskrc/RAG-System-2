@@ -95,7 +95,10 @@ const DefaultFallback: React.FC<FallbackProps> = ({ error, onRetry, staleBundle,
                         fontSize: 'var(--text-2)',
                         padding: 'var(--space-4)',
                         borderRadius: 'var(--radius-2)',
-                        background: 'rgba(0,0,0,0.35)',
+                        /* A sunken well, not --code-bg: this pane is app
+                           chrome, and --code-bg is the ground the code
+                           viewers paint their own syntax palette on. */
+                        background: 'var(--bar-sunken)',
                         border: '1px solid var(--border-color)'
                     }}
                 >

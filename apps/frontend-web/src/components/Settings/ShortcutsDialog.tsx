@@ -108,9 +108,13 @@ const ShortcutsDialog: React.FC<ShortcutsDialogProps> = ({ open, onClose }) => {
                 justifyContent: 'center',
                 padding: 'var(--space-1) var(--space-3)',
                 borderRadius: 'var(--radius-1)',
-                border: '1px solid var(--border-color)',
+                // The keycap's lip is a thicker bottom border, not an inset
+                // shadow: the shadow was a raw black that stayed black when
+                // the theme went light. Same expression as the twin keycap in
+                // src/shortcuts/ShortcutHelp.tsx.
+                border: '1px solid var(--border-strong)',
+                borderBottomWidth: '2px',
                 background: 'var(--surface-hover)',
-                boxShadow: 'inset 0 -1px 0 rgba(0, 0, 0, 0.25)',
                 fontSize: 'var(--text-2)',
                 fontFamily: 'inherit',
                 fontWeight: 'var(--weight-semibold)',

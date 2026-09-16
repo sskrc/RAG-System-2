@@ -47,10 +47,16 @@ export const VideoDurationBadge: React.FC<{
         maxWidth: 'calc(100% - 12px)',
         padding: 'var(--space-1) var(--space-3)',
         borderRadius: 'var(--radius-1)',
-        background: 'rgba(0, 0, 0, 0.78)',
-        border: '1px solid var(--border-strong)',
+        // Sits on the user's own frame, so the whole plate is `--on-media-*`:
+        // `--border-strong` inverts to a dark hairline that a near-black badge
+        // swallows, and `--text-primary` to near-black text on it.
+        // `--on-media-scrim` rather than `--on-media-plate` (0.5) because this
+        // plate is only as tall as the label and has to carry it over a bright
+        // frame; the scrim is the value that exists for keeping glyphs legible.
+        background: 'var(--on-media-scrim)',
+        border: '1px solid var(--on-media-border)',
         boxShadow: 'var(--shadow-sm)',
-        color: '#fff',
+        color: 'var(--on-media-text)',
         fontSize: 'var(--text-2)',
         fontWeight: 'var(--weight-bold)',
         fontVariantNumeric: 'tabular-nums',

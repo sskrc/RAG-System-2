@@ -502,8 +502,10 @@ const PlacesView: React.FC<{
         borderRadius: 0,
         overflow: 'hidden',
         cursor: 'pointer',
-        background: '#000',
-        color: 'var(--text-primary)',
+        // 写真が載る床とその上のラベル。テーマで反転させない
+        // (明テーマの --text-primary はほぼ黒で、写真の上では読めない)。
+        background: 'var(--media-ground)',
+        color: 'var(--on-media-text)',
         textAlign: 'left',
         aspectRatio: '1 / 1',
         display: 'block',
@@ -527,8 +529,10 @@ const PlacesView: React.FC<{
         durationMs={asset.duration_ms}
         label={t('preview.mediaInfo.video', 'Video')}
       />
+      {/* サムネイルの上に載るチェック。未選択時の下地・縁・ラベルは
+          on-media 系(全テーマ同値)。選択時の塗りは単色なのでそのまま。 */}
       {selectionMode && (
-        <span style={{ position: 'absolute', top: 7, right: 7, zIndex: 5, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'rgba(0,0,0,0.62)', border: '2px solid #fff', color: '#fff' }}>
+        <span style={{ position: 'absolute', top: 7, right: 7, zIndex: 5, width: 24, height: 24, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: selected ? 'var(--info-solid)' : 'var(--on-media-plate)', border: '2px solid var(--on-media-border)', color: 'var(--on-media-text)' }}>
           {selected && <Check size={15} strokeWidth={3} />}
         </span>
       )}
@@ -624,7 +628,9 @@ const PlacesView: React.FC<{
                   zIndex: 1000,
                   padding: 'var(--space-2) var(--space-4)',
                   borderRadius: 'var(--radius-pill)',
-                  background: 'rgba(11,13,22,0.82)',
+                  // 地図の上に浮く枚数バッジ。中身は枠線もラベルも
+                  // クロームのトークンなので、下地もクローム側で揃える。
+                  background: 'var(--panel-strong)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
                   fontSize: 'var(--text-2)',
@@ -673,8 +679,8 @@ const PlacesView: React.FC<{
                           fontSize: 'var(--text-2)',
                           fontWeight: 'var(--weight-bold)',
                           whiteSpace: 'nowrap',
-                          background: active ? 'rgba(79,110,247,0.85)' : 'transparent',
-                          color: active ? '#fff' : 'var(--text-muted)',
+                          background: active ? 'var(--accent-solid)' : 'transparent',
+                          color: active ? 'var(--on-solid)' : 'var(--text-muted)',
                         }}
                       >
                         {groupingLabels[option]}
@@ -709,8 +715,8 @@ const PlacesView: React.FC<{
                         borderRadius: 'var(--radius-2)',
                         overflow: 'hidden',
                         cursor: 'pointer',
-                        background: '#000',
-                        color: '#fff',
+                        background: 'var(--media-ground)',
+                        color: 'var(--on-media-text)',
                         textAlign: 'left',
                         aspectRatio: '4 / 3',
                         minWidth: 0,
@@ -740,7 +746,8 @@ const PlacesView: React.FC<{
                           right: 0,
                           bottom: 0,
                           padding: 'var(--space-7) var(--space-4) var(--space-4)',
-                          background: 'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.78) 78%)',
+                          // カバー写真を暗くして地名を読ませるスクリム
+                          background: 'linear-gradient(180deg, transparent 0%, var(--on-media-scrim) 78%)',
                           display: 'flex',
                           flexDirection: 'column',
                           gap: 'var(--space-1)',
@@ -750,7 +757,7 @@ const PlacesView: React.FC<{
                         <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-3)', fontWeight: 'var(--weight-bold)' }}>
                           {displayLabel}
                         </span>
-                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--text-secondary)' }}>
+                        <span className="ui-text-ellipsis" style={{ fontSize: 'var(--text-2)', color: 'var(--on-media-text-muted)' }}>
                           {t('photos.personView.photosCount', { count: place.asset_count, defaultValue: '{{count}} photos' })}
                           {rangeLabel ? ` · ${rangeLabel}` : ''}
                         </span>

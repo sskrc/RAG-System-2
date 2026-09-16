@@ -1760,7 +1760,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             gap: 'var(--space-4)',
                             border: '1px solid var(--warning-border)',
                             background: 'var(--warning-soft)',
-                            color: '#fde68a',
+                            color: 'var(--warning)',
                             borderRadius: 'var(--radius-2)',
                             padding: 'var(--space-4)',
                             fontSize: 'var(--text-2)',
@@ -1829,7 +1829,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                         height: '28px',
                                         border: '1px solid var(--border-color)',
                                         borderRadius: 'var(--radius-pill)',
-                                        background: 'rgba(15, 23, 42, 0.72)',
+                                        // A near-opaque plate, not a surface tint: the button overlaps
+                                        // the chip (and, for an image attachment, its thumbnail), so it
+                                        // has to carry --text-primary on its own ground in both themes.
+                                        background: 'var(--panel-strong)',
                                         color: 'var(--text-primary)',
                                         cursor: 'pointer',
                                         display: 'flex',
@@ -1946,7 +1949,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         transition: 'opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard)',
                     }}
                 >
-                    <span style={{ color: 'rgba(203, 213, 225, 0.72)', fontWeight: 'var(--weight-bold)', marginRight: 'var(--space-4)' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 'var(--weight-bold)', marginRight: 'var(--space-4)' }}>
                         {t('chat.thinking')}
                     </span>
                     {displayText}
@@ -2137,7 +2140,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                         </div>
                     )}
                     {warning && status !== 'executed' && (
-                        <div style={{ color: '#fde68a' }}>{warning}</div>
+                        <div style={{ color: 'var(--warning)' }}>{warning}</div>
                     )}
                     {operation?.target?.path && (
                         <div style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
@@ -2163,7 +2166,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                     gap: 'var(--space-3)',
                                     border: '1px solid var(--success-border)',
                                     background: 'var(--success-soft)',
-                                    color: '#bbf7d0',
+                                    color: 'var(--success)',
                                     borderRadius: 'var(--radius-2)',
                                     padding: 'var(--space-3) var(--space-4)',
                                     cursor: 'pointer',
@@ -2265,8 +2268,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                                                     justifyContent: 'center',
                                                     borderRadius: 'var(--radius-pill)',
                                                     padding: 'var(--space-2)',
-                                                    background: 'rgba(15, 23, 42, 0.72)',
-                                                    color: 'var(--on-solid)',
+                                                    // On the thumbnail's own pixels, so it is pinned across
+                                                    // themes: the picture behind it does not lighten.
+                                                    background: 'var(--on-media-plate)',
+                                                    color: 'var(--on-media-text)',
                                                 }}
                                                 >
                                                 <ExternalLink size={isMobile ? 10 : 11} />
@@ -2312,12 +2317,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             ? {
                                 border: 'var(--success-border)',
                                 background: 'var(--success-soft)',
-                                color: '#bbf7d0',
+                                color: 'var(--success)',
                             }
                             : {
                                 border: 'var(--info-border)',
                                 background: 'var(--info-soft)',
-                                color: '#bfdbfe',
+                                color: 'var(--info)',
                             };
 
                     return (
@@ -2456,7 +2461,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             padding: 'var(--space-5)',
                             borderRadius: 'var(--radius-2)',
                             border: '1px solid var(--border-color)',
-                            background: 'rgba(0,0,0,0.24)',
+                            background: 'var(--code-bg)',
                             color: 'var(--text-primary)',
                             fontSize: 'var(--text-2)',
                             lineHeight: 'var(--leading-normal)',

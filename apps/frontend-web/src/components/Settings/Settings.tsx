@@ -72,9 +72,13 @@ const PhotoRuleCheckbox: React.FC<{
 }> = ({ mode, enabled, onEnabledChange }) => {
   const selected = mode === 'whitelist' ? enabled : !enabled;
   const isWhitelist = mode === 'whitelist';
-  const activeColor = isWhitelist ? '#4ade80' : '#f87171';
-  const activeBackground = isWhitelist ? 'rgba(34, 197, 94, 0.16)' : 'rgba(239, 68, 68, 0.16)';
-  const activeBorder = isWhitelist ? 'rgba(34, 197, 94, 0.7)' : 'rgba(239, 68, 68, 0.7)';
+  // The checked box is the app's status triple (soft fill + border + coloured
+  // glyph), the same one the error banner further down uses. Its border was a
+  // 0.7 alpha of the raw green/red, which no token carries, so it steps down
+  // to --*-border, the family's outline.
+  const activeColor = isWhitelist ? 'var(--success)' : 'var(--danger)';
+  const activeBackground = isWhitelist ? 'var(--success-soft)' : 'var(--danger-soft)';
+  const activeBorder = isWhitelist ? 'var(--success-border)' : 'var(--danger-border)';
 
   return (
     <>
@@ -92,7 +96,7 @@ const PhotoRuleCheckbox: React.FC<{
           flexShrink: 0,
           borderRadius: 'var(--radius-1)',
           border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
-          background: selected ? activeBackground : 'rgba(255,255,255,0.04)',
+          background: selected ? activeBackground : 'var(--surface-color)',
           color: selected ? activeColor : 'transparent',
           display: 'inline-flex',
           alignItems: 'center',

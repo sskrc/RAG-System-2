@@ -143,8 +143,10 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             height: '32px',
                             borderRadius: 'var(--radius-2)',
                             // Decorative avatar gradients: the gold one is the admin marker and
-                            // stays gold in both themes.
-                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), #0ea5e9)',
+                            // stays gold in both themes. The ordinary one runs between
+                            // the two solid fills, which is what keeps the white glyph
+                            // legible on it once the theme flips.
+                            background: user?.is_admin ? 'linear-gradient(135deg, #FFD700, #FFA500)' : 'linear-gradient(135deg, var(--accent-solid), var(--info-solid))',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',

@@ -501,7 +501,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 gap: 'var(--space-6)'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', width: isMobile ? '100%' : 'auto' }}>
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.15)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)', flexShrink: 0 }}>
+                  {/* Google Drive keeps the violet identity of --accent-secondary,
+                      fill and label in the same hue. */}
+                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-3)', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'var(--info-soft)', color: backend.backend_type === 'fs' ? 'var(--success)' : backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--info)', flexShrink: 0 }}>
                     {backend.backend_type === 'fs' ? <Folder size={20} /> : backend.backend_type === 'gdrive' ? <Cloud size={20} /> : <Database size={20} />}
                   </div>
                   <div style={{ flex: 1 }}>
@@ -533,7 +535,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 }}>
                   <button type="button" onClick={() => handleBackendTypeChange(index, 'object')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'object' ? 'var(--info-soft)' : 'transparent', color: backend.backend_type === 'object' ? 'var(--info)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeObject')}</button>
                   <button type="button" onClick={() => handleBackendTypeChange(index, 'fs')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'fs' ? 'var(--success-soft)' : 'transparent', color: backend.backend_type === 'fs' ? 'var(--success)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeFileSystem')}</button>
-                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'rgba(168, 85, 247, 0.2)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
+                  <button type="button" onClick={() => handleBackendTypeChange(index, 'gdrive')} style={{ padding: 'var(--space-3) var(--space-5)', borderRadius: 'var(--radius-2)', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', border: 'none', cursor: 'pointer', background: backend.backend_type === 'gdrive' ? 'var(--accent-secondary-soft)' : 'transparent', color: backend.backend_type === 'gdrive' ? 'var(--accent-secondary)' : 'var(--text-muted)', width: '100%', whiteSpace: 'nowrap' }}>{t('setup.backend.typeGoogleDrive')}</button>
                   <button type="button" onClick={() => removeBackend(index)} style={{ padding: 'var(--space-4)', background: 'var(--danger-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--danger)', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Trash2 size={18} /></button>
                 </div>
               </div>
@@ -547,7 +549,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   <input type="text" value={backend.path || ''} onChange={(e) => handleBackendChange(index, 'path', e.target.value)} className="glass-input" placeholder="/home/user/my_docs" />
                 </div>
               ) : backend.backend_type === 'gdrive' ? (
-                <div style={{ padding: formPadding, borderRadius: 'var(--radius-4)', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)' }}>
+                <div style={{ padding: formPadding, borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)', marginBottom: 'var(--space-6)' }}><Cloud size={16} style={{ color: 'var(--accent-secondary)' }} /> {t('setup.backend.googleOAuth')}</label>
                   <div style={{ display: 'grid', gridTemplateColumns: compactGrid('repeat(auto-fit, minmax(260px, 1fr))'), gap: 'var(--space-6)' }}>
                     <div>
@@ -570,9 +572,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                             alignItems: 'center',
                             gap: 'var(--space-3)',
                             padding: 'var(--space-3) var(--space-4)',
-                            border: 'none',
+                            /* A hairline in the same hue as the wash: this button leaves
+                               the app for Google's consent screen, so it reads better as
+                               a bordered chip than as a bare tint. */
+                            border: '1px solid var(--accent-secondary-border)',
                             borderRadius: 'var(--radius-2)',
-                            background: 'rgba(168, 85, 247, 0.18)',
+                            background: 'var(--accent-secondary-soft)',
                             color: 'var(--accent-secondary)',
                             cursor: googleOAuthBusyIndex === index ? 'wait' : 'pointer',
                             fontSize: 'var(--text-2)',
@@ -607,7 +612,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   </div>
                 </div>
               ) : (
-                <div style={{ padding: formPadding, borderRadius: 'var(--radius-4)', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)' }}>
+                <div style={{ padding: formPadding, borderRadius: 'var(--radius-4)', background: 'var(--bar-sunken)', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', marginBottom: 'var(--space-7)', gap: isMobile ? 'var(--space-5)' : '0' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', fontSize: 'var(--text-3)', fontWeight: 'var(--weight-semibold)' }}><Server size={16} style={{ color: 'var(--info)' }} /> {t('setup.sections.storage', 'Physical Storage Pools (RAID)')}</label>
                     <button type="button" onClick={() => addPoolToBackend(index)} style={{ padding: 'var(--space-4) var(--space-6)', background: 'var(--info-soft)', border: 'none', borderRadius: 'var(--radius-2)', color: 'var(--info)', cursor: 'pointer', fontSize: 'var(--text-2)', fontWeight: 'var(--weight-semibold)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'var(--space-2)', width: isMobile ? '100%' : 'auto' }}>
@@ -667,7 +672,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 style={{
                   padding: 'var(--space-6)',
                   borderRadius: 'var(--radius-4)',
-                  background: 'rgba(0, 0, 0, 0.18)',
+                  background: 'var(--bar-sunken)',
                   border: '1px solid var(--border-color)',
                 }}
               >
@@ -722,7 +727,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 style={{
                   padding: 'var(--space-6)',
                   borderRadius: 'var(--radius-4)',
-                  background: 'rgba(0, 0, 0, 0.18)',
+                  background: 'var(--bar-sunken)',
                   border: '1px solid var(--border-color)',
                 }}
               >
@@ -769,12 +774,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 style={{
                   padding: 'var(--space-6)',
                   borderRadius: 'var(--radius-4)',
-                  background: 'rgba(0, 0, 0, 0.18)',
+                  background: 'var(--bar-sunken)',
                   border: '1px solid var(--border-color)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'rgba(168, 85, 247, 0.16)', color: 'var(--accent-secondary)', flexShrink: 0 }}>
+                  <div style={{ padding: 'var(--space-4)', borderRadius: 'var(--radius-2)', background: 'var(--accent-secondary-soft)', color: 'var(--accent-secondary)', flexShrink: 0 }}>
                     <Shield size={16} />
                   </div>
                   <div style={{ minWidth: 0 }}>
@@ -1037,7 +1042,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                 marginTop: 'var(--space-6)',
                 padding: 'var(--space-6)',
                 borderRadius: 'var(--radius-4)',
-                background: 'rgba(0, 0, 0, 0.16)',
+                background: 'var(--bar-sunken)',
                 border: '1px solid var(--border-color)',
                 ...(disablePhotoChildren ? { opacity: 0.45, pointerEvents: 'none' as const } : {}),
               }}

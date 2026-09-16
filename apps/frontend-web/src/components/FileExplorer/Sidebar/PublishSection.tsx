@@ -170,7 +170,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                 width: '100%',
                                 display: 'flex',
                                 alignItems: 'center',
-                                background: 'rgba(0,0,0,0.2)',
+                                background: 'var(--bar-sunken)',
                                 border: '1px solid var(--border-color)',
                                 borderRadius: 'var(--radius-1)',
                                 overflow: 'hidden'
@@ -337,7 +337,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
             </AnimatePresence>
 
             {!isModal && entries.length > 0 && (
-                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'rgba(0,0,0,0.2)' }}>
+                <div className="glass" style={{ border: '1px solid var(--border-color)', borderRadius: 'var(--radius-2)', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 0, background: 'var(--bar-sunken)' }}>
                     {entries.map((p, idx) => {
                         const slugUpper = (p.slug || '').toString().substring(0, 10).toUpperCase();
                         return (

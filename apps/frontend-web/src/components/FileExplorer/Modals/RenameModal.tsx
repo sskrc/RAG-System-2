@@ -84,7 +84,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                         padding: 'var(--space-5) var(--space-6)',
                         fontSize: 'var(--text-3)',
                         borderColor: errorState ? 'var(--danger-border)' : undefined,
-                        boxShadow: errorState ? '0 0 0 1px rgba(248, 113, 113, 0.16)' : undefined,
+                        boxShadow: errorState ? '0 0 0 1px var(--danger-soft)' : undefined,
                     }}
                     onFocus={(e) => {
                         const value = e.currentTarget.value;
@@ -112,7 +112,7 @@ const RenameModal: React.FC<RenameModalProps> = ({ isOpen, onClose, onConfirm, i
                                 padding: 'var(--space-5)',
                                 borderRadius: 'var(--radius-3)',
                                 border: '1px solid var(--danger-border)',
-                                background: 'rgba(127, 29, 29, 0.18)',
+                                background: 'var(--danger-soft)',
                                 color: 'var(--danger)',
                             }}
                         >

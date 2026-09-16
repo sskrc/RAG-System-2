@@ -21,9 +21,9 @@ interface PhotoSelectionToolbarProps {
 }
 
 const actionColor = (tone: PhotoSelectionToolbarAction['tone']) => {
-  if (tone === 'danger') return '#ef4444';
+  if (tone === 'danger') return 'var(--danger)';
   if (tone === 'accent') return 'var(--accent-primary)';
-  return 'white';
+  return 'var(--text-primary)';
 };
 
 /**
@@ -62,7 +62,7 @@ const PhotoSelectionToolbar: React.FC<PhotoSelectionToolbarProps> = ({
           className="glass"
           style={{
             width: '100%',
-            background: 'rgba(30, 30, 46, 0.9)',
+            background: 'var(--panel-strong)',
             backdropFilter: 'blur(20px)',
             border: '1px solid var(--border-strong)',
             borderRadius: 'var(--radius-5)',

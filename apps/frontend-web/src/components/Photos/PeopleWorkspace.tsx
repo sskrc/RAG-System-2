@@ -1023,9 +1023,12 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           marginBottom: 'var(--space-4)',
           padding: 'var(--space-4) var(--space-5)',
           borderRadius: 'var(--radius-2)',
-          color: 'color-mix(in srgb, var(--accent-primary) 74%, white)',
-          background: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--accent-primary) 28%, transparent)',
+          // 三者そろってアクセントのティント組。--accent-on-soft は
+          // 「そのティントの上に乗るラベル」で、白混ぜだと light で
+          // 淡いインディゴ同士になって読めなくなる。
+          color: 'var(--accent-on-soft)',
+          background: 'var(--accent-soft)',
+          border: '1px solid var(--accent-border)',
           fontSize: 'var(--text-2)',
           fontWeight: 'var(--weight-bold)',
         }}>
@@ -1222,7 +1225,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
           <div
             ref={folderDialogRef}
             className="modal-sheet"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: 'var(--radius-4)', border: dragVisual?.outsideFolder ? '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
+            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', background: 'linear-gradient(180deg, var(--sheet-top), var(--sheet-bottom))', borderRadius: 'var(--radius-4)', border: dragVisual?.outsideFolder ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)', transform: dragVisual?.outsideFolder ? 'scale(0.99)' : 'scale(1)', transition: 'border var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard)' }}
           >
             <div style={{
               display: 'flex',
@@ -1315,7 +1318,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                           height: 32,
                           padding: '0 var(--space-4)',
                           borderRadius: 'var(--radius-2)',
-                          border: '1px solid color-mix(in srgb, var(--accent-primary) 72%, white)',
+                          border: '1px solid var(--accent-primary)',
                           // no-outline: autoFocus edit field that exists only while editing; the caret is the mark
                           outline: 'none',
                           color: 'var(--text-primary)',
@@ -1524,7 +1527,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
               padding: 'var(--space-4) var(--space-5)',
               borderRadius: 'var(--radius-2)',
               color: 'var(--on-solid)',
-              background: 'color-mix(in srgb, var(--accent-primary) 88%, #111827)',
+              background: 'var(--accent-solid)',
               border: '1px solid var(--border-strong)',
               boxShadow: 'var(--shadow-lg)',
               fontSize: 'var(--text-2)',
@@ -1637,7 +1640,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
                     gap: 'var(--space-3)',
                     color: 'var(--on-solid)',
                     background: 'var(--danger-solid)',
-                    boxShadow: '0 6px 18px rgba(220,38,38,0.28)',
+                    boxShadow: '0 6px 18px var(--danger-border)',
                     cursor: busy ? 'default' : 'pointer',
                     opacity: busy ? 0.6 : 1,
                     fontSize: 'var(--text-3)',
@@ -1665,7 +1668,7 @@ const PeopleOverview: React.FC<PeopleOverviewProps> = ({
             width: isMobile ? 74 : 92,
             padding: 'var(--space-4)',
             borderRadius: 'var(--radius-3)',
-            border: '1px solid color-mix(in srgb, var(--accent-primary) 62%, white)',
+            border: '1px solid var(--accent-primary)',
             background: 'var(--panel-strong)',
             boxShadow: 'var(--shadow-lg)',
             color: 'var(--text-primary)',
@@ -2466,8 +2469,10 @@ export const FaceOrganizer: React.FC<FaceOrganizerProps> = ({
                         borderRadius: 'var(--radius-pill)',
                         display: 'grid',
                         placeItems: 'center',
-                        background: selected ? 'var(--accent-solid)' : 'rgba(0,0,0,0.55)',
-                        border: '1px solid var(--border-strong)',
+                        // 顔サムネの上に乗るので未選択側は --on-media-*
+                        // (--border-strong は light で暗い罫線になり、黒いプレートに沈む)。
+                        background: selected ? 'var(--accent-solid)' : 'var(--on-media-plate)',
+                        border: '1px solid var(--on-media-border)',
                         color: 'var(--on-solid)',
                       }}>
                         {selected && <Check size={13} />}
