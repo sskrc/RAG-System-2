@@ -43,7 +43,7 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 ## 2. 検査が片方向 —— `className` → ルールは見るが、ルール → `className` を見ていない
 
 `styleConventions.test.ts` は「`className` が必ずどこかのルールに解決する」を固定している。
-**逆は誰も見ていない**ので、使い手のいないルールが残る。アプリ所有クラスで 6 件:
+**逆は誰も見ていない**ので、使い手のいないルールが残る。アプリ所有クラスで 7 件 (ルールは 8 ブロック):
 
 | クラス | 場所 | 状況 |
 | --- | --- | --- |
@@ -71,7 +71,8 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 | `.full-preview-file-info { min-width: 0 }` `index.css:1970` | `minWidth: 0` [FullPreviewOverlay.tsx:1407](../../../../apps/frontend-web/src/components/FileExplorer/FullPreviewOverlay.tsx#L1407) | (同値なので実害なし) |
 
 見た目の影響は今のところ小さい。`flex-basis` はナビが `display: none !important` で
-消えるため `flex: 1` でも結果的に埋まり、`gap` は 1 段ぶん (8px → 6px) の差。
+消えるため `flex: 1` でも結果的に埋まる。`gap` は `--space-6` (16px) のままで、
+狙っていた `--space-5` (12px) にならない 1 段ぶんの差。
 **問題は仕組みの方** —— `!important` が宣言単位の手作業で、付け忘れが無言で消える。
 
 対になる事実として、**インラインを `!important` だけで押し切っている宣言が 19 ある**
@@ -97,8 +98,9 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 ## 5. 角丸の long-hand が寸法スケールを迂回する
 
 `dimensionScale.test.ts` の `SCALES` は `borderRadius` / `border-radius` だけを見る。
-**4 つの角別プロパティは検査対象外**で、そこに階調外の値が溜まっている
-(角丸の段は `0 / 4 / 8 / 12 / 16 / 24`)。
+**4 つの角別プロパティは検査対象外**。しかも `onScale()` は
+「`var(--…)` か 0 以下でなければ落とす」—— 段の上に乗っていても**生の px は通さない**ので、
+迂回している宣言は全部対象になる (角丸の段は `0 / 4 / 8 / 12 / 16 / 24`)。
 
 | 値 | 場所 | 階調 |
 | --- | --- | --- |
@@ -108,8 +110,9 @@ push (main) と PR のたびに `pnpm lint` / `pnpm test` / `tsc -b` を走ら�
 | 8px | [Dashboard.tsx:1242](../../../../apps/frontend-web/src/components/Dashboard/Dashboard.tsx#L1242) | 段上だが生の px |
 | 12px ×2 | [SharedView.tsx:895-896](../../../../apps/frontend-web/src/pages/SharedView.tsx#L895) | 同上 |
 
-`borderRadius` で書いてあれば 5 宣言が落ちていた。論理プロパティ
-(`padding-block` / `margin-inline` 等) は現在 0 件なので同種の穴は開いていない。
+`borderRadius` / `border-radius` で書いてあれば **10 宣言**が落ちていた (`.tsx` 6 + `.css` 4)。
+同ファイルの `borderTopRightRadius: 0` のような 0 は `onScale()` が通すので対象外。
+論理プロパティ (`padding-block` / `margin-inline` 等) は現在 0 件なので同種の穴は開いていない。
 
 **検査対象外の生 px は全体で 434 箇所 / 20 プロパティ** (`height` 121 / `width` 112 /
 `maxWidth` 57 / `minHeight` 35 / `minWidth` 23 / 位置 52 ほか)。
