@@ -371,7 +371,7 @@ export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shar
                 scroll and padding; this one is a three-band column (header,
                 scrolling tree, footer) whose middle band scrolls instead, so
                 only those two declarations are overridden. */}
-            <div className="vw-panel" style={{ display: 'flex', flexDirection: 'column', padding: 0, zIndex: 20 }}>
+            <div className="vw-panel vw-panel--wide vw-panel--stack" style={{ zIndex: 20 }}>
                 <div className="vw-bar" style={{ justifyContent: 'space-between', position: 'relative' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)' }}>
                         <Layers size={18} style={{ color: 'var(--accent-primary)' }} />

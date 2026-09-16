@@ -52,12 +52,9 @@ const JsonlPreview: React.FC<JsonlPreviewProps> = ({ value }) => {
 
     return (
         /* This viewer scrolls at its outermost element, which is also the one
-           that owns the ground, so it can take neither `.vw-shell` (which
-           hides overflow) nor `.vw-scroll`: pairing the scroll skin with an
-           inline `background` is what `styleConventions.test.ts` reads as an
-           inline value shadowing the thumb's `:hover`. The ground and the base
-           ink are the same two tokens `.vw-shell` would have supplied. */
-        <div style={{ height: '100%', overflow: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)' }}>
+           that owns the ground - so `.vw-ground`, which is the ground and ink
+           without `.vw-shell`'s flex column and `overflow: hidden`. */
+        <div className="vw-ground vw-scroll" style={{ height: '100%', overflow: 'auto' }}>
             {/* The viewer apologising for its own limits, not the file speaking,
                 so this is `.vw-note` rather than anything in the syntax family. */}
             {(totalLines > MAX_ROWS || invalidLines > 0) && (

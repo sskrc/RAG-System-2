@@ -95,16 +95,22 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
         <div className="vw-shell vw-shell--row">
             {/* Sidebar (Tables) */}
             <div
-                className="vw-panel vw-panel--left"
-                /* `.vw-panel` scrolls itself and pads its own contents, which is the
-                   right shape for a plain list. Here the "TABLES (n)" header stays
-                   pinned while only the list under it travels, so the scroll and the
-                   padding move one level in; the well's ground, its width and its
-                   divider are still the shared panel's.
+                className="vw-panel vw-panel--left vw-panel--stack"
+                /* `--stack` because the "TABLES (n)" header stays pinned while only
+                   the list under it travels, so the scroll and the padding move one
+                   level in.
+
+                   The ground is overridden, and that is deliberate. `.vw-panel` is a
+                   well - sunken, for a panel the content sits NEXT to - and this one
+                   was drawn the other way round: #111 beside a #050505 grid, i.e.
+                   raised above it. Taking the class's ground would have reversed
+                   which of the two columns reads as the surface, which is a bigger
+                   change than the class is worth. Tokens, not the literal, so it
+                   still follows the theme.
 
                    `zIndex` keeps the panel over the content column, which is
                    positioned for the sake of its own loading overlay. */
-                style={{ display: 'flex', flexDirection: 'column', overflowY: 'hidden', padding: 0, zIndex: 2 }}
+                style={{ background: 'var(--bg-elevated)', zIndex: 2 }}
             >
                 <div className="vw-section" style={{ margin: 0, padding: 'var(--space-7) var(--space-8)', borderBottom: '1px solid var(--border-hairline)' }}>
                     <Database size={14} />
@@ -167,7 +173,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
                 {data && (
                     <div className="vw-scroll" style={{ flex: 1, overflow: 'auto' }}>
-                        <table className="vw-table">
+                        <table className="vw-table vw-table--grid">
                             <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
                                 <tr>
                                     {data.columns.map(col => (
@@ -214,10 +220,9 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
                         </table>
                         {data.rows.length === 100 && (
                             /* The viewer apologising for its own row cap, which is what
-                               `.vw-note` is for. The rule goes on top here because the
-                               note trails the grid instead of heading it, which is the
-                               one thing `.vw-note--ruled` cannot express. */
-                            <div className="vw-note" style={{ textAlign: 'center', borderTop: '1px solid var(--border-hairline)' }}>
+                               `.vw-note` is for. `--ruled-top` because the note trails
+                               the grid instead of heading it. */
+                            <div className="vw-note vw-note--ruled-top" style={{ textAlign: 'center' }}>
                                 {t('preview.database.firstRows')}
                             </div>
                         )}

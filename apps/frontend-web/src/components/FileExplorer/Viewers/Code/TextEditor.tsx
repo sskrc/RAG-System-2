@@ -707,7 +707,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         // as a dark table, and that is the intended change. `.vw-table` is the
         // same grid the parquet, database and HAR viewers use.
         <div style={{ height: '100%', overflow: 'auto', color: 'var(--text-primary)', padding: 'var(--space-6)' }}>
-            <table className="vw-table" style={{ minWidth: '100%' }}>
+            <table className="vw-table vw-table--grid" style={{ minWidth: '100%' }}>
                 <tbody>
                     {csvData.map((row, i) => (
                         <tr key={i}>

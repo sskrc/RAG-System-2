@@ -140,11 +140,11 @@ const SubtitlePreview: React.FC<SubtitlePreviewProps> = ({ value, filename }) =>
         // own that survives parsing (ASS override tags are stripped above), so
         // the whole pane follows the theme off the ordinary viewer tokens.
         //
-        // This stays a plain block rather than becoming `.vw-shell` + `.vw-scroll`:
-        // the shell is a flex column, and the reading column below centres itself
-        // with `margin: 0 auto`, which in a flex container stops it stretching and
-        // leaves it hugging its text instead of filling the 820px measure.
-        <div style={{ height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)' }}>
+        // `.vw-ground` rather than `.vw-shell`: the shell is a flex column, and
+        // the reading column below centres itself with `margin: 0 auto`, which in
+        // a flex container stops it stretching and leaves it hugging its text
+        // instead of filling the 820px measure.
+        <div className="vw-ground vw-scroll" style={{ height: '100%', overflowY: 'auto' }}>
             <div style={{ maxWidth: '820px', margin: '0 auto', padding: 'var(--space-7)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)' }}>
                     <Captions size={18} />

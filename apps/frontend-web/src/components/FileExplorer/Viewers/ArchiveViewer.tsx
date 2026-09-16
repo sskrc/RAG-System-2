@@ -102,15 +102,11 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
            app draws about the file, with none of the file's own pixels in it -
            so every colour below is an ordinary semantic token.
 
-           The root keeps its inline ground rather than taking `.vw-shell` +
-           `.vw-scroll`: the shell is a flex column, and the 1000px column
-           inside centres itself with `margin: 0 auto`, which in a flex
-           container stops it stretching and leaves the table hugging its
-           widest filename. `.vw-scroll` on its own is out for the other
-           reason - pairing the scroll skin with an inline `background` is what
-           `styleConventions.test.ts` reads as shadowing the thumb's `:hover`.
-           The two tokens the shell would have supplied are set here instead. */
-        <div style={{ width: '100%', height: '100%', overflowY: 'auto', background: 'var(--viewer-canvas)', color: 'var(--text-primary)', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
+           The root takes `.vw-ground` rather than `.vw-shell`: the shell is a
+           flex column, and the 1000px column inside centres itself with
+           `margin: 0 auto`, which in a flex container stops it stretching and
+           leaves the table hugging its widest filename. */
+        <div className="vw-ground vw-scroll" style={{ width: '100%', height: '100%', overflowY: 'auto', padding: 'var(--space-9)', borderRadius: 'var(--radius-3)' }}>
             <div style={{ paddingBottom: 'var(--space-10)', maxWidth: '1000px', margin: '0 auto' }}>
                 <div style={{ display: 'flex', alignItems: 'center', marginBottom: 'var(--space-8)', gap: 'var(--space-4)' }}>
                     <h2 style={{ fontSize: 'var(--text-5)', fontWeight: 'var(--weight-semibold)', margin: 0 }}>{t('preview.archive.title')}</h2>
