@@ -161,7 +161,7 @@ const HarPreview: React.FC<HarPreviewProps> = ({ fileUuid, filename, shareToken 
                                 <React.Fragment key={index}>
                                     <tr
                                         onClick={() => setExpandedIndex(expanded ? null : index)}
-                                        className={`ui-dark-row${expanded ? ' is-inert' : ''}`}
+                                        className={`ui-state-row${expanded ? ' is-inert' : ''}`}
                                         style={{
                                             cursor: 'pointer',
                                             '--row-base': expanded ? 'rgba(255,255,255,0.05)' : 'transparent',

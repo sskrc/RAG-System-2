@@ -295,7 +295,7 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
                         <div
                             key={idx}
                             onClick={() => toggleLayer(layer.id)}
-                            className="ui-dark-row"
+                            className="ui-state-row"
                             style={{
                                 padding: 'var(--space-5) var(--space-6)',
                                 borderRadius: 'var(--radius-2)',

@@ -225,7 +225,7 @@ const StorageTreemap: React.FC<{ data: DiskUsageNode | null }> = ({ data }) => {
                         <div
                             key={i}
                             onClick={() => setViewStack(viewStack.slice(0, i))}
-                            className="ui-dark-row"
+                            className="ui-state-row"
                             style={{
                                 display: 'flex',
                                 justifyContent: 'space-between',

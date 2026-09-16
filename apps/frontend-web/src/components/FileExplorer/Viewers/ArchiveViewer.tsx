@@ -107,7 +107,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                     <div style={{ display: 'flex', alignItems: 'center', fontSize: 'var(--text-3)', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                         <button 
                             onClick={() => handleNavigateToBreadcrumb(-1)}
-                            className={`ui-dark-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
+                            className={`ui-state-row${breadcrumbs.length === 0 ? ' is-inert' : ''}`}
                             style={{ 
                                 border: 'none', color: breadcrumbs.length === 0 ? '#fff' : 'var(--accent-primary)', 
                                 cursor: breadcrumbs.length === 0 ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
@@ -124,7 +124,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                     <ChevronRight size={16} color="var(--text-muted)" />
                                     <button 
                                         onClick={() => !isLast && handleNavigateToBreadcrumb(idx)}
-                                        className={`ui-dark-row${isLast ? ' is-inert' : ''}`}
+                                        className={`ui-state-row${isLast ? ' is-inert' : ''}`}
                                         style={{ 
                                             border: 'none', color: isLast ? '#fff' : 'var(--accent-primary)', 
                                             cursor: isLast ? 'default' : 'pointer', padding: 'var(--space-2) var(--space-4)', borderRadius: 'var(--radius-1)',
@@ -154,7 +154,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                             <tbody>
                                 {currentPath !== '' && (
                                     <tr
-                                        className="ui-dark-hover-soft" 
+                                        className="ui-hover-soft" 
                                         onClick={handleNavigateUp}
                                         style={{ borderTop: '1px solid var(--border-hairline)', color: 'var(--accent-primary)', cursor: 'pointer', transition: 'background var(--duration-base)' }}
                                     >
@@ -176,7 +176,7 @@ export const ArchiveViewer: React.FC<ArchiveViewerProps> = ({ entries }) => {
                                 {currentEntries.map((entry, idx) => (
                                     <tr 
                                         key={idx} 
-                                        className={`ui-dark-row${entry.is_dir ? '' : ' is-inert'}`}
+                                        className={`ui-state-row${entry.is_dir ? '' : ' is-inert'}`}
                                         onClick={() => entry.is_dir && handleNavigate(entry.name)}
                                         style={{ 
                                             borderTop: '1px solid var(--border-hairline)', 

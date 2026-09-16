@@ -114,7 +114,7 @@ const declaredProps = (declarations: string): string[] =>
         .map((d) => d.slice(0, d.indexOf(':')).trim())
         // A custom property set on :hover is read through `var()` by the base
         // rule, so an inline value for it is the documented way to pass the
-        // resting color in (`.ui-dark-row`'s `--row-base`).
+        // resting color in (`.ui-state-row`'s `--row-base`).
         .filter((prop) => /^[a-z][a-z-]*$/.test(prop));
 
 /** class -> properties some interactive rule sets on it. */

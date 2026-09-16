@@ -32,7 +32,7 @@ const TreeNodeView: React.FC<{ node: TreeNode; depth: number }> = ({ node, depth
                     color: node.type === 'tag' ? '#569cd6' : '#9cdcfe'
                 }}
                 onClick={() => hasChildren && setExpanded(!expanded)}
-                className="ui-dark-hover-soft"
+                className="ui-hover-soft"
             >
                 {hasChildren ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <div style={{ width: 14 }} />}
                 <span style={{ fontWeight: 'var(--weight-semibold)' }}>{node.name}</span>

@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { THEME_IDS } from '../theme';
 
 /**
  * Two more token sets that existed and were not being used.
@@ -136,13 +137,17 @@ describe('elevation', () => {
         expect(shadowsSeen).toBeGreaterThan(80);
     });
 
-    it('declares the elevation scale in both themes', () => {
+    it('declares the elevation scale in every theme', () => {
         // A shadow written by hand is almost always `rgba(0,0,0,…)`, which is
         // invisible on a light background; the tokens are what carry the
-        // second theme.
+        // other themes. Counted against THEME_IDS rather than a literal 2, so
+        // a theme added to the registry has to bring its own elevation.
         for (const token of ['--shadow-ambient', '--shadow-sm', '--shadow-md', '--shadow-lg']) {
-            const declarations = [...indexCss.matchAll(new RegExp(`${token}:`, 'g'))];
-            expect(declarations.length, `${token} is not declared twice (dark + light)`).toBe(2);
+            const declarations = [...indexCss.matchAll(new RegExp(`^\\s*${token}:`, 'gm'))];
+            expect(
+                declarations.length,
+                `${token} is declared ${declarations.length} times, not once per theme`,
+            ).toBe(THEME_IDS.length);
         }
     });
 

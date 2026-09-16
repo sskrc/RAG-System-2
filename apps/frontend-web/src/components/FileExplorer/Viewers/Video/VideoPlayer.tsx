@@ -1097,7 +1097,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                                     const selected = rate === playbackRate;
                                     return (
                                         <button
-                                            className={`ui-dark-menu-row${selected ? ' is-selected' : ''}`}
+                                            className={`vw-media-menu-row${selected ? ' is-selected' : ''}`}
                                             key={rate}
                                             type="button"
                                             role="menuitemradio"

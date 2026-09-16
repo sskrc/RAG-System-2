@@ -176,7 +176,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                     <div style={{ background: 'var(--surface-color)', borderRadius: 'var(--radius-3)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
                         {(mailboxItems || []).map((item, index) => (
                             <div
-                                className="ui-dark-hover-soft"
+                                className="ui-hover-soft"
                                 key={index}
                                 onClick={() => void openMailboxMessage(index)}
                                 style={{ padding: 'var(--space-5) var(--space-6)', borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', cursor: 'pointer' }}

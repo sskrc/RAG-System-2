@@ -115,7 +115,7 @@ const PreviewSourceMenu: React.FC<PreviewSourceMenuProps> = ({
                     }}
                 >
                     <button
-                        className="ui-dark-menu-row"
+                        className="vw-media-menu-row"
                         type="button"
                         role="menuitem"
                         onClick={(event) => {

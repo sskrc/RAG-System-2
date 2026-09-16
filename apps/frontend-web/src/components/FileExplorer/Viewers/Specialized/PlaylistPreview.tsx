@@ -478,7 +478,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                                 <div
                                     key={index}
                                     onClick={() => playable && togglePlayback(index)}
-                                    className={`ui-dark-row${playable ? '' : ' is-inert'}`}
+                                    className={`ui-state-row${playable ? '' : ' is-inert'}`}
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: 'var(--space-5)', padding: 'var(--space-4) var(--space-6)',
                                         borderTop: index > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none',

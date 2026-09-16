@@ -670,12 +670,13 @@ body {
     .job-monitor-btn-clear, .job-monitor-btn-clear--danger, .media-info-person-chip,
     .menu-item-hover, .photo-calendar-day, .photo-picker-option, .preview-layer-tree-row,
     .sidebar-media-play-btn, .text-editor-split-resizer, .ui-brighten-hover,
-    .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-dark-hover-soft,
-    .ui-dark-menu-row, .ui-dark-row, .ui-icon-button, .ui-icon-button--danger,
+    .ui-danger-row, .ui-danger-soft, .ui-danger-solid, .ui-hover-soft,
+    .ui-icon-button, .ui-icon-button--danger,
     .ui-icon-button--framed, .ui-icon-button--round, .ui-menu-row, .ui-neutral-action,
     .ui-outline-accent, .ui-outline-action, .ui-pill-action, .ui-pill-action--danger,
     .ui-playback-toggle, .ui-primary-action, .ui-quiet-action, .ui-secondary-action,
-    .ui-selectable-row, .ui-warning-solid, .vw-media-btn, .vw-row
+    .ui-selectable-row, .ui-state-row, .ui-warning-solid, .vw-media-btn,
+    .vw-media-menu-row, .vw-row
   )):hover,
   summary:hover {
     box-shadow: inset 0 0 0 999px var(--surface-hover);
@@ -892,7 +893,7 @@ textarea:focus-visible,
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #1e1e1e;
+  background: var(--viewer-canvas);
 }
 
 .text-editor-layout-toolbar {
@@ -903,8 +904,8 @@ textarea:focus-visible,
   justify-content: flex-start;
   gap: var(--space-5);
   padding: 0 var(--space-5);
-  border-bottom: 1px solid #333;
-  background: #252526;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -968,9 +969,9 @@ textarea:focus-visible,
 .text-editor-split-resizer {
   position: relative;
   min-width: 8px;
-  background: #202124;
-  border-left: 1px solid #333;
-  border-right: 1px solid #333;
+  background: var(--bg-inset);
+  border-left: 1px solid var(--border-color);
+  border-right: 1px solid var(--border-color);
   cursor: col-resize;
   touch-action: none;
   outline: none;
@@ -984,13 +985,13 @@ textarea:focus-visible,
   width: 2px;
   height: 44px;
   border-radius: var(--radius-pill);
-  background: #575b66;
+  background: var(--border-strong);
   transform: translate(-50%, -50%);
 }
 
 .text-editor-split-resizer:hover,
 .text-editor-split-resizer:focus-visible {
-  background: #2d2f36;
+  background: var(--surface-active);
 }
 
 .text-editor-split-resizer:hover::before,
@@ -1005,9 +1006,9 @@ textarea:focus-visible,
   align-items: center;
   gap: var(--space-4);
   padding: 0 var(--space-5);
-  border-bottom: 1px solid #333;
-  background: #252526;
-  color: #d4d4d4;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--viewer-bar);
+  color: var(--text-primary);
   font-size: var(--text-2);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-none);
@@ -1046,8 +1047,8 @@ textarea:focus-visible,
     min-height: 8px;
     border-left: 0;
     border-right: 0;
-    border-top: 1px solid #333;
-    border-bottom: 1px solid #333;
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
     cursor: row-resize;
   }
 
@@ -1400,8 +1401,8 @@ textarea:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.2);
-  color: #fff;
+  background: var(--on-media-plate);
+  color: var(--on-media-text);
 }
 
 /* A play marker belongs on a still frame. With no thumbnail there is nothing
@@ -1624,7 +1625,7 @@ textarea:focus-visible,
   position: absolute;
   bottom: 8px;
   right: 8px;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--on-media-plate);
   border-radius: var(--radius-1);
   padding: var(--space-2);
   display: flex;
@@ -3439,7 +3440,7 @@ input:checked+.slider:before {
     max-width: min(420px, calc(100% - 24px));
     border: 1px solid var(--border-color);
     border-radius: var(--radius-3);
-    background: rgba(2, 6, 23, 0.86);
+    background: var(--on-media-plate-strong);
 }
 
 .geo-map-tiles-missing .external-service-unavailable {
@@ -3834,21 +3835,25 @@ input:checked+.slider:before {
 }
 
 /**
- * The full-screen preview's prev/next arrows sit on a dark scrim over media,
- * so the fill is a fixed literal in both themes rather than a surface token.
+ * The full-screen preview's prev/next arrows sit on a scrim over the file's
+ * own pixels, so they are `--on-media-*` throughout: the picture behind them
+ * does not lighten because the app did.
  *
- * Both arrows declared these twelve properties inline, and the inline `background`
- * outranked the hover below -- the arrows never reacted to the pointer.
+ * The hover used to be `--surface-active`, which is a white tint in dark and a
+ * BLACK one in light -- the arrow got darker under the pointer while the plate
+ * it sits on stayed put. Both arrows also declared these twelve properties
+ * inline, and the inline `background` outranked the hover, so they never
+ * reacted at all.
  */
 .full-preview-nav {
     width: 56px;
     height: 56px;
     flex-shrink: 0;
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--on-media-border);
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--on-media-plate);
     backdrop-filter: blur(4px);
-    color: var(--on-solid);
+    color: var(--on-media-text);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -3858,87 +3863,54 @@ input:checked+.slider:before {
 
 .full-preview-nav:hover,
 .full-preview-nav:focus-visible {
-    background: var(--surface-active);
+    background: var(--on-media-track);
 }
 
 /* ---------------------------------------------------------------------------
-   Hover utilities for the viewer subtree.
+   Pointer states for rows and cells that carry no fill of their own.
 
-   The viewers are pinned to `data-theme="dark"` while they migrate to tokens
-   (see docs/problem/remaining.md, item 33), so these are the white-on-dark
-   overlays they already used inline — as classes, so they can be `:hover`
-   instead of a pair of JS handlers.
+   These began as `.ui-dark-*`, written in white-on-black because the viewers
+   they served were pinned to `data-theme="dark"`. The alphas are now surface
+   tokens, so the same row reads correctly in either theme and the names no
+   longer claim a palette they do not own. A menu floating on media is a
+   different thing and lives in viewers.css as `.vw-media-menu-row`.
    --------------------------------------------------------------------------- */
-.ui-dark-hover-soft {
+.ui-hover-soft {
     transition: background var(--duration-fast);
 }
 
-.ui-dark-hover-soft:hover,
-.ui-dark-hover-soft:focus-visible {
-    background: rgba(255, 255, 255, 0.05);
+.ui-hover-soft:hover,
+.ui-hover-soft:focus-visible {
+    background: var(--surface-hover);
 }
 
 /** Suppresses the hover while the element is the active/last one. */
-.ui-dark-hover-soft.is-inert:hover {
+.ui-hover-soft.is-inert:hover {
     background: inherit;
 }
 
 /**
- * Menu row on the viewers' dark chrome (speed picker, source picker).
- *
- * Both menus declared the same eleven properties inline, `background:
- * transparent` among them -- which outranked the hover below. The two
- * disagreed only on vertical padding (9px vs 10px), which is the kind of
- * difference that comes from copying a block rather than from a decision.
- */
-.ui-dark-menu-row {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-4) var(--space-5);
-    border: none;
-    border-radius: var(--radius-2);
-    background: transparent;
-    color: var(--text-primary);
-    font-size: var(--text-3);
-    font-weight: var(--weight-semibold);
-    text-align: left;
-    cursor: pointer;
-    transition: background var(--duration-fast);
-}
-
-.ui-dark-menu-row.is-selected {
-    color: var(--accent-primary);
-}
-
-.ui-dark-menu-row:hover,
-.ui-dark-menu-row:focus-visible,
-.ui-dark-menu-row.is-selected {
-    background: rgba(255, 255, 255, 0.08);
-}
-
-/**
- * Row on a viewer's dark chrome whose resting background is state-driven
- * (selected layer, expanded entry, current breadcrumb) and which also has a
- * hover.
+ * Row whose resting background is state-driven (selected layer, expanded
+ * entry, current breadcrumb) and which also has a hover.
  *
  * The two backgrounds come in as custom properties rather than being fixed
- * here, because each list picked its own alpha and this is a hover cleanup,
- * not a restyle. An inline `--row-base` is fine: what an inline style cannot
- * express is `:hover`, which is the whole reason these were JS handlers.
+ * here, because each list picked its own alpha and this began as a hover
+ * cleanup, not a restyle. An inline `--row-base` is fine: what an inline
+ * style cannot express is `:hover`, which is the whole reason these were JS
+ * handlers. The defaults are surface tokens now, so a caller that passes
+ * neither reads correctly in either theme.
  *
  * `is-inert` marks the row that should not react — the current breadcrumb,
  * an already-expanded entry, an unplayable track.
  */
-.ui-dark-row {
+.ui-state-row {
     --row-base: transparent;
-    --row-hover: rgba(255, 255, 255, 0.1);
+    --row-hover: var(--surface-active);
     background: var(--row-base);
     transition: background var(--duration-fast);
 }
 
-.ui-dark-row:not(.is-inert):hover,
-.ui-dark-row:not(.is-inert):focus-visible {
+.ui-state-row:not(.is-inert):hover,
+.ui-state-row:not(.is-inert):focus-visible {
     background: var(--row-hover);
 }
